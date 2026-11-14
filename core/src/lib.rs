@@ -3,11 +3,14 @@
 //! Tout ce qui touche au système passe par les traits de [`ports`].
 #![forbid(unsafe_code)]
 
+pub mod access;
 pub mod appfile;
+pub mod keys;
 pub mod limits;
 pub mod ports;
 pub mod sanitize;
 pub mod secret;
+pub mod vault;
 
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;
