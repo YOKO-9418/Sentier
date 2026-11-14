@@ -1,0 +1,44 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame } from "frame.slint";
+
+// Fenêtre « Journal » : lecture seule, 500 dernières lignes au plus.
+export component JournalDialog inherits DialogFrame {
+    in property <[string]> lines;
+    in property <string> info;
+    callback refresh();
+    callback cancel();
+
+    title: @tr("Journal");
+    card-width: 860px;
+    card-height: 560px;
+    close => { root.cancel(); }
+
+    Text { text: root.info; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        ListView {
+            for l in root.lines: Text {
+                text: l;
+                color: Theme.text;
+                font-family: "Consolas";
+                font-size: 12px;
+                overflow: elide;
+                height: 18px;
+                vertical-alignment: center;
+                x: 6px;
+                width: parent.width - 12px;
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
+        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
+    }
+}

@@ -313,3 +313,33 @@ impl App {
         }
     }
 }
+
+/// Fenêtre « Journal » (lecture seule, hors thread UI).
+impl App {
+    pub fn journal_open(self: &Rc<Self>) {
+        let path = self.ctx.data_dir.join("journal.log");
+        let dropped = self.ctx.journal.dropped();
+        self.blocking(
+            move || sshclient_core::journal::read_tail(&path).map(|l| (l, path)),
+            move |app, r| match r {
+                Ok((lines, path)) => {
+                    let n = lines.len();
+                    let model: Vec<slint::SharedString> = lines.into_iter().map(Into::into).collect();
+                    app.ui.set_journal_lines(slint::ModelRc::new(slint::VecModel::from(model)));
+                    let mut info = format!("{} — {n} dernière(s) ligne(s) (500 au plus).", path.display());
+                    if dropped > 0 {
+                        info.push_str(&format!(" {dropped} événement(s) perdu(s) (file pleine)."));
+                    }
+                    app.ui.set_journal_info(info.into());
+                    app.ui.set_journal_visible(true);
+                }
+                Err(e) => app.message("Journal illisible", e.to_string(), true),
+            },
+        );
+    }
+
+    pub fn journal_close(self: &Rc<Self>) {
+        self.ui.set_journal_visible(false);
+        self.ui.set_journal_lines(slint::ModelRc::default());
+    }
+}

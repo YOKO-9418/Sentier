@@ -125,6 +125,7 @@ impl App {
         match cmd {
             "session-new" => self.session_new(),
             "prefs" => self.prefs_open(),
+            "journal" => self.journal_open(),
             "export-csv" => self.export_list(true),
             "export-json" => self.export_list(false),
             "refresh-statuses" => self.refresh_statuses(),
@@ -142,6 +143,7 @@ impl App {
         self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
+        self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
         self.ui.set_prefs_visible(true);
     }
 
@@ -156,8 +158,7 @@ impl App {
             self.ui.get_prefs_scrollback(),
             self.ui.get_prefs_parallel(),
             self.ui.get_prefs_refresh(),
-            // Champ d'interface à venir (étape D inachevée) : valeur courante conservée.
-            i32::try_from(self.st.borrow().settings.autolock_min).unwrap_or(10),
+            self.ui.get_prefs_autolock(),
         );
         self.ui.set_prefs_visible(false);
         self.apply_prefs(p);
@@ -173,6 +174,7 @@ impl App {
             st.settings.scrollback = p.scrollback;
             st.settings.parallel_transfers = p.parallel_transfers;
             st.settings.status_refresh_min = p.status_refresh_min;
+            st.settings.autolock_min = p.autolock_min;
             st.settings = st.settings.clone().sanitized();
         }
         let ids: Vec<u64> = self.st.borrow().tabs.iter().map(|t| t.id).collect();
@@ -202,6 +204,7 @@ impl App {
         }
         self.refresh_files_views();
         self.arm_status_timer(p.status_refresh_min);
+        self.idle_set_minutes(p.autolock_min);
     }
 }
 

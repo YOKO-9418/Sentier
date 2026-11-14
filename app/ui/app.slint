@@ -6,6 +6,7 @@ import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from 
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
+import { JournalDialog } from "journal.slint";
 
 export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState }
 
@@ -237,6 +238,14 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-scrollback: 2000;
     in-out property <int> prefs-parallel: 2;
     in-out property <int> prefs-refresh: 0;
+    in-out property <int> prefs-autolock: 10;
+
+    // --- Journal ---
+    in property <bool> journal-visible;
+    in property <[string]> journal-lines;
+    in property <string> journal-info;
+    callback journal-refresh();
+    callback journal-close();
     callback prefs-open();
     callback prefs-apply();
     callback prefs-cancel();
@@ -267,6 +276,7 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("Outils");
             MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
+            MenuItem { title: @tr("Journal…"); enabled: root.unlocked; activated => { root.menu("journal"); } }
         }
     }
 
@@ -315,6 +325,10 @@ export component AppWindow inherits Window {
                             root.sidebar-visible = !root.sidebar-visible;
                             root.sidebar-toggled();
                         }
+                    }
+                    Button {
+                        text: @tr("🔒 Verrouiller");
+                        clicked => { root.lock-now(); }
                     }
                     Button {
                         text: @tr("Côte à côte (Ctrl+Maj+D)");
@@ -551,8 +565,16 @@ export component AppWindow inherits Window {
         scrollback <=> root.prefs-scrollback;
         parallel <=> root.prefs-parallel;
         refresh <=> root.prefs-refresh;
+        autolock <=> root.prefs-autolock;
         apply => { root.prefs-apply(); }
         cancel => { root.prefs-cancel(); }
+    }
+
+    if root.unlocked && root.journal-visible: JournalDialog {
+        lines: root.journal-lines;
+        info: root.journal-info;
+        refresh => { root.journal-refresh(); }
+        cancel => { root.journal-close(); }
     }
 
     if root.unlocked && root.dialog-visible: GenericDialog {

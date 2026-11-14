@@ -8,6 +8,7 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> scrollback: 2000;
     in-out property <int> parallel: 2;
     in-out property <int> refresh: 0;
+    in-out property <int> autolock: 10;
     callback apply();
     callback cancel();
 
@@ -32,6 +33,10 @@ export component PrefsDialog inherits DialogFrame {
         Row {
             FieldLabel { text: @tr("Actualisation automatique des statuts (minutes, 0 = jamais)"); vertical-alignment: center; }
             SpinBox { minimum: 0; maximum: 1440; value <=> root.refresh; }
+        }
+        Row {
+            FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
+            SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
         }
     }
     Text {

@@ -144,6 +144,16 @@ impl App {
             post(move |app| match r {
                 Ok(c) => app.on_connected(conn_id, c),
                 Err(e) => {
+                    if matches!(
+                        e,
+                        ConnError::HostKeyChanged { .. }
+                            | ConnError::HostKeyRevoked { .. }
+                            | ConnError::HostKeyStrict { .. }
+                            | ConnError::HostCertificate
+                    ) {
+                        app.journal("cle-hote", &alias, "refusée");
+                    }
+                    app.journal("connexion", &alias, "échec");
                     let proxy = matches!(e, ConnError::ProxyUnsupported);
                     app.on_connect_failed(conn_id, e.to_string(), proxy);
                 }
@@ -207,6 +217,7 @@ impl App {
             self.ctx.rt.spawn(async move { c.disconnect().await });
             return;
         }
+        self.journal("connexion", &alias, "ok");
         self.status(format!("Connecté à « {alias} » ({method})."), false);
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
@@ -262,6 +273,8 @@ impl App {
                     return;
                 }
                 c.disconnected = Some(msg.clone());
+                let a = c.alias.clone();
+                self.ctx.journal.log("deconnexion", &a, "-");
             }
         }
         let tabs: Vec<u64> =
@@ -307,7 +320,9 @@ impl App {
                     owner: Some(conn_id),
                     ..DialogSpec::default()
                 };
-                self.dialog(spec, move |_, r| {
+                let a = alias.to_owned();
+                self.dialog(spec, move |app, r| {
+                    app.journal("cle-hote", &a, if r.button == 0 { "acceptée" } else { "refusée" });
                     let _ = reply.send(r.button == 0);
                 });
             }
