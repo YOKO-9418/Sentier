@@ -779,25 +779,30 @@ impl App {
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
         match map_key(text, Mods { ctrl, alt, shift }, mode) {
-            KeyAction::Send(b) => {
-                self.send_input(id, b);
-                true
-            }
+            // Raccourcis fixes : prioritaires.
             KeyAction::Shortcut(s) => {
                 self.shortcut(s);
+                true
+            }
+            // Raccourci assigné (Ctrl ou touche F seulement dans un terminal),
+            // sinon la touche part au distant.
+            _ if self.user_shortcut(text, ctrl, alt, shift, false, true) => true,
+            KeyAction::Send(b) => {
+                self.send_input(id, b);
                 true
             }
             KeyAction::Ignore => false,
         }
     }
 
-    /// Raccourcis globaux (hors terminal).
-    pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
-        // F5 hors terminal et vue Fichiers (qui le gardent en priorité) : actualiser les statuts.
-        if text == "\u{F708}" && !ctrl && !alt && !shift {
-            self.refresh_statuses();
-            return true;
-        }
+    /// Raccourcis hors terminal : fixes (prioritaires) puis assignés.
+    pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> bool {
+        self.fixed_global_key(text, ctrl, alt, shift)
+            || self.user_shortcut(text, ctrl, alt, shift, win, false)
+    }
+
+    /// Raccourcis fixes globaux de la V1 (onglets, disposition).
+    pub fn fixed_global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
             KeyAction::Shortcut(
                 s @ (Shortcut::NewTerminal

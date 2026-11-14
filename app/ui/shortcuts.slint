@@ -1,0 +1,111 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel } from "frame.slint";
+
+export struct ShortcutRow {
+    label: string,
+    combo: string,
+}
+
+// Champ de capture en lecture seule : enregistre la combinaison pressée,
+// y compris Tab, Échap et Entrée (aucune touche ne sort du champ en capture).
+export component CaptureField inherits Rectangle {
+    in property <string> combo;
+    in property <bool> capturing;
+    callback start();
+    callback key(string, bool, bool, bool, bool);
+
+    height: 34px;
+    background: root.capturing ? Theme.warning-bg : Theme.surface-alt;
+    border-color: fs.has-focus && root.capturing ? Theme.accent : Theme.border;
+    border-width: root.capturing ? 2px : 1px;
+    border-radius: Theme.radius;
+    accessible-role: text;
+    accessible-label: root.capturing ? @tr("Capture en cours") : @tr("Raccourci : {}", root.combo);
+    fs := FocusScope {
+        key-pressed(e) => {
+            if root.capturing {
+                root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                return accept;
+            }
+            reject
+        }
+        TouchArea {
+            clicked => {
+                fs.focus();
+                root.start();
+            }
+        }
+    }
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.capturing ? @tr("Appuyez sur la combinaison…") : (root.combo == "" ? @tr("(aucun) — cliquer pour capturer") : root.combo);
+        color: root.capturing ? Theme.warning-text : (root.combo == "" ? Theme.muted : Theme.text);
+        font-family: "Consolas";
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Fenêtre « Raccourcis clavier ».
+export component ShortcutsDialog inherits DialogFrame {
+    in property <[ShortcutRow]> rows;
+    in-out property <int> selected: -1;
+    in property <string> capture-combo;
+    in property <bool> capturing;
+    in property <string> message;
+    callback select(int);
+    callback start-capture();
+    callback key(string, bool, bool, bool, bool);
+    callback clear();
+    callback cancel-capture();
+    callback cancel();
+
+    title: @tr("Raccourcis clavier");
+    card-width: 720px;
+    card-height: 560px;
+    close => { if root.capturing { root.cancel-capture(); } else { root.cancel(); } }
+
+    FieldLabel {
+        text: @tr("Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité.");
+        font-size: 11px;
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        ListView {
+            for r[i] in root.rows: Rectangle {
+                height: 30px;
+                background: i == root.selected ? Theme.selection : rta.has-hover ? Theme.hover : transparent;
+                rta := TouchArea { clicked => { root.select(i); } }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text { text: r.label; color: i == root.selected ? Theme.selection-text : Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: r.combo == "" ? "—" : r.combo; color: i == root.selected ? Theme.selection-text : Theme.muted; font-family: "Consolas"; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        CaptureField {
+            horizontal-stretch: 1;
+            combo: root.capture-combo;
+            capturing: root.capturing;
+            start => { root.start-capture(); }
+            key(t, c, a, s, m) => { root.key(t, c, a, s, m); }
+        }
+        Button { text: @tr("Effacer"); enabled: root.selected >= 0; clicked => { root.clear(); } }
+        Button { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
+    }
+    if root.message != "": FieldLabel { text: root.message; }
+    HorizontalLayout {
+        alignment: end;
+        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
+    }
+}

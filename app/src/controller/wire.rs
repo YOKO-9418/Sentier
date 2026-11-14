@@ -26,6 +26,24 @@ pub fn wire(ui: &AppWindow) {
     ui.on_lock_open_locked(|| with_app(|a| a.lock_open_locked()));
     ui.on_journal_refresh(|| with_app(|a| a.journal_open()));
     ui.on_journal_close(|| with_app(|a| a.journal_close()));
+    ui.on_action_run(|i| with_app(|a| a.action_run(i)));
+    ui.on_action_add(|| with_app(|a| a.actions_open(None)));
+    ui.on_action_edit(|i| with_app(|a| a.actions_open(u64::try_from(i).ok())));
+    ui.on_action_duplicate(|i| with_app(|a| a.action_duplicate(i)));
+    ui.on_action_remove(|i| with_app(|a| a.action_remove(i)));
+    ui.on_actions_select(|i| with_app(|a| a.actions_select(i)));
+    ui.on_actions_new(|| with_app(|a| a.actions_new()));
+    ui.on_actions_save(|| with_app(|a| a.actions_save()));
+    ui.on_actions_test(|| with_app(|a| a.actions_test()));
+    ui.on_actions_delete(|| with_app(|a| a.actions_delete()));
+    ui.on_actions_close(|| with_app(|a| a.actions_close()));
+    ui.on_status_clicked(|| with_app(|a| a.status_clicked()));
+    ui.on_shortcuts_select(|i| with_app(|a| a.shortcuts_select(i)));
+    ui.on_shortcuts_start(|| with_app(|a| a.shortcuts_start()));
+    ui.on_shortcuts_key(|t, c, al, s, m| with_app(|a| a.shortcuts_key(t.as_str(), c, al, s, m)));
+    ui.on_shortcuts_clear(|| with_app(|a| a.shortcuts_clear()));
+    ui.on_shortcuts_cancel_capture(|| with_app(|a| a.shortcuts_cancel_capture()));
+    ui.on_shortcuts_close(|| with_app(|a| a.shortcuts_close()));
     ui.on_lock_now(|| with_app(|a| a.lock_now()));
     ui.on_lock_quit(|| {
         let _ = slint::quit_event_loop();
@@ -83,7 +101,7 @@ pub fn wire(ui: &AppWindow) {
     });
 
     ui.on_term_key(|g, t, c, al, s| with_app_ret(false, |a| a.term_key(idx(g), t.as_str(), c, al, s)));
-    ui.on_global_key(|t, c, al, s| with_app_ret(false, |a| a.global_key(t.as_str(), c, al, s)));
+    ui.on_global_key(|t, c, al, s, m| with_app_ret(false, |a| a.global_key(t.as_str(), c, al, s, m)));
     ui.on_term_resized(|g, w, h| with_app(|a| a.term_resized(idx(g), w, h)));
     ui.on_term_mouse(|g, k, b, x, y, c, al, s| with_app(|a| a.term_mouse(idx(g), k, b, x, y, c, al, s)));
     ui.on_term_wheel(|g, d, x, y, c, al, s| with_app(|a| a.term_wheel(idx(g), d, x, y, c, al, s)));

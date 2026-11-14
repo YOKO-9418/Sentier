@@ -989,7 +989,7 @@ impl App {
 
     /// Clavier de la vue Fichiers. Renvoie `true` si la touche est consommée.
     pub fn files_key(self: &Rc<Self>, group: usize, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
-        if self.global_key(text, ctrl, alt, shift) {
+        if self.fixed_global_key(text, ctrl, alt, shift) {
             return true;
         }
         let Some(tab) = self.files_tab_of(group) else { return false };
@@ -1034,7 +1034,8 @@ impl App {
             ('\u{F72D}', false, false) => self.move_cursor(tab, side, 20, None, shift),
             ('\u{F729}', false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
             ('\u{F72B}', false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
-            _ => return false,
+            // Raccourcis assignés (après les raccourcis fixes de la vue Fichiers).
+            _ => return self.user_shortcut(text, ctrl, alt, shift, false, false),
         }
         true
     }

@@ -312,3 +312,56 @@ async fn server_silent_after_handshake_times_out_auth() {
     assert!(matches!(e, ConnError::Timeout(_)), "{e}");
     assert!(t0.elapsed() < Duration::from_secs(40));
 }
+
+/// Actions distantes (V2-F3) : canal `exec` contre le serveur de test
+/// (code de retour, sortie énorme tronquée, délai, annulation).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exec_exit_codes_truncation_timeout_cancel() {
+    use sshclient_core::actions::{clean_output, summary};
+    use tokio_util::sync::CancellationToken;
+    let d = TempDir::new("ssh-exec");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let none = CancellationToken::new();
+    let long = Duration::from_secs(20);
+
+    let r = c.exec("echo-test", long, &none, 4096).await.unwrap();
+    assert_eq!(r.exit, Some(0));
+    assert_eq!(r.output, b"bonjour\nseconde ligne\n");
+    assert!(!r.truncated);
+
+    let r = c.exec("exit3", long, &none, 4096).await.unwrap();
+    assert_eq!(r.exit, Some(3));
+    let s = summary("t", r.exit.map(i64::from), &clean_output(&r.output), r.truncated);
+    assert_eq!(s, "« t » : code 3 — erreur rouge");
+
+    // Sortie de 1 Mio : seuls 4 Kio gardés.
+    let r = c.exec("huge", long, &none, 4096).await.unwrap();
+    assert_eq!(r.output.len(), 4096);
+    assert!(r.truncated);
+    assert_eq!(r.exit, Some(0));
+
+    // Serveur muet : délai global respecté.
+    let t0 = Instant::now();
+    let e = c.exec("silent", Duration::from_secs(1), &none, 4096).await.unwrap_err();
+    assert!(matches!(e, ConnError::Timeout(_)), "{e}");
+    assert!(t0.elapsed() < Duration::from_secs(5));
+
+    // Annulation.
+    let cancel = CancellationToken::new();
+    let c2 = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        c2.cancel();
+    });
+    let e = c.exec("silent", long, &cancel, 4096).await.unwrap_err();
+    assert!(matches!(e, ConnError::Cancelled));
+
+    // La connexion reste utilisable.
+    assert_eq!(c.exec("echo-test", long, &none, 4096).await.unwrap().exit, Some(0));
+    assert!(srv.events.contains("exec echo-test"));
+}

@@ -29,7 +29,13 @@ pub struct ConnEntry {
     pub disconnected: Option<String>,
     /// Tâches possédées (connexion, relais des demandes, surveillance) : annulées à la fermeture.
     pub tasks: Vec<tokio::task::AbortHandle>,
+
+    /// Travaux en attente de la connexion (actions distantes à usage unique).
+    pub on_ready: Vec<OnReady>,
 }
+
+/// Rappel exécuté quand la connexion est établie.
+pub type OnReady = Box<dyn FnOnce(&Rc<App>, Arc<Connection>)>;
 
 impl ConnEntry {
     pub fn is_live(&self) -> bool {
@@ -85,6 +91,36 @@ impl App {
             .and_then(|c| c.conn.clone().map(|x| (c.id, x)))
     }
 
+    /// Connexion sans onglet (action distante à usage unique) : mêmes règles
+    /// d'authentification qu'une vue (known_hosts, dialogue TOFU, Hello pour
+    /// une passphrase stockée). `on_ready` reçoit la connexion ; renvoie l'id.
+    pub fn connect_background(self: &Rc<Self>, alias: &str, on_ready: OnReady) -> u64 {
+        let conn_id = self.st.borrow_mut().new_id();
+        self.st.borrow_mut().conns.push(ConnEntry {
+            id: conn_id,
+            alias: alias.to_owned(),
+            conn: None,
+            connecting: true,
+            disconnected: None,
+            tasks: Vec::new(),
+            on_ready: vec![on_ready],
+        });
+        let ctx = self.ctx.clone();
+        let a = alias.to_owned();
+        self.blocking(
+            move || {
+                resolve(&resolve_ctx(&ctx), &a)
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| build_target(&ctx, &a, &r).map_err(|e| e.to_string()))
+            },
+            move |app, r| match r {
+                Ok(target) => app.spawn_connect(conn_id, target),
+                Err(e) => app.on_connect_failed(conn_id, e, false),
+            },
+        );
+        conn_id
+    }
+
     /// Ouvre une vue (terminal ou fichiers) sur la session : réutilise la
     /// connexion existante, sauf si `force_new`.
     pub fn open_session(self: &Rc<Self>, alias: &str, kind: NewTab, force_new: bool, group: usize) {
@@ -104,6 +140,7 @@ impl App {
             connecting: true,
             disconnected: None,
             tasks: Vec::new(),
+            on_ready: Vec::new(),
         });
         let tab = self.create_tab(conn_id, alias, kind, group);
         self.set_tab_info(tab, "Connexion en cours…");
@@ -199,16 +236,16 @@ impl App {
                 }
             }
         });
-        let known = {
+        let (known, ready) = {
             let mut st = self.st.borrow_mut();
             match st.conns.iter_mut().find(|c| c.id == conn_id) {
                 Some(c) => {
                     c.conn = Some(Arc::clone(&conn));
                     c.connecting = false;
                     c.tasks.push(watcher.abort_handle());
-                    true
+                    (true, std::mem::take(&mut c.on_ready))
                 }
-                None => false,
+                None => (false, Vec::new()),
             }
         };
         if !known {
@@ -224,6 +261,9 @@ impl App {
         for t in tabs {
             self.set_tab_banner(t, "");
             self.start_tab(t, Arc::clone(&conn));
+        }
+        for f in ready {
+            f(self, Arc::clone(&conn));
         }
         self.refresh_session_list();
         self.refresh_tabs();

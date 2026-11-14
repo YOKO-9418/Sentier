@@ -51,6 +51,7 @@ impl App {
                     }
                     app.refresh_session_list();
                     app.initial_statuses();
+                    app.refresh_action_bar();
                 }
                 Err(e) => {
                     app.st.borrow_mut().sessions.clear();

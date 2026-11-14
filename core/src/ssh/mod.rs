@@ -3,6 +3,7 @@
 
 pub mod budget;
 mod client;
+pub mod exec;
 pub mod shell;
 
 use std::path::PathBuf;

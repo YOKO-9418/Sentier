@@ -50,6 +50,23 @@ pub struct ServerOpts {
     pub sftp_limits: bool,
     /// Crochets du serveur SFTP (liens virtuels, noms hostiles, mode muet).
     pub sftp_hooks: sftp_server::Hooks,
+    /// Commandes `exec` supplémentaires (installation de clé…).
+    pub exec_hooks: ExecHooks,
+}
+
+/// Interpréteur de commandes `exec` de test : fonction partagée.
+type ExecFn = dyn Fn(&str) -> Option<(Vec<u8>, u32)> + Send + Sync;
+
+#[derive(Clone, Default)]
+pub struct ExecHooks(Option<Arc<ExecFn>>);
+
+impl ExecHooks {
+    pub fn new(f: impl Fn(&str) -> Option<(Vec<u8>, u32)> + Send + Sync + 'static) -> Self {
+        Self(Some(Arc::new(f)))
+    }
+    pub fn run(&self, cmd: &str) -> Option<(Vec<u8>, u32)> {
+        self.0.as_ref().and_then(|f| f(cmd))
+    }
 }
 
 /// Journal des événements vus par le serveur.
@@ -273,6 +290,46 @@ impl server::Handler for TestHandler {
         } else {
             session.data(channel, data.to_vec())?;
         }
+        Ok(())
+    }
+
+    /// `exec` : commandes de test FIXES uniquement (aucun shell réel).
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let cmd = String::from_utf8_lossy(data).into_owned();
+        self.events.push(format!("exec {}", cmd.chars().take(60).collect::<String>()));
+        session.channel_success(channel)?;
+        let handle = session.handle();
+        let hooks = self.opts.exec_hooks.clone();
+        tokio::spawn(async move {
+            let (out, err, code): (Vec<u8>, Vec<u8>, Option<u32>) = match cmd.as_str() {
+                "echo-test" => (b"bonjour\nseconde ligne\n".to_vec(), Vec::new(), Some(0)),
+                "exit3" => (Vec::new(), b"erreur\x1b[31m rouge\n".to_vec(), Some(3)),
+                "huge" => (vec![b'x'; 1024 * 1024], Vec::new(), Some(0)),
+                "silent" => return,
+                c => match hooks.run(c) {
+                    Some((o, code)) => (o, Vec::new(), Some(code)),
+                    None => (Vec::new(), b"commande inconnue\n".to_vec(), Some(127)),
+                },
+            };
+            for chunk in out.chunks(32 * 1024) {
+                if handle.data(channel, chunk.to_vec()).await.is_err() {
+                    return;
+                }
+            }
+            if !err.is_empty() {
+                let _ = handle.extended_data(channel, 1, err).await;
+            }
+            if let Some(c) = code {
+                let _ = handle.exit_status_request(channel, c).await;
+            }
+            let _ = handle.eof(channel).await;
+            let _ = handle.close(channel).await;
+        });
         Ok(())
     }
 

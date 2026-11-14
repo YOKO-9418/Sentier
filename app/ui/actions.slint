@@ -1,0 +1,184 @@
+import { Button, LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+
+// Bouton de la barre d'actions rapides.
+export struct ActionButton {
+    id: int,
+    name: string,
+    tip: string,
+    enabled: bool,
+}
+
+// Élément de la liste de la fenêtre « Actions ».
+export struct ActionItem {
+    id: int,
+    name: string,
+    detail: string,
+}
+
+// Barre d'actions rapides (bas de la vue principale).
+export component ActionBar inherits Rectangle {
+    in property <[ActionButton]> buttons;
+    callback run(int);
+    callback add();
+    callback edit(int);
+    callback duplicate(int);
+    callback remove(int);
+
+    height: 34px;
+    background: Theme.surface;
+    Rectangle { y: 0; height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 6px;
+        alignment: start;
+        Text {
+            text: @tr("Actions :");
+            color: Theme.muted;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+        for b in root.buttons: ContextMenuArea {
+            Menu {
+                MenuItem { title: @tr("Modifier"); activated => { root.edit(b.id); } }
+                MenuItem { title: @tr("Dupliquer"); activated => { root.duplicate(b.id); } }
+                MenuItem { title: @tr("Supprimer"); activated => { root.remove(b.id); } }
+            }
+            Button {
+                text: b.name;
+                enabled: b.enabled;
+                clicked => { root.run(b.id); }
+                Tooltip {
+                    Rectangle {
+                        background: Theme.surface;
+                        border-color: Theme.border;
+                        border-width: 1px;
+                        border-radius: Theme.radius;
+                        HorizontalLayout {
+                            padding: 6px;
+                            Text { text: b.tip; color: Theme.text; font-size: 11px; }
+                        }
+                    }
+                }
+            }
+        }
+        Button {
+            text: "＋";
+            accessible-label: @tr("Nouvelle action");
+            clicked => { root.add(); }
+        }
+    }
+}
+
+// Fenêtre « Actions » : liste + formulaire + Tester.
+export component ActionsDialog inherits DialogFrame {
+    in property <[ActionItem]> items;
+    in-out property <int> selected: -1;
+    in property <[string]> sessions;
+    in-out property <string> f-name;
+    in-out property <int> f-kind;
+    in-out property <string> f-session;
+    in-out property <string> f-command;
+    in-out property <string> f-args;
+    in-out property <int> f-delay: 60;
+    in-out property <bool> f-confirm: true;
+    in property <string> f-shortcut;
+    in property <string> f-error;
+    in property <bool> editing;
+    callback select(int);
+    callback new-action();
+    callback save();
+    callback test();
+    callback delete();
+    callback cancel();
+
+    title: @tr("Actions");
+    card-width: 900px;
+    card-height: 620px;
+    close => { root.cancel(); }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+        VerticalLayout {
+            width: 240px;
+            spacing: 6px;
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.surface-alt;
+                border-color: Theme.border;
+                border-width: 1px;
+                border-radius: Theme.radius;
+                ListView {
+                    for it[i] in root.items: Rectangle {
+                        height: 40px;
+                        background: i == root.selected ? Theme.selection : ita.has-hover ? Theme.hover : transparent;
+                        ita := TouchArea { clicked => { root.select(i); } }
+                        VerticalLayout {
+                            padding-left: 8px;
+                            alignment: center;
+                            Text { text: it.name; color: i == root.selected ? Theme.selection-text : Theme.text; font-weight: 600; overflow: elide; }
+                            Text { text: it.detail; color: i == root.selected ? Theme.selection-text : Theme.muted; font-size: 11px; overflow: elide; }
+                        }
+                    }
+                }
+            }
+            Button { text: @tr("Nouvelle action"); clicked => { root.new-action(); } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            FieldLabel { text: @tr("Nom"); }
+            LineEdit { text <=> root.f-name; }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    spacing: 6px;
+                    FieldLabel { text: @tr("Type"); }
+                    ComboBox {
+                        model: [@tr("Distante (commande sur la session)"), @tr("Locale (programme Windows)")];
+                        current-index <=> root.f-kind;
+                    }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    FieldLabel { text: root.f-kind == 0 ? @tr("Session (alias)") : @tr("Délai (s)"); }
+                    if root.f-kind == 0: LineEdit { text <=> root.f-session; placeholder-text: @tr("alias de la session"); }
+                    if root.f-kind == 1: SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
+                }
+            }
+            FieldLabel { text: root.f-kind == 0 ? @tr("Commande distante") : @tr("Exécutable (chemin complet ou nom)"); }
+            LineEdit { text <=> root.f-command; }
+            if root.f-kind == 0: FieldLabel {
+                text: @tr("sudo doit être autorisé sans mot de passe via sudoers pour cette seule commande : aucun mot de passe sudo n'est stocké ni demandé.");
+                font-size: 11px;
+            }
+            if root.f-kind == 1: FieldLabel { text: @tr("Arguments (un par ligne, jamais interprétés par un shell)"); }
+            if root.f-kind == 1: TextEdit { text <=> root.f-args; height: 80px; }
+            if root.f-kind == 0: HorizontalLayout {
+                spacing: 8px;
+                FieldLabel { text: @tr("Délai (s, 5 à 600)"); vertical-alignment: center; }
+                SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
+            }
+            CheckBox { text: @tr("Demander confirmation avant exécution"); checked <=> root.f-confirm; }
+            FieldLabel {
+                text: root.f-shortcut == "" ? @tr("Raccourci : aucun (Outils > Raccourcis clavier…)") : @tr("Raccourci : {}", root.f-shortcut);
+            }
+            if root.f-error != "": FieldError { text: root.f-error; }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if root.editing: Button { text: @tr("Supprimer"); clicked => { root.delete(); } }
+                Button { text: @tr("Tester"); clicked => { root.test(); } }
+                Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
+                Button { text: @tr("Fermer"); clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

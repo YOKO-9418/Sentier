@@ -7,8 +7,10 @@ import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
 import { JournalDialog } from "journal.slint";
+import { ActionBar, ActionsDialog, ActionButton, ActionItem } from "actions.slint";
+import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
 
-export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState }
+export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -192,7 +194,7 @@ export component AppWindow inherits Window {
     callback files-row(int, int, int, bool, bool, bool);
     callback files-sort(int, int, int);
     // Raccourcis globaux (Ctrl+Maj+…, Ctrl+Tab) hors du terminal.
-    callback global-key(string, bool, bool, bool) -> bool;
+    callback global-key(string, bool, bool, bool, bool) -> bool;
 
     // --- Barre d'état ---
     in property <string> status-left;
@@ -240,6 +242,48 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-refresh: 0;
     in-out property <int> prefs-autolock: 10;
 
+    // --- Actions (V2-F3) ---
+    in property <[ActionButton]> action-buttons;
+    callback action-run(int);
+    callback action-add();
+    callback action-edit(int);
+    callback action-duplicate(int);
+    callback action-remove(int);
+    in property <bool> actions-visible;
+    in property <[ActionItem]> actions-items;
+    in-out property <int> actions-selected: -1;
+    in-out property <string> af-name;
+    in-out property <int> af-kind;
+    in-out property <string> af-session;
+    in-out property <string> af-command;
+    in-out property <string> af-args;
+    in-out property <int> af-delay: 60;
+    in-out property <bool> af-confirm: true;
+    in property <string> af-shortcut;
+    in property <string> af-error;
+    in property <bool> af-editing;
+    callback actions-select(int);
+    callback actions-new();
+    callback actions-save();
+    callback actions-test();
+    callback actions-delete();
+    callback actions-close();
+    callback status-clicked();
+
+    // --- Raccourcis (V2-F3) ---
+    in property <bool> shortcuts-visible;
+    in property <[ShortcutRow]> shortcuts-rows;
+    in-out property <int> shortcuts-selected: -1;
+    in property <string> shortcuts-combo;
+    in property <bool> shortcuts-capturing;
+    in property <string> shortcuts-message;
+    callback shortcuts-select(int);
+    callback shortcuts-start();
+    callback shortcuts-key(string, bool, bool, bool, bool);
+    callback shortcuts-clear();
+    callback shortcuts-cancel-capture();
+    callback shortcuts-close();
+
     // --- Journal ---
     in property <bool> journal-visible;
     in property <[string]> journal-lines;
@@ -276,6 +320,10 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("Outils");
             MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
+            MenuItem { title: @tr("Gérer les actions…"); enabled: root.unlocked; activated => { root.menu("actions"); } }
+            MenuItem { title: @tr("Raccourcis clavier…"); enabled: root.unlocked; activated => { root.menu("shortcuts"); } }
+            MenuItem { title: @tr("Annuler les actions en cours"); enabled: root.unlocked; activated => { root.menu("actions-cancel"); } }
+            MenuSeparator { }
             MenuItem { title: @tr("Journal…"); enabled: root.unlocked; activated => { root.menu("journal"); } }
         }
     }
@@ -304,7 +352,7 @@ export component AppWindow inherits Window {
 
     if root.unlocked: FocusScope {
         key-pressed(e) => {
-            if root.global-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
+            if root.global-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta) {
                 return accept;
             }
             reject
@@ -503,6 +551,14 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            ActionBar {
+                buttons: root.action-buttons;
+                run(id) => { root.action-run(id); }
+                add => { root.action-add(); }
+                edit(id) => { root.action-edit(id); }
+                duplicate(id) => { root.action-duplicate(id); }
+                remove(id) => { root.action-remove(id); }
+            }
             // Barre d'état.
             Rectangle {
                 height: 26px;
@@ -518,6 +574,8 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                         overflow: elide;
                         horizontal-stretch: 1;
+                        // Clic : détails de la dernière action (sortie nettoyée).
+                        TouchArea { clicked => { root.status-clicked(); } }
                     }
                     Text {
                         text: root.status-right;
@@ -568,6 +626,41 @@ export component AppWindow inherits Window {
         autolock <=> root.prefs-autolock;
         apply => { root.prefs-apply(); }
         cancel => { root.prefs-cancel(); }
+    }
+
+    if root.unlocked && root.actions-visible: ActionsDialog {
+        items: root.actions-items;
+        selected <=> root.actions-selected;
+        f-name <=> root.af-name;
+        f-kind <=> root.af-kind;
+        f-session <=> root.af-session;
+        f-command <=> root.af-command;
+        f-args <=> root.af-args;
+        f-delay <=> root.af-delay;
+        f-confirm <=> root.af-confirm;
+        f-shortcut: root.af-shortcut;
+        f-error: root.af-error;
+        editing: root.af-editing;
+        select(i) => { root.actions-select(i); }
+        new-action => { root.actions-new(); }
+        save => { root.actions-save(); }
+        test => { root.actions-test(); }
+        delete => { root.actions-delete(); }
+        cancel => { root.actions-close(); }
+    }
+
+    if root.unlocked && root.shortcuts-visible: ShortcutsDialog {
+        rows: root.shortcuts-rows;
+        selected <=> root.shortcuts-selected;
+        capture-combo: root.shortcuts-combo;
+        capturing: root.shortcuts-capturing;
+        message: root.shortcuts-message;
+        select(i) => { root.shortcuts-select(i); }
+        start-capture => { root.shortcuts-start(); }
+        key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+        clear => { root.shortcuts-clear(); }
+        cancel-capture => { root.shortcuts-cancel-capture(); }
+        cancel => { root.shortcuts-close(); }
     }
 
     if root.unlocked && root.journal-visible: JournalDialog {

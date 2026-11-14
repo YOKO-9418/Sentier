@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod access;
+pub mod actions;
 pub mod appfile;
 pub mod export;
 pub mod idle;
@@ -17,6 +18,7 @@ pub mod reach;
 pub mod sanitize;
 pub mod secret;
 pub mod sftp;
+pub mod shortcuts;
 pub mod ssh;
 pub mod ssh_config;
 pub mod vault;

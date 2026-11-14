@@ -89,7 +89,16 @@ fn main() {
         meta,
         journal,
     ));
-    let state = State { settings, startup_warnings: warnings, ..State::default() };
+    // Actions et raccourcis (V2-F3) : conflits revérifiés au chargement.
+    let mut act = sshclient_app::controller::actions::ActionsState::default();
+    let (actions, w) = sshclient_core::actions::Actions::load(&a.data_dir.join("actions.json"));
+    warnings.extend(w);
+    let (bindings, w) = sshclient_core::shortcuts::Bindings::load(&a.data_dir.join("raccourcis.json"));
+    warnings.extend(w);
+    act.actions = actions;
+    act.bindings = bindings;
+    warnings.extend(act.recheck_all());
+    let state = State { settings, startup_warnings: warnings, act, ..State::default() };
     let app = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });
     App::install(Rc::clone(&app));
     wire(&ui);

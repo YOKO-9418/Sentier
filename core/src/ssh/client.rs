@@ -532,6 +532,11 @@ impl Connection {
             .map_err(|_| ConnError::Timeout("ouverture SFTP (30 s)"))?
     }
 
+    /// Ouvre un canal « session » brut (exec).
+    pub(crate) async fn session_channel(&self) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))
+    }
+
     pub async fn disconnect(&self) {
         let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
     }

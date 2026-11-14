@@ -1,0 +1,724 @@
+//! Actions en un clic et raccourcis clavier personnalisables (V2-F3).
+//!
+//! - Actions toujours silencieuses : résumé dans la barre d'état, détails
+//!   nettoyés (≤ 4 Kio) sur clic du message. Confirmation si demandée.
+//! - Distante : connexion partagée de la session si ouverte, sinon
+//!   connexion à usage unique (authentification complète) fermée ensuite.
+//! - Raccourcis : fenêtre seulement, ignorés si verrouillé ou si une fenêtre
+//!   modale est ouverte ; les raccourcis fixes de la V1 restent prioritaires.
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use slint::{ModelRc, SharedString, VecModel};
+use sshclient_core::actions::{
+    clean_output, run_local, split_arguments, summary, Action, ActionKind, Actions,
+};
+use sshclient_core::limits::MAX_ACTION_OUTPUT_BYTES;
+use sshclient_core::shortcuts::{classify, recheck, Bindings, Combo, Command, Conflict, Owner};
+use sshclient_core::ssh::Connection;
+use tokio_util::sync::CancellationToken;
+
+use super::dialogs::DialogSpec;
+use super::{post, App};
+use crate::ui::{ActionButton, ActionItem, ShortcutRow};
+
+/// État des actions et raccourcis (thread UI).
+#[derive(Default)]
+pub struct ActionsState {
+    pub actions: Actions,
+    pub bindings: Bindings,
+    /// Action en cours d'édition (`None` : nouvelle).
+    pub editing: Option<u64>,
+    /// Exécutions en cours (annulables).
+    pub running: Vec<CancellationToken>,
+    /// Détails de la dernière action (affichés au clic sur la barre d'état).
+    pub details: Option<(String, String)>,
+    /// Lignes de la fenêtre « Raccourcis » et ligne en capture.
+    pub rows: Vec<Owner>,
+    pub capturing: Option<usize>,
+}
+
+impl ActionsState {
+    /// Toutes les assignations (commandes internes puis actions).
+    pub fn assigned(&self) -> Vec<(Owner, Combo)> {
+        let mut v: Vec<(Owner, Combo)> =
+            self.bindings.map.iter().map(|(c, k)| (Owner::Command(*c), *k)).collect();
+        for a in &self.actions.list {
+            if let Ok(c) = Combo::parse(&a.raccourci) {
+                v.push((Owner::Action(a.id), c));
+            }
+        }
+        v
+    }
+
+    pub fn owner_name(&self, o: Owner) -> String {
+        match o {
+            Owner::Command(c) => c.label().to_owned(),
+            Owner::Action(id) => self
+                .actions
+                .get(id)
+                .map(|a| format!("action « {} »", a.nom))
+                .unwrap_or_else(|| "action".into()),
+        }
+    }
+
+    /// Revérification au chargement : conflits bloquants vidés (messages).
+    pub fn recheck_all(&mut self) -> Vec<String> {
+        let mut assigned = self.assigned();
+        let cleared = recheck(&mut assigned);
+        let mut msgs = Vec::new();
+        for (o, why) in cleared {
+            let name = self.owner_name(o);
+            self.set_combo(o, None);
+            msgs.push(format!("Raccourci retiré pour {name} ({why})."));
+        }
+        msgs
+    }
+
+    pub fn set_combo(&mut self, o: Owner, c: Option<Combo>) {
+        match o {
+            Owner::Command(cmd) => match c {
+                Some(c) => {
+                    self.bindings.map.insert(cmd, c);
+                }
+                None => {
+                    self.bindings.map.remove(&cmd);
+                }
+            },
+            Owner::Action(id) => {
+                if let Some(a) = self.actions.list.iter_mut().find(|a| a.id == id) {
+                    a.raccourci = c.map(|c| c.to_string()).unwrap_or_default();
+                }
+            }
+        }
+    }
+
+    pub fn combo_of(&self, o: Owner) -> Option<Combo> {
+        self.assigned().into_iter().find(|(x, _)| *x == o).map(|(_, c)| c)
+    }
+}
+
+impl App {
+    fn actions_path(&self) -> std::path::PathBuf {
+        self.ctx.data_dir.join("actions.json")
+    }
+
+    fn bindings_path(&self) -> std::path::PathBuf {
+        self.ctx.data_dir.join("raccourcis.json")
+    }
+
+    /// Enregistre `actions.json` et `raccourcis.json` (tâche bloquante, écriture atomique).
+    fn save_actions_and_bindings(self: &Rc<Self>) {
+        let (a, b) = {
+            let st = self.st.borrow();
+            (st.act.actions.to_json(), st.act.bindings.to_json())
+        };
+        let (pa, pb) = (self.actions_path(), self.bindings_path());
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || {
+                sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())
+                    .and_then(|()| sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()))
+            },
+            |app, r| {
+                if let Err(e) = r {
+                    app.status(format!("Actions/raccourcis non enregistrés : {e}"), true);
+                }
+            },
+        );
+    }
+
+    /// Barre d'actions rapides.
+    pub fn refresh_action_bar(self: &Rc<Self>) {
+        let st = self.st.borrow();
+        let buttons: Vec<ActionButton> = st
+            .act
+            .actions
+            .list
+            .iter()
+            .map(|a| {
+                let session_ok =
+                    a.kind == ActionKind::Local || st.sessions.iter().any(|s| s.alias == a.session);
+                let mut tip = match a.kind {
+                    ActionKind::Remote => format!("Distante sur « {} »", a.session),
+                    ActionKind::Local => "Locale".to_owned(),
+                };
+                if !a.raccourci.is_empty() {
+                    tip.push_str(&format!(" — raccourci {}", a.raccourci));
+                }
+                if !session_ok {
+                    tip.push_str(" — session introuvable");
+                }
+                ActionButton {
+                    id: i32::try_from(a.id).unwrap_or(0),
+                    name: a.nom.as_str().into(),
+                    tip: tip.into(),
+                    enabled: session_ok,
+                }
+            })
+            .collect();
+        drop(st);
+        self.ui.set_action_buttons(ModelRc::new(VecModel::from(buttons)));
+    }
+
+    // ----- Exécution -----
+
+    /// Lance l'action `id` (bouton, raccourci).
+    pub fn action_run(self: &Rc<Self>, id: i32) {
+        let Some(a) = u64::try_from(id).ok().and_then(|id| self.st.borrow().act.actions.get(id).cloned())
+        else {
+            return;
+        };
+        self.run_action_value(a);
+    }
+
+    /// Exécute une action (enregistrée ou en test), avec confirmation si demandée.
+    pub fn run_action_value(self: &Rc<Self>, a: Action) {
+        if !self.can_run_background() {
+            return;
+        }
+        if a.kind == ActionKind::Remote && !self.st.borrow().sessions.iter().any(|s| s.alias == a.session) {
+            self.status(format!("Action « {} » : session « {} » introuvable.", a.nom, a.session), true);
+            return;
+        }
+        if a.confirmer {
+            let what = match a.kind {
+                ActionKind::Remote => format!("Sur « {} » :\n{}", a.session, a.commande),
+                ActionKind::Local => format!("{}\n{}", a.commande, a.arguments.join("\n")),
+            };
+            let spec = DialogSpec {
+                title: format!("Exécuter « {} » ?", a.nom),
+                detail: what,
+                buttons: vec!["Exécuter".into(), "Annuler".into()],
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |app, r| {
+                if r.button == 0 {
+                    app.execute_action(a);
+                }
+            });
+        } else {
+            self.execute_action(a);
+        }
+    }
+
+    fn execute_action(self: &Rc<Self>, a: Action) {
+        let cancel = CancellationToken::new();
+        self.st.borrow_mut().act.running.push(cancel.clone());
+        self.status(format!("Action « {} » en cours…", a.nom), false);
+        let timeout = Duration::from_secs(u64::from(a.delai_s));
+        match a.kind {
+            ActionKind::Local => {
+                let (name, exe, args) = (a.nom.clone(), a.commande.clone(), a.arguments.clone());
+                self.ctx.rt.spawn(async move {
+                    let r = run_local(&exe, &args, timeout, &cancel).await;
+                    post(move |app| match r {
+                        Ok(code) => app.action_done(&name, "-", Ok((code, String::new(), false))),
+                        Err(e) => app.action_done(&name, "-", Err(e)),
+                    });
+                });
+            }
+            ActionKind::Remote => {
+                let target = a.session.clone();
+                let run = move |app: &Rc<App>, conn: Arc<Connection>, oneshot: Option<u64>| {
+                    let (name, alias, cmd) = (a.nom.clone(), a.session.clone(), a.commande.clone());
+                    app.ctx.rt.spawn(async move {
+                        let r = conn.exec(&cmd, timeout, &cancel, MAX_ACTION_OUTPUT_BYTES).await;
+                        post(move |app| {
+                            let r = r
+                                .map(|o| (o.exit.map(i64::from), clean_output(&o.output), o.truncated))
+                                .map_err(|e| e.to_string());
+                            app.action_done(&name, &alias, r);
+                            if let Some(id) = oneshot {
+                                // Connexion à usage unique : fermée si aucun onglet ne l'utilise.
+                                app.release_conn_if_unused(id);
+                            }
+                        });
+                    });
+                };
+                match self.live_conn(&target) {
+                    Some((_, conn)) => run(self, conn, None),
+                    None => {
+                        let id_cell = Rc::new(std::cell::Cell::new(0u64));
+                        let cell = Rc::clone(&id_cell);
+                        let id = self.connect_background(
+                            &target,
+                            Box::new(move |app, conn| run(app, conn, Some(cell.get()))),
+                        );
+                        id_cell.set(id);
+                    }
+                }
+            }
+        }
+    }
+
+    fn action_done(self: &Rc<Self>, name: &str, alias: &str, r: Result<(Option<i64>, String, bool), String>) {
+        self.st.borrow_mut().act.running.retain(|c| !c.is_cancelled());
+        match r {
+            Ok((code, details, truncated)) => {
+                let s = summary(name, code, &details, truncated);
+                let failed = code != Some(0);
+                self.status(s, failed);
+                self.journal(
+                    "action",
+                    alias,
+                    &format!("{name} : code {}", code.map_or("?".into(), |c| c.to_string())),
+                );
+                if !details.is_empty() {
+                    self.st.borrow_mut().act.details = Some((format!("Sortie de « {name} »"), details));
+                }
+            }
+            Err(e) => {
+                self.status(format!("Action « {name} » : {e}"), true);
+                self.journal("action", alias, &format!("{name} : échec"));
+            }
+        }
+    }
+
+    /// Clic sur la barre d'état : détails de la dernière action.
+    pub fn status_clicked(self: &Rc<Self>) {
+        let d = self.st.borrow().act.details.clone();
+        if let Some((title, detail)) = d {
+            let spec = DialogSpec { title, detail, buttons: vec!["Fermer".into()], ..DialogSpec::default() };
+            self.dialog(spec, |_, _| {});
+        }
+    }
+
+    pub fn actions_cancel_all(self: &Rc<Self>) {
+        let list = std::mem::take(&mut self.st.borrow_mut().act.running);
+        let n = list.len();
+        for c in list {
+            c.cancel();
+        }
+        self.status(format!("{n} action(s) annulée(s)."), false);
+    }
+
+    // ----- Fenêtre « Actions » -----
+
+    fn refresh_actions_window(&self) {
+        let st = self.st.borrow();
+        let items: Vec<ActionItem> = st
+            .act
+            .actions
+            .list
+            .iter()
+            .map(|a| ActionItem {
+                id: i32::try_from(a.id).unwrap_or(0),
+                name: a.nom.as_str().into(),
+                detail: match a.kind {
+                    ActionKind::Remote => format!("distante · {}", a.session).into(),
+                    ActionKind::Local => "locale".into(),
+                },
+            })
+            .collect();
+        self.ui.set_actions_items(ModelRc::new(VecModel::from(items)));
+    }
+
+    fn load_action_form(&self, a: Option<&Action>) {
+        let d = Action::default();
+        let a = a.unwrap_or(&d);
+        let ui = &self.ui;
+        ui.set_af_name(a.nom.as_str().into());
+        ui.set_af_kind(if a.kind == ActionKind::Local { 1 } else { 0 });
+        ui.set_af_session(a.session.as_str().into());
+        ui.set_af_command(a.commande.as_str().into());
+        ui.set_af_args(a.arguments.join("\n").into());
+        ui.set_af_delay(i32::try_from(a.delai_s).unwrap_or(60));
+        ui.set_af_confirm(a.confirmer);
+        ui.set_af_shortcut(a.raccourci.as_str().into());
+        ui.set_af_error(SharedString::default());
+        ui.set_af_editing(a.id != 0);
+    }
+
+    pub fn actions_open(self: &Rc<Self>, edit: Option<u64>) {
+        self.refresh_actions_window();
+        let a = edit.and_then(|id| self.st.borrow().act.actions.get(id).cloned());
+        let sel = a
+            .as_ref()
+            .and_then(|a| self.st.borrow().act.actions.list.iter().position(|x| x.id == a.id))
+            .and_then(|i| i32::try_from(i).ok())
+            .unwrap_or(-1);
+        self.ui.set_actions_selected(sel);
+        // Nouvelle action distante : session sélectionnée proposée.
+        let mut fresh = Action::default();
+        if let Some(s) = self.session_at(self.ui.get_selected_session()) {
+            fresh.session = s.alias;
+        }
+        self.load_action_form(Some(a.as_ref().unwrap_or(&fresh)));
+        self.st.borrow_mut().act.editing = a.map(|a| a.id);
+        self.ui.set_actions_visible(true);
+    }
+
+    pub fn actions_select(self: &Rc<Self>, i: i32) {
+        let a = usize::try_from(i).ok().and_then(|i| self.st.borrow().act.actions.list.get(i).cloned());
+        if let Some(a) = a {
+            self.ui.set_actions_selected(i);
+            self.load_action_form(Some(&a));
+            self.st.borrow_mut().act.editing = Some(a.id);
+        }
+    }
+
+    pub fn actions_new(self: &Rc<Self>) {
+        self.ui.set_actions_selected(-1);
+        self.load_action_form(None);
+        self.st.borrow_mut().act.editing = None;
+    }
+
+    fn action_from_form(&self) -> Action {
+        let ui = &self.ui;
+        let kind = if ui.get_af_kind() == 1 { ActionKind::Local } else { ActionKind::Remote };
+        let editing = self.st.borrow().act.editing;
+        let raccourci =
+            editing.and_then(|id| self.st.borrow().act.actions.get(id).map(|a| a.raccourci.clone()));
+        Action {
+            id: editing.unwrap_or(0),
+            nom: ui.get_af_name().to_string(),
+            kind,
+            session: if kind == ActionKind::Remote { ui.get_af_session().to_string() } else { String::new() },
+            commande: ui.get_af_command().to_string(),
+            arguments: if kind == ActionKind::Local {
+                split_arguments(&ui.get_af_args())
+            } else {
+                Vec::new()
+            },
+            delai_s: u32::try_from(ui.get_af_delay()).unwrap_or(60),
+            confirmer: ui.get_af_confirm(),
+            raccourci: raccourci.unwrap_or_default(),
+        }
+    }
+
+    pub fn actions_save(self: &Rc<Self>) {
+        let a = self.action_from_form();
+        let r = self.st.borrow_mut().act.actions.upsert(&a);
+        match r {
+            Ok(id) => {
+                self.st.borrow_mut().act.editing = Some(id);
+                self.save_actions_and_bindings();
+                self.refresh_actions_window();
+                self.refresh_action_bar();
+                let saved = self.st.borrow().act.actions.get(id).cloned();
+                self.load_action_form(saved.as_ref());
+                let pos = self.st.borrow().act.actions.list.iter().position(|x| x.id == id);
+                self.ui.set_actions_selected(pos.and_then(|p| i32::try_from(p).ok()).unwrap_or(-1));
+                let note = if a.id == 0 { " (confirmation avant exécution activée)" } else { "" };
+                self.status(format!("Action enregistrée{note}."), false);
+            }
+            Err(e) => self.ui.set_af_error(e.into()),
+        }
+    }
+
+    pub fn actions_test(self: &Rc<Self>) {
+        match sshclient_core::actions::validate(&self.action_from_form()) {
+            Ok(a) => self.run_action_value(a),
+            Err(e) => self.ui.set_af_error(e.into()),
+        }
+    }
+
+    pub fn actions_delete(self: &Rc<Self>) {
+        if let Some(id) = self.st.borrow().act.editing {
+            if let Ok(i) = i32::try_from(id) {
+                self.action_remove(i);
+            }
+        }
+    }
+
+    pub fn action_remove(self: &Rc<Self>, id: i32) {
+        let Some(a) = u64::try_from(id).ok().and_then(|id| self.st.borrow().act.actions.get(id).cloned())
+        else {
+            return;
+        };
+        let spec = DialogSpec {
+            title: format!("Supprimer l'action « {} » ?", a.nom),
+            danger: true,
+            buttons: vec!["Supprimer".into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                return;
+            }
+            app.st.borrow_mut().act.actions.remove(a.id);
+            app.save_actions_and_bindings();
+            app.refresh_action_bar();
+            app.refresh_actions_window();
+            app.actions_new();
+        });
+    }
+
+    pub fn action_duplicate(self: &Rc<Self>, id: i32) {
+        let r = u64::try_from(id)
+            .map_err(|e| e.to_string())
+            .and_then(|id| self.st.borrow_mut().act.actions.duplicate(id));
+        match r {
+            Ok(_) => {
+                self.save_actions_and_bindings();
+                self.refresh_action_bar();
+                self.refresh_actions_window();
+            }
+            Err(e) => self.status(e, true),
+        }
+    }
+
+    pub fn actions_close(self: &Rc<Self>) {
+        self.ui.set_actions_visible(false);
+    }
+
+    // ----- Raccourcis -----
+
+    fn refresh_shortcuts_window(&self) {
+        let (rows, owners) = {
+            let st = self.st.borrow();
+            let mut owners: Vec<Owner> = Command::ALL.iter().map(|c| Owner::Command(*c)).collect();
+            owners.extend(st.act.actions.list.iter().map(|a| Owner::Action(a.id)));
+            let rows: Vec<ShortcutRow> = owners
+                .iter()
+                .map(|o| ShortcutRow {
+                    label: st.act.owner_name(*o).into(),
+                    combo: st.act.combo_of(*o).map(|c| c.to_string()).unwrap_or_default().into(),
+                })
+                .collect();
+            (rows, owners)
+        };
+        self.st.borrow_mut().act.rows = owners;
+        self.ui.set_shortcuts_rows(ModelRc::new(VecModel::from(rows)));
+        let sel = self.ui.get_shortcuts_selected();
+        self.update_capture_combo(sel);
+    }
+
+    fn update_capture_combo(&self, sel: i32) {
+        let st = self.st.borrow();
+        let combo = usize::try_from(sel)
+            .ok()
+            .and_then(|i| st.act.rows.get(i))
+            .and_then(|o| st.act.combo_of(*o))
+            .map(|c| c.to_string())
+            .unwrap_or_default();
+        self.ui.set_shortcuts_combo(combo.into());
+    }
+
+    pub fn shortcuts_open(self: &Rc<Self>) {
+        self.st.borrow_mut().act.capturing = None;
+        self.ui.set_shortcuts_capturing(false);
+        self.ui.set_shortcuts_message(SharedString::default());
+        self.ui.set_shortcuts_selected(0);
+        self.refresh_shortcuts_window();
+        self.ui.set_shortcuts_visible(true);
+    }
+
+    pub fn shortcuts_select(self: &Rc<Self>, i: i32) {
+        self.shortcuts_cancel_capture();
+        self.ui.set_shortcuts_selected(i);
+        self.update_capture_combo(i);
+    }
+
+    pub fn shortcuts_start(self: &Rc<Self>) {
+        let sel = usize::try_from(self.ui.get_shortcuts_selected()).ok();
+        let Some(i) = sel.filter(|i| *i < self.st.borrow().act.rows.len()) else {
+            self.ui.set_shortcuts_message("Choisissez d'abord une ligne.".into());
+            return;
+        };
+        self.st.borrow_mut().act.capturing = Some(i);
+        self.ui.set_shortcuts_capturing(true);
+        self.ui.set_shortcuts_message(SharedString::default());
+    }
+
+    pub fn shortcuts_cancel_capture(self: &Rc<Self>) {
+        self.st.borrow_mut().act.capturing = None;
+        self.ui.set_shortcuts_capturing(false);
+    }
+
+    pub fn shortcuts_clear(self: &Rc<Self>) {
+        self.shortcuts_cancel_capture();
+        let o = usize::try_from(self.ui.get_shortcuts_selected())
+            .ok()
+            .and_then(|i| self.st.borrow().act.rows.get(i).copied());
+        if let Some(o) = o {
+            self.st.borrow_mut().act.set_combo(o, None);
+            self.shortcuts_changed("Raccourci effacé.");
+        }
+    }
+
+    fn shortcuts_changed(self: &Rc<Self>, msg: &str) {
+        self.save_actions_and_bindings();
+        self.refresh_shortcuts_window();
+        self.refresh_action_bar();
+        self.ui.set_shortcuts_message(msg.into());
+    }
+
+    /// Touche pressée pendant la capture.
+    pub fn shortcuts_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) {
+        let Some(row) = self.st.borrow().act.capturing else { return };
+        // Modificateur seul : on attend la touche.
+        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return };
+        self.shortcuts_cancel_capture();
+        let Some(owner) = self.st.borrow().act.rows.get(row).copied() else { return };
+        let probe = sshclient_platform::hotkey::probe(&combo);
+        let (conflicts, assigned) = {
+            let st = self.st.borrow();
+            let assigned = st.act.assigned();
+            (classify(&combo, &assigned, owner, probe), assigned)
+        };
+        drop(assigned);
+        self.ui.set_shortcuts_combo(combo.to_string().into());
+        self.assign_with_conflicts(owner, combo, conflicts);
+    }
+
+    fn assign_with_conflicts(self: &Rc<Self>, owner: Owner, combo: Combo, conflicts: Vec<Conflict>) {
+        let explain = |c: &Conflict| {
+            let st = self.st.borrow();
+            c.explain(|o| st.act.owner_name(o))
+        };
+        // (2) fixe bloquant : refus.
+        if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
+            let m = format!("{combo} refusé : {}", explain(c));
+            self.update_capture_combo(self.ui.get_shortcuts_selected());
+            self.ui.set_shortcuts_message(m.into());
+            return;
+        }
+        // (1) déjà assigné : proposer « Réaffecter ».
+        if let Some(Conflict::Assigned(other)) =
+            conflicts.iter().find(|c| matches!(c, Conflict::Assigned(_))).cloned()
+        {
+            let rest: Vec<Conflict> =
+                conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
+            let spec = DialogSpec {
+                title: format!("{combo} est déjà utilisé"),
+                text: explain(&Conflict::Assigned(other)),
+                buttons: vec!["Réaffecter".into(), "Annuler".into()],
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |app, r| {
+                if r.button == 0 {
+                    app.st.borrow_mut().act.set_combo(other, None);
+                    app.assign_with_conflicts(owner, combo, rest);
+                } else {
+                    app.update_capture_combo(app.ui.get_shortcuts_selected());
+                }
+            });
+            return;
+        }
+        // (3), (4), fixe de la vue Fichiers : avertissement, « Utiliser quand même ».
+        if !conflicts.is_empty() {
+            let text: Vec<String> = conflicts.iter().map(&explain).collect();
+            let spec = DialogSpec {
+                title: format!("Avertissement pour {combo}"),
+                text: text.join("\n"),
+                buttons: vec!["Utiliser quand même".into(), "Annuler".into()],
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |app, r| {
+                if r.button == 0 {
+                    app.st.borrow_mut().act.set_combo(owner, Some(combo));
+                    app.shortcuts_changed(&format!("{combo} assigné (avec avertissement)."));
+                } else {
+                    app.update_capture_combo(app.ui.get_shortcuts_selected());
+                }
+            });
+            return;
+        }
+        self.st.borrow_mut().act.set_combo(owner, Some(combo));
+        self.shortcuts_changed(&format!("{combo} assigné."));
+    }
+
+    pub fn shortcuts_close(self: &Rc<Self>) {
+        self.shortcuts_cancel_capture();
+        self.ui.set_shortcuts_visible(false);
+    }
+
+    /// Une fenêtre modale est ouverte (raccourcis ignorés).
+    fn modal_open(&self) -> bool {
+        let ui = &self.ui;
+        ui.get_dialog_visible()
+            || ui.get_form_visible()
+            || ui.get_prefs_visible()
+            || ui.get_perms_visible()
+            || ui.get_journal_visible()
+            || ui.get_actions_visible()
+            || ui.get_shortcuts_visible()
+    }
+
+    /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de
+    /// déclenchement). Appelé APRÈS les raccourcis fixes. Renvoie vrai si traité.
+    pub fn user_shortcut(
+        self: &Rc<Self>,
+        text: &str,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+        win: bool,
+        in_text: bool,
+    ) -> bool {
+        if !self.can_run_background() || self.modal_open() {
+            return false;
+        }
+        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return false };
+        if !combo.should_trigger(in_text) {
+            return false;
+        }
+        let owner = self.st.borrow().act.assigned().into_iter().find(|(_, c)| *c == combo).map(|(o, _)| o);
+        let Some(owner) = owner else { return false };
+        match owner {
+            Owner::Command(Command::LockNow) => self.lock_now(),
+            Owner::Command(Command::RefreshStatuses) => self.refresh_statuses(),
+            Owner::Command(Command::NewSession) => self.session_new(),
+            Owner::Command(Command::Connect) => {
+                let i = self.ui.get_selected_session();
+                if let Some(s) = self.session_at(i) {
+                    let g = self.st.borrow().active_group;
+                    self.open_session(&s.alias, super::tabs::NewTab::Terminal, false, g);
+                }
+            }
+            Owner::Command(Command::OpenSftp) => {
+                let i = self.ui.get_selected_session();
+                if let Some(s) = self.session_at(i) {
+                    let g = self.st.borrow().active_group;
+                    self.open_session(&s.alias, super::tabs::NewTab::Files, false, g);
+                }
+            }
+            Owner::Action(id) => {
+                if let Ok(i) = i32::try_from(id) {
+                    self.action_run(i);
+                }
+            }
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn assignments_recheck_and_reassign() {
+        let mut s = ActionsState::default();
+        let id = s
+            .actions
+            .upsert(&Action {
+                nom: "a".into(),
+                session: "web".into(),
+                commande: "uptime".into(),
+                raccourci: "F5".into(),
+                ..Action::default()
+            })
+            .unwrap();
+        // F5 : défaut de « Actualiser les statuts » ET de l'action → doublon vidé au chargement.
+        let msgs = s.recheck_all();
+        assert_eq!(msgs.len(), 1, "{msgs:?}");
+        assert!(s.combo_of(Owner::Command(Command::RefreshStatuses)).is_some());
+        assert!(s.combo_of(Owner::Action(id)).is_none());
+        // Réaffectation explicite.
+        let f9 = Combo::parse("Ctrl+F9").unwrap();
+        s.set_combo(Owner::Action(id), Some(f9));
+        assert_eq!(s.actions.get(id).unwrap().raccourci, "Ctrl+F9");
+        let c = classify(&f9, &s.assigned(), Owner::Command(Command::LockNow), None);
+        assert_eq!(c, vec![Conflict::Assigned(Owner::Action(id))]);
+        s.set_combo(Owner::Action(id), None);
+        s.set_combo(Owner::Command(Command::LockNow), Some(f9));
+        assert!(s.recheck_all().is_empty());
+        assert_eq!(s.owner_name(Owner::Action(id)), "action « a »");
+        assert!(s.actions.get(id).unwrap().confirmer);
+    }
+}

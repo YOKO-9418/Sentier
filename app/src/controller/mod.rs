@@ -7,6 +7,7 @@
 //! - Aucun emprunt de `State` n'est conservé pendant un appel qui pourrait
 //!   rappeler le contrôleur (emprunts courts, données copiées).
 
+pub mod actions;
 pub mod conns;
 pub mod dialogs;
 pub mod files;
@@ -133,6 +134,8 @@ pub struct State {
     /// Automate d'inactivité et SON minuteur monocoup (un seul).
     pub idle: IdleLock,
     pub idle_timer: slint::Timer,
+    /// Actions et raccourcis (V2-F3).
+    pub act: actions::ActionsState,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,
@@ -210,6 +213,7 @@ impl App {
         let mut st = self.st.borrow_mut();
         st.status = msg;
         st.status_error = error;
+        st.act.details = None;
     }
 
     /// Lance une tâche bloquante puis rappelle `done` dans le thread UI.
