@@ -1,0 +1,435 @@
+//! Connexions : une connexion SSH par session ouverte, canaux multiplexés.
+//! Les questions posées pendant la connexion (clé d'hôte, invites,
+//! vérification F3) passent par des dialogues de l'UI.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use sshclient_core::access::{obtain_stored_passphrase, FallbackChoice, FallbackPrompt, StoredDecision};
+use sshclient_core::keys::default_identity_files;
+use sshclient_core::limits::PROMPT_TIMEOUT;
+use sshclient_core::secret::SecretString;
+use sshclient_core::ssh::{
+    connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
+    OPENSSH_AGENT_PIPE,
+};
+use sshclient_core::ssh_config::{resolve, IdentityAgent, Resolved, StrictHostKeyChecking};
+use tokio::sync::{mpsc, oneshot};
+
+use super::dialogs::DialogSpec;
+use super::sessions::resolve_ctx;
+use super::tabs::NewTab;
+use super::{post, App, Ctx};
+
+pub struct ConnEntry {
+    pub id: u64,
+    pub alias: String,
+    pub conn: Option<Arc<Connection>>,
+    pub connecting: bool,
+    pub disconnected: Option<String>,
+    /// Tâches possédées (connexion, relais des demandes, surveillance) : annulées à la fermeture.
+    pub tasks: Vec<tokio::task::AbortHandle>,
+}
+
+impl ConnEntry {
+    pub fn is_live(&self) -> bool {
+        self.conn.is_some() && self.disconnected.is_none()
+    }
+}
+
+impl Drop for ConnEntry {
+    fn drop(&mut self) {
+        for t in &self.tasks {
+            t.abort();
+        }
+    }
+}
+
+/// Construit la cible de connexion depuis la résolution ssh_config.
+pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> Result<ConnectTarget, ConnError> {
+    if r.proxy_jump.is_some() || r.proxy_command.is_some() {
+        return Err(ConnError::ProxyUnsupported);
+    }
+    let agent = !r.identities_only && r.identity_agent == IdentityAgent::Default;
+    Ok(ConnectTarget {
+        alias: alias.to_owned(),
+        host: r.host_name.clone(),
+        port: r.port,
+        user: r.user.clone(),
+        known_hosts: r.user_known_hosts_file.clone().unwrap_or_else(|| ctx.ssh_dir.join("known_hosts")),
+        host_key_name: r.host_key_alias.clone().unwrap_or_else(|| r.host_name.clone()),
+        unknown_host: if r.strict_host_key_checking == Some(StrictHostKeyChecking::Yes) {
+            UnknownHostPolicy::Refuse
+        } else {
+            UnknownHostPolicy::Ask
+        },
+        identity_files: r.identity_files.clone(),
+        default_identity_files: default_identity_files(&ctx.ssh_dir),
+        agent_pipe: agent.then(|| OPENSSH_AGENT_PIPE.to_owned()),
+        try_pubkey: r.pubkey_authentication.unwrap_or(true),
+        try_password: r.password_authentication.unwrap_or(true),
+        try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),
+        keepalive: r
+            .server_alive_interval
+            .filter(|i| *i > 0)
+            .map(|i| (std::time::Duration::from_secs(u64::from(i)), r.server_alive_count_max.unwrap_or(3).max(1))),
+    })
+}
+
+impl App {
+    /// Connexion vivante pour un alias (réutilisée pour un nouvel onglet).
+    pub fn live_conn(&self, alias: &str) -> Option<(u64, Arc<Connection>)> {
+        let st = self.st.borrow();
+        st.conns
+            .iter()
+            .find(|c| c.alias == alias && c.is_live() && c.conn.as_ref().is_some_and(|x| !x.is_closed()))
+            .and_then(|c| c.conn.clone().map(|x| (c.id, x)))
+    }
+
+    /// Ouvre une vue (terminal ou fichiers) sur la session : réutilise la
+    /// connexion existante, sauf si `force_new`.
+    pub fn open_session(self: &Rc<Self>, alias: &str, kind: NewTab, force_new: bool, group: usize) {
+        if !force_new {
+            if let Some((conn_id, conn)) = self.live_conn(alias) {
+                // Vue supplémentaire sur une connexion établie : pas de nouvelle vérification.
+                let tab = self.create_tab(conn_id, alias, kind, group);
+                self.start_tab(tab, conn);
+                return;
+            }
+        }
+        let conn_id = self.st.borrow_mut().new_id();
+        self.st.borrow_mut().conns.push(ConnEntry {
+            id: conn_id,
+            alias: alias.to_owned(),
+            conn: None,
+            connecting: true,
+            disconnected: None,
+            tasks: Vec::new(),
+        });
+        let tab = self.create_tab(conn_id, alias, kind, group);
+        self.set_tab_banner(tab, "Connexion en cours…");
+        self.status(format!("Connexion à « {alias} »…"), false);
+        let ctx = self.ctx.clone();
+        let a = alias.to_owned();
+        self.blocking(
+            move || resolve(&resolve_ctx(&ctx), &a).map_err(|e| e.to_string()).and_then(|r| {
+                build_target(&ctx, &a, &r).map_err(|e| e.to_string()).map(|t| (t, r.warnings))
+            }),
+            move |app, r| match r {
+                Ok((target, warnings)) => {
+                    if let Some(w) = warnings.first() {
+                        app.status(format!("Avertissement ssh_config : {w}"), false);
+                    }
+                    app.spawn_connect(conn_id, target);
+                }
+                Err(e) => app.on_connect_failed(conn_id, e, false),
+            },
+        );
+    }
+
+    fn spawn_connect(self: &Rc<Self>, conn_id: u64, target: ConnectTarget) {
+        let alias = target.alias.clone();
+        let (tx, mut rx) = mpsc::channel::<UserRequest>(8);
+        let a2 = alias.clone();
+        let pump = self.ctx.rt.spawn(async move {
+            while let Some(req) = rx.recv().await {
+                let a = a2.clone();
+                post(move |app| app.user_request(conn_id, &a, req));
+            }
+        });
+        let replacer = Arc::clone(&self.ctx.replacer);
+        let task = self.ctx.rt.spawn(async move {
+            let r = connect(target, tx, replacer).await;
+            post(move |app| match r {
+                Ok(c) => app.on_connected(conn_id, c),
+                Err(e) => {
+                    let proxy = matches!(e, ConnError::ProxyUnsupported);
+                    app.on_connect_failed(conn_id, e.to_string(), proxy);
+                }
+            });
+        });
+        let mut st = self.st.borrow_mut();
+        if let Some(c) = st.conns.iter_mut().find(|c| c.id == conn_id) {
+            c.tasks.push(pump.abort_handle());
+            c.tasks.push(task.abort_handle());
+        } else {
+            // Onglet fermé entre-temps : tentative abandonnée.
+            pump.abort();
+            task.abort();
+        }
+    }
+
+    fn on_connected(self: &Rc<Self>, conn_id: u64, conn: Connection) {
+        self.cancel_dialogs_of(conn_id);
+        let conn = Arc::new(conn);
+        let alias = conn.target.alias.clone();
+        let method = conn.auth_method.clone();
+        // Surveillance de l'état : « Déconnecté — Reconnecter ».
+        let mut state = conn.state();
+        let watcher = self.ctx.rt.spawn(async move {
+            loop {
+                if let ConnState::Disconnected(m) = state.borrow_and_update().clone() {
+                    post(move |app| app.on_disconnected(conn_id, m));
+                    break;
+                }
+                if state.changed().await.is_err() {
+                    post(move |app| app.on_disconnected(conn_id, "Connexion fermée".into()));
+                    break;
+                }
+            }
+        });
+        let known = {
+            let mut st = self.st.borrow_mut();
+            match st.conns.iter_mut().find(|c| c.id == conn_id) {
+                Some(c) => {
+                    c.conn = Some(Arc::clone(&conn));
+                    c.connecting = false;
+                    c.tasks.push(watcher.abort_handle());
+                    true
+                }
+                None => false,
+            }
+        };
+        if !known {
+            watcher.abort();
+            let c = Arc::clone(&conn);
+            self.ctx.rt.spawn(async move { c.disconnect().await });
+            return;
+        }
+        self.status(format!("Connecté à « {alias} » ({method})."), false);
+        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        for t in tabs {
+            self.set_tab_banner(t, "");
+            self.start_tab(t, Arc::clone(&conn));
+        }
+        self.refresh_session_list();
+        self.refresh_tabs();
+    }
+
+    fn on_connect_failed(self: &Rc<Self>, conn_id: u64, err: String, proxy: bool) {
+        self.cancel_dialogs_of(conn_id);
+        let alias = {
+            let mut st = self.st.borrow_mut();
+            let alias = st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
+            st.conns.retain(|c| c.id != conn_id);
+            alias
+        };
+        // Les onglets en attente de cette connexion sont fermés.
+        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        for t in tabs {
+            self.remove_tab(t);
+        }
+        self.status(format!("Connexion à « {alias} » impossible."), true);
+        let mut buttons = vec!["Fermer".to_owned()];
+        let proxy = proxy || err.contains("ProxyJump");
+        if proxy {
+            buttons.insert(0, "Ouvrir dans Windows Terminal".into());
+        }
+        let spec = DialogSpec {
+            title: format!("Connexion à « {alias} » impossible"),
+            text: err,
+            danger: true,
+            buttons,
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if proxy && r.button == 0 {
+                app.open_in_wt(&alias);
+            }
+        });
+        self.refresh_session_list();
+    }
+
+    fn on_disconnected(self: &Rc<Self>, conn_id: u64, msg: String) {
+        {
+            let mut st = self.st.borrow_mut();
+            if let Some(c) = st.conns.iter_mut().find(|c| c.id == conn_id) {
+                if c.disconnected.is_some() {
+                    return;
+                }
+                c.disconnected = Some(msg.clone());
+            }
+        }
+        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        for t in tabs {
+            self.set_tab_banner(t, &format!("{msg} — Reconnecter ?"));
+        }
+        self.status(msg, true);
+        self.refresh_session_list();
+        self.refresh_tabs();
+    }
+
+    /// Ferme une connexion qui n'est plus utilisée par aucun onglet.
+    pub fn release_conn_if_unused(self: &Rc<Self>, conn_id: u64) {
+        let used = self.st.borrow().tabs.iter().any(|t| t.conn_id == conn_id);
+        if used {
+            return;
+        }
+        let entry = {
+            let mut st = self.st.borrow_mut();
+            st.conns.iter().position(|c| c.id == conn_id).map(|i| st.conns.remove(i))
+        };
+        if let Some(e) = entry {
+            if let Some(c) = e.conn.clone() {
+                self.ctx.rt.spawn(async move { c.disconnect().await });
+            }
+            drop(e); // annule les tâches possédées
+        }
+        self.refresh_session_list();
+    }
+
+    /// Questions posées par la connexion en cours.
+    fn user_request(self: &Rc<Self>, conn_id: u64, alias: &str, req: UserRequest) {
+        match req {
+            UserRequest::UnknownHost { host, port: _, algorithm, fingerprint, reply } => {
+                let spec = DialogSpec {
+                    title: format!("Hôte inconnu : {host}"),
+                    text: "La clé de cet hôte n'est pas encore connue. Vérifiez l'empreinte auprès de \
+                           l'administrateur du serveur avant d'accepter."
+                        .into(),
+                    detail: format!("Type : {algorithm}\nEmpreinte : {fingerprint}"),
+                    buttons: vec!["Accepter et enregistrer".into(), "Annuler".into()],
+                    owner: Some(conn_id),
+                    ..DialogSpec::default()
+                };
+                self.dialog(spec, move |_, r| {
+                    let _ = reply.send(r.button == 0);
+                });
+            }
+            UserRequest::StoredPassphrase { key, reply } => self.stored_passphrase(conn_id, alias, key, reply),
+            UserRequest::Secret { kind, reply } => {
+                let (title, text, label) = match &kind {
+                    SecretKind::Passphrase { key, retry } => (
+                        "Passphrase de la clé".to_owned(),
+                        format!(
+                            "{}{}",
+                            if *retry { "Passphrase incorrecte. " } else { "" },
+                            key.display()
+                        ),
+                        "Passphrase (non enregistrée)".to_owned(),
+                    ),
+                    SecretKind::Password { user, host, retry } => (
+                        format!("Mot de passe pour {user}@{host}"),
+                        if *retry { "Mot de passe refusé, réessayez.".to_owned() } else { String::new() },
+                        "Mot de passe (non enregistré)".to_owned(),
+                    ),
+                };
+                let spec = DialogSpec {
+                    title,
+                    text,
+                    input: Some((label, true, String::new())),
+                    buttons: vec!["OK".into(), "Annuler".into()],
+                    owner: Some(conn_id),
+                    ..DialogSpec::default()
+                };
+                self.dialog(spec, move |_, r| {
+                    let s = SecretString::new(r.input);
+                    let _ = reply.send((r.button == 0).then_some(s));
+                });
+            }
+            UserRequest::KeyboardInteractive { name, instructions, prompts, reply } => {
+                self.kbd_prompts(conn_id, name, instructions, prompts, Vec::new(), reply);
+            }
+            UserRequest::Banner(b) => {
+                let first = b.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect::<String>();
+                self.status(format!("Message du serveur : {first}"), false);
+            }
+        }
+    }
+
+    /// Invites keyboard-interactive : une à la fois, réponses masquées sauf écho demandé.
+    fn kbd_prompts(
+        self: &Rc<Self>,
+        conn_id: u64,
+        name: String,
+        instructions: String,
+        mut prompts: Vec<KbdPrompt>,
+        mut answers: Vec<SecretString>,
+        reply: oneshot::Sender<Option<Vec<SecretString>>>,
+    ) {
+        if prompts.is_empty() {
+            let _ = reply.send(Some(answers));
+            return;
+        }
+        let p = prompts.remove(0);
+        let spec = DialogSpec {
+            title: if name.is_empty() { "Authentification".into() } else { name.clone() },
+            text: instructions.clone(),
+            input: Some((p.text.clone(), !p.echo, String::new())),
+            buttons: vec!["OK".into(), "Annuler".into()],
+            owner: Some(conn_id),
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                let _ = reply.send(None);
+                return;
+            }
+            answers.push(SecretString::new(r.input));
+            app.kbd_prompts(conn_id, name, instructions, prompts, answers, reply);
+        });
+    }
+
+    /// F3 à chaque nouvelle connexion utilisant une passphrase stockée :
+    /// vérification d'identité (thread bloquant) AVANT tout déchiffrement.
+    fn stored_passphrase(
+        self: &Rc<Self>,
+        conn_id: u64,
+        alias: &str,
+        key: std::path::PathBuf,
+        reply: oneshot::Sender<StoredDecision>,
+    ) {
+        let key_s = key.to_string_lossy().into_owned();
+        let available = {
+            use sshclient_core::access::PassphraseSource;
+            self.ctx.vault.as_ref().available(&key_s)
+        };
+        if !available {
+            let _ = reply.send(StoredDecision::PromptInstead);
+            return;
+        }
+        let ctx = self.ctx.clone();
+        let alias = alias.to_owned();
+        self.blocking(
+            move || {
+                let mut choose = |p: &FallbackPrompt| -> FallbackChoice {
+                    let (tx, rx) = std::sync::mpsc::channel::<FallbackChoice>();
+                    let p = p.clone();
+                    post(move |app| app.fallback_dialog(conn_id, p, tx));
+                    rx.recv_timeout(PROMPT_TIMEOUT).unwrap_or(FallbackChoice::Cancel)
+                };
+                obtain_stored_passphrase(ctx.auth.as_ref(), ctx.vault.as_ref(), &key_s, ctx.window(), &alias, &mut choose)
+            },
+            move |_, decision| {
+                let _ = reply.send(decision);
+            },
+        );
+    }
+
+    fn fallback_dialog(self: &Rc<Self>, conn_id: u64, p: FallbackPrompt, tx: std::sync::mpsc::Sender<FallbackChoice>) {
+        let mut buttons = Vec::new();
+        let mut choices = Vec::new();
+        if p.password_allowed {
+            buttons.push("Mot de passe Windows".to_owned());
+            choices.push(FallbackChoice::WindowsPassword);
+        }
+        buttons.push("Sans passphrase stockée".into());
+        choices.push(FallbackChoice::WithoutStored);
+        buttons.push("Annuler".into());
+        choices.push(FallbackChoice::Cancel);
+        let spec = DialogSpec {
+            title: "Vérification de votre identité requise".into(),
+            text: format!(
+                "{}\nLa passphrase enregistrée ne sera déchiffrée qu'après vérification. \
+                 « Sans passphrase stockée » : elle vous sera demandée (non enregistrée).",
+                p.message
+            ),
+            buttons,
+            owner: Some(conn_id),
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |_, r| {
+            let _ = tx.send(choices.get(r.button).copied().unwrap_or(FallbackChoice::Cancel));
+        });
+    }
+}

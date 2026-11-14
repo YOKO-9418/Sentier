@@ -1,0 +1,37 @@
+// Couleurs de l'application (clair/sombre), suivies en direct depuis Windows.
+export global Theme {
+    in-out property <bool> dark: false;
+    out property <color> bg: dark ? #1c1c1c : #f3f3f3;
+    out property <color> surface: dark ? #2b2b2b : #ffffff;
+    out property <color> surface-alt: dark ? #242424 : #f7f7f7;
+    out property <color> hover: dark ? #353535 : #ebebeb;
+    out property <color> border: dark ? #444444 : #d0d0d0;
+    out property <color> text: dark ? #f2f2f2 : #1b1b1b;
+    out property <color> muted: dark ? #b0b0b0 : #595959;
+    out property <color> accent: dark ? #4cc2ff : #005fb8;
+    out property <color> accent-text: dark ? #001a2b : #ffffff;
+    out property <color> selection: dark ? #264f78 : #cce4f7;
+    out property <color> selection-text: dark ? #ffffff : #000000;
+    out property <color> danger: dark ? #ff99a4 : #c42b1c;
+    out property <color> danger-bg: dark ? #442726 : #fde7e9;
+    out property <color> warning-bg: dark ? #433519 : #fff4ce;
+    out property <color> warning-text: dark ? #fce100 : #6b4f00;
+    out property <color> ok: dark ? #6ccb5f : #0f7b0f;
+    out property <color> term-bg: dark ? #1e1e1e : #fbfbfb;
+    out property <color> overlay: dark ? #000000a0 : #00000060;
+    out property <length> radius: 4px;
+}
+
+export struct SessionRow {
+    alias: string,
+    detail: string,
+    connected: bool,
+}
+
+export struct TabRow {
+    id: int,
+    title: string,
+    // 0 = terminal, 1 = fichiers
+    kind: int,
+    connected: bool,
+}

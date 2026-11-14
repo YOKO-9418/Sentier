@@ -1,0 +1,88 @@
+import { Button } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// Vue d'un terminal : image RGBA produite côté Rust (pixels physiques),
+// clavier et souris transmis au Rust. Aucun minuteur ici.
+export component TermPane inherits Rectangle {
+    in property <image> image;
+    in property <string> banner;
+    in property <bool> has-focus-group;
+    // Rapport pixels logiques / physiques : suit le DPI de l'écran.
+    out property <float> scale: 1px / 1phx;
+    callback key(string, bool, bool, bool) -> bool;
+    callback resized(length, length);
+    // kind : 0 appui, 1 relâchement, 2 mouvement ; button : 0 gauche, 1 milieu, 2 droit, 3 aucun.
+    callback mouse(int, int, length, length, bool, bool, bool);
+    callback wheel(length, length, length, bool, bool, bool);
+    callback reconnect();
+    callback activated();
+
+    background: Theme.term-bg;
+    clip: true;
+    forward-focus: fs;
+
+    changed width => { root.resized(self.width, self.height); }
+    changed height => { root.resized(self.width, self.height); }
+    changed scale => { root.resized(self.width, self.height); }
+    init => { root.resized(self.width, self.height); }
+
+    Image {
+        x: 0;
+        y: 0;
+        source: root.image;
+        width: root.image.width * 1phx;
+        height: root.image.height * 1phx;
+        image-rendering: pixelated;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: text;
+        pointer-event(e) => {
+            fs.focus();
+            root.activated();
+            root.mouse(
+                e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : 2,
+                e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.middle ? 1
+                    : e.button == PointerEventButton.right ? 2 : 3,
+                self.mouse-x, self.mouse-y, e.modifiers.control, e.modifiers.alt, e.modifiers.shift);
+        }
+        moved => {
+            root.mouse(2, 3, self.mouse-x, self.mouse-y, false, false, false);
+        }
+        scroll-event(e) => {
+            root.wheel(e.delta-y, self.mouse-x, self.mouse-y, e.modifiers.control, e.modifiers.alt, e.modifiers.shift);
+            accept
+        }
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.banner != "": Rectangle {
+        y: 0;
+        height: 40px;
+        background: Theme.danger-bg;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 8px;
+            spacing: 12px;
+            alignment: start;
+            Text {
+                text: root.banner;
+                color: Theme.danger;
+                vertical-alignment: center;
+                font-weight: 600;
+            }
+            Button {
+                text: @tr("Reconnecter");
+                clicked => { root.reconnect(); }
+            }
+        }
+    }
+}

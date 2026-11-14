@@ -1,0 +1,451 @@
+//! Sessions = blocs Host gérables de `ssh_config` (F1) et passphrases (F2).
+//! Toute lecture/écriture de fichier se fait hors du thread UI.
+
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use slint::{ModelRc, SharedString, VecModel};
+use sshclient_core::secret::SecretString;
+use sshclient_core::ssh_config::{
+    resolve, ConfigError, ConfigStore, Field, FieldError, IdentityAgent, ResolveContext, Session, SessionInput,
+};
+
+use super::dialogs::DialogSpec;
+use super::{App, Ctx};
+use crate::ui::{FormErrors, SessionRow};
+
+/// Contexte du formulaire ouvert.
+pub struct FormCtx {
+    /// Alias d'origine (modification) ou `None` (ajout).
+    pub original: Option<String>,
+    pub original_identity: Option<String>,
+}
+
+fn store(ctx: &Ctx) -> ConfigStore {
+    ConfigStore::new(ctx.config_path(), Arc::clone(&ctx.replacer))
+}
+
+pub fn resolve_ctx(ctx: &Ctx) -> ResolveContext {
+    ResolveContext { ssh_dir: ctx.ssh_dir.clone(), home_dir: ctx.home.clone(), local_user: ctx.local_user.clone() }
+}
+
+impl App {
+    /// (Re)charge `ssh_config` hors du thread UI.
+    pub fn load_sessions(self: &Rc<Self>) {
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || store(&ctx).load(),
+            |app, r| match r {
+                Ok(loaded) => {
+                    {
+                        let mut st = app.st.borrow_mut();
+                        st.sessions = loaded.file.sessions();
+                        st.config = Some(loaded);
+                    }
+                    app.refresh_session_list();
+                }
+                Err(e) => {
+                    app.st.borrow_mut().sessions.clear();
+                    app.refresh_session_list();
+                    app.message("Configuration SSH illisible", e.to_string(), true);
+                }
+            },
+        );
+    }
+
+    /// Met à jour la liste affichée (recherche, état connecté).
+    pub fn refresh_session_list(self: &Rc<Self>) {
+        let needle = self.ui.get_search().to_lowercase();
+        let local_user = self.ctx.local_user.clone();
+        let (rows, shown) = {
+            let st = self.st.borrow();
+            let mut rows = Vec::new();
+            let mut shown = Vec::new();
+            for (i, s) in st.sessions.iter().enumerate() {
+                let host = s.host_name.clone().unwrap_or_else(|| s.alias.clone());
+                let user = s.user.clone().unwrap_or_else(|| local_user.clone());
+                let detail = format!("{user}@{host}:{}", s.port.unwrap_or(22));
+                if !needle.is_empty()
+                    && !s.alias.to_lowercase().contains(&needle)
+                    && !detail.to_lowercase().contains(&needle)
+                {
+                    continue;
+                }
+                let connected = st.conns.iter().any(|c| c.alias == s.alias && c.is_live());
+                rows.push(SessionRow { alias: s.alias.as_str().into(), detail: detail.into(), connected });
+                shown.push(i);
+            }
+            (rows, shown)
+        };
+        let n = rows.len();
+        self.st.borrow_mut().shown = shown;
+        self.ui.set_sessions(ModelRc::new(VecModel::from(rows)));
+        if usize::try_from(self.ui.get_selected_session()).map_or(true, |s| s >= n) {
+            self.ui.set_selected_session(if n > 0 { 0 } else { -1 });
+        }
+    }
+
+    /// Session affichée à l'index `i` de la liste.
+    pub fn session_at(&self, i: i32) -> Option<Session> {
+        let st = self.st.borrow();
+        let idx = *st.shown.get(usize::try_from(i).ok()?)?;
+        st.sessions.get(idx).cloned()
+    }
+
+    pub fn session_new(self: &Rc<Self>) {
+        self.open_form(None);
+    }
+
+    pub fn session_edit(self: &Rc<Self>, i: i32) {
+        if let Some(s) = self.session_at(i) {
+            self.open_form(Some(s));
+        }
+    }
+
+    fn open_form(self: &Rc<Self>, s: Option<Session>) {
+        let ui = &self.ui;
+        let editing = s.is_some();
+        let s = s.unwrap_or_else(|| Session {
+            alias: String::new(),
+            host_name: None,
+            port: Some(22),
+            user: None,
+            identity_file: None,
+            other_directives: Vec::new(),
+        });
+        let has_stored = s.identity_file.as_deref().is_some_and(|k| match self.ctx.vault.lock() {
+            Ok(v) => v.has(k),
+            Err(p) => p.into_inner().has(k),
+        });
+        ui.set_form_editing(editing);
+        ui.set_form_alias(s.alias.as_str().into());
+        ui.set_form_host(s.host_name.clone().unwrap_or_default().into());
+        ui.set_form_port(s.port.unwrap_or(22).to_string().into());
+        ui.set_form_user(s.user.clone().unwrap_or_default().into());
+        ui.set_form_identity(s.identity_file.clone().unwrap_or_default().into());
+        ui.set_form_passphrase(SharedString::default());
+        ui.set_form_forget(false);
+        ui.set_form_has_stored(has_stored);
+        ui.set_form_errors(FormErrors::default());
+        self.st.borrow_mut().form = Some(FormCtx {
+            original: editing.then(|| s.alias.clone()),
+            original_identity: s.identity_file.clone(),
+        });
+        ui.set_form_visible(true);
+    }
+
+    pub fn form_cancel(self: &Rc<Self>) {
+        self.ui.set_form_passphrase(SharedString::default());
+        self.ui.set_form_visible(false);
+        self.st.borrow_mut().form = None;
+    }
+
+    pub fn form_browse(self: &Rc<Self>) {
+        let ctx = self.ctx.clone();
+        let start = self.ctx.ssh_dir.clone();
+        self.blocking(
+            move || {
+                sshclient_platform::filedialog::pick_file(
+                    ctx.window(),
+                    "Choisir la clé privée (format OpenSSH)",
+                    Some(&start),
+                )
+            },
+            |app, p| {
+                if let Some(p) = p {
+                    app.ui.set_form_identity(p.to_string_lossy().replace('\\', "/").into());
+                }
+            },
+        );
+    }
+
+    pub fn form_save(self: &Rc<Self>) {
+        let ui = &self.ui;
+        let mut errors = FormErrors::default();
+        let port = match ui.get_form_port().trim().parse::<u16>() {
+            Ok(p) if p > 0 => p,
+            _ => {
+                errors.port = "Port invalide (1 à 65535).".into();
+                0
+            }
+        };
+        let opt = |s: SharedString| Some(s.trim().to_owned()).filter(|v| !v.is_empty());
+        let input = SessionInput {
+            alias: ui.get_form_alias().trim().to_owned(),
+            host_name: ui.get_form_host().trim().to_owned(),
+            port,
+            user: opt(ui.get_form_user()),
+            identity_file: opt(ui.get_form_identity()),
+        };
+        // La passphrase quitte l'UI tout de suite (copie effaçable).
+        let pass = SecretString::new(ui.get_form_passphrase().to_string());
+        ui.set_form_passphrase(SharedString::default());
+        let forget = ui.get_form_forget();
+        let Some((original, original_identity)) =
+            self.st.borrow().form.as_ref().map(|f| (f.original.clone(), f.original_identity.clone()))
+        else {
+            return;
+        };
+        if !pass.is_empty() && input.identity_file.is_none() {
+            errors.identity = "Une passphrase nécessite une clé (IdentityFile).".into();
+        }
+        // Validation (sans I/O) sur la configuration chargée.
+        if let Some(cfg) = self.st.borrow().config.as_ref() {
+            if let Err(list) = cfg.file.validate(&input, original.as_deref()) {
+                apply_field_errors(&mut errors, &list);
+            }
+        }
+        if has_errors(&errors) {
+            ui.set_form_errors(errors);
+            return;
+        }
+        let locked = self.st.borrow().locked_mode;
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || save_session(&ctx, original, original_identity, input, pass, forget, locked),
+            |app, r| match r {
+                Ok(note) => {
+                    app.ui.set_form_visible(false);
+                    app.st.borrow_mut().form = None;
+                    app.status(note, false);
+                    app.load_sessions();
+                }
+                Err(e) => {
+                    let mut errs = FormErrors::default();
+                    match e {
+                        SaveError::Fields(list) => apply_field_errors(&mut errs, &list),
+                        SaveError::Identity(m) => errs.identity = m.into(),
+                        SaveError::Other(m) => errs.general = m.into(),
+                    }
+                    app.ui.set_form_errors(errs);
+                }
+            },
+        );
+    }
+
+    pub fn session_delete(self: &Rc<Self>, i: i32) {
+        let Some(s) = self.session_at(i) else { return };
+        let spec = DialogSpec {
+            title: format!("Supprimer la session « {} » ?", s.alias),
+            text: "Le bloc Host est retiré du fichier config (une sauvegarde horodatée est créée). \
+                   La passphrase de la clé n'est supprimée que si aucune autre session ne l'utilise."
+                .into(),
+            danger: true,
+            buttons: vec!["Supprimer".into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                return;
+            }
+            let ctx = app.ctx.clone();
+            let locked = app.st.borrow().locked_mode;
+            app.blocking(
+                move || delete_session(&ctx, &s, locked),
+                |app, r| {
+                    match r {
+                        Ok(m) => app.status(m, false),
+                        Err(m) => app.message("Suppression impossible", m, true),
+                    }
+                    app.load_sessions();
+                },
+            );
+        });
+    }
+
+    /// Détails : valeurs résolues, avertissements (Match ignoré…), directives ignorées.
+    pub fn session_details(self: &Rc<Self>, i: i32) {
+        let Some(s) = self.session_at(i) else { return };
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || resolve(&resolve_ctx(&ctx), &s.alias).map(|r| (s.alias.clone(), r)),
+            |app, r| match r {
+                Ok((alias, r)) => {
+                    let mut d = format!(
+                        "HostName : {}\nPort : {}\nUser : {}\n",
+                        r.host_name, r.port, r.user
+                    );
+                    for f in &r.identity_files {
+                        d.push_str(&format!("IdentityFile : {}\n", f.display()));
+                    }
+                    if let Some(k) = &r.user_known_hosts_file {
+                        d.push_str(&format!("UserKnownHostsFile : {}\n", k.display()));
+                    }
+                    if let Some(s) = &r.strict_host_key_checking {
+                        d.push_str(&format!("StrictHostKeyChecking : {s:?}\n"));
+                    }
+                    if let (Some(i), c) = (r.server_alive_interval, r.server_alive_count_max) {
+                        d.push_str(&format!("ServerAliveInterval : {i} (CountMax {})\n", c.unwrap_or(3)));
+                    }
+                    if r.identity_agent != IdentityAgent::Default {
+                        d.push_str(&format!("IdentityAgent : {:?}\n", r.identity_agent));
+                    }
+                    if let Some(p) = &r.proxy_jump {
+                        d.push_str(&format!("ProxyJump : {p} (non pris en charge en V1)\n"));
+                    }
+                    if let Some(p) = &r.proxy_command {
+                        d.push_str(&format!("ProxyCommand : {p} (non pris en charge en V1)\n"));
+                    }
+                    let mut text = String::new();
+                    for w in &r.warnings {
+                        text.push_str(&format!("⚠ {w}\n"));
+                    }
+                    if !r.ignored_directives.is_empty() {
+                        text.push_str(&format!("Directives ignorées : {}", r.ignored_directives.join(", ")));
+                    }
+                    let spec = DialogSpec {
+                        title: format!("Session « {alias} »"),
+                        text,
+                        detail: d,
+                        buttons: vec!["Fermer".into()],
+                        ..DialogSpec::default()
+                    };
+                    app.dialog(spec, |_, _| {});
+                }
+                Err(e) => app.message("Résolution impossible", e.to_string(), true),
+            },
+        );
+    }
+
+    /// « Ouvrir dans Windows Terminal » (ssh.exe d'OpenSSH pour Windows).
+    pub fn session_wt(self: &Rc<Self>, i: i32) {
+        let Some(s) = self.session_at(i) else { return };
+        self.open_in_wt(&s.alias);
+    }
+
+    pub fn open_in_wt(self: &Rc<Self>, alias: &str) {
+        // Alias géré : validé `^[A-Za-z0-9._-]+$`, sans `-` initial (pas d'injection d'option).
+        if alias.is_empty() || alias.starts_with('-') || !alias.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+            self.message("Windows Terminal", "Alias non pris en charge.", true);
+            return;
+        }
+        let sys_ssh = PathBuf::from(r"C:\Windows\System32\OpenSSH\ssh.exe");
+        let ssh = if sys_ssh.is_file() { sys_ssh.to_string_lossy().into_owned() } else { "ssh".to_owned() };
+        let mut args: Vec<String> =
+            vec!["-w".into(), "0".into(), "new-tab".into(), "--title".into(), alias.into(), ssh];
+        if !self.ctx.default_ssh_dir {
+            args.push("-F".into());
+            args.push(self.ctx.config_path().to_string_lossy().into_owned());
+        }
+        args.push(alias.into());
+        match std::process::Command::new("wt.exe").args(&args).spawn() {
+            Ok(_) => self.status(format!("Session « {alias} » ouverte dans Windows Terminal."), false),
+            Err(e) => self.message("Windows Terminal introuvable", e.to_string(), true),
+        }
+    }
+}
+
+fn has_errors(e: &FormErrors) -> bool {
+    !(e.alias.is_empty() && e.host.is_empty() && e.port.is_empty() && e.user.is_empty() && e.identity.is_empty() && e.general.is_empty())
+}
+
+fn apply_field_errors(e: &mut FormErrors, list: &[FieldError]) {
+    for f in list {
+        let m: SharedString = f.message.as_str().into();
+        match f.field {
+            Field::Alias => e.alias = m,
+            Field::HostName => e.host = m,
+            Field::Port => e.port = m,
+            Field::User => e.user = m,
+            Field::IdentityFile => e.identity = m,
+        }
+    }
+}
+
+enum SaveError {
+    Fields(Vec<FieldError>),
+    Identity(&'static str),
+    Other(String),
+}
+
+fn identity_path(ctx: &Ctx, s: &str) -> PathBuf {
+    let p = s.trim();
+    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+        return ctx.home.join(rest);
+    }
+    let p = Path::new(p);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        ctx.home.join(p)
+    }
+}
+
+/// Enregistrement (thread bloquant) : config, puis coffre.
+fn save_session(
+    ctx: &Ctx,
+    original: Option<String>,
+    original_identity: Option<String>,
+    input: SessionInput,
+    pass: SecretString,
+    forget: bool,
+    locked: bool,
+) -> Result<String, SaveError> {
+    if let Some(id) = &input.identity_file {
+        if !identity_path(ctx, id).is_file() {
+            return Err(SaveError::Identity("Fichier de clé introuvable."));
+        }
+    }
+    if locked && (!pass.is_empty() || forget) {
+        return Err(SaveError::Other("Mode verrouillé : passphrase non modifiable.".into()));
+    }
+    let st = store(ctx);
+    let loaded = st.load().map_err(|e| SaveError::Other(e.to_string()))?;
+    let mut new = loaded.file.clone();
+    new.upsert(original.as_deref(), &input).map_err(|e| match e {
+        ConfigError::Invalid(list) => SaveError::Fields(list),
+        other => SaveError::Other(other.to_string()),
+    })?;
+    let mut changed = vec![input.alias.clone()];
+    if let Some(o) = &original {
+        if *o != input.alias {
+            changed.push(o.clone());
+        }
+    }
+    let report = st.save(&loaded, &new, &changed).map_err(|e| SaveError::Other(e.to_string()))?;
+    let mut note = match report.backup {
+        Some(b) => format!(
+            "Session « {} » enregistrée (sauvegarde {}).",
+            input.alias,
+            b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        ),
+        None => format!("Session « {} » enregistrée.", input.alias),
+    };
+    // Coffre : seulement hors mode verrouillé.
+    if !locked {
+        let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(id) = &input.identity_file {
+            if !pass.is_empty() {
+                v.set(id, &pass).map_err(|e| SaveError::Other(format!("Config enregistrée, mais passphrase : {e}")))?;
+                note.push_str(" Passphrase chiffrée enregistrée.");
+            } else if forget {
+                let _ = v.remove(id).map_err(|e| SaveError::Other(e.to_string()))?;
+                note.push_str(" Passphrase oubliée.");
+            }
+        }
+        // Clé changée : l'ancienne passphrase n'est retirée que si plus aucune session n'utilise la clé.
+        if let Some(old) = original_identity.filter(|o| Some(o) != input.identity_file.as_ref()) {
+            let remaining: Vec<String> = new.sessions().into_iter().filter_map(|s| s.identity_file).collect();
+            let _ = v.remove_if_unused(&old, remaining.iter().map(String::as_str));
+        }
+    }
+    Ok(note)
+}
+
+fn delete_session(ctx: &Ctx, s: &Session, locked: bool) -> Result<String, String> {
+    let st = store(ctx);
+    let loaded = st.load().map_err(|e| e.to_string())?;
+    let mut new = loaded.file.clone();
+    new.delete(&s.alias).map_err(|e| e.to_string())?;
+    st.save(&loaded, &new, std::slice::from_ref(&s.alias)).map_err(|e| e.to_string())?;
+    let mut note = format!("Session « {} » supprimée.", s.alias);
+    if let (Some(id), false) = (&s.identity_file, locked) {
+        let remaining: Vec<String> = new.sessions().into_iter().filter_map(|x| x.identity_file).collect();
+        let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if v.remove_if_unused(id, remaining.iter().map(String::as_str)).unwrap_or(false) {
+            note.push_str(" Passphrase associée supprimée.");
+        }
+    }
+    Ok(note)
+}

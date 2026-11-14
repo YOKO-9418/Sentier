@@ -1,0 +1,113 @@
+//! Écran de verrouillage (F3) : Windows Hello lancé automatiquement à
+//! l'ouverture, avant d'afficher la moindre donnée.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use sshclient_core::access::LockState;
+
+use super::App;
+
+impl App {
+    pub fn lock_start(self: &Rc<Self>) {
+        self.ui.set_unlocked(false);
+        self.ui.set_lock_mode(0);
+        // Hello a besoin de la fenêtre affichée (HWND) : léger différé.
+        let weak = Rc::downgrade(self);
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            if let Some(app) = weak.upgrade() {
+                app.capture_hwnd();
+                app.lock_hello();
+            }
+        });
+    }
+
+    pub fn lock_hello(self: &Rc<Self>) {
+        if self.ui.get_lock_busy() {
+            return;
+        }
+        self.ui.set_lock_busy(true);
+        self.ui.set_lock_mode(0);
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || ctx.auth.verify(ctx.window(), "Déverrouiller SshClient"),
+            |app, r| {
+                app.ui.set_lock_busy(false);
+                app.st.borrow_mut().lock.on_hello(r);
+                app.lock_apply();
+            },
+        );
+    }
+
+    pub fn lock_password(self: &Rc<Self>) {
+        if self.ui.get_lock_busy() {
+            return;
+        }
+        self.ui.set_lock_busy(true);
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || ctx.auth.verify_windows_password(ctx.window(), "déverrouiller SshClient"),
+            |app, r| {
+                app.ui.set_lock_busy(false);
+                app.st.borrow_mut().lock.on_password(r);
+                app.lock_apply();
+            },
+        );
+    }
+
+    pub fn lock_open_locked(self: &Rc<Self>) {
+        let ok = self.st.borrow_mut().lock.open_locked();
+        if ok {
+            self.lock_apply();
+        }
+    }
+
+    fn lock_apply(self: &Rc<Self>) {
+        let state = self.st.borrow().lock.state.clone();
+        match state {
+            LockState::Verifying => self.ui.set_lock_mode(0),
+            LockState::Refused { password_allowed, message } => {
+                self.ui.set_lock_mode(1);
+                self.ui.set_lock_message(message.into());
+                self.ui.set_lock_password_allowed(password_allowed);
+            }
+            LockState::Unavailable { password_allowed, message } => {
+                self.ui.set_lock_mode(2);
+                self.ui.set_lock_message(message.into());
+                self.ui.set_lock_password_allowed(password_allowed);
+            }
+            LockState::Unlocked => self.unlock(false),
+            LockState::LockedMode => self.unlock(true),
+            LockState::Exit => {
+                let _ = slint::quit_event_loop();
+            }
+        }
+    }
+
+    fn unlock(self: &Rc<Self>, locked_mode: bool) {
+        if locked_mode {
+            match self.ctx.vault.lock() {
+                Ok(mut v) => v.lock(),
+                Err(p) => p.into_inner().lock(),
+            }
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.unlocked = true;
+            st.locked_mode = locked_mode;
+        }
+        self.ui.set_locked_mode(locked_mode);
+        self.ui.set_unlocked(true);
+        self.refresh_tabs();
+        self.load_sessions();
+        let warnings = std::mem::take(&mut self.st.borrow_mut().startup_warnings);
+        if !warnings.is_empty() {
+            self.message("Fichiers de l'application", warnings.join("\n"), true);
+        }
+        if locked_mode {
+            self.status("Mode verrouillé : passphrases enregistrées inaccessibles.", false);
+        } else {
+            self.status("Prêt.", false);
+        }
+    }
+}

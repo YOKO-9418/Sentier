@@ -1,0 +1,515 @@
+import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
+import { Theme, SessionRow, TabRow } from "theme.slint";
+import { TermPane } from "term.slint";
+import { TabBar } from "tabs.slint";
+import { GenericDialog, SessionForm, LockScreen, FormErrors } from "dialogs.slint";
+import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
+
+export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState }
+
+// Contenu d'un groupe d'onglets : barre d'onglets + vue active.
+component TabGroup inherits Rectangle {
+    in property <[TabRow]> tabs;
+    in property <int> active;
+    in property <bool> group-active;
+    in property <image> term-image;
+    in property <string> banner;
+    in property <FilesState> files;
+    in property <[FileRow]> local-rows;
+    in property <[FileRow]> remote-rows;
+    in property <[TransferRow]> transfers;
+    callback select(int);
+    callback close(int);
+    callback move-other(int);
+    callback new-terminal(int);
+    callback open-files(int);
+    callback new-connection(int);
+    callback activated();
+    callback term-key(string, bool, bool, bool) -> bool;
+    callback term-resized(length, length);
+    callback term-mouse(int, int, length, length, bool, bool, bool);
+    callback term-wheel(length, length, length, bool, bool, bool);
+    callback reconnect();
+    callback files-action(string, int, string);
+    callback files-key(string, bool, bool, bool) -> bool;
+    callback files-row(int, int, bool, bool, bool);
+    callback files-sort(int, int);
+
+    property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
+    property <bool> is-files: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 1;
+
+    background: Theme.bg;
+    border-color: root.group-active ? Theme.accent : Theme.border;
+    border-width: 1px;
+
+    VerticalLayout {
+        padding: 1px;
+        TabBar {
+            tabs: root.tabs;
+            active: root.active;
+            group-active: root.group-active;
+            select(i) => { root.select(i); }
+            close(i) => { root.close(i); }
+            move-other(i) => { root.move-other(i); }
+            new-terminal(i) => { root.new-terminal(i); }
+            open-files(i) => { root.open-files(i); }
+            new-connection(i) => { root.new-connection(i); }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if root.is-term: TermPane {
+                image: root.term-image;
+                banner: root.banner;
+                has-focus-group: root.group-active;
+                key(t, c, a, s) => { return root.term-key(t, c, a, s); }
+                resized(w, h) => { root.term-resized(w, h); }
+                mouse(k, b, x, y, c, a, s) => { root.term-mouse(k, b, x, y, c, a, s); }
+                wheel(d, x, y, c, a, s) => { root.term-wheel(d, x, y, c, a, s); }
+                reconnect => { root.reconnect(); }
+                activated => { root.activated(); }
+            }
+            if root.is-files: FilesPane {
+                state: root.files;
+                local-rows: root.local-rows;
+                remote-rows: root.remote-rows;
+                transfers: root.transfers;
+                banner: root.banner;
+                action(a, side, arg) => { root.files-action(a, side, arg); }
+                key(t, c, a, s) => { return root.files-key(t, c, a, s); }
+                row-event(side, i, c, s, dbl) => { root.files-row(side, i, c, s, dbl); }
+                sort(side, col) => { root.files-sort(side, col); }
+                reconnect => { root.reconnect(); }
+                activated => { root.activated(); }
+            }
+            if !root.is-term && !root.is-files: Text {
+                text: @tr("Double-cliquez sur une session pour ouvrir un terminal.");
+                color: Theme.muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: @tr("SshClient");
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 640px;
+    min-height: 400px;
+    background: Theme.bg;
+    default-font-size: 13px;
+
+    in property <bool> dark;
+    changed dark => {
+        Theme.dark = self.dark;
+        Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Theme.dark = self.dark;
+        Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    // --- Écran de verrouillage ---
+    in property <bool> unlocked;
+    in property <int> lock-mode;
+    in property <string> lock-message;
+    in property <bool> lock-password-allowed: true;
+    in property <bool> lock-busy;
+    callback lock-retry-hello();
+    callback lock-use-password();
+    callback lock-open-locked();
+    callback lock-quit();
+
+    // --- Sessions ---
+    in property <bool> locked-mode;
+    in property <[SessionRow]> sessions;
+    in-out property <string> search;
+    in-out property <int> selected-session: -1;
+    in-out property <bool> sidebar-visible: true;
+    callback search-edited(string);
+    callback session-terminal(int);
+    callback session-files(int);
+    callback session-new-connection(int);
+    callback session-new();
+    callback session-edit(int);
+    callback session-delete(int);
+    callback session-details(int);
+    callback session-wt(int);
+    callback reload-config();
+
+    // --- Groupes d'onglets ---
+    // layout : 0 un seul groupe, 1 côte à côte, 2 superposé.
+    in-out property <int> layout;
+    in-out property <float> ratio: 0.5;
+    in property <int> active-group;
+    in property <[TabRow]> tabs-a;
+    in property <[TabRow]> tabs-b;
+    in property <int> active-a: -1;
+    in property <int> active-b: -1;
+    in property <image> term-image-a;
+    in property <image> term-image-b;
+    in property <string> banner-a;
+    in property <string> banner-b;
+    in property <FilesState> files-a;
+    in property <FilesState> files-b;
+    in property <[FileRow]> local-a;
+    in property <[FileRow]> remote-a;
+    in property <[FileRow]> local-b;
+    in property <[FileRow]> remote-b;
+    in property <[TransferRow]> transfers-a;
+    in property <[TransferRow]> transfers-b;
+    callback tab-select(int, int);
+    callback tab-close(int, int);
+    callback tab-move(int, int);
+    callback tab-new-terminal(int, int);
+    callback tab-files(int, int);
+    callback tab-new-connection(int, int);
+    callback group-activated(int);
+    callback side-by-side();
+    callback layout-changed(int);
+    callback ratio-committed(float);
+    callback term-key(int, string, bool, bool, bool) -> bool;
+    callback term-resized(int, length, length);
+    callback term-mouse(int, int, int, length, length, bool, bool, bool);
+    callback term-wheel(int, length, length, length, bool, bool, bool);
+    callback reconnect(int);
+    callback files-action(int, string, int, string);
+    callback files-key(int, string, bool, bool, bool) -> bool;
+    callback files-row(int, int, int, bool, bool, bool);
+    callback files-sort(int, int, int);
+    // Raccourcis globaux (Ctrl+Maj+…, Ctrl+Tab) hors du terminal.
+    callback global-key(string, bool, bool, bool) -> bool;
+
+    // --- Barre d'état ---
+    in property <string> status-left;
+    in property <string> status-right;
+    in property <bool> status-error;
+
+    // --- Dialogues ---
+    in property <bool> dialog-visible;
+    in property <string> dialog-title;
+    in property <string> dialog-text;
+    in property <string> dialog-detail;
+    in property <bool> dialog-danger;
+    in property <bool> dialog-has-input;
+    in property <bool> dialog-masked;
+    in property <string> dialog-input-label;
+    in-out property <string> dialog-input;
+    in property <string> dialog-check-text;
+    in-out property <bool> dialog-check;
+    in property <[string]> dialog-buttons;
+    callback dialog-button(int);
+
+    in property <bool> form-visible;
+    in property <bool> form-editing;
+    in-out property <string> form-alias;
+    in-out property <string> form-host;
+    in-out property <string> form-port;
+    in-out property <string> form-user;
+    in-out property <string> form-identity;
+    in-out property <string> form-passphrase;
+    in-out property <bool> form-forget;
+    in property <bool> form-has-stored;
+    in property <FormErrors> form-errors;
+    callback form-browse();
+    callback form-save();
+    callback form-cancel();
+
+    if !root.unlocked: LockScreen {
+        mode: root.lock-mode;
+        message: root.lock-message;
+        password-allowed: root.lock-password-allowed;
+        busy: root.lock-busy;
+        retry-hello => { root.lock-retry-hello(); }
+        use-password => { root.lock-use-password(); }
+        open-locked => { root.lock-open-locked(); }
+        quit => { root.lock-quit(); }
+    }
+
+    if root.unlocked: FocusScope {
+        key-pressed(e) => {
+            if root.global-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            // Barre d'outils.
+            Rectangle {
+                height: 40px;
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    alignment: start;
+                    Button {
+                        text: root.sidebar-visible ? @tr("◀ Sessions") : @tr("▶ Sessions");
+                        clicked => { root.sidebar-visible = !root.sidebar-visible; }
+                    }
+                    Button {
+                        text: @tr("Côte à côte (Ctrl+Maj+D)");
+                        clicked => { root.side-by-side(); }
+                    }
+                    ComboBox {
+                        model: [@tr("Un seul groupe"), @tr("Groupes côte à côte"), @tr("Groupes superposés")];
+                        current-index: root.layout;
+                        selected => { root.layout-changed(self.current-index); }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            }
+            if root.locked-mode: Rectangle {
+                height: 30px;
+                background: Theme.warning-bg;
+                Text {
+                    text: @tr("Mode verrouillé : passphrases enregistrées inaccessibles (ni lues ni modifiées).");
+                    color: Theme.warning-text;
+                    font-weight: 600;
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                // Panneau des sessions.
+                if root.sidebar-visible: Rectangle {
+                    width: 260px;
+                    background: Theme.surface;
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        LineEdit {
+                            placeholder-text: @tr("Rechercher une session…");
+                            text <=> root.search;
+                            edited(t) => { root.search-edited(t); }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Button { text: @tr("Nouvelle"); clicked => { root.session-new(); } }
+                            Button {
+                                text: @tr("Modifier");
+                                enabled: root.selected-session >= 0;
+                                clicked => { root.session-edit(root.selected-session); }
+                            }
+                            Button {
+                                text: @tr("Supprimer");
+                                enabled: root.selected-session >= 0;
+                                clicked => { root.session-delete(root.selected-session); }
+                            }
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for s[i] in root.sessions: ContextMenuArea {
+                                Menu {
+                                    MenuItem { title: @tr("Terminal"); activated => { root.session-terminal(i); } }
+                                    MenuItem { title: @tr("Fichiers (SFTP)"); activated => { root.session-files(i); } }
+                                    MenuItem { title: @tr("Nouvelle connexion"); activated => { root.session-new-connection(i); } }
+                                    MenuItem { title: @tr("Ouvrir dans Windows Terminal"); activated => { root.session-wt(i); } }
+                                    MenuItem { title: @tr("Détails"); activated => { root.session-details(i); } }
+                                    MenuItem { title: @tr("Modifier"); activated => { root.session-edit(i); } }
+                                    MenuItem { title: @tr("Supprimer"); activated => { root.session-delete(i); } }
+                                }
+                                Rectangle {
+                                    height: 46px;
+                                    border-radius: Theme.radius;
+                                    background: i == root.selected-session ? Theme.selection : sta.has-hover ? Theme.hover : transparent;
+                                    sta := TouchArea {
+                                        clicked => { root.selected-session = i; }
+                                        double-clicked => { root.session-terminal(i); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        Rectangle {
+                                            width: 8px;
+                                            height: 8px;
+                                            y: (parent.height - 8px) / 2;
+                                            border-radius: 4px;
+                                            background: s.connected ? Theme.ok : Theme.border;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text {
+                                                text: s.alias;
+                                                color: i == root.selected-session ? Theme.selection-text : Theme.text;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: s.detail;
+                                                color: i == root.selected-session ? Theme.selection-text : Theme.muted;
+                                                font-size: 11px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Button {
+                                text: @tr("Terminal");
+                                enabled: root.selected-session >= 0;
+                                clicked => { root.session-terminal(root.selected-session); }
+                            }
+                            Button {
+                                text: @tr("Fichiers (SFTP)");
+                                enabled: root.selected-session >= 0;
+                                clicked => { root.session-files(root.selected-session); }
+                            }
+                        }
+                    }
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+                }
+                // Zone des groupes.
+                area := Rectangle {
+                    horizontal-stretch: 1;
+                    property <length> div: 6px;
+                    ga := TabGroup {
+                        x: 0;
+                        y: 0;
+                        width: root.layout == 1 ? (area.width - area.div) * root.ratio : area.width;
+                        height: root.layout == 2 ? (area.height - area.div) * root.ratio : area.height;
+                        tabs: root.tabs-a;
+                        active: root.active-a;
+                        group-active: root.layout != 0 && root.active-group == 0;
+                        term-image: root.term-image-a;
+                        banner: root.banner-a;
+                        files: root.files-a;
+                        local-rows: root.local-a;
+                        remote-rows: root.remote-a;
+                        transfers: root.transfers-a;
+                        select(i) => { root.tab-select(0, i); }
+                        close(i) => { root.tab-close(0, i); }
+                        move-other(i) => { root.tab-move(0, i); }
+                        new-terminal(i) => { root.tab-new-terminal(0, i); }
+                        open-files(i) => { root.tab-files(0, i); }
+                        new-connection(i) => { root.tab-new-connection(0, i); }
+                        activated => { root.group-activated(0); }
+                        term-key(t, c, a, s) => { return root.term-key(0, t, c, a, s); }
+                        term-resized(w, h) => { root.term-resized(0, w, h); }
+                        term-mouse(k, b, x, y, c, a, s) => { root.term-mouse(0, k, b, x, y, c, a, s); }
+                        term-wheel(d, x, y, c, a, s) => { root.term-wheel(0, d, x, y, c, a, s); }
+                        reconnect => { root.reconnect(0); }
+                        files-action(a, side, arg) => { root.files-action(0, a, side, arg); }
+                        files-key(t, c, a, s) => { return root.files-key(0, t, c, a, s); }
+                        files-row(side, i, c, s, d) => { root.files-row(0, side, i, c, s, d); }
+                        files-sort(side, col) => { root.files-sort(0, side, col); }
+                    }
+                    if root.layout != 0: Rectangle {
+                        x: root.layout == 1 ? ga.width : 0;
+                        y: root.layout == 2 ? ga.height : 0;
+                        width: root.layout == 1 ? area.div : area.width;
+                        height: root.layout == 2 ? area.div : area.height;
+                        background: dta.has-hover || dta.pressed ? Theme.accent : Theme.border;
+                        dta := TouchArea {
+                            mouse-cursor: root.layout == 1 ? MouseCursor.col-resize : MouseCursor.row-resize;
+                            moved => {
+                                if self.pressed {
+                                    if root.layout == 1 {
+                                        root.ratio = max(0.15, min(0.85, (parent.x + self.mouse-x) / area.width));
+                                    } else {
+                                        root.ratio = max(0.15, min(0.85, (parent.y + self.mouse-y) / area.height));
+                                    }
+                                }
+                            }
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.up {
+                                    root.ratio-committed(root.ratio);
+                                }
+                            }
+                        }
+                    }
+                    if root.layout != 0: TabGroup {
+                        x: root.layout == 1 ? ga.width + area.div : 0;
+                        y: root.layout == 2 ? ga.height + area.div : 0;
+                        width: root.layout == 1 ? area.width - ga.width - area.div : area.width;
+                        height: root.layout == 2 ? area.height - ga.height - area.div : area.height;
+                        tabs: root.tabs-b;
+                        active: root.active-b;
+                        group-active: root.active-group == 1;
+                        term-image: root.term-image-b;
+                        banner: root.banner-b;
+                        files: root.files-b;
+                        local-rows: root.local-b;
+                        remote-rows: root.remote-b;
+                        transfers: root.transfers-b;
+                        select(i) => { root.tab-select(1, i); }
+                        close(i) => { root.tab-close(1, i); }
+                        move-other(i) => { root.tab-move(1, i); }
+                        new-terminal(i) => { root.tab-new-terminal(1, i); }
+                        open-files(i) => { root.tab-files(1, i); }
+                        new-connection(i) => { root.tab-new-connection(1, i); }
+                        activated => { root.group-activated(1); }
+                        term-key(t, c, a, s) => { return root.term-key(1, t, c, a, s); }
+                        term-resized(w, h) => { root.term-resized(1, w, h); }
+                        term-mouse(k, b, x, y, c, a, s) => { root.term-mouse(1, k, b, x, y, c, a, s); }
+                        term-wheel(d, x, y, c, a, s) => { root.term-wheel(1, d, x, y, c, a, s); }
+                        reconnect => { root.reconnect(1); }
+                        files-action(a, side, arg) => { root.files-action(1, a, side, arg); }
+                        files-key(t, c, a, s) => { return root.files-key(1, t, c, a, s); }
+                        files-row(side, i, c, s, d) => { root.files-row(1, side, i, c, s, d); }
+                        files-sort(side, col) => { root.files-sort(1, side, col); }
+                    }
+                }
+            }
+            // Barre d'état.
+            Rectangle {
+                height: 26px;
+                background: Theme.surface;
+                Rectangle { y: 0; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 16px;
+                    Text {
+                        text: root.status-left;
+                        color: root.status-error ? Theme.danger : Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.status-right;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.form-visible: SessionForm {
+        editing: root.form-editing;
+        alias <=> root.form-alias;
+        host <=> root.form-host;
+        port <=> root.form-port;
+        user <=> root.form-user;
+        identity <=> root.form-identity;
+        passphrase <=> root.form-passphrase;
+        forget <=> root.form-forget;
+        has-stored: root.form-has-stored;
+        vault-locked: root.locked-mode;
+        errors: root.form-errors;
+        browse => { root.form-browse(); }
+        save => { root.form-save(); }
+        cancel => { root.form-cancel(); }
+    }
+
+    if root.dialog-visible: GenericDialog {
+        title: root.dialog-title;
+        text: root.dialog-text;
+        detail: root.dialog-detail;
+        danger: root.dialog-danger;
+        has-input: root.dialog-has-input;
+        input-masked: root.dialog-masked;
+        input-label: root.dialog-input-label;
+        input-value <=> root.dialog-input;
+        check-text: root.dialog-check-text;
+        check-value <=> root.dialog-check;
+        buttons: root.dialog-buttons;
+        button(i) => { root.dialog-button(i); }
+    }
+}

@@ -8,7 +8,34 @@
 use crate::limits::MAX_WINDOWS_PASSWORD_FAILURES;
 use crate::ports::{Authenticator, PasswordOutcome, VerifyOutcome, WindowId};
 use crate::secret::SecretString;
-use crate::vault::Vault;
+use crate::vault::{Vault, VaultError};
+
+/// Accès minimal au coffre pour le contrôle F3. L'implémentation pour
+/// `Mutex<Vault>` ne tient le verrou que le temps de chaque opération
+/// (jamais pendant un dialogue avec l'utilisateur).
+pub trait PassphraseSource {
+    /// Une passphrase stockée est-elle utilisable (coffre ouvert et entrée présente) ?
+    fn available(&self, key_path: &str) -> bool;
+    fn decrypt(&self, key_path: &str) -> Result<Option<SecretString>, VaultError>;
+}
+
+impl PassphraseSource for Vault {
+    fn available(&self, key_path: &str) -> bool {
+        !self.is_locked() && self.has(key_path)
+    }
+    fn decrypt(&self, key_path: &str) -> Result<Option<SecretString>, VaultError> {
+        self.get(key_path)
+    }
+}
+
+impl PassphraseSource for std::sync::Mutex<Vault> {
+    fn available(&self, key_path: &str) -> bool {
+        self.lock().unwrap_or_else(std::sync::PoisonError::into_inner).available(key_path)
+    }
+    fn decrypt(&self, key_path: &str) -> Result<Option<SecretString>, VaultError> {
+        self.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key_path)
+    }
+}
 
 /// État de l'écran de verrouillage au démarrage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,17 +166,17 @@ pub enum StoredDecision {
 /// vérification d'identité AVANT tout déchiffrement. Aucun repli moins sûr.
 pub fn obtain_stored_passphrase(
     auth: &dyn Authenticator,
-    vault: &Vault,
+    vault: &dyn PassphraseSource,
     key_path: &str,
     window: Option<WindowId>,
     alias: &str,
     choose: &mut dyn FnMut(&FallbackPrompt) -> FallbackChoice,
 ) -> StoredDecision {
-    if vault.is_locked() || !vault.has(key_path) {
+    if !vault.available(key_path) {
         return StoredDecision::PromptInstead;
     }
     let message = format!("Connexion à « {alias} »");
-    let decrypt = |vault: &Vault| match vault.get(key_path) {
+    let decrypt = |vault: &dyn PassphraseSource| match vault.decrypt(key_path) {
         Ok(Some(p)) => StoredDecision::Use(p),
         // Déchiffrement impossible : on n'insiste pas, on demande à l'utilisateur.
         _ => StoredDecision::PromptInstead,

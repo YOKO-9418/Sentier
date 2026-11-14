@@ -3,5 +3,8 @@
 //! L'interface (Slint) peut être remplacée sans toucher à `core`.
 
 pub mod args;
+pub mod controller;
 pub mod png;
+pub mod settings;
 pub mod term;
+pub mod ui;

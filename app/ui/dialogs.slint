@@ -1,0 +1,287 @@
+import { Button, LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+// Dialogue générique modal : titre, texte, détail (police à chasse fixe),
+// saisie facultative (masquée ou non), case à cocher facultative et
+// jusqu'à 4 boutons. Le bouton 0 est le bouton par défaut (Entrée),
+// le dernier est l'annulation (Échap).
+export component GenericDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> detail;
+    in property <bool> danger;
+    in property <bool> has-input;
+    in property <bool> input-masked;
+    in property <string> input-label;
+    in-out property <string> input-value;
+    in property <string> check-text;
+    in-out property <bool> check-value;
+    in property <[string]> buttons;
+    callback button(int);
+
+    background: Theme.overlay;
+    TouchArea { }
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.button(root.buttons.length - 1);
+                return accept;
+            }
+            if e.text == Key.Return {
+                root.button(0);
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            width: min(560px, root.width - 32px);
+            height: box.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: max(16px, (root.height - self.height) / 3);
+            background: Theme.surface;
+            border-color: root.danger ? Theme.danger : Theme.border;
+            border-width: root.danger ? 2px : 1px;
+            border-radius: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: root.title;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: root.danger ? Theme.danger : Theme.text;
+                    wrap: word-wrap;
+                }
+                if root.text != "": Text {
+                    text: root.text;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                if root.detail != "": Rectangle {
+                    background: Theme.surface-alt;
+                    border-color: Theme.border;
+                    border-width: 1px;
+                    border-radius: Theme.radius;
+                    VerticalLayout {
+                        padding: 8px;
+                        Text {
+                            text: root.detail;
+                            color: Theme.text;
+                            font-family: "Consolas";
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if root.has-input: VerticalLayout {
+                    spacing: 4px;
+                    Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
+                    input := LineEdit {
+                        input-type: root.input-masked ? InputType.password : InputType.text;
+                        text <=> root.input-value;
+                        accepted => { root.button(0); }
+                        init => { self.focus(); }
+                    }
+                }
+                if root.check-text != "": CheckBox {
+                    text: root.check-text;
+                    checked <=> root.check-value;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    for b[i] in root.buttons: Button {
+                        text: b;
+                        primary: i == 0;
+                        clicked => { root.button(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export struct FormErrors {
+    alias: string,
+    host: string,
+    port: string,
+    user: string,
+    identity: string,
+    general: string,
+}
+
+// Formulaire d'ajout / modification d'une session (bloc Host).
+export component SessionForm inherits Rectangle {
+    in property <bool> editing;
+    in-out property <string> alias;
+    in-out property <string> host;
+    in-out property <string> port;
+    in-out property <string> user;
+    in-out property <string> identity;
+    in-out property <string> passphrase;
+    in-out property <bool> forget;
+    in property <bool> has-stored;
+    in property <bool> vault-locked;
+    in property <FormErrors> errors;
+    callback browse();
+    callback save();
+    callback cancel();
+
+    background: Theme.overlay;
+    TouchArea { }
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            width: min(600px, root.width - 32px);
+            height: box.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: max(16px, (root.height - self.height) / 4);
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: 1px;
+            border-radius: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 6px;
+                Text {
+                    text: root.editing ? @tr("Modifier la session") : @tr("Nouvelle session");
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text { text: @tr("Alias (nom du bloc Host)"); color: Theme.muted; }
+                LineEdit { text <=> root.alias; placeholder-text: "mon-serveur"; init => { self.focus(); } }
+                if root.errors.alias != "": Text { text: root.errors.alias; color: Theme.danger; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 3;
+                        Text { text: @tr("HostName"); color: Theme.muted; }
+                        LineEdit { text <=> root.host; placeholder-text: "serveur.exemple.fr"; }
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        Text { text: @tr("Port"); color: Theme.muted; }
+                        LineEdit { text <=> root.port; input-type: number; }
+                    }
+                }
+                if root.errors.host != "": Text { text: root.errors.host; color: Theme.danger; wrap: word-wrap; }
+                if root.errors.port != "": Text { text: root.errors.port; color: Theme.danger; wrap: word-wrap; }
+                Text { text: @tr("Utilisateur (User)"); color: Theme.muted; }
+                LineEdit { text <=> root.user; }
+                if root.errors.user != "": Text { text: root.errors.user; color: Theme.danger; wrap: word-wrap; }
+                Text { text: @tr("Clé privée (IdentityFile), format OpenSSH"); color: Theme.muted; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit { text <=> root.identity; }
+                    Button { text: @tr("Parcourir…"); clicked => { root.browse(); } }
+                }
+                if root.errors.identity != "": Text { text: root.errors.identity; color: Theme.danger; wrap: word-wrap; }
+                Text {
+                    text: root.vault-locked ? @tr("Passphrase (indisponible en mode verrouillé)")
+                        : root.has-stored ? @tr("Passphrase (vide = conserver celle enregistrée)")
+                        : @tr("Passphrase (facultative, chiffrée par Windows)");
+                    color: Theme.muted;
+                }
+                LineEdit {
+                    text <=> root.passphrase;
+                    input-type: password;
+                    enabled: !root.vault-locked && !root.forget;
+                }
+                if root.has-stored && !root.vault-locked: CheckBox {
+                    text: @tr("Oublier la passphrase enregistrée");
+                    checked <=> root.forget;
+                }
+                if root.errors.general != "": Text { text: root.errors.general; color: Theme.danger; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    padding-top: 8px;
+                    Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
+                    Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
+                }
+            }
+        }
+    }
+}
+
+// Écran de verrouillage affiché avant toute donnée.
+// mode : 0 vérification en cours, 1 Hello refusé, 2 Hello indisponible.
+export component LockScreen inherits Rectangle {
+    in property <int> mode;
+    in property <string> message;
+    in property <bool> password-allowed;
+    in property <bool> busy;
+    callback retry-hello();
+    callback use-password();
+    callback open-locked();
+    callback quit();
+
+    background: Theme.bg;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                spacing: 14px;
+                width: min(460px, root.width - 32px);
+                Text {
+                    text: "🔒 SshClient";
+                    font-size: 26px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.mode == 0 ? @tr("Vérification de votre identité Windows…") : root.message;
+                    color: root.mode == 0 ? Theme.muted : Theme.text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.mode != 0 && !root.password-allowed: Text {
+                    text: @tr("Mot de passe Windows indisponible pour ce compte.");
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.mode == 1: Button {
+                    text: @tr("Réessayer Windows Hello");
+                    primary: true;
+                    enabled: !root.busy;
+                    clicked => { root.retry-hello(); }
+                }
+                if root.mode != 0: Button {
+                    text: @tr("Mot de passe Windows");
+                    primary: root.mode == 2;
+                    enabled: !root.busy && root.password-allowed;
+                    clicked => { root.use-password(); }
+                }
+                if root.mode == 2: Button {
+                    text: @tr("Ouvrir en mode verrouillé");
+                    enabled: !root.busy;
+                    clicked => { root.open-locked(); }
+                }
+                if root.mode != 0: Button {
+                    text: @tr("Quitter");
+                    enabled: !root.busy;
+                    clicked => { root.quit(); }
+                }
+            }
+        }
+    }
+}

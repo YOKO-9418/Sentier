@@ -1,0 +1,83 @@
+import { Theme, TabRow } from "theme.slint";
+
+// Barre d'onglets d'un groupe. Le groupe actif est souligné en couleur d'accent.
+export component TabBar inherits Rectangle {
+    in property <[TabRow]> tabs;
+    in property <int> active;
+    in property <bool> group-active;
+    callback select(int);
+    callback close(int);
+    callback move-other(int);
+    callback new-terminal(int);
+    callback open-files(int);
+    callback new-connection(int);
+
+    height: 34px;
+    background: Theme.surface-alt;
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+    Flickable {
+        content-width: max(self.width, row.preferred-width);
+        row := HorizontalLayout {
+            alignment: start;
+            for t[i] in root.tabs: ContextMenuArea {
+                Menu {
+                    MenuItem { title: @tr("Nouveau terminal sur cette connexion"); activated => { root.new-terminal(i); } }
+                    MenuItem { title: @tr("Fichiers (SFTP) sur cette connexion"); activated => { root.open-files(i); } }
+                    MenuItem { title: @tr("Nouvelle connexion"); activated => { root.new-connection(i); } }
+                    MenuItem { title: @tr("Déplacer vers l'autre groupe"); activated => { root.move-other(i); } }
+                    MenuItem { title: @tr("Fermer l'onglet"); activated => { root.close(i); } }
+                }
+                tab := Rectangle {
+                    width: max(120px, min(240px, lbl.preferred-width + 64px));
+                    background: i == root.active ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
+                    ta := TouchArea {
+                        clicked => { root.select(i); }
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.middle && e.kind == PointerEventKind.up {
+                                root.close(i);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 6px;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            y: (parent.height - 8px) / 2;
+                            border-radius: 4px;
+                            background: t.connected ? Theme.ok : Theme.danger;
+                        }
+                        lbl := Text {
+                            text: (t.kind == 0 ? "⌨ " : "🗂 ") + t.title;
+                            color: i == root.active ? Theme.text : Theme.muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        close := Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            y: (parent.height - 22px) / 2;
+                            border-radius: 4px;
+                            background: cta.has-hover ? Theme.hover : transparent;
+                            Text { text: "✕"; color: Theme.muted; font-size: 11px; }
+                            cta := TouchArea { clicked => { root.close(i); } }
+                        }
+                    }
+                    if i == root.active: Rectangle {
+                        y: parent.height - 2px;
+                        height: 2px;
+                        background: root.group-active ? Theme.accent : Theme.border;
+                    }
+                }
+            }
+        }
+    }
+}

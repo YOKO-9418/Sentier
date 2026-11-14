@@ -1,0 +1,135 @@
+//! File de dialogues modaux : un seul affiché à la fois, les autres
+//! attendent. Chaque dialogue a une fonction de fin appelée avec le bouton
+//! choisi, la saisie (retirée aussitôt de l'UI) et l'état de la case.
+
+use std::rc::Rc;
+
+use slint::{ModelRc, SharedString, VecModel};
+
+use super::App;
+
+/// Résultat d'un dialogue.
+pub struct DialogResult {
+    pub button: usize,
+    /// Saisie ; pour une saisie masquée, l'appelant la place aussitôt dans
+    /// un `SecretString` (la copie de l'UI est vidée).
+    pub input: String,
+    pub check: bool,
+}
+
+pub type DialogDone = Box<dyn FnOnce(&Rc<App>, DialogResult)>;
+
+#[derive(Default, Clone)]
+pub struct DialogSpec {
+    pub title: String,
+    pub text: String,
+    pub detail: String,
+    pub danger: bool,
+    /// (libellé, masquée, valeur initiale)
+    pub input: Option<(String, bool, String)>,
+    /// (texte, valeur initiale)
+    pub check: Option<(String, bool)>,
+    /// Le premier est le bouton par défaut, le dernier l'annulation.
+    pub buttons: Vec<String>,
+    /// Connexion propriétaire : le dialogue est retiré si la tentative se termine.
+    pub owner: Option<u64>,
+}
+
+pub struct Pending {
+    pub spec: DialogSpec,
+    pub done: DialogDone,
+}
+
+impl App {
+    /// Ajoute un dialogue à la file (affiché dès que possible).
+    pub fn dialog(self: &Rc<Self>, spec: DialogSpec, done: impl FnOnce(&Rc<App>, DialogResult) + 'static) {
+        self.st.borrow_mut().dialogs.push_back(Pending { spec, done: Box::new(done) });
+        self.show_next_dialog();
+    }
+
+    /// Message simple avec un bouton « OK ».
+    pub fn message(self: &Rc<Self>, title: impl Into<String>, text: impl Into<String>, danger: bool) {
+        let spec = DialogSpec {
+            title: title.into(),
+            text: text.into(),
+            danger,
+            buttons: vec!["OK".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, |_, _| {});
+    }
+
+    fn show_next_dialog(self: &Rc<Self>) {
+        let next = {
+            let mut st = self.st.borrow_mut();
+            if st.dialog_current.is_some() {
+                return;
+            }
+            let Some(p) = st.dialogs.pop_front() else { return };
+            let spec = p.spec.clone();
+            st.dialog_current = Some(p);
+            spec
+        };
+        let ui = &self.ui;
+        ui.set_dialog_title(next.title.as_str().into());
+        ui.set_dialog_text(next.text.as_str().into());
+        ui.set_dialog_detail(next.detail.as_str().into());
+        ui.set_dialog_danger(next.danger);
+        match &next.input {
+            Some((label, masked, init)) => {
+                ui.set_dialog_has_input(true);
+                ui.set_dialog_masked(*masked);
+                ui.set_dialog_input_label(label.as_str().into());
+                ui.set_dialog_input(init.as_str().into());
+            }
+            None => {
+                ui.set_dialog_has_input(false);
+                ui.set_dialog_input(SharedString::default());
+            }
+        }
+        match &next.check {
+            Some((t, v)) => {
+                ui.set_dialog_check_text(t.as_str().into());
+                ui.set_dialog_check(*v);
+            }
+            None => {
+                ui.set_dialog_check_text(SharedString::default());
+                ui.set_dialog_check(false);
+            }
+        }
+        let buttons: Vec<SharedString> = next.buttons.iter().map(|b| b.as_str().into()).collect();
+        ui.set_dialog_buttons(ModelRc::new(VecModel::from(buttons)));
+        ui.set_dialog_visible(true);
+    }
+
+    /// Clic sur un bouton du dialogue courant.
+    pub fn dialog_button(self: &Rc<Self>, button: i32) {
+        let Some(p) = self.st.borrow_mut().dialog_current.take() else { return };
+        let n = p.spec.buttons.len();
+        let button = usize::try_from(button).unwrap_or(n.saturating_sub(1)).min(n.saturating_sub(1));
+        let input = self.ui.get_dialog_input().to_string();
+        // La saisie ne reste pas dans l'UI.
+        self.ui.set_dialog_input(SharedString::default());
+        let check = self.ui.get_dialog_check();
+        self.ui.set_dialog_visible(false);
+        (p.done)(self, DialogResult { button, input, check });
+        self.show_next_dialog();
+    }
+
+    /// Retire les dialogues d'une tentative de connexion terminée.
+    pub fn cancel_dialogs_of(self: &Rc<Self>, owner: u64) {
+        let current_matches = {
+            let mut st = self.st.borrow_mut();
+            st.dialogs.retain(|d| d.spec.owner != Some(owner));
+            st.dialog_current.as_ref().is_some_and(|d| d.spec.owner == Some(owner))
+        };
+        if current_matches {
+            // Abandon : la fonction de fin n'est pas appelée (la demande
+            // côté réseau est déjà terminée ou annulée).
+            self.st.borrow_mut().dialog_current = None;
+            self.ui.set_dialog_input(SharedString::default());
+            self.ui.set_dialog_visible(false);
+            self.show_next_dialog();
+        }
+    }
+}
