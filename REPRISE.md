@@ -1,9 +1,9 @@
 # REPRISE — SshClient
 
-Rapport d'état réécrit le 2026-11-14 à partir de la lecture du code et d'exécutions
-réelles. Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu dans le code,
-non testé), `[non vérifié]`. Quand un ancien document contredisait le code, le code
-a gagné et l'écart est signalé (section 9).
+Rapport d'état réécrit le 2026-11-14 (clôture de la V2) à partir de la lecture du code
+et d'exécutions réelles. Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
+dans le code, non testé), `[non vérifié]`. Quand un ancien document contredisait le
+code, le code a gagné et l'écart est signalé (section 9).
 
 ---
 
@@ -14,38 +14,40 @@ a gagné et l'écart est signalé (section 9).
   inspiré de WinSCP, sans code WinSCP/PuTTY), natif Windows 10/11 x64, en Rust.
   Remplace à terme `SshSessionManager.ps1`, dont il reprend la logique de sécurité
   (sessions ssh_config, passphrases DPAPI, Windows Hello / mot de passe Windows).
+  V2 : groupes/tags/favoris et pastilles, verrouillage et journal, actions et
+  raccourcis, ProxyJump et tunnels, clés SSH et known_hosts, sauvegarde chiffrée.
 - **Priorités, ordre strict** : 1. robustesse et sécurité ; 2. RAM et CPU minimaux ;
   3. fonctionnalités ; 4. taille de l'exe.
 - **Date du rapport** : 2026-11-14.
-- **Version du code** : commit `c134a29` (branche `master`, dépôt git local) ;
-  version Cargo 0.1.0 ; licence `GPL-3.0-only` (imposée par Slint).
+- **Version du code** : branche `master` (dépôt git local), tag `v1-baseline` = fin de
+  la V1 ; commits « Étape A » à « Étape I » pour la V2 ; version Cargo 0.1.0 ;
+  licence `GPL-3.0-only` (imposée par Slint).
 - **Toolchain** : rustc/cargo 1.100.0 stable MSVC (rustup). Une Rust GNU 1.98 autonome
   est en tête du PATH : en Git Bash, `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo.
 
-### Vérifications exécutées pour ce rapport (2026-11-14)
+### Vérifications exécutées pour ce rapport (2026-11-14, clôture V2)
 
 | Commande | Résultat |
 |---|---|
-| `cargo fmt --check` | OK, aucune différence |
-| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement |
-| `cargo test --locked` | OK : **161 réussis, 0 échec, 2 ignorés**, 0 avertissement de compilation |
+| `cargo fmt --all` | OK |
+| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi avec `-p sshclient --features dev-fake-auth`) |
+| `cargo test --locked` | OK : **222 réussis, 0 échec, 3 ignorés** (V1 : 161 / 2) |
+| `cargo test -p sshclient-platform --features dev-fake-auth` | OK (dont `fake_auth::tests::modes`) |
+| Banc headless `ui_headless` (`--ignored`) | OK, 37 captures clair/sombre inspectées puis supprimées |
+| Banc `measure_v2` (`--ignored`, release) | OK (section 6) |
 | Recherche de `unsafe` hors `platform` | aucune occurrence dans `core`, `app`, `stubs` |
-| `unwrap`/`expect`/`panic!` hors tests | 1 seul : `expect` dans `core/src/testutil.rs` (outil de test, `#[allow]` explicite) ; 1 `panic!` sous `#[cfg(test)]` dans `sftp/transfer.rs` |
-| `dev-fake-auth` dans l'exe livré | absente (voir section 5) |
+| `unwrap`/`expect`/`panic!` hors tests | aucun (`testutil` n'est plus compilé hors tests) |
+| Commentaires `SAFETY` dans `platform` | 76 lignes `unsafe`, 77 commentaires ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes |
+| Exe livré (`cargo build --release --locked`) | voir section 5 |
+| `cargo audit` / `cargo deny` | **non exécutés** (installation refusée par l'environnement, section 9) |
 
-Répartition des 161 tests (V1) : `sshclient-core` unitaires 108, `core/tests/sftp.rs` 12,
-`core/tests/ssh.rs` 8, `sshclient` (app) unitaires 25, `app/tests/flood.rs` 2,
-`sshclient-platform` unitaires 5, `platform/tests/vault_dpapi.rs` 1.
-
-**Décompte courant (V2, après l'étape B) : 166 réussis, 0 échec, 2 ignorés** — core 108,
-`core/tests/sftp.rs` 13, `core/tests/ssh.rs` 8, app 28, flood 2, platform 6, vault_dpapi 1.
-(Le journal, section 13, donne le décompte après chaque étape.)
-Ignorés (bancs manuels) : `term::render::tests::capture_term_png` et
-`ui_headless::headless_screens`. Le test `platform::fake_auth::tests::modes` n'est
-compilé qu'avec `--features dev-fake-auth` et ne fait donc pas partie des 161.
-
-Mesures RAM/CPU **non relancées** : aucun fichier source n'est plus récent que
-`MESURES.md` (vérifié par horodatage).
+Répartition des 222 tests : `sshclient-core` unitaires 150, `core/tests/sftp.rs` 13,
+`core/tests/ssh.rs` 11, `core/tests/tunnel.rs` 2, `sshclient` (app) unitaires 33,
+`app/tests/flood.rs` 2, `sshclient-platform` unitaires 8, `platform/tests/vault_dpapi.rs` 1,
+`platform/tests/backup_dpapi.rs` 2. Ignorés (bancs manuels) :
+`term::render::tests::capture_term_png`, `ui_headless::headless_screens`,
+`measure_v2::measure_v2`. `platform::fake_auth::tests::modes` n'est compilé qu'avec
+`--features dev-fake-auth`.
 
 ---
 
@@ -249,27 +251,31 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 ### Crates
 | Crate | Rôle | Règle |
 |---|---|---|
-| `sshclient-core` (`core/`) | ssh_config, known_hosts, clés, coffre, contrôle d'accès, connexion SSH, shell, SFTP, file de transferts, limites | `#![forbid(unsafe_code)]`, aucune dépendance Windows ni UI |
-| `sshclient-platform` (`platform/`) | DPAPI, Hello + mot de passe Windows, thème, presse-papiers, lecteurs, `ReplaceFileW` + DACL, boîte « Ouvrir », boîte de message native (`msgbox`), mesures processus, faux authentificateur (feature) | SEUL crate avec `unsafe` (`#![allow(unsafe_code)]`) ; chaque bloc ou instruction `unsafe` est précédé d'un commentaire `SAFETY` (V2 B7 : `clipboard`, `replace`, `theme` complétés ; une instruction de `clipboard::set_text` enchaîne deux appels sous un même commentaire) `[testé]` (script : aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes) |
+| `sshclient-core` (`core/`) | ssh_config, known_hosts (+ édition), clés (+ génération), coffre, contrôle d'accès, verrouillage, connexion SSH (ProxyJump, exec, direct-tcpip), shell, SFTP, file de transferts, tunnels et SOCKS5, actions, raccourcis, métadonnées, pastilles, exports, journal, sauvegarde chiffrée, limites | `#![forbid(unsafe_code)]`, aucune dépendance Windows ni UI |
+| `sshclient-platform` (`platform/`) | DPAPI, Hello + mot de passe Windows, thème, presse-papiers, lecteurs, `ReplaceFileW` + DACL, boîtes « Ouvrir » et « Enregistrer sous », boîte de message native (`msgbox`), sonde `RegisterHotKey` (`hotkey`), fichier privé à DACL utilisateur (`secfile`), mesures processus (+ pic), faux authentificateur (feature) | SEUL crate avec `unsafe` (`#![allow(unsafe_code)]`) ; chaque bloc ou instruction `unsafe` est précédé d'un commentaire `SAFETY` (V2 B7 : `clipboard`, `replace`, `theme` complétés ; une instruction de `clipboard::set_text` enchaîne deux appels sous un même commentaire) `[testé]` (script : aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes) |
 | `sshclient` (`app/`, bin + lib `sshclient_app`) | interface Slint, terminal, contrôleur | code Slint généré isolé dans `app/src/ui.rs` (lints clippy relâchés, `unsafe_code` toujours refusé) |
 | `pageant` (`stubs/pageant/`) | remplace le client Pageant tiré par russh (`[patch.crates-io]`) : aucun code Pageant, toute tentative → `NotFound` | `#![forbid(unsafe_code)]` |
 
 ### Modules de `core`
-`limits` (toutes les bornes), `ports` (traits `Authenticator`, `SecretStore`, `ThemeSource`, `FileReplacer` + faux), `secret` (`SecretString`/`SecretBytes` : zeroize, `Debug` masqué, pas de `Clone`), `appfile` (écriture atomique, lecture bornée, quarantaine `.corrupt-<date>`), `ssh_config/{lex,doc,pattern,edit,validate,store,resolve}`, `known_hosts`, `keys`, `vault`, `access` (automates F3), `sanitize` (titres, collage, garde OSC), `ssh/{client,budget,shell}`, `sftp/{names,remote,local,transfer,queue}`, `testutil` (bac à sable de test).
+`limits` (toutes les bornes), `ports` (traits `Authenticator`, `SecretStore`, `ThemeSource`, `FileReplacer` + faux), `secret` (`SecretString`/`SecretBytes` : zeroize, `Debug` masqué, pas de `Clone`), `appfile` (écriture atomique, lecture bornée, quarantaine `.corrupt-<date>`), `ssh_config/{lex,doc,pattern,edit,validate,store,resolve}`, `known_hosts`, `keys`, `vault`, `access` (automates F3), `sanitize` (titres, collage, garde OSC), `ssh/{client,budget,shell,exec,pipe}`, `sftp/{names,remote,local,transfer,queue}`, V2 : `meta` (favoris, groupes, tags), `reach` (pastilles), `export` (CSV/JSON), `idle` (verrouillage automatique), `journal`, `actions`, `shortcuts`, `jump` (ProxyJump), `socks`, `tunnel`, `keygen`, `known_hosts_edit`, `backup` ; `testutil` (bac à sable de test, compilé seulement pour les tests).
 
 ### Modules de `app`
-`args` (`--ssh-dir`, `--data`), `settings` (+ `Prefs`), `wt` (chemins absolus de Windows Terminal/ssh), `png` (encodeur pour les captures de test), `term/{emu,font,input,palette,render,session,view}`, `controller/{mod,lock,prefs,sessions,conns,tabs,files,dialogs,wire}`, `ui` (code généré), `ui/*.slint` (theme, frame, term, tabs, dialogs, prefs, files, app). `app/examples/spike.rs` : spike de l'étape B (non livré).
+`args` (`--ssh-dir`, `--data`), `settings` (+ `Prefs`), `wt` (chemins absolus de Windows Terminal/ssh), `png` (encodeur pour les captures de test), `term/{emu,font,input,palette,render,session,view}`, `controller/{mod,lock,prefs,sessions,list,conns,tabs,files,dialogs,actions,tunnels,keys,backup,wire}`, `ui` (code généré), `ui/*.slint` (theme, frame, term, tabs, dialogs, sessions, prefs, actions, shortcuts, tunnels, keys, backup, journal, files, app). `app/examples/spike.rs` : spike de l'étape B (non livré).
 
 ### Fils d'exécution `[lu]` `main.rs`, `controller/mod.rs`
 - Thread UI Slint : `App` (thread-local), aucun accès direct depuis les autres threads.
 - Runtime tokio multi-thread : 2 workers (`sshclient-io`), 8 threads bloquants maximum (fichiers, DPAPI, Hello, CredUI, police).
 - Thread dédié de suivi du thème (`RegNotifyChangeKeyValue`).
+- Aucun thread permanent ajouté par la V2 : tunnels, pastilles, actions, journal = tâches tokio ; actions locales attendues par `tokio::process` ; verrouillage automatique = UN minuteur monocoup Slint (`State::idle_timer`), activité horodatée par le crochet winit (`main.rs`).
 - Retour vers l'UI : `controller::post` → `slint::invoke_from_event_loop`.
 - Ordre des verrous : `Emulator` (Mutex) puis événements en attente ; `Vault` jamais tenu pendant un dialogue ; aucun verrou tenu à travers un `.await` (lint `await_holding_lock` en `deny`).
+- Mutex V2 : `Ctx::meta` (jamais tenu à travers un `.await` ; tenu pendant l'écriture de `meta.json` en tâche bloquante pour ordonner les écritures).
 - Fermeture : réglages enregistrés, onglets puis connexions fermés (déconnexion ≤ 2 s chacune), arrêt du runtime ≤ 3 s.
 
 ### Flux de données
 - **Terminal** : canal shell russh → tâche réseau `term/session.rs` (tokio) → garde OSC (`sanitize`, ≤ 1 Kio) → parseur VTE + `alacritty_terminal::Term` sous `Mutex` → `TermShared::notify` → un minuteur monocoup ~16 ms dans la boucle UI (jamais répétitif) → `render.rs` redessine les lignes modifiées dans un tampon RGBA (glyphes fontdue, cache ≤ 4096) → `Image` Slint. Onglet masqué : aucun rendu. Saisies : UI → `TermCmd::Input` (file bornée à 256) → canal. Réponses DSR/DA → canal.
+- **Tunnels** : `TcpListener` 127.0.0.1 → tâche par connexion (`JoinSet`, ≤ 64) → (SOCKS5 : négociation ≤ 10 s) → `Connection::direct_tcpip` → relais `ssh::pipe` (tampon fixe, attend le CLOSE du serveur) → `copy_bidirectional_with_sizes` (32 Kio par sens).
+- **ProxyJump** : `connect` → TCP vers le saut 1 → `direct_tcpip` vers le saut suivant ou la cible → `connect_over` (négociation et authentification complètes sur le flux) ; la cible garde les connexions des sauts et les ferme en cascade.
 - **SFTP** : contrôleur `files.rs` → `TransferQueue` (`core/sftp/queue.rs`, tâches tokio isolées, `CancellationToken`) → `transfer.rs` (pipeline de requêtes, `.part`, conflits via canal vers l'UI) → instantanés ≤ 5/s (`watch`) → `post` → UI. Listings par lots (`listing_partial`) → UI.
 
 ### Emplacements des données
@@ -316,6 +322,20 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 - **Fenêtres V2 = fenêtres internes** (Réglages, puis Actions, Tunnels, etc.) : panneaux modaux dans la fenêtre principale (comme les dialogues V1, cadre commun `ui/frame.slint`), pas de fenêtres système séparées : une seule fenêtre Slint, moins de RAM, thème clair/sombre automatique, aucune gestion multi-fenêtre.
 - **Menu** : `MenuBar` Slint (Fichier, Outils…) ; ses commandes (sauf Quitter) sont désactivées tant que l'application n'est pas déverrouillée et ignorées par le contrôleur dans ce cas.
 - **Géométrie de la fenêtre** : enregistrée avec tout autre changement de réglage et à la fermeture (Slint n'émet pas d'évènement de déplacement/redimensionnement sans interrogation).
+- **Choix V2 pris sans pouvoir demander (option la plus simple et la plus sûre)** :
+  - Exports CSV/JSON : valeurs du bloc Host géré (pas les valeurs résolues par Include/`Host *`).
+  - Actualisation périodique des pastilles réglée en minutes (0 = jamais, défaut 0, ≥ 1 min = ≥ 60 s).
+  - F5 « Actualiser les statuts » : hors terminal et hors vue Fichiers (où F5 garde son rôle V1).
+  - Écran de verrouillage après un verrouillage manuel/automatique : Hello n'est PAS relancé automatiquement (l'utilisateur est absent) ; bouton « Déverrouiller avec Windows Hello ».
+  - Activité utilisateur : crochet winit (`slint::winit_030`, feature instable de Slint 1.18 figée par `Cargo.lock`), seul moyen sans interrogation de voir aussi la souris.
+  - Actions : champ `arguments` ajouté à `actions.json` (exécutable et arguments séparés, exigé par le cahier des charges) ; dupliquer = nouvelle action confirmée, raccourci vidé.
+  - Raccourcis : capture dans la fenêtre « Raccourcis clavier » ; conflit avec un fixe global ou terminal = refus ; fixe de la vue Fichiers = avertissement ; sonde `RegisterHotKey` attachée au thread (pas de fenêtre cachée), désenregistrée aussitôt.
+  - ProxyJump : sauts imbriqués refusés (pas d'aplatissement) ; ProxyCommand reste refusé.
+  - Tunnels et actions distantes : connexion de la session réutilisée si ouverte, sinon connexion « sans onglet » (mêmes dialogues), fermée quand plus rien ne l'utilise.
+  - Sauvegarde : sessions exportées en champs structurés (et non le texte brut des blocs) pour revalider chaque champ à l'import ; réglages et raccourcis = un élément chacun ; export : jamais d'écrasement (choisir un autre nom).
+  - Vérification d'identité pour la sauvegarde : Hello, sinon mot de passe Windows (3 essais).
+  - Installation de clé testée avec le `sh` de Git pour Windows quand il est présent (bac à sable, HOME redirigé) ; sinon le serveur de test émule le script.
+  - Captures d'écran : fenêtres V2 = panneaux modaux de la fenêtre principale.
 - **Sous-agents** : `known_hosts`, `ssh_config` et la couche SFTP ont été écrits par des sous-agents dans des worktrees git puis relus et fusionnés (commits de fusion `74e63bf`, `d1982f1`).
 - **Ce rapport** : `CLAUDE.md` placé à la racine du dépôt git (`SshClient\`), à côté de `REPRISE.md` (option la plus simple ; il n'est chargé automatiquement que si la session travaille dans `SshClient\`).
 
@@ -381,6 +401,7 @@ TCP 10 s ; handshake + authentification 30 s (hors dialogues) ; ouverture de can
 
 ### Surfaces d'attaque
 Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du terminal (VTE, OSC bornée), réponses SFTP (paquets ≤ 256 Kio/1 Mio, noms, listings ≤ 1 M entrées), fichiers locaux (`config`, Include, `known_hosts`, `secrets.json`, `settings.json`, clés privées), presse-papiers (collage), lancement de `wt.exe` (chemins absolus `%LOCALAPPDATA%\…\wt.exe` et `%SystemRoot%\System32\OpenSSH\ssh.exe`, jamais le PATH ; alias validé `^[A-Za-z0-9._-]+$`, sans `-` initial) `[testé]` `wt::tests::*`.
+V2 : fichiers `meta.json`, `actions.json`, `raccourcis.json`, `tunnels.json` (bornés, validés, quarantaine) ; sauvegarde chiffrée importée (≤ 8 Mio, paramètres KDF bornés avant dérivation, AEAD) ; sortie des commandes distantes (≤ 4 Kio, nettoyée) ; connexions locales aux tunnels (127.0.0.1, ≤ 64, SOCKS5 ≤ 600 o / 10 s) ; serveurs intermédiaires ProxyJump (vérifiés comme la cible) ; fichier `.pub` à installer (validation stricte, script fixe) ; `known_hosts` réécrit (sauvegarde, préservation octet pour octet) ; exports CSV ouverts par un tableur (neutralisation des formules) ; raccourcis (jamais globaux, sonde `RegisterHotKey` immédiatement libérée) ; processus locaux lancés par les actions (sans shell, confirmation).
 
 ### Tests négatifs, point par point (vérification 13 du cahier des charges)
 1. `ssh_config` vide/aléatoire/énorme/ligne trop longue/Include profond ou trop nombreux `[testé]` `doc::limits`, `doc::random_never_panics`, `resolve::random_input_never_panics`, `include_depth_limit`, `include_file_count_limit`, `included_file_limits`, `invalid_values_are_clean_errors`, `unknown_token_fails_closed`, `warnings_are_bounded`, `store::oversize_file_refused_on_load`, `store::random_documents_edit_scope`.
@@ -396,10 +417,15 @@ Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du termin
 11. Conversions bornées (police, pixels) `[testé]` `font::conversions_are_bounded`.
 12. Panique dans une tâche de transfert isolée `[testé]` `queue::panic_in_task_is_isolated`.
 13. Aucun secret dans `Debug` `[testé]` `secret::debug_is_masked`.
+14. V2, fichiers de données corrompus/hostiles/énormes `[testé]` `meta::tests::hostile_corrupt_and_huge_files`, `actions::tests::corrupt_hostile_files`, `shortcuts::tests::bindings_file_and_recheck`, `tunnel::tests::validation_and_file`, `known_hosts_edit::tests::file_removal_backup_rotation_and_hostile_input`.
+15. V2, réseau hostile : SOCKS5 aléatoire/tronqué/IPv6/commandes interdites `[testé]` `socks::tests::*`, `tunnel::socks_valid_hostile_and_churn` ; saut ProxyJump muet ou à clé changée `[testé]` `ssh::proxy_jump_chains` ; commande distante muette, sortie énorme `[testé]` `ssh::exec_exit_codes_truncation_timeout_cancel`.
+16. V2, sauvegarde altérée (chaque octet), tronquée, trop grosse, paramètres hors bornes, version inconnue `[testé]` `backup::tests::*`.
+17. V2, valeurs piégées : CSV (formules), `.pub` (guillemets, `;`, `$(…)`, sauts de ligne), raccourcis texte invalide `[testé]` `export::tests::csv_formula_injection_and_quoting`, `keygen::tests::hostile_public_lines_refused`, `shortcuts::tests::text_roundtrip`.
+18. V2, journal : injection de lignes (CR/LF/contrôles/`|`), troncature, file pleine, aucun secret `[testé]` `journal::tests::*`.
 
 ### Vérifications de l'exe livré (point 12 du cahier des charges)
-- `target\release\sshclient.exe` : 21 038 080 octets, horodaté 2026-11-14 14:50, plus récent que tous les fichiers sources (vérifié). Non reconstruit pour ce rapport.
-- Recherche binaire dans l'exe `[testé]` (2026-11-14) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTOOPEN`, `SSHCLIENT_AUTOCMD`, `SSHCLIENT_AUTOQUIT`, `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil`, `panique de test` : **0 occurrence**. `Pageant` : 2 (messages du stub).
+- `target\release\sshclient.exe` reconstruit à la clôture V2 (`cargo build --release --locked`, SANS feature) : **27 062 784 octets** (V1 : 21 038 080).
+- Recherche binaire dans l'exe `[testé]` (clôture V2) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO` (OPEN/CMD/QUIT), `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence**.
 - Feature `dev-fake-auth` absente des features par défaut `[lu]` `app/Cargo.toml`, `platform/Cargo.toml` ; le module `fake_auth` n'est compilé qu'avec elle `[lu]` `platform/src/lib.rs:16`.
 - Aucun `unsafe` hors `platform` `[testé]` (recherche textuelle) ; `core` en `forbid` `[lu]`.
 - Profil release : `opt-level 3`, `lto fat`, `codegen-units 1`, `strip symbols`, `panic unwind`, `overflow-checks` ; `windows_subsystem = "windows"` hors debug `[lu]`.
@@ -409,18 +435,23 @@ Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du termin
 
 ## 6. Mesures et cibles
 
-Source : `MESURES.md` (mesures du 2026-11-14, build `measure` = release + `dev-fake-auth`, connecté au serveur de test local). Non relancées : aucun code modifié depuis. `[testé]` pour chaque ligne (mesure réelle).
+Source : `MESURES.md` (V1 et V2, mesures du 2026-11-14, build `measure` = release + `dev-fake-auth`, serveur de test local ; banc `app/tests/measure_v2.rs`). `[testé]` pour chaque ligne (mesure réelle).
 
 | Mesure | Résultat | Cible | Verdict |
 |---|---|---|---|
-| Repos, 1 terminal connecté, 30 s | CPU 0,00 % ; working set 36,0 Mo ; privée 19,1 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK |
+| Repos, 1 terminal connecté, 30 s (V1) | CPU 0,00 % ; working set 36,0 Mo ; privée 19,1 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK |
+| Repos 30 s V2 : terminal connecté + verrouillage automatique armé + pastilles affichées | CPU 0,000 % ; working set 38,5 Mo ; privée 19,3 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK |
+| Tunnel actif sans trafic, 30 s | CPU 0,000 % | ≈ 0 | OK |
+| 3 × 1 000 connexions tunnelisées (client seul) | privée 1,5 → 1,9 Mio (après correction de la fuite russh, voir 9) | stable | OK |
+| 500 hôtes avec pastilles | 65 s (ports fermés en boucle locale : ~2 s chacun sous Windows) ; mémoire stable | — | OK |
+| Argon2id 19 Mio / 2 itérations | 12 ms ; mémoire revenue au niveau d'avant ; 3 × 64 Mio : < 8 Mio d'écart | transitoire | OK |
 | Zéro réveil au repos, 10 s | minuteurs 5 → 5, rendus 5 → 5 | aucun minuteur répétitif | OK |
 | Flux massif 50 Mo (appli) | < 1 s, 0,41 s CPU ; privée 25,6 → 25,4 Mo | UI réactive, pas de croissance | OK |
-| Flux 50 Mo (`flood::fifty_mb_flood_memory_stable`) | privée 21,3 Mo après 10 Mo et 50 Mo | pas de croissance | OK (test relancé aujourd'hui : vert) |
+| Flux 50 Mo (`flood::fifty_mb_flood_memory_stable`) | privée 21,3 Mo après 10 Mo et 50 Mo (V1) ; test relancé à la clôture V2 : vert | pas de croissance | OK |
 | Liste distante 20 000 fichiers | privée 22,0 Mo ; working set 40,9 Mo | — | OK |
 | Débit SFTP local 50 Mo | 231–249 Mo/s, SHA-256 identiques | mesurer | OK |
 | Spike étape B, flux 183×112 | 46,7 images/s | ≥ 30 images/s | OK |
-| Taille de l'exe livré | 21,0 Mo (21 038 080 o, revérifié aujourd'hui) | ~12 Mo indicatif | **Écart** (dernière priorité) |
+| Taille de l'exe livré | 27,1 Mo (27 062 784 o ; V1 : 21,0 Mo) | ~12 Mo indicatif | **Écart** (dernière priorité, aucune optimisation dédiée : interface V2, ssh-key/argon2/chacha20poly1305, menus Slint) |
 
 Aucune cible RAM/CPU dépassée.
 
@@ -483,6 +514,16 @@ Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 
 ### Hors périmètre V1 (cahier des charges)
 Actions rapides et raccourcis personnalisables, tunnels, ProxyJump, génération/installation de clés, gestion des entrées known_hosts, export/import chiffré, exports CSV/JSON, groupes/tags/favoris, pastille de statut, verrouillage manuel/automatique, journal, synchronisation, « garder à jour », édition distante, recherche distante, checksum, FTP/WebDAV/S3/SCP, glisser-déposer avec l'Explorateur, IME, emoji couleur, ligatures, recherche dans le terminal, multi-fenêtres.
 
+### Hors périmètre V2 (`PROMPT-V2.md`)
+Wake-on-LAN, tunnels distants (`-R`), raccourcis globaux hors fenêtre, ProxyCommand, police de repli CJK, noms distants non UTF-8, reprise par fichier dans un job de dossier, optimisation de la taille de l'exe, glisser-déposer avec l'Explorateur, synchronisation, édition distante, FTP/WebDAV/S3/SCP.
+
+### Autres limites V2
+- « Hôtes connus » ne gère que `<ssh-dir>known_hosts` (pas les `UserKnownHostsFile` d'une session).
+- Raccourcis : capture dans la fenêtre « Raccourcis clavier » seulement (le formulaire d'action affiche le raccourci).
+- ProxyJump : pas d'imbrication (un saut ayant son propre ProxyJump est refusé) ; forme `ssh://` refusée.
+- Pastilles : un port fermé en boucle locale prend ~2 s sous Windows ; 500 hôtes peuvent prendre ~1 min.
+- Fenêtres V2 = panneaux modaux dans la fenêtre principale (pas de fenêtres système séparées).
+
 ---
 
 ## 9. Anomalies et pièges
@@ -502,7 +543,17 @@ Actions rapides et raccourcis personnalisables, tunnels, ProxyJump, génération
 ### Fuzzing SFTP (étape B7)
 `core/tests/sftp.rs::fuzzed_sftp_replies_never_panic_or_hang` `[testé]` : le vrai serveur SFTP de test derrière un relais qui altère ses réponses (40 graines, 5 modes : octets inversés, octets aléatoires insérés, longueur de paquet hostile `0`/`0x7fffffff`/`u32::MAX`, troncature puis fermeture, bruit pur), opérations ouverture/listing/realpath/stat/téléchargement 300 Kio avec délai 1 s. Vérifie : 0 panique (crochet de panique), chaque graine < 10 s, ≥ 20 graines sur 40 en erreur propre (le fuzzing agit), connexion SSH intacte ensuite. Mémoire : bornée par `max_packet_len` (`MAX_SFTP_PACKET_BYTES`) passé à russh-sftp `[lu]` ; une longueur `u32::MAX` est refusée sans allocation (le test ne fait pas d'abandon mémoire) `[testé]`.
 
+### Défauts découverts et corrigés pendant la V2
+- **Lecture après libération** (V1) dans `platform::auth::token_user` (copie d'un `TOKEN_USER` dont le SID pointait dans le tampon libéré) : corrigé à l'étape G.
+- **Fuite russh 0.65** (~1 Kio par canal `direct-tcpip` fermé d'abord côté client) : contournée par `core::ssh::pipe` (attente du `CHANNEL_CLOSE` du serveur), mesurée avant/après (MESURES.md, étape I).
+- F5 dans la vue Fichiers capté par « Actualiser les statuts » (étape C) : corrigé à l'étape E (raccourcis fixes prioritaires).
+- Glyphes absents de la police de l'interface (✕, ◌, ▾, ▸) : remplacés (×, …, −, +) après inspection des captures.
+
 ### Pièges rencontrés pendant le développement (relevés dans le code et l'historique)
+- V2 : le serveur de test renvoyait en écho les données de tous les canaux, `direct-tcpip` compris (bannière SSH dupliquée → « Bad packet size ») : un canal relayé ne doit jamais passer par le gestionnaire d'écho.
+- V2 : Perl/sed interpolent `@`, `$`, `` dans les remplacements : préférer l'outil d'édition pour le code contenant ces caractères ; Python absent de la machine.
+- V2 : en test, un `RefCell` emprunté dans l'argument d'un appel reste emprunté pendant l'appel (banc headless).
+- V2 : rafales de plus de ~4 000 connexions en boucle locale : épuisement des ports éphémères (TIME_WAIT).
 - vte (feature `std`) accumule une OSC sans limite → garde en amont qui met l'OSC en tampon et la jette au-delà de 1 Kio (vte dispatche même sur CAN).
 - alacritty_terminal panique (dépassement) sur un défilement extrême → delta borné.
 - `russh-sftp` (`SftpSession`) n'expose ni les extensions ni la lecture incrémentale → `RawSftpSession` + `init` refait.
@@ -525,15 +576,23 @@ cd SshClient
 
 cargo fmt --all                                     # (vérif : cargo fmt --check)
 cargo clippy --all-targets -- -D warnings
-cargo test --locked                                 # 161 tests, ~1 min (ssh.rs ~30 s)
-cargo test -p sshclient --test ui_headless -- --ignored    # captures PNG dans _sandbox/captures (à inspecter puis supprimer)
+cargo test --locked                                 # 222 tests, ~1 min (ssh.rs ~30 s)
+cargo test -p sshclient-platform --features dev-fake-auth   # + fake_auth::tests::modes
+cargo test -p sshclient --test ui_headless -- --ignored    # 37 captures PNG dans _sandbox/captures (à inspecter puis supprimer)
 cargo test -p sshclient --lib -- --ignored capture_term_png
+# Mesures V2 (client seul : serveur de test dans un autre processus)
+cargo build --release -p sshclient-core --example test_server
+#   lancer target\release\examples\test_server.exe <bac à sable> --seconds 200, puis :
+#   MESURE_PORT=<port> MESURE_DIR=<bac à sable> cargo test --release -p sshclient --test measure_v2 -- --ignored --nocapture
+#   (MESURE_SERIES=n, MESURE_PASTILLES=1, MESURE_TEMOIN=1 : options)
 
 cargo build --release --locked                      # EXE LIVRÉ : target\release\sshclient.exe (sans dev-fake-auth)
 cargo build --profile measure -p sshclient --features dev-fake-auth --locked   # mesures, JAMAIS livré
 
-# Serveur SSH/SFTP de test en boucle locale (affiche "PRET port=..." puis "EVENEMENT ...")
-cargo run -p sshclient-core --example test_server
+# Audit (à lancer par l'utilisateur : installation refusée à l'agent)
+cargo install --locked cargo-audit cargo-deny
+cargo audit
+cargo deny check licenses advisories                # deny.toml à la racine
 ```
 
 Vérification de l'exe livré (PowerShell) :
@@ -554,38 +613,42 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 
 | Point | Statut |
 |---|---|
-| Windows Hello réel (ouverture, refus, annulation, indisponible, à chaque connexion avec passphrase stockée) | non testé (impossible en automatique) |
-| Mot de passe Windows réel via CredUI (3 échecs, compte sans mot de passe) | non testé |
-| Vrai serveur et vrai `known_hosts` (hôte connu, inconnu, clé différente, haché) | non testé (réseau limité à 127.0.0.1) |
-| Agent OpenSSH Windows réel (`\\.\pipe\openssh-ssh-agent`) | non testé (interdit de toucher l'agent) |
-| AltGr et touches mortes AZERTY dans le terminal | non testé |
+| Windows Hello réel (ouverture, refus, annulation, indisponible, à chaque connexion avec passphrase stockée ; déverrouillage après « Verrouiller » et après inactivité ; avant export/import de sauvegarde ; enregistrement de la passphrase d'une clé générée) | non testé (impossible en automatique) |
+| Mot de passe Windows réel via CredUI (3 échecs → fermeture, compte sans mot de passe) | non testé |
+| Vrai serveur et vrai `known_hosts` (hôte connu, inconnu, clé différente, haché) ; suppression d'une entrée dans la fenêtre « Hôtes connus » | non testé (réseau limité à 127.0.0.1) |
+| Agent OpenSSH Windows réel (`\.\pipe\openssh-ssh-agent`) | non testé (interdit de toucher l'agent) |
+| ProxyJump réel (1 à 2 sauts, alias et `user@hôte:port`, clé d'hôte du saut) | non testé |
+| Tunnel réel vers un vrai service (ex. base de données en `-L`, navigateur via SOCKS5) | non testé |
+| Installation d'une clé publique sur un vrai serveur (authorized_keys créé avec 700/600, pas de doublon) | non testé (script vérifié avec le `sh` de Git en bac à sable) |
+| Actions distantes réelles (y compris `sudo` autorisé sans mot de passe par sudoers) et locales | non testé |
+| AltGr et touches mortes AZERTY : terminal ET capture de raccourcis (Ctrl+Alt = AltGr) | non testé |
+| Verrouillage automatique réel (souris/clavier repoussent l'échéance) | non testé (crochet winit) |
+| Boîte de message native (arguments invalides, réglages non enregistrables) | non testé |
 | DPI multi-écrans (déplacement de fenêtre entre écrans d'échelles différentes) | non testé |
-| `config` réel avec Include / Match / ProxyJump (avertissements, refus + Windows Terminal) | non testé |
-| « Ouvrir dans Windows Terminal » (`wt.exe`) | non testé (lancement interdit pendant les tests) |
+| `config` réel avec Include / Match / ProxyCommand (avertissements, refus + Windows Terminal) | non testé |
+| « Ouvrir dans Windows Terminal » (`wt.exe` dans `%LOCALAPPDATA%\Microsoft\WindowsApps`) | non testé (lancement interdit pendant les tests) |
 | Reprise d'un vrai `secrets.json` de `SshSessionManager.ps1` | non testé |
+| Import d'une sauvegarde chiffrée sur un autre poste / profil | non testé |
 
 ---
 
-## 12. Prochaines étapes candidates (V2), par priorité
+## 12. Prochaines étapes candidates, par priorité
 
-1. **Sécurité/robustesse** : installer et exécuter `cargo-audit` / `cargo-deny` (avec accord), traiter les alertes.
-2. Rendre visibles les erreurs de démarrage et d'enregistrement (anomalie 2) : boîte de message native.
-3. Enregistrer les réglages au fil de l'eau (anomalie 3) ; conditionner `testutil` à sa feature (anomalie 5) ; `%SystemRoot%` et chemin absolu pour `wt.exe` (anomalie 6).
-4. Fuzzing des réponses SFTP au niveau protocole ; reprise par fichier dans un job de dossier.
-5. Gestion de known_hosts (retrait d'une entrée : V2 F7) ; verrouillage manuel/automatique (V2 F2, réutiliser `access::LockScreen`).
-6. ProxyJump via `connect_stream` (V2 F3) ; tunnels (V2 F5).
-7. Interface de réglages (police, scrollback) ; raccourcis personnalisables (V2 F4b).
-8. Actions, clés SSH, sauvegarde chiffrée, exports, favoris/groupes/tags (V2 F1, F4, F6, F8, F9).
-9. Noms distants non UTF-8 ; police de repli CJK (coût mémoire à mesurer).
-10. Taille de l'exe (`opt-level = "s"` sur les crates UI, retrait de RSA) : dernière priorité.
+1. **Sécurité/robustesse** : exécuter `cargo audit` et `cargo deny check licenses advisories` (installation à faire par l'utilisateur), traiter les avis (`cargo update -p <crate>` ciblé).
+2. Signaler en amont à russh 0.65 la fuite des canaux fermés d'abord côté client (contournée par `ssh::pipe`) ; revoir le contournement à chaque mise à jour de russh.
+3. Gérer les `UserKnownHostsFile` propres à une session dans « Hôtes connus » ; capture de raccourci directement dans le formulaire d'action.
+4. Reprise par fichier dans un job de dossier ; noms distants non UTF-8 (hors périmètre V2).
+5. Glisser-déposer avec l'Explorateur, tunnels distants (`-R`), ProxyCommand (hors périmètre V2, à arbitrer).
+6. Taille de l'exe (`opt-level = "s"` sur les crates UI, retrait de RSA) : dernière priorité.
 
-Points d'appui : `core::ssh::Connection`, `core::known_hosts`, `controller::tabs`, `core::sftp::queue`, `ui/*.slint`. Spécification V2 : `PROMPT-V2.md` (racine du dépôt).
+Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en chaîne), `core::tunnel`, `core::backup`, `controller::{list,actions,tunnels,keys,backup}`, `ui/*.slint`. Spécification V2 : `PROMPT-V2.md` (racine du dépôt).
 
 ---
 
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-14 — Étape I (V2) : clôture.** Résumé : banc headless étendu (vue principale V2, Réglages, Actions, Raccourcis + capture, Tunnels, Hôtes connus, Journal, génération de clé, sauvegarde, aperçu d'import, écran verrouillé ; clair et sombre) : 37 captures inspectées, corrections (glyphes ✕ ◌ ▾ ▸ absents de la police → × … − + ; libellé « Déverrouiller avec Windows Hello » non appliqué), captures supprimées ; banc de mesure `app/tests/measure_v2.rs` (tunnel au repos, 3 × 1 000 connexions, 500 pastilles, Argon2id) et pic mémoire dans `platform::process` ; **fuite russh (~1 Kio par canal direct-tcpip) détectée par la mesure et contournée** (`core::ssh::pipe`) ; mesures de l'application réelle (repos 30 s avec verrouillage armé et pastilles : CPU 0 %, privée 19,3 Mo) consignées dans `MESURES.md` ; exe livré reconstruit sans feature (27 062 784 o, 0 chaîne de test) ; aucun `unsafe` hors `platform`, aucun `unwrap`/`expect`/`panic!` hors tests ; `REPRISE.md` réécrit (sections 1 à 13) ; `CLAUDE.md` complété ; `_sandbox` et PNG supprimés. Audit des dépendances toujours bloqué (section 9). Fichiers : `core/src/ssh/{mod,client,pipe}.rs`, `platform/src/process.rs`, `app/tests/{ui_headless,measure_v2}.rs`, `app/ui/{sessions,dialogs}.slint`, `MESURES.md`, `REPRISE.md`, `CLAUDE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0, aussi avec `dev-fake-auth`), `cargo test --locked` (**222 OK**, 3 ignorés), bancs `ui_headless` et `measure_v2` (`--ignored`), `cargo build --release --locked` + recherche binaire. Impact sécurité : aucun recul ; RAM : fuite par connexion supprimée ; CPU : inchangé (0 % au repos).
 - **2026-11-14 — Étape H (V2) : V2-F6 sauvegarde chiffrée.** Résumé : `core::backup` (format authentifié, Argon2id, ChaCha20-Poly1305, bornes avant dérivation, message générique, sérialisation sans copie résiduelle, chemins `~`), `controller::backup` (vérification d'identité, rassemblement, aperçu par élément, application validée, reprotection DPAPI), menu « Fichier > Sauvegarde chiffrée », fenêtres d'export/import et d'aperçu, `Vault::{key_paths, home}`. Dépendances : `chacha20poly1305` 0.11.0 téléchargée (seule nouvelle crate), `argon2` direct ; effet de bord de la résolution : `rustix` 0.38 (Linux seulement, non compilé ici) pointe vers `windows-sys` 0.59 déjà présent. Fichiers : `core/src/{lib,backup,vault}.rs`, `core/Cargo.toml`, `Cargo.lock`, `app/src/controller/{mod,backup,actions,wire,prefs}.rs`, `app/ui/{app,backup}.slint`, `platform/tests/backup_dpapi.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**222 OK**, 2 ignorés ; +7 : `backup::tests::*` (4), `controller::backup::tests::*`, `backup_dpapi::*` (2)). Impact sécurité : sauvegarde authentifiée, bornée, sans clair sur disque ; actions importées confirmées. RAM : mémoire Argon2 transitoire libérée (mesurée).
 - **2026-11-14 — Étape G (V2) : V2-F5 clés SSH et known_hosts.** Résumé : `core::keygen` (génération ed25519, écriture sans écrasement, validation stricte du `.pub`, script d'installation fixe et échappement), `platform::secfile` (fichier privé à DACL « utilisateur seul »), `core::known_hosts_edit` (liste, rattachement clair/haché, suppression octet pour octet avec sauvegarde), fenêtres « Générer une clé SSH » et « Hôtes connus », menu contextuel « Installer une clé publique… » ; correction du pointeur de SID pendant dans `platform::auth::token_user` (défaut V1). Fichiers : `core/src/{lib,keygen,known_hosts,known_hosts_edit}.rs`, `core/Cargo.toml`, `core/tests/ssh.rs`, `platform/src/{lib,auth,secfile}.rs`, `app/src/controller/{mod,keys,sessions,wire,prefs}.rs`, `app/ui/{app,keys,sessions}.slint`, `Cargo.lock`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**215 OK**, 2 ignorés ; +8 : `keygen::tests::*` (3), `known_hosts_edit::tests::*` (3), `secfile::tests::*`, `ssh::install_public_key_idempotent`). Impact sécurité : + (clé privée protégée dès la création, aucune interpolation shell, suppression known_hosts sûre, correction d'une lecture après libération). RAM/CPU : aucun.
 - **2026-11-14 — Étape F (V2) : V2-F4 ProxyJump et tunnels.** Résumé : `core::jump` (analyse, chaîne, boucles), `connect` en chaîne sur `direct-tcpip` avec fermeture en cascade, `core::socks` (SOCKS5 minimal), `core::tunnel` (Local/SOCKS, 127.0.0.1, 64 connexions, tampons fixes, arrêt), serveur de test `direct-tcpip` (127.0.0.1 seulement, écho corrigé), fenêtre « Tunnels », barre d'état, journal, « Détails » avec la chaîne des sauts. Section 8 mise à jour. Fichiers : `core/src/{lib,jump,socks,tunnel}.rs`, `core/src/ssh/{mod,client}.rs`, `core/tests/{ssh.rs,tunnel.rs,common/mod.rs}`, `app/src/main.rs`, `app/src/controller/{mod,conns,tunnels,sessions,wire,prefs}.rs`, `app/ui/{app,tunnels}.slint`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**207 OK**, 2 ignorés ; +9 : `jump::tests::*` (2), `socks::tests::*` (3), `tunnel::tests::validation_and_file`, `ssh::proxy_jump_chains`, `tunnel::{local_tunnel_echo_limits_and_stop, socks_valid_hostile_and_churn}`). Impact sécurité : écoute locale seulement, SOCKS borné sans DNS local, sauts vérifiés comme la cible, boucles refusées. RAM/CPU : tampons fixes, aucun minuteur, connexions bornées.

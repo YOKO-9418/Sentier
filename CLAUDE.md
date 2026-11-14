@@ -42,6 +42,13 @@ proposer une alternative au lieu de l'exécuter.
 - Toute nouvelle entrée non fiable passe par `core/src/limits.rs`, avec des tests négatifs.
 - Toute nouvelle dépendance est justifiée dans `REPRISE.md` (version, licence, raison).
 - Interdits : PuTTY, Pageant, `.ppk` ; format de clé OpenSSH uniquement.
+- Fichiers de données (`meta`, `actions`, `raccourcis`, `tunnels`.json, `journal.log`) : via
+  `core::appfile` et bornes de `limits.rs` ; le journal ne reçoit que type/alias/résultat.
+- Tunnels : écoute 127.0.0.1 seulement, démarrage manuel, ≤ 64 connexions ; tout flux
+  `direct-tcpip` passe par `core::ssh::pipe` (jamais `into_stream`, fuite russh 0.65).
+- ProxyJump : ≤ 4 sauts, chaque saut vérifié comme la cible ; ProxyCommand refusé.
+- Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ;
+  raccourcis jamais globaux.
 
 ## Opérations destructrices ou irréversibles
 Prévenir avant de les exécuter (suppression de fichiers hors `_sandbox`, réécriture
