@@ -24,6 +24,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_lock_retry_hello(|| with_app(|a| a.lock_hello()));
     ui.on_lock_use_password(|| with_app(|a| a.lock_password()));
     ui.on_lock_open_locked(|| with_app(|a| a.lock_open_locked()));
+    ui.on_lock_now(|| with_app(|a| a.lock_now()));
     ui.on_lock_quit(|| {
         let _ = slint::quit_event_loop();
     });

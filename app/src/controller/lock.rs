@@ -1,10 +1,18 @@
 //! Écran de verrouillage (F3) : Windows Hello lancé automatiquement à
 //! l'ouverture, avant d'afficher la moindre donnée.
+//!
+//! V2-F2 : verrouillage manuel (« Verrouiller maintenant ») et automatique
+//! après inactivité. Verrouillé : coffre fermé, vues masquées derrière
+//! l'écran de verrouillage, saisies, actions, raccourcis et pastilles
+//! suspendus ; connexions et transferts continuent. Déverrouillage : mêmes
+//! règles qu'à l'ouverture (Hello puis mot de passe Windows, 3 échecs → sortie).
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use sshclient_core::access::LockState;
+use sshclient_core::access::{LockScreen, LockState};
+use sshclient_core::idle::TimerAction;
+use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
 
 use super::App;
 
@@ -33,6 +41,9 @@ impl App {
             move || ctx.auth.verify(ctx.window(), "Déverrouiller SshClient"),
             |app, r| {
                 app.ui.set_lock_busy(false);
+                if r == VerifyOutcome::Refused {
+                    app.journal("deverrouillage", "-", "échec (Windows Hello refusé)");
+                }
                 app.st.borrow_mut().lock.on_hello(r);
                 app.lock_apply();
             },
@@ -49,6 +60,9 @@ impl App {
             move || ctx.auth.verify_windows_password(ctx.window(), "déverrouiller SshClient"),
             |app, r| {
                 app.ui.set_lock_busy(false);
+                if r == PasswordOutcome::Incorrect {
+                    app.journal("deverrouillage", "-", "échec (mot de passe Windows incorrect)");
+                }
                 app.st.borrow_mut().lock.on_password(r);
                 app.lock_apply();
             },
@@ -64,6 +78,7 @@ impl App {
 
     fn lock_apply(self: &Rc<Self>) {
         let state = self.st.borrow().lock.state.clone();
+        let relock = self.st.borrow().locked_now;
         match state {
             LockState::Verifying => self.ui.set_lock_mode(0),
             LockState::Refused { password_allowed, message } => {
@@ -76,30 +91,45 @@ impl App {
                 self.ui.set_lock_message(message.into());
                 self.ui.set_lock_password_allowed(password_allowed);
             }
+            LockState::Unlocked if relock => self.relock_done(false),
+            LockState::LockedMode if relock => self.relock_done(true),
             LockState::Unlocked => self.unlock(false),
             LockState::LockedMode => self.unlock(true),
             LockState::Exit => {
+                self.journal("deverrouillage", "-", "échec (3 mots de passe incorrects) : fermeture");
                 let _ = slint::quit_event_loop();
             }
         }
     }
 
+    fn set_vault_locked(&self, locked: bool) {
+        let mut v = self.ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if locked {
+            v.lock();
+        } else {
+            v.unlock();
+        }
+    }
+
     fn unlock(self: &Rc<Self>, locked_mode: bool) {
         if locked_mode {
-            match self.ctx.vault.lock() {
-                Ok(mut v) => v.lock(),
-                Err(p) => p.into_inner().lock(),
-            }
+            self.set_vault_locked(true);
         }
         {
             let mut st = self.st.borrow_mut();
             st.unlocked = true;
             st.locked_mode = locked_mode;
         }
+        self.journal(
+            "deverrouillage",
+            "-",
+            if locked_mode { "ouverture en mode verrouillé" } else { "ouverture" },
+        );
         self.ui.set_locked_mode(locked_mode);
         self.ui.set_unlocked(true);
         self.refresh_tabs();
         self.load_sessions();
+        self.idle_rearm_after_unlock();
         let warnings = std::mem::take(&mut self.st.borrow_mut().startup_warnings);
         if !warnings.is_empty() {
             self.message("Fichiers de l'application", warnings.join("\n"), true);
@@ -119,6 +149,130 @@ impl App {
         } else {
             self.status("Prêt.", false);
         }
+    }
+
+    // ----- V2-F2 : verrouillage manuel et automatique -----
+
+    /// Écrit un événement dans le journal local (jamais de secret).
+    pub fn journal(&self, kind: &str, alias: &str, result: &str) {
+        self.ctx.journal.log(kind, alias, result);
+    }
+
+    /// « Verrouiller maintenant » (bouton, menu, raccourci).
+    pub fn lock_now(self: &Rc<Self>) {
+        self.lock_with_reason("manuel");
+    }
+
+    fn lock_with_reason(self: &Rc<Self>, reason: &str) {
+        {
+            let mut st = self.st.borrow_mut();
+            if !st.unlocked || st.locked_now {
+                return;
+            }
+            st.locked_now = true;
+            st.idle.lock_now();
+            st.idle_timer.stop();
+            st.lock = LockScreen::default();
+        }
+        // Coffre fermé : plus aucun déchiffrement possible.
+        self.set_vault_locked(true);
+        // Saisies sensibles retirées de l'interface (le reste est conservé).
+        self.ui.set_form_passphrase(slint::SharedString::default());
+        self.ui.set_dialog_input(slint::SharedString::default());
+        self.ui.set_lock_busy(false);
+        self.ui.set_lock_relock(true);
+        self.ui.set_lock_mode(1);
+        self.ui.set_lock_message("SshClient est verrouillé. Les connexions et transferts continuent.".into());
+        self.ui.set_lock_password_allowed(true);
+        self.ui.set_unlocked(false);
+        self.journal("verrouillage", "-", reason);
+    }
+
+    /// Déverrouillage réussi après un verrouillage manuel ou automatique.
+    fn relock_done(self: &Rc<Self>, locked_mode: bool) {
+        let was_locked_mode = self.st.borrow().locked_mode;
+        let locked_mode = locked_mode || was_locked_mode;
+        self.set_vault_locked(locked_mode);
+        {
+            let mut st = self.st.borrow_mut();
+            st.locked_now = false;
+            st.locked_mode = locked_mode;
+        }
+        self.ui.set_lock_relock(false);
+        self.ui.set_locked_mode(locked_mode);
+        self.ui.set_unlocked(true);
+        self.journal("deverrouillage", "-", if locked_mode { "ok (mode verrouillé)" } else { "ok" });
+        self.idle_rearm_after_unlock();
+        self.refresh_session_list();
+        self.refresh_tabs();
+        self.status("Déverrouillé.", false);
+    }
+
+    /// Entrée utilisateur (clavier, souris) : simple horodatage.
+    pub fn user_activity(&self) {
+        if let Ok(mut st) = self.st.try_borrow_mut() {
+            st.idle.activity(Instant::now());
+        }
+    }
+
+    /// Nouveau délai d'inactivité (réglages).
+    pub fn idle_set_minutes(self: &Rc<Self>, minutes: u32) {
+        let armed = {
+            let mut st = self.st.borrow_mut();
+            st.idle_timer.stop();
+            if st.locked_now || !st.unlocked {
+                st.idle = sshclient_core::idle::IdleLock::new(minutes, Instant::now());
+                None
+            } else {
+                st.idle.set_minutes(minutes, Instant::now())
+            }
+        };
+        if let Some((gen, d)) = armed {
+            self.idle_start_timer(gen, d);
+        }
+    }
+
+    fn idle_rearm_after_unlock(self: &Rc<Self>) {
+        let minutes = self.st.borrow().settings.autolock_min;
+        let armed = {
+            let mut st = self.st.borrow_mut();
+            st.idle = sshclient_core::idle::IdleLock::new(minutes, Instant::now());
+            st.idle.unlocked(Instant::now())
+        };
+        if let Some((gen, d)) = armed {
+            self.idle_start_timer(gen, d);
+        }
+    }
+
+    /// Arme LE minuteur monocoup d'inactivité (le précédent est remplacé).
+    fn idle_start_timer(self: &Rc<Self>, gen: u64, d: Duration) {
+        let weak = Rc::downgrade(self);
+        self.st.borrow().idle_timer.start(slint::TimerMode::SingleShot, d, move || {
+            if let Some(app) = weak.upgrade() {
+                app.idle_fired(gen);
+            }
+        });
+    }
+
+    fn idle_fired(self: &Rc<Self>, gen: u64) {
+        let action = self.st.borrow_mut().idle.on_timer(gen, Instant::now());
+        match action {
+            TimerAction::Lock => {
+                self.lock_with_reason("automatique (inactivité)");
+            }
+            TimerAction::Rearm(d) => {
+                let g = self.st.borrow().idle.armed();
+                if let Some(g) = g {
+                    self.idle_start_timer(g, d);
+                }
+            }
+            TimerAction::Nothing => {}
+        }
+    }
+
+    /// Verrouillé (manuel/auto) : toute action de fond est suspendue.
+    pub fn is_locked_now(&self) -> bool {
+        self.st.borrow().locked_now
     }
 }
 

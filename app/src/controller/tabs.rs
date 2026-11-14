@@ -401,6 +401,10 @@ impl App {
 
     /// Rendu d'un terminal (appelé par le minuteur monocoup).
     pub fn render_tab(self: &Rc<Self>, tab_id: u64) {
+        // Verrouillé : vues masquées, aucun rendu (refait au déverrouillage).
+        if self.st.borrow().locked_now {
+            return;
+        }
         let Some(g) = self.group_of(tab_id) else { return };
         if self.active_tab(g) != Some(tab_id) {
             return;

@@ -121,6 +121,8 @@ export component AppWindow inherits Window {
     in property <string> lock-message;
     in property <bool> lock-password-allowed: true;
     in property <bool> lock-busy;
+    in property <bool> lock-relock;
+    callback lock-now();
     callback lock-retry-hello();
     callback lock-use-password();
     callback lock-open-locked();
@@ -248,6 +250,7 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("Fichier");
             MenuItem { title: @tr("Nouvelle session"); enabled: root.unlocked; activated => { root.menu("session-new"); } }
+            MenuItem { title: @tr("Verrouiller maintenant"); enabled: root.unlocked; activated => { root.lock-now(); } }
             Menu {
                 title: @tr("Exporter la liste");
                 enabled: root.unlocked;
@@ -282,6 +285,7 @@ export component AppWindow inherits Window {
         message: root.lock-message;
         password-allowed: root.lock-password-allowed;
         busy: root.lock-busy;
+        relock: root.lock-relock;
         retry-hello => { root.lock-retry-hello(); }
         use-password => { root.lock-use-password(); }
         open-locked => { root.lock-open-locked(); }
@@ -511,7 +515,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.form-visible: SessionForm {
+    if root.unlocked && root.form-visible: SessionForm {
         editing: root.form-editing;
         alias <=> root.form-alias;
         host <=> root.form-host;
@@ -531,7 +535,7 @@ export component AppWindow inherits Window {
         cancel => { root.form-cancel(); }
     }
 
-    if root.perms-visible: PermsDialog {
+    if root.unlocked && root.perms-visible: PermsDialog {
         title: root.perms-title;
         info: root.perms-info;
         editable: root.perms-editable;
@@ -542,7 +546,7 @@ export component AppWindow inherits Window {
         cancel => { root.perms-cancel(); }
     }
 
-    if root.prefs-visible: PrefsDialog {
+    if root.unlocked && root.prefs-visible: PrefsDialog {
         font <=> root.prefs-font;
         scrollback <=> root.prefs-scrollback;
         parallel <=> root.prefs-parallel;
@@ -551,7 +555,7 @@ export component AppWindow inherits Window {
         cancel => { root.prefs-cancel(); }
     }
 
-    if root.dialog-visible: GenericDialog {
+    if root.unlocked && root.dialog-visible: GenericDialog {
         title: root.dialog-title;
         text: root.dialog-text;
         detail: root.dialog-detail;

@@ -128,6 +128,13 @@ impl Vault {
         self.locked = true;
     }
 
+    /// Réouverture après un verrouillage manuel ou automatique (V2-F2), une fois
+    /// l'identité Windows vérifiée. Le coffre ne garde jamais de clair en mémoire :
+    /// chaque lecture redéchiffre (DPAPI).
+    pub fn unlock(&mut self) {
+        self.locked = false;
+    }
+
     pub fn is_locked(&self) -> bool {
         self.locked
     }
@@ -294,6 +301,36 @@ mod tests {
         assert!(matches!(v.set("~/.ssh/k", &SecretString::from_str_copy("y")), Err(VaultError::Locked)));
         assert!(matches!(v.remove("~/.ssh/k"), Err(VaultError::Locked)));
         assert!(v.has("~/.ssh/k"));
+    }
+
+    #[test]
+    fn relock_cycle_with_lock_screen() {
+        use crate::access::{LockScreen, LockState};
+        use crate::ports::{PasswordOutcome, VerifyOutcome};
+        let d = TempDir::new("vault-relock");
+        let mut v = vault(&d);
+        v.set("~/.ssh/k", &SecretString::from_str_copy("x")).unwrap();
+        // Verrouillage manuel : coffre fermé.
+        v.lock();
+        assert!(matches!(v.get("~/.ssh/k"), Err(VaultError::Locked)));
+        // Déverrouillage refusé puis accepté (Hello) : mêmes règles qu'à l'ouverture.
+        let mut ls = LockScreen::default();
+        ls.on_hello(VerifyOutcome::Refused);
+        assert!(matches!(ls.state, LockState::Refused { .. }));
+        assert!(v.is_locked());
+        ls.on_hello(VerifyOutcome::Verified);
+        assert_eq!(ls.state, LockState::Unlocked);
+        v.unlock();
+        assert_eq!(v.get("~/.ssh/k").unwrap().unwrap().expose(), "x");
+        // Trois échecs de mot de passe : sortie, coffre resté fermé.
+        v.lock();
+        let mut ls = LockScreen::default();
+        ls.on_hello(VerifyOutcome::Unavailable);
+        for _ in 0..3 {
+            ls.on_password(PasswordOutcome::Incorrect);
+        }
+        assert_eq!(ls.state, LockState::Exit);
+        assert!(v.is_locked());
     }
 
     #[test]

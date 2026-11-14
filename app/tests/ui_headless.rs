@@ -211,6 +211,7 @@ fn headless_screens() {
         rt.handle().clone(),
         false,
         sshclient_core::meta::Meta::default(),
+        sshclient_core::journal::Journal::disabled(),
     ));
     let state = State { settings: Settings::default(), ..State::default() };
     let a = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });

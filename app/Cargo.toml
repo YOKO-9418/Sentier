@@ -25,7 +25,7 @@ dev-fake-auth = ["sshclient-platform/dev-fake-auth"]
 sshclient-core = { path = "../core" }
 sshclient-platform = { path = "../platform" }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle = "0.6"
 # Déjà dans l'arbre (russh-sftp, core) : jeton d'annulation et dates locales.
 tokio-util = { version = "0.7", default-features = false }

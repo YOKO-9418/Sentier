@@ -6,8 +6,9 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sshclient_core::appfile;
 use sshclient_core::limits::{
-    DEFAULT_FONT_PX, DEFAULT_PARALLEL_TRANSFERS, DEFAULT_SCROLLBACK, MAX_APP_FILE_BYTES, MAX_FONT_PX,
-    MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MIN_FONT_PX, MIN_PARALLEL_TRANSFERS, MIN_SCROLLBACK,
+    DEFAULT_AUTOLOCK_MIN, DEFAULT_FONT_PX, DEFAULT_PARALLEL_TRANSFERS, DEFAULT_SCROLLBACK,
+    MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX, MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MIN_FONT_PX,
+    MIN_PARALLEL_TRANSFERS, MIN_SCROLLBACK,
 };
 
 /// Valeurs saisies dans la fenêtre « Réglages » (entiers bruts de l'UI).
@@ -17,11 +18,18 @@ pub struct Prefs {
     pub scrollback: usize,
     pub parallel_transfers: u8,
     pub status_refresh_min: u32,
+    pub autolock_min: u32,
 }
 
 impl Prefs {
     /// Ramène des saisies quelconques (négatives, énormes) dans les bornes.
-    pub fn from_ui(font_px: i32, scrollback: i32, parallel: i32, refresh_min: i32) -> Self {
+    pub fn from_ui(
+        font_px: i32,
+        scrollback: i32,
+        parallel: i32,
+        refresh_min: i32,
+        autolock_min: i32,
+    ) -> Self {
         let font = i64::from(font_px).clamp(i64::from(MIN_FONT_PX), i64::from(MAX_FONT_PX));
         let sb = i64::from(scrollback).clamp(
             i64::try_from(MIN_SCROLLBACK).unwrap_or(100),
@@ -34,6 +42,7 @@ impl Prefs {
             scrollback: usize::try_from(sb).unwrap_or(DEFAULT_SCROLLBACK),
             parallel_transfers: u8::try_from(par).unwrap_or(DEFAULT_PARALLEL_TRANSFERS),
             status_refresh_min: u32::try_from(refresh_min.max(0)).unwrap_or(0).min(MAX_STATUS_REFRESH_MIN),
+            autolock_min: u32::try_from(autolock_min.max(0)).unwrap_or(0).min(MAX_AUTOLOCK_MIN),
         }
     }
 }
@@ -61,6 +70,8 @@ pub struct Settings {
     pub preserve_mtime: bool,
     /// Actualisation automatique des pastilles (minutes, 0 = désactivée).
     pub status_refresh_min: u32,
+    /// Verrouillage automatique après inactivité (minutes, 0 = désactivé).
+    pub autolock_min: u32,
 }
 
 impl Default for Settings {
@@ -80,6 +91,7 @@ impl Default for Settings {
             parallel_transfers: DEFAULT_PARALLEL_TRANSFERS,
             preserve_mtime: true,
             status_refresh_min: 0,
+            autolock_min: DEFAULT_AUTOLOCK_MIN,
         }
     }
 }
@@ -105,6 +117,7 @@ impl Settings {
         self.parallel_transfers =
             self.parallel_transfers.clamp(MIN_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS);
         self.status_refresh_min = self.status_refresh_min.min(MAX_STATUS_REFRESH_MIN);
+        self.autolock_min = self.autolock_min.min(MAX_AUTOLOCK_MIN);
         self
     }
 
@@ -155,21 +168,25 @@ mod tests {
 
     #[test]
     fn prefs_bounds() {
-        let p = Prefs::from_ui(i32::MIN, i32::MIN, i32::MIN, 0);
+        let p = Prefs::from_ui(i32::MIN, i32::MIN, i32::MIN, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
-        let p = Prefs::from_ui(i32::MAX, i32::MAX, i32::MAX, 0);
+        let p = Prefs::from_ui(i32::MAX, i32::MAX, i32::MAX, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
-        let p = Prefs::from_ui(7, 99, 0, 0);
+        let p = Prefs::from_ui(7, 99, 0, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
-        let p = Prefs::from_ui(49, 100_001, 5, 0);
+        let p = Prefs::from_ui(49, 100_001, 5, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
-        let p = Prefs::from_ui(8, 100, 1, 0);
+        let p = Prefs::from_ui(8, 100, 1, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
-        let p = Prefs::from_ui(48, 100_000, 4, 0);
+        let p = Prefs::from_ui(48, 100_000, 4, 0, 10);
         assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
-        assert_eq!(Prefs::from_ui(14, 2000, 2, -5).status_refresh_min, 0);
-        assert_eq!(Prefs::from_ui(14, 2000, 2, i32::MAX).status_refresh_min, 1440);
-        assert_eq!(Prefs::from_ui(14, 2000, 2, 1).status_refresh_min, 1);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, -5, 10).status_refresh_min, 0);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, i32::MAX, 10).status_refresh_min, 1440);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, 1, 10).status_refresh_min, 1);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, 0, -1).autolock_min, 0);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, 0, 241).autolock_min, 240);
+        assert_eq!(Prefs::from_ui(14, 2000, 2, 0, i32::MAX).autolock_min, 240);
+        assert_eq!(Settings::default().autolock_min, 10);
         let s = Settings { status_refresh_min: u32::MAX, ..Settings::default() }.sanitized();
         assert_eq!(s.status_refresh_min, 1440);
     }

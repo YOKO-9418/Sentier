@@ -56,6 +56,7 @@ fn main() {
     warnings.extend(w);
     let (meta, w) = sshclient_core::meta::Meta::load(&a.data_dir.join("meta.json"));
     warnings.extend(w);
+    let journal = sshclient_core::journal::Journal::start(a.data_dir.join("journal.log"), rt.handle());
     let local_user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
 
     let ui = match AppWindow::new() {
@@ -86,11 +87,28 @@ fn main() {
         rt.handle().clone(),
         a.ssh_dir == default_ssh,
         meta,
+        journal,
     ));
     let state = State { settings, startup_warnings: warnings, ..State::default() };
     let app = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });
     App::install(Rc::clone(&app));
     wire(&ui);
+    // Inactivité (V2-F2) : toute entrée clavier/souris met à jour un horodatage.
+    {
+        use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
+        ui.window().on_winit_window_event(|_, ev| {
+            if matches!(
+                ev,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::CursorMoved { .. }
+            ) {
+                sshclient_app::controller::with_app(|a| a.user_activity());
+            }
+            EventResult::Propagate
+        });
+    }
     app.start(Box::new(SystemTheme) as Box<dyn ThemeSource>);
     drop(app);
 

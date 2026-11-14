@@ -372,7 +372,8 @@ impl App {
 
     /// L'application est ouverte (ni écran de verrouillage ni verrouillage manuel).
     pub fn can_run_background(&self) -> bool {
-        self.st.borrow().unlocked
+        let st = self.st.borrow();
+        st.unlocked && !st.locked_now
     }
 
     // ----- Exports -----

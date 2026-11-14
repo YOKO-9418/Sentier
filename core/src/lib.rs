@@ -6,6 +6,8 @@
 pub mod access;
 pub mod appfile;
 pub mod export;
+pub mod idle;
+pub mod journal;
 pub mod keys;
 pub mod known_hosts;
 pub mod limits;

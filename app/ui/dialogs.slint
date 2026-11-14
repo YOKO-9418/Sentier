@@ -248,6 +248,8 @@ export component LockScreen inherits Rectangle {
     in property <string> message;
     in property <bool> password-allowed;
     in property <bool> busy;
+    // Verrouillage manuel/automatique (V2) : libellés adaptés.
+    in property <bool> relock;
     callback retry-hello();
     callback use-password();
     callback open-locked();

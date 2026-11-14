@@ -26,6 +26,8 @@ use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
 use sshclient_core::access::LockScreen;
+use sshclient_core::idle::IdleLock;
+use sshclient_core::journal::Journal;
 use sshclient_core::meta::Meta;
 use sshclient_core::ports::{Authenticator, FileReplacer, WindowId};
 use sshclient_core::ssh_config::Loaded;
@@ -53,6 +55,8 @@ pub struct Ctx {
     pub save_error_shown: AtomicBool,
     /// Métadonnées des sessions (`meta.json`) ; verrou jamais tenu à travers un `.await`.
     pub meta: Arc<Mutex<Meta>>,
+    /// Journal local (`journal.log`), écrit par une tâche tokio.
+    pub journal: Journal,
 }
 
 impl Ctx {
@@ -67,6 +71,7 @@ impl Ctx {
         rt: tokio::runtime::Handle,
         default_ssh_dir: bool,
         meta: Meta,
+        journal: Journal,
     ) -> Self {
         let home = ssh_dir.parent().map(PathBuf::from).unwrap_or_else(|| ssh_dir.clone());
         Self {
@@ -82,6 +87,7 @@ impl Ctx {
             default_ssh_dir,
             save_error_shown: AtomicBool::new(false),
             meta: Arc::new(Mutex::new(meta)),
+            journal,
         }
     }
 
@@ -122,6 +128,11 @@ pub struct State {
     pub list_model: Rc<slint::VecModel<crate::ui::SessionRow>>,
     /// Pastilles de statut.
     pub reach: list::ReachState,
+    /// Verrouillage manuel/automatique en cours (vues masquées, saisies suspendues).
+    pub locked_now: bool,
+    /// Automate d'inactivité et SON minuteur monocoup (un seul).
+    pub idle: IdleLock,
+    pub idle_timer: slint::Timer,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,

@@ -156,6 +156,8 @@ impl App {
             self.ui.get_prefs_scrollback(),
             self.ui.get_prefs_parallel(),
             self.ui.get_prefs_refresh(),
+            // Champ d'interface à venir (étape D inachevée) : valeur courante conservée.
+            i32::try_from(self.st.borrow().settings.autolock_min).unwrap_or(10),
         );
         self.ui.set_prefs_visible(false);
         self.apply_prefs(p);

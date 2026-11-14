@@ -512,6 +512,7 @@ mod tests {
             rt.handle().clone(),
             false,
             Meta::default(),
+            sshclient_core::journal::Journal::disabled(),
         )
     }
 
