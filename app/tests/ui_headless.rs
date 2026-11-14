@@ -184,8 +184,8 @@ fn headless_screens() {
     }));
     let config = format!(
         "# Configuration de test\r\nHost demo\r\n    HostName 127.0.0.1\r\n    Port {}\r\n    User alice\r\n    \
-         IdentityFile \"{}\"\r\n    IdentityAgent none\r\n\r\nHost prod-web\r\n    HostName web.exemple.fr\r\n    \
-         User deploy\r\n    Port 2222\r\n\r\nHost bastion\r\n    HostName 10.0.0.1\r\n    ProxyJump jump\r\n\r\n\
+         IdentityFile \"{}\"\r\n    IdentityAgent none\r\n\r\nHost prod-web\r\n    HostName 127.0.0.2\r\n    \
+         User deploy\r\n    Port 2222\r\n\r\nHost bastion\r\n    HostName 127.0.0.3\r\n    ProxyJump demo\r\n\r\n\
          Host *\r\n    ServerAliveInterval 30\r\n",
         srv.port,
         key.to_string_lossy().replace('\\', "/")
@@ -324,12 +324,7 @@ fn headless_screens() {
     bench.capture("10-formulaire-sombre");
     app.form_cancel();
 
-    // ProxyJump : refus clair avec bouton Windows Terminal.
-    app.open_session("bastion", NewTab::Terminal, false, 0);
-    assert!(bench.wait_for(5000, || ui.get_dialog_visible()));
-    bench.capture("11-proxyjump-refuse-sombre");
-    app.dialog_button(1);
-    bench.pump(200);
+    v2_screens(&bench, &app, &ui);
 
     // Fermeture propre.
     let tabs: Vec<u64> = app.st.borrow().tabs.iter().map(|t| t.id).collect();
@@ -342,4 +337,143 @@ fn headless_screens() {
     App::uninstall();
     drop(srv);
     rt.shutdown_timeout(Duration::from_secs(2));
+}
+
+/// Fenêtres et vues de la V2, en sombre puis en clair.
+fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
+    use sshclient_core::actions::{Action, ActionKind};
+    use sshclient_core::meta::SessionMeta;
+    use sshclient_core::reach::Reach;
+    use sshclient_core::tunnel::{TunnelKind, TunnelSpec};
+    // Vue principale remplie : favoris, groupes, tags, pastilles, barre d'actions.
+    {
+        let mut m = app.ctx.meta.lock().unwrap();
+        m.set(
+            "demo",
+            &SessionMeta { favori: true, groupe: "Labo".into(), tags: vec!["linux".into(), "test".into()] },
+        )
+        .unwrap();
+        m.set(
+            "prod-web",
+            &SessionMeta { favori: false, groupe: "Production".into(), tags: vec!["web".into()] },
+        )
+        .unwrap();
+    }
+    {
+        let mut st = app.st.borrow_mut();
+        st.reach.map.insert("demo".into(), Reach::Reachable);
+        st.reach.map.insert("prod-web".into(), Reach::Unreachable);
+        st.reach.map.insert("bastion".into(), Reach::NotTested);
+        for (nom, kind, cmd) in [
+            ("Uptime", ActionKind::Remote, "uptime"),
+            ("Redémarrer nginx", ActionKind::Remote, "sudo systemctl restart nginx"),
+            ("Ping local", ActionKind::Local, "cmd.exe"),
+        ] {
+            let a = Action {
+                nom: nom.into(),
+                kind,
+                session: "demo".into(),
+                commande: cmd.into(),
+                ..Action::default()
+            };
+            st.act.actions.upsert(&a).unwrap();
+        }
+        let id = st.act.actions.list[0].id;
+        st.act.set_combo(
+            sshclient_core::shortcuts::Owner::Action(id),
+            Some(sshclient_core::shortcuts::Combo::parse("Ctrl+F9").unwrap()),
+        );
+        st.tun
+            .list
+            .upsert(&TunnelSpec {
+                nom: "PostgreSQL".into(),
+                session: "demo".into(),
+                kind: TunnelKind::Local,
+                port_local: 15432,
+                cible: "127.0.0.1".into(),
+                port_cible: 5432,
+                ..TunnelSpec::default()
+            })
+            .unwrap();
+        st.tun
+            .list
+            .upsert(&TunnelSpec {
+                nom: "Proxy".into(),
+                session: "demo".into(),
+                kind: TunnelKind::Socks,
+                port_local: 1080,
+                ..TunnelSpec::default()
+            })
+            .unwrap();
+    }
+    app.refresh_session_list();
+    app.refresh_action_bar();
+    for dark in [true, false] {
+        let s = if dark { "sombre" } else { "clair" };
+        app.apply_theme(dark);
+        bench.pump(200);
+        bench.capture(&format!("20-principale-v2-{s}"));
+        app.prefs_open();
+        bench.capture(&format!("21-reglages-{s}"));
+        app.prefs_cancel();
+        let first = app.st.borrow().act.actions.list.first().map(|a| a.id);
+        app.actions_open(first);
+        bench.capture(&format!("22-actions-{s}"));
+        app.actions_close();
+        app.shortcuts_open();
+        app.shortcuts_select(1);
+        bench.capture(&format!("23-raccourcis-{s}"));
+        app.shortcuts_start();
+        bench.capture(&format!("24-raccourcis-capture-{s}"));
+        app.shortcuts_close();
+        app.tunnels_open();
+        app.tunnels_select(0);
+        bench.capture(&format!("25-tunnels-{s}"));
+        app.tunnels_close();
+        app.kh_open();
+        assert!(bench.wait_for(5000, || ui.get_kh_rows().row_count() > 0), "hôtes connus attendus");
+        app.kh_select(0);
+        bench.capture(&format!("26-hotes-connus-{s}"));
+        app.kh_close();
+        app.journal_open();
+        bench.pump(300);
+        bench.capture(&format!("27-journal-{s}"));
+        app.journal_close();
+        app.keygen_open();
+        bench.capture(&format!("28-generer-cle-{s}"));
+        app.keygen_cancel();
+        app.backup_export_open();
+        bench.capture(&format!("29-sauvegarde-export-{s}"));
+        app.backup_cancel();
+        // Aperçu d'import (rendu seul, données factices).
+        ui.set_import_rows(slint::ModelRc::new(slint::VecModel::from(vec![
+            sshclient_app::ui::ImportRow {
+                name: "demo".into(),
+                status: "existe déjà — cocher pour REMPLACER".into(),
+                include: false,
+                enabled: true,
+            },
+            sshclient_app::ui::ImportRow {
+                name: "prod-db".into(),
+                status: "nouveau".into(),
+                include: true,
+                enabled: true,
+            },
+            sshclient_app::ui::ImportRow {
+                name: "action 3".into(),
+                status: "rejeté : nom : obligatoire".into(),
+                include: false,
+                enabled: false,
+            },
+        ])));
+        ui.set_import_visible(true);
+        bench.capture(&format!("30-import-apercu-{s}"));
+        ui.set_import_visible(false);
+        // Verrouillage manuel : écran de déverrouillage.
+        app.lock_now();
+        bench.capture(&format!("31-verrouille-{s}"));
+        ui.set_unlocked(true);
+        app.st.borrow_mut().locked_now = false;
+        bench.pump(200);
+    }
 }

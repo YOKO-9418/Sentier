@@ -641,14 +641,10 @@ impl Connection {
     }
 
     /// Canal `direct-tcpip` vers `host:port` (vu du serveur), en flux (ProxyJump, tunnels).
-    pub async fn direct_tcpip(
-        &self,
-        host: &str,
-        port: u16,
-    ) -> Result<russh::ChannelStream<russh::client::Msg>, ConnError> {
+    pub async fn direct_tcpip(&self, host: &str, port: u16) -> Result<tokio::io::DuplexStream, ConnError> {
         let open = self.handle.channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
         match tokio::time::timeout(PROXY_JUMP_TIMEOUT, open).await {
-            Ok(Ok(ch)) => Ok(ch.into_stream()),
+            Ok(Ok(ch)) => Ok(super::pipe::channel_duplex(ch)),
             Ok(Err(e)) => Err(ConnError::Channel(format!("direct-tcpip vers {host}:{port} refusé : {e}"))),
             Err(_) => Err(ConnError::Timeout("ouverture direct-tcpip (30 s)")),
         }

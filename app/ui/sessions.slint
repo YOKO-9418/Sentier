@@ -6,7 +6,7 @@ import { Theme, SessionRow } from "theme.slint";
 export component Pastille inherits Text {
     in property <int> reach;
     in property <string> label;
-    text: root.reach == 2 ? "●" : root.reach == 3 ? "✕" : root.reach == 1 ? "◌" : "○";
+    text: root.reach == 2 ? "●" : root.reach == 3 ? "×" : root.reach == 1 ? "…" : "○";
     color: root.reach == 2 ? Theme.ok : root.reach == 3 ? Theme.danger : root.reach == 1 ? Theme.accent : Theme.muted;
     font-size: 13px;
     font-weight: 700;
@@ -61,7 +61,7 @@ export component SessionList inherits Rectangle {
                     padding-right: 8px;
                     spacing: 6px;
                     Text {
-                        text: s.collapsed ? "▸" : "▾";
+                        text: s.collapsed ? "+" : "−";
                         color: Theme.muted;
                         vertical-alignment: center;
                         width: 12px;

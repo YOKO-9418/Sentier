@@ -6,6 +6,8 @@
 pub struct Memory {
     pub working_set: u64,
     pub private: u64,
+    /// Pic de mémoire privée (engagée) depuis le lancement du processus.
+    pub peak_private: u64,
 }
 
 /// Mémoire du processus courant (`None` si l'appel échoue).
@@ -27,7 +29,11 @@ pub fn memory() -> Option<Memory> {
     if !ok.as_bool() {
         return None;
     }
-    Some(Memory { working_set: c.WorkingSetSize as u64, private: c.PrivateUsage as u64 })
+    Some(Memory {
+        working_set: c.WorkingSetSize as u64,
+        private: c.PrivateUsage as u64,
+        peak_private: c.PeakPagefileUsage as u64,
+    })
 }
 
 #[cfg(not(windows))]

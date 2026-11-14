@@ -62,3 +62,46 @@ passe avant la taille). Pistes si besoin : `opt-level = "s"` sur les crates
 de l'UI uniquement, retrait de RSA si les clés RSA ne sont plus utilisées.
 
 Aucune cible RAM/CPU n'est dépassée : pas de tour d'optimisation nécessaire.
+
+## V2 (étape I) — mesures du 2026-11-14
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement.
+
+### Application réelle (build `measure` = release + `dev-fake-auth`, jamais livré)
+
+Serveur de test autonome (`core/examples/test_server.rs`, processus séparé),
+session ouverte automatiquement (`SSHCLIENT_AUTO*`), échantillonnage externe
+PowerShell (`TotalProcessorTime`, `WorkingSet64`, `PrivateMemorySize64`).
+Preuve : journal `journal.log` (« deverrouillage | ouverture », « connexion | mesure | ok »).
+
+| Scénario | Mesure | Cible | Verdict |
+|---|---|---|---|
+| Repos 30 s : 1 terminal connecté, verrouillage automatique ARMÉ (10 min), pastilles affichées (série initiale terminée) | CPU 0,000 % (31 ms cumulés depuis le lancement) ; working set 38,5 Mo ; privée 19,4 → 19,3 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK (V1 : 19,1 Mo) |
+| Minuteurs au repos 10 s (banc headless, terminal connecté) | armés 5 → 5, rendus 5 → 5 | aucun minuteur répétitif | OK |
+| Minuteur d'inactivité au repos (automate `core::idle`) | 1 armement puis aucun (1 000 essais au repos) | un seul monocoup | OK (`idle::tests::at_rest_arms_are_stable`) |
+| Scénarios V1 relancés | flux 50 Mo (mémoire stable), listing 20 000 entrées, transferts 0/1/50 Mo (SHA-256) : verts dans `cargo test --locked` | — | OK (durées non remesurées) |
+
+### Banc `app/tests/measure_v2.rs` (release, `--ignored`)
+
+Client seul mesuré : serveur SSH de test dans un PROCESSUS SÉPARÉ
+(`MESURE_PORT`/`MESURE_DIR`) ; serveur d'écho TCP dans le processus du banc.
+
+| Scénario | Mesure | Cible | Verdict |
+|---|---|---|---|
+| Tunnel local actif sans trafic, 30 s | CPU 0,000 % ; privée 1,6 → 1,5 Mio | CPU ≈ 0 | OK |
+| 3 × 1 000 connexions tunnelisées ouvertes/fermées (AVANT correction) | privée +1,7 / +1,0 / +1,1 Mio par série | stable | **Fuite** → corrigée |
+| 3 × 1 000 connexions tunnelisées (APRÈS correction, relais `core::ssh::pipe`) | privée 1,5 → 1,6 → 1,8 → 1,9 Mio ; 1 000 canaux bruts : 1,9 → 1,9 Mio | stable | OK |
+| Témoin : 1 000 connexions TCP brutes (sans SSH) | 1,7 → 1,7 Mio | — | référence |
+| 500 hôtes avec pastilles (250 joignables, 250 ports fermés, 8 en parallèle, 3 s) | 65 s ; privée 6,4 → 6,4 Mio | mémoire stable | OK (durée : sous Windows, un port fermé en boucle locale répond en ~2 s) |
+| Dérivation Argon2id (19 Mio, 2 itérations, parallélisme 1) | 12 ms ; privée revenue au niveau d'avant ; pic du processus ≈ 21 Mio | mémoire transitoire | OK (+ `backup_dpapi::argon2_memory_released_after_derivation` : 3 × 64 Mio, < 8 Mio d'écart) |
+
+Correction issue des mesures : avec russh 0.65, le flux `Channel::into_stream()`
+ferme le canal à sa destruction ; si cette fermeture précède le `CHANNEL_CLOSE`
+du serveur, russh ne retire jamais l'entrée du canal côté client (~1 Kio par
+connexion). Le relais `core::ssh::pipe::channel_duplex` attend le `CLOSE` du
+serveur (5 s au plus après l'EOF) avant de fermer.
+
+Limite de l'environnement : au-delà de ~4 000 connexions en rafale, Windows
+épuise ses ports éphémères de boucle locale (TIME_WAIT) : « connexion abandonnée ».
+
+Aucune cible RAM/CPU dépassée après correction.

@@ -283,7 +283,7 @@ export component LockScreen inherits Rectangle {
                     wrap: word-wrap;
                 }
                 if root.mode == 1: Button {
-                    text: @tr("Réessayer Windows Hello");
+                    text: root.relock ? @tr("Déverrouiller avec Windows Hello") : @tr("Réessayer Windows Hello");
                     primary: true;
                     enabled: !root.busy;
                     clicked => { root.retry-hello(); }
