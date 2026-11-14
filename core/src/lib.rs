@@ -8,6 +8,7 @@ pub mod limits;
 pub mod ports;
 pub mod sanitize;
 pub mod secret;
+pub mod ssh_config;
 
 #[cfg(any(test, feature = "testutil"))]
 pub mod testutil;

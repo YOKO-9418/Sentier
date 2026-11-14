@@ -104,15 +104,34 @@ pub fn split_args(s: &str) -> Result<Vec<String>, &'static str> {
 /// Met une valeur entre guillemets si nécessaire pour l'écriture.
 /// Refuse les valeurs contenant un guillemet ou un caractère de contrôle
 /// (validées en amont ; ceinture et bretelles).
+///
+/// Un `\` suivi (dans le texte écrit) d'un caractère qu'OpenSSH et
+/// [`split_args`] interprètent comme échappé (`\`, `"`, `'`, espace, ou le
+/// guillemet fermant) est doublé, pour que la relecture redonne exactement
+/// la valeur.
 pub fn quote_value(v: &str) -> Option<String> {
     if v.is_empty() || v.contains(['"', '\r', '\n']) || v.chars().any(char::is_control) {
         return None;
     }
-    if v.contains([' ', '\t', '#', '\'', '=']) {
-        Some(format!("\"{v}\""))
-    } else {
-        Some(v.to_owned())
+    let quoted = v.contains([' ', '\t', '#', '\'', '=']);
+    let mut out = String::with_capacity(v.len().saturating_add(4));
+    if quoted {
+        out.push('"');
     }
+    let mut chars = v.chars().peekable();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c == '\\' {
+            let next = chars.peek().copied().or(if quoted { Some('"') } else { None });
+            if matches!(next, Some('\\' | '"' | '\'' | ' ')) {
+                out.push('\\');
+            }
+        }
+    }
+    if quoted {
+        out.push('"');
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -154,5 +173,33 @@ mod tests {
         assert!(quote_value("a\"b").is_none());
         assert!(quote_value("a\nb").is_none());
         assert!(quote_value("").is_none());
+        assert_eq!(quote_value("dom\\user").as_deref(), Some("dom\\user"));
+        assert_eq!(quote_value("a\\\\b").as_deref(), Some("a\\\\\\b"));
+        assert_eq!(quote_value("a b\\").as_deref(), Some("\"a b\\\\\""));
+        assert_eq!(quote_value("a\\ b").as_deref(), Some("\"a\\\\ b\""));
+    }
+
+    /// Toute valeur acceptée par `quote_value` est relue à l'identique.
+    #[test]
+    fn quoting_round_trip() {
+        let mut rng = crate::testutil::Rng::new(42);
+        let alphabet = "ab \\'#=\té%~/:".chars().collect::<Vec<_>>();
+        for _ in 0..5000 {
+            let len = rng.below(12);
+            let v: String = (0..len)
+                .map(|_| {
+                    let i = usize::try_from(rng.below(alphabet.len() as u64)).unwrap();
+                    alphabet[i]
+                })
+                .collect();
+            let Some(q) = quote_value(&v) else {
+                assert!(v.is_empty() || v.contains('\t'), "{v:?}");
+                continue;
+            };
+            match parse_line(&format!("User {q}")) {
+                Parsed::Directive { args, .. } => assert_eq!(args, vec![v.clone()], "{v:?} -> {q:?}"),
+                other => panic!("{v:?} -> {q:?} -> {other:?}"),
+            }
+        }
     }
 }
