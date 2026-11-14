@@ -41,13 +41,18 @@ impl TermShared {
 
     /// Analyse des octets puis demande de rendu (appelé hors thread UI).
     pub fn feed_and_notify(self: &Arc<Self>, bytes: &[u8], on_frame: &FrameCallback) -> Vec<u8> {
-        let reply = {
+        self.feed_full(bytes, on_frame).reply
+    }
+
+    /// Analyse des octets ; renvoie réponses, titre et cloche, et demande un rendu.
+    pub fn feed_full(self: &Arc<Self>, bytes: &[u8], on_frame: &FrameCallback) -> FeedOut {
+        let (reply, title, bell) = {
             let mut e = self.lock();
             e.feed(bytes);
-            e.take_pending_reply()
+            e.take_pending()
         };
         self.notify(on_frame);
-        reply
+        FeedOut { reply, title, bell }
     }
 
     /// Arme le minuteur monocoup si aucun rendu n'est déjà planifié.
@@ -72,6 +77,13 @@ impl TermShared {
     pub fn frames_done(&self) -> u64 {
         self.frames.load(Ordering::Relaxed)
     }
+}
+
+/// Résultat d'une analyse.
+pub struct FeedOut {
+    pub reply: Vec<u8>,
+    pub title: Option<Option<String>>,
+    pub bell: bool,
 }
 
 /// Fonction appelée dans le thread UI quand une image doit être produite.

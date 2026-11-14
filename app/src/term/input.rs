@@ -140,7 +140,8 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
         let n = code - K_F1 + 1;
         return match n {
             1..=4 => {
-                let letter = char::from(b"PQRS".get(usize::try_from(n - 1).unwrap_or(0)).copied().unwrap_or(b'P'));
+                let letter =
+                    char::from(b"PQRS".get(usize::try_from(n - 1).unwrap_or(0)).copied().unwrap_or(b'P'));
                 if m.any() {
                     csi(&format!("1;{}{letter}", m.param()))
                 } else {
@@ -252,7 +253,8 @@ pub fn encode_mouse(
         return None;
     }
     if kind == MouseKind::Motion {
-        let wanted = mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && button_held);
+        let wanted =
+            mode.contains(TermMode::MOUSE_MOTION) || (mode.contains(TermMode::MOUSE_DRAG) && button_held);
         if !wanted {
             return None;
         }

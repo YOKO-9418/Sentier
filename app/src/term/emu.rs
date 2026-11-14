@@ -259,8 +259,9 @@ impl Emulator {
     /// Défilement de l'historique (positif = vers le haut).
     pub fn scroll_lines(&mut self, delta: i32) {
         // Borné : alacritty déborde (panique) sur un delta extrême.
-        let limit = i32::try_from(self.term.grid().history_size().saturating_add(usize::from(self.size.rows)))
-            .unwrap_or(i32::MAX / 2);
+        let limit =
+            i32::try_from(self.term.grid().history_size().saturating_add(usize::from(self.size.rows)))
+                .unwrap_or(i32::MAX / 2);
         let delta = delta.clamp(-limit, limit);
         if delta != 0 {
             self.term.scroll_display(Scroll::Delta(delta));

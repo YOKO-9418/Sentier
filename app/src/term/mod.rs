@@ -6,4 +6,5 @@ pub mod font;
 pub mod input;
 pub mod palette;
 pub mod render;
+pub mod session;
 pub mod view;
