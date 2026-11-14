@@ -117,6 +117,9 @@ struct Shared {
     sftp: Sftp,
     conflicts: Conflicts,
     opts: TransferOptions,
+    /// Runtime capturé à la création : la file peut être pilotée depuis
+    /// n'importe quel thread (y compris le thread UI).
+    rt: tokio::runtime::Handle,
 }
 
 impl Shared {
@@ -172,8 +175,9 @@ impl TransferQueue {
             sftp,
             conflicts: Conflicts::new(conflicts),
             opts,
+            rt: tokio::runtime::Handle::current(),
         });
-        let publisher = tokio::spawn(publish_loop(Arc::downgrade(&shared), dirty));
+        let publisher = shared.rt.spawn(publish_loop(Arc::downgrade(&shared), dirty));
         Self { shared, publisher }
     }
 
@@ -316,7 +320,7 @@ fn schedule(shared: &Arc<Shared>) {
         j.started = Some(Instant::now());
         let fut =
             job_task(Arc::clone(shared), j.id, j.item.clone(), Arc::clone(&j.progress), j.cancel.clone());
-        j.task = Some(tokio::spawn(fut));
+        j.task = Some(shared.rt.spawn(fut));
         st.running = st.running.saturating_add(1);
     }
     drop(st);

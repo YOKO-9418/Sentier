@@ -115,6 +115,8 @@ pub struct State {
     pub theme_watch: Option<Box<dyn Send>>,
     /// Avertissements du démarrage (fichiers corrompus…), affichés après déverrouillage.
     pub startup_warnings: Vec<String>,
+    /// Cible du dialogue Propriétés (onglet, chemin distant).
+    pub perms_target: Option<(u64, Option<String>)>,
 }
 
 impl State {

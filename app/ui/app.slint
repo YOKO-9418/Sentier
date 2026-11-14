@@ -2,7 +2,7 @@ import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint
 import { Theme, SessionRow, TabRow } from "theme.slint";
 import { TermPane } from "term.slint";
 import { TabBar } from "tabs.slint";
-import { GenericDialog, SessionForm, LockScreen, FormErrors } from "dialogs.slint";
+import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 
 export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState }
@@ -220,6 +220,16 @@ export component AppWindow inherits Window {
     callback form-browse();
     callback form-save();
     callback form-cancel();
+
+    in property <bool> perms-visible;
+    in property <string> perms-title;
+    in property <string> perms-info;
+    in property <bool> perms-editable;
+    in property <bool> perms-can-recurse;
+    in-out property <int> perms-mode;
+    in-out property <bool> perms-recursive;
+    callback perms-apply();
+    callback perms-cancel();
 
     if !root.unlocked: LockScreen {
         mode: root.lock-mode;
@@ -504,6 +514,17 @@ export component AppWindow inherits Window {
         browse => { root.form-browse(); }
         save => { root.form-save(); }
         cancel => { root.form-cancel(); }
+    }
+
+    if root.perms-visible: PermsDialog {
+        title: root.perms-title;
+        info: root.perms-info;
+        editable: root.perms-editable;
+        can-recurse: root.perms-can-recurse;
+        mode <=> root.perms-mode;
+        recursive <=> root.perms-recursive;
+        apply => { root.perms-apply(); }
+        cancel => { root.perms-cancel(); }
     }
 
     if root.dialog-visible: GenericDialog {

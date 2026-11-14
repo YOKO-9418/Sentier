@@ -1,65 +1,1460 @@
-//! Vue Fichiers (SFTP) — provisoire : complétée à l'étape G.
+//! Vue Fichiers (F6, style WinSCP « Commander ») : panneau local et
+//! distant, opérations, file de transferts, conflits.
+//!
+//! Toute I/O se fait hors du thread UI (tâches tokio ou threads bloquants) ;
+//! les listes sont lues de façon incrémentale et annulable, et affichées
+//! dans des modèles virtualisés (`ListView`).
 
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use slint::{Model, ModelRc, SharedString, VecModel};
+use sshclient_core::sftp::names::{
+    display_name, remote_join, remote_parent, safe_local_name, sanitize_local_name, valid_remote_name,
+};
+use sshclient_core::sftp::{
+    list_local, list_remote, local_count, local_delete, local_mkdir, local_rename, realpath, remote_chmod,
+    remote_count, remote_delete, remote_mkdir, remote_rename, ConflictAction, ConflictChoice,
+    ConflictRequest, Count, Direction, Entry, EntryKind, JobId, JobState, QueueSnapshot, Sftp, SftpError,
+    TransferItem, TransferOptions, TransferQueue,
+};
 use sshclient_core::ssh::Connection;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
-use super::App;
+use super::dialogs::DialogSpec;
+use super::tabs::TabKind;
+use super::{post, App};
 use crate::settings::Settings;
+use crate::ui::{FileRow, FilesState, TransferRow};
+
+const LOCAL: usize = 0;
+const REMOTE: usize = 1;
+
+/// Ligne affichée : parent (`..`) ou entrée.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RowRef {
+    Parent,
+    Entry(usize),
+}
+
+/// Un panneau.
+pub struct Side {
+    pub path: String,
+    entries: Vec<Entry>,
+    rows: Vec<RowRef>,
+    selected: BTreeSet<String>,
+    cursor: usize,
+    anchor: usize,
+    sort_col: i32,
+    desc: bool,
+    loading: bool,
+    info: String,
+    cancel: Option<CancellationToken>,
+    model: Rc<VecModel<FileRow>>,
+}
+
+impl Side {
+    fn new() -> Self {
+        Self {
+            path: String::new(),
+            entries: Vec::new(),
+            rows: Vec::new(),
+            selected: BTreeSet::new(),
+            cursor: 0,
+            anchor: 0,
+            sort_col: 0,
+            desc: false,
+            loading: false,
+            info: String::new(),
+            cancel: None,
+            model: Rc::new(VecModel::default()),
+        }
+    }
+
+    fn entry_at(&self, row: usize) -> Option<&Entry> {
+        match self.rows.get(row)? {
+            RowRef::Entry(i) => self.entries.get(*i),
+            RowRef::Parent => None,
+        }
+    }
+
+    /// Entrées visées : la sélection, sinon la ligne du curseur.
+    fn targets(&self) -> Vec<Entry> {
+        let sel: Vec<Entry> =
+            self.entries.iter().filter(|e| self.selected.contains(&e.name)).cloned().collect();
+        if !sel.is_empty() {
+            return sel;
+        }
+        self.entry_at(self.cursor).cloned().into_iter().collect()
+    }
+
+    fn select_range(&mut self, a: usize, b: usize) {
+        self.selected.clear();
+        for r in a.min(b)..=a.max(b) {
+            if let Some(e) = self.entry_at(r) {
+                let n = e.name.clone();
+                self.selected.insert(n);
+            }
+        }
+    }
+}
 
 pub struct FilesTab {
+    pub sides: [Side; 2],
+    pub active: usize,
+    pub hide_local: bool,
     pub show_hidden: bool,
+    pub queue_visible: bool,
+    pub parallel: u8,
+    pub status: String,
+    pub sftp: Option<Sftp>,
+    pub queue: Option<TransferQueue>,
+    pub snapshot: Option<QueueSnapshot>,
+    transfers: Rc<VecModel<TransferRow>>,
+    /// Déplacements inter-panneaux : source à supprimer après succès du job.
+    moves: Vec<(JobId, usize, String)>,
+    /// Jobs déjà pris en compte (rafraîchissement des listes).
+    seen_done: BTreeSet<JobId>,
+    preserve_mtime: bool,
+    tasks: Vec<tokio::task::AbortHandle>,
+}
+
+impl Drop for FilesTab {
+    fn drop(&mut self) {
+        for s in &self.sides {
+            if let Some(c) = &s.cancel {
+                c.cancel();
+            }
+        }
+        for t in &self.tasks {
+            t.abort();
+        }
+        // Annulation explicite : les `.part` sont supprimés, aucun fichier final tronqué.
+        if let Some(q) = &self.queue {
+            q.cancel_all();
+        }
+        if let Some(s) = &self.sftp {
+            s.close();
+        }
+    }
+}
+
+impl FilesTab {
+    fn side(&self, i: usize) -> &Side {
+        let [l, r] = &self.sides;
+        if i == LOCAL {
+            l
+        } else {
+            r
+        }
+    }
+
+    fn side_mut(&mut self, i: usize) -> &mut Side {
+        let [l, r] = &mut self.sides;
+        if i == LOCAL {
+            l
+        } else {
+            r
+        }
+    }
 }
 
 impl FilesTab {
     pub fn new(s: &Settings) -> Self {
-        Self { show_hidden: s.show_hidden }
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        let mut local = Side::new();
+        local.path = home.to_string_lossy().into_owned();
+        Self {
+            sides: [local, Side::new()],
+            active: REMOTE,
+            hide_local: false,
+            show_hidden: s.show_hidden,
+            queue_visible: false,
+            parallel: s.parallel_transfers,
+            status: String::new(),
+            sftp: None,
+            queue: None,
+            snapshot: None,
+            transfers: Rc::new(VecModel::default()),
+            moves: Vec::new(),
+            seen_done: BTreeSet::new(),
+            preserve_mtime: s.preserve_mtime,
+            tasks: Vec::new(),
+        }
+    }
+
+    fn active_jobs(&self) -> usize {
+        self.snapshot.as_ref().map(|s| s.running + s.queued).unwrap_or(0)
     }
 }
 
+// --- Mise en forme ---
+
+fn fmt_size(e: &Entry) -> String {
+    if e.is_dir() {
+        return String::new();
+    }
+    let b = e.size;
+    if b < 1024 {
+        return format!("{b} o");
+    }
+    let units = ["Kio", "Mio", "Gio", "Tio"];
+    #[allow(clippy::cast_precision_loss)]
+    let mut v = b as f64 / 1024.0;
+    let mut u = 0usize;
+    while v >= 1024.0 && u + 1 < units.len() {
+        v /= 1024.0;
+        u += 1;
+    }
+    format!("{v:.1} {}", units.get(u).copied().unwrap_or("Kio")).replace('.', ",")
+}
+
+fn fmt_time(t: Option<u64>) -> String {
+    use chrono::{Local, TimeZone};
+    t.and_then(|s| i64::try_from(s).ok())
+        .and_then(|s| Local.timestamp_opt(s, 0).single())
+        .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn fmt_perms(e: &Entry) -> String {
+    let Some(p) = e.permissions else { return String::new() };
+    let kind = match e.kind {
+        EntryKind::Dir => 'd',
+        EntryKind::Symlink { .. } => 'l',
+        _ => '-',
+    };
+    let mut s = String::with_capacity(10);
+    s.push(kind);
+    for shift in [6u32, 3, 0] {
+        let b = (p >> shift) & 7;
+        s.push(if b & 4 != 0 { 'r' } else { '-' });
+        s.push(if b & 2 != 0 { 'w' } else { '-' });
+        s.push(if b & 1 != 0 { 'x' } else { '-' });
+    }
+    s
+}
+
+fn fmt_speed(bps: u64) -> String {
+    if bps == 0 {
+        return String::new();
+    }
+    if bps >= 1_048_576 {
+        #[allow(clippy::cast_precision_loss)]
+        let mb = bps as f64 / 1_048_576.0;
+        format!("{mb:.1} Mio/s").replace('.', ",")
+    } else {
+        format!("{} Kio/s", bps / 1024)
+    }
+}
+
+fn is_dir_like(e: &Entry) -> bool {
+    e.is_dir() || matches!(e.kind, EntryKind::Symlink { target_dir: Some(true) })
+}
+
+/// Tri : dossiers d'abord, puis la colonne choisie.
+fn sort_entries(v: &mut [Entry], col: i32, desc: bool) {
+    v.sort_by(|a, b| {
+        is_dir_like(b).cmp(&is_dir_like(a)).then_with(|| {
+            let o = match col {
+                1 => a.size.cmp(&b.size),
+                2 => a.mtime.cmp(&b.mtime),
+                3 => a.permissions.cmp(&b.permissions),
+                _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            };
+            if desc {
+                o.reverse()
+            } else {
+                o
+            }
+        })
+    });
+}
+
+fn local_parent(p: &str) -> Option<String> {
+    if p.is_empty() {
+        return None;
+    }
+    match Path::new(p).parent() {
+        Some(par) if !par.as_os_str().is_empty() => Some(par.to_string_lossy().into_owned()),
+        // Racine d'un lecteur : remonter = liste des lecteurs.
+        _ => Some(String::new()),
+    }
+}
+
+fn local_join(dir: &str, name: &str) -> PathBuf {
+    if dir.is_empty() {
+        PathBuf::from(name)
+    } else {
+        Path::new(dir).join(name)
+    }
+}
+
+fn file_row(e: &Entry, selected: bool) -> FileRow {
+    FileRow {
+        name: display_name(&e.name).into(),
+        size: fmt_size(e).into(),
+        modified: fmt_time(e.mtime).into(),
+        perms: fmt_perms(e).into(),
+        is_dir: is_dir_like(e),
+        is_link: matches!(e.kind, EntryKind::Symlink { .. }),
+        selected,
+    }
+}
+
+fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
+    #[allow(clippy::cast_precision_loss)]
+    let progress = if j.bytes_total > 0 {
+        {
+            #[allow(clippy::cast_possible_truncation)]
+            let p = (j.bytes_done as f64 / j.bytes_total as f64).clamp(0.0, 1.0) as f32;
+            p
+        }
+    } else if j.state == JobState::Done {
+        1.0
+    } else {
+        0.0
+    };
+    let state = match &j.state {
+        JobState::Queued => "En attente".to_owned(),
+        JobState::Running => format!("{}/{} fichier(s)", j.files_done, j.files_total),
+        JobState::Done if j.warnings.is_empty() => "Terminé".to_owned(),
+        JobState::Done => format!("Terminé, {} avertissement(s)", j.warnings.len()),
+        JobState::Skipped => "Ignoré".to_owned(),
+        JobState::Failed(m) => format!("Erreur : {m}"),
+        JobState::Cancelled => "Annulé".to_owned(),
+    };
+    TransferRow {
+        id: i32::try_from(j.id).unwrap_or(0),
+        name: j.name.as_ref().into(),
+        direction: if j.direction == Direction::Upload { "↑" } else { "↓" }.into(),
+        progress,
+        speed: if j.state == JobState::Running { fmt_speed(j.speed_bps) } else { String::new() }.into(),
+        eta: j.eta.map(|d| format!("{} s", d.as_secs())).unwrap_or_default().into(),
+        state: state.into(),
+        failed: matches!(j.state, JobState::Failed(_)),
+    }
+}
+
+fn queue_summary(s: Option<&QueueSnapshot>) -> String {
+    match s {
+        None => "aucun".into(),
+        Some(s) => {
+            let failed = s.jobs.iter().filter(|j| matches!(j.state, JobState::Failed(_))).count();
+            let mut t = format!("{} en cours, {} en attente", s.running, s.queued);
+            if failed > 0 {
+                t.push_str(&format!(", {failed} en erreur"));
+            }
+            t
+        }
+    }
+}
+
+fn err_s<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
 impl App {
-    pub fn start_files(self: &Rc<Self>, tab_id: u64, _conn: Arc<Connection>) {
-        self.set_tab_info(tab_id, "Vue Fichiers : étape G");
+    fn with_files<R>(&self, tab_id: u64, f: impl FnOnce(&mut FilesTab) -> R) -> Option<R> {
+        let mut st = self.st.borrow_mut();
+        let tab = st.tabs.iter_mut().find(|t| t.id == tab_id)?;
+        match &mut tab.kind {
+            TabKind::Files(ft) => Some(f(ft)),
+            TabKind::Term(_) => None,
+        }
     }
 
-    pub fn refresh_files_views(self: &Rc<Self>) {}
-
-    pub fn transfers_summary(&self) -> String {
-        String::new()
+    /// Onglet Fichiers actif du groupe (s'il y en a un).
+    fn files_tab_of(&self, group: usize) -> Option<u64> {
+        let id = self.active_tab(group)?;
+        let is_files = self.st.borrow().tabs.iter().any(|t| t.id == id && !t.is_term());
+        is_files.then_some(id)
     }
 
-    pub fn files_active_transfers(&self, _tab_id: u64) -> usize {
-        0
+    /// Ouvre le sous-système SFTP sur la connexion puis liste les deux panneaux.
+    pub fn start_files(self: &Rc<Self>, tab_id: u64, conn: Arc<Connection>) {
+        self.set_tab_info(tab_id, "Ouverture SFTP…");
+        self.ctx.rt.spawn(async move {
+            let r = conn.open_sftp().await;
+            let home = match &r {
+                Ok(s) => realpath(s, ".").await.unwrap_or_else(|_| "/".into()),
+                Err(_) => String::new(),
+            };
+            post(move |app| match r {
+                Ok(sftp) => app.attach_sftp(tab_id, sftp, home),
+                Err(e) => app.set_tab_banner(tab_id, &format!("SFTP impossible : {e}")),
+            });
+        });
     }
 
-    pub fn files_action(self: &Rc<Self>, _group: usize, _action: &str, _side: i32, _arg: &str) {}
+    fn attach_sftp(self: &Rc<Self>, tab_id: u64, sftp: Sftp, home: String) {
+        let (conflict_tx, mut conflict_rx) = mpsc::channel::<ConflictRequest>(4);
+        let preserve_mtime = self.with_files(tab_id, |f| f.preserve_mtime).unwrap_or(true);
+        let queue = {
+            let _g = self.ctx.rt.enter();
+            TransferQueue::new(sftp.clone(), Some(conflict_tx), TransferOptions { preserve_mtime })
+        };
+        let parallel = self.with_files(tab_id, |f| f.parallel).unwrap_or(2);
+        let _ = queue.set_parallelism(parallel);
+        let mut snap_rx = queue.subscribe();
+        // Relais : instantanés de la file (≤ 5/s) et questions de conflit.
+        let t1 = self.ctx.rt.spawn(async move {
+            while snap_rx.changed().await.is_ok() {
+                let s = snap_rx.borrow_and_update().clone();
+                post(move |app| app.files_snapshot(tab_id, s));
+            }
+        });
+        let t2 = self.ctx.rt.spawn(async move {
+            while let Some(req) = conflict_rx.recv().await {
+                post(move |app| app.conflict_dialog(tab_id, req));
+            }
+        });
+        let ok = self.with_files(tab_id, |f| {
+            f.sftp = Some(sftp);
+            f.queue = Some(queue);
+            f.side_mut(REMOTE).path = home;
+            f.tasks.push(t1.abort_handle());
+            f.tasks.push(t2.abort_handle());
+        });
+        if ok.is_none() {
+            t1.abort();
+            t2.abort();
+            return;
+        }
+        self.set_tab_banner(tab_id, "");
+        self.list_side(tab_id, LOCAL);
+        self.list_side(tab_id, REMOTE);
+    }
 
-    pub fn files_key(
+    /// (Re)lit un panneau (annule la lecture précédente).
+    fn list_side(self: &Rc<Self>, tab_id: u64, side: usize) {
+        let Some((path, sftp, token)) = self.with_files(tab_id, |f| {
+            let s = f.side_mut(side);
+            if let Some(c) = s.cancel.take() {
+                c.cancel();
+            }
+            let token = CancellationToken::new();
+            s.cancel = Some(token.clone());
+            s.loading = true;
+            s.entries.clear();
+            (s.path.clone(), f.sftp.clone(), token)
+        }) else {
+            return;
+        };
+        self.rebuild_rows(tab_id, side);
+        self.refresh_files_views();
+        if side == LOCAL {
+            self.blocking(
+                move || {
+                    if path.is_empty() {
+                        Ok(sshclient_platform::drives::list()
+                            .into_iter()
+                            .map(|d| Entry {
+                                name: d.root,
+                                kind: EntryKind::Dir,
+                                size: 0,
+                                mtime: None,
+                                permissions: None,
+                                hidden: false,
+                            })
+                            .collect())
+                    } else {
+                        list_local(Path::new(&path))
+                    }
+                },
+                move |app, r: Result<Vec<Entry>, SftpError>| match r {
+                    Ok(v) => app.listing_done(tab_id, side, v, 0, None),
+                    Err(e) => app.listing_done(tab_id, side, Vec::new(), 0, Some(e.to_string())),
+                },
+            );
+            return;
+        }
+        let Some(sftp) = sftp else { return };
+        self.ctx.rt.spawn(async move {
+            let mut pending: Vec<Entry> = Vec::new();
+            let mut last = std::time::Instant::now();
+            let r = list_remote(
+                &sftp,
+                &path,
+                |batch| {
+                    pending.extend(batch);
+                    // Affichage progressif, regroupé (≤ 5 mises à jour/s).
+                    if last.elapsed() >= std::time::Duration::from_millis(200) {
+                        last = std::time::Instant::now();
+                        let chunk = std::mem::take(&mut pending);
+                        post(move |app| app.listing_partial(tab_id, side, chunk));
+                    }
+                },
+                &token,
+            )
+            .await;
+            match r {
+                Ok(sum) => post(move |app| app.listing_done(tab_id, side, pending, sum.rejected, None)),
+                Err(SftpError::Cancelled) => {}
+                Err(e) => {
+                    let m = e.to_string();
+                    post(move |app| app.listing_done(tab_id, side, Vec::new(), 0, Some(m)));
+                }
+            }
+        });
+    }
+
+    fn listing_partial(self: &Rc<Self>, tab_id: u64, side: usize, chunk: Vec<Entry>) {
+        self.with_files(tab_id, |f| {
+            let s = f.side_mut(side);
+            if !s.loading {
+                return;
+            }
+            s.entries.extend(chunk);
+            s.info = format!("{} entrées…", s.entries.len());
+        });
+        self.refresh_files_views();
+    }
+
+    fn listing_done(
         self: &Rc<Self>,
-        _group: usize,
-        _text: &str,
-        _ctrl: bool,
-        _alt: bool,
-        _shift: bool,
-    ) -> bool {
-        false
+        tab_id: u64,
+        side: usize,
+        rest: Vec<Entry>,
+        rejected: usize,
+        err: Option<String>,
+    ) {
+        self.with_files(tab_id, |f| {
+            let s = f.side_mut(side);
+            s.entries.extend(rest);
+            s.loading = false;
+            s.cancel = None;
+            s.info = match &err {
+                Some(e) => format!("Erreur : {e}"),
+                None if rejected > 0 => {
+                    format!("{} élément(s) ; {rejected} nom(s) invalide(s) ignoré(s)", s.entries.len())
+                }
+                None => format!("{} élément(s)", s.entries.len()),
+            };
+        });
+        self.rebuild_rows(tab_id, side);
+        self.refresh_files_views();
+    }
+
+    /// Recalcule tri, filtre et modèle d'un panneau.
+    fn rebuild_rows(&self, tab_id: u64, side: usize) {
+        self.with_files(tab_id, |f| {
+            let show_hidden = f.show_hidden;
+            let s = f.side_mut(side);
+            sort_entries(&mut s.entries, s.sort_col, s.desc);
+            let has_parent =
+                if side == LOCAL { !s.path.is_empty() } else { s.path != "/" && !s.path.is_empty() };
+            let mut rows = Vec::with_capacity(s.entries.len() + 1);
+            if has_parent {
+                rows.push(RowRef::Parent);
+            }
+            for (i, e) in s.entries.iter().enumerate() {
+                if show_hidden || !e.hidden {
+                    rows.push(RowRef::Entry(i));
+                }
+            }
+            let names: BTreeSet<&String> = s.entries.iter().map(|e| &e.name).collect();
+            s.selected.retain(|n| names.contains(n));
+            s.rows = rows;
+            s.cursor = s.cursor.min(s.rows.len().saturating_sub(1));
+            let data: Vec<FileRow> = s
+                .rows
+                .iter()
+                .filter_map(|r| match r {
+                    RowRef::Parent => Some(FileRow {
+                        name: "..".into(),
+                        size: SharedString::default(),
+                        modified: SharedString::default(),
+                        perms: SharedString::default(),
+                        is_dir: true,
+                        is_link: false,
+                        selected: false,
+                    }),
+                    RowRef::Entry(i) => s.entries.get(*i).map(|e| file_row(e, s.selected.contains(&e.name))),
+                })
+                .collect();
+            s.model.set_vec(data);
+        });
+    }
+
+    /// Met à jour la case « sélectionné » des lignes (sans reconstruire).
+    fn refresh_selection(&self, tab_id: u64, side: usize) {
+        self.with_files(tab_id, |f| {
+            let s = f.side(side);
+            for (row, r) in s.rows.iter().enumerate() {
+                if let RowRef::Entry(i) = r {
+                    let sel = s.entries.get(*i).is_some_and(|e| s.selected.contains(&e.name));
+                    if let Some(mut d) = s.model.row_data(row) {
+                        if d.selected != sel {
+                            d.selected = sel;
+                            s.model.set_row_data(row, d);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Pousse l'état des onglets Fichiers actifs vers l'UI.
+    pub fn refresh_files_views(self: &Rc<Self>) {
+        for g in 0..2 {
+            let Some(id) = self.files_tab_of(g) else { continue };
+            let data = self.with_files(id, |f| {
+                let [l, r] = &f.sides;
+                let st = FilesState {
+                    local_path: l.path.as_str().into(),
+                    remote_path: r.path.as_str().into(),
+                    active_side: i32::try_from(f.active).unwrap_or(1),
+                    hide_local: f.hide_local,
+                    show_hidden: f.show_hidden,
+                    local_cursor: i32::try_from(l.cursor).unwrap_or(0),
+                    remote_cursor: i32::try_from(r.cursor).unwrap_or(0),
+                    local_sort: l.sort_col,
+                    remote_sort: r.sort_col,
+                    local_desc: l.desc,
+                    remote_desc: r.desc,
+                    local_info: l.info.as_str().into(),
+                    remote_info: r.info.as_str().into(),
+                    status: f.status.as_str().into(),
+                    queue_visible: f.queue_visible,
+                    queue_summary: queue_summary(f.snapshot.as_ref()).into(),
+                    parallel: i32::from(f.parallel),
+                    loading_local: l.loading,
+                    loading_remote: r.loading,
+                };
+                (
+                    st,
+                    ModelRc::from(Rc::clone(&l.model)),
+                    ModelRc::from(Rc::clone(&r.model)),
+                    ModelRc::from(Rc::clone(&f.transfers)),
+                )
+            });
+            let Some((st, l, r, t)) = data else { continue };
+            if g == 0 {
+                self.ui.set_files_a(st);
+                self.ui.set_local_a(l);
+                self.ui.set_remote_a(r);
+                self.ui.set_transfers_a(t);
+            } else {
+                self.ui.set_files_b(st);
+                self.ui.set_local_b(l);
+                self.ui.set_remote_b(r);
+                self.ui.set_transfers_b(t);
+            }
+        }
+    }
+
+    /// Résumé global des transferts (barre d'état).
+    pub fn transfers_summary(&self) -> String {
+        let st = self.st.borrow();
+        let (mut n, mut bps) = (0usize, 0u64);
+        for t in &st.tabs {
+            if let TabKind::Files(f) = &t.kind {
+                if let Some(s) = &f.snapshot {
+                    n += s.running + s.queued;
+                    bps = bps.saturating_add(
+                        s.jobs
+                            .iter()
+                            .filter(|j| j.state == JobState::Running)
+                            .map(|j| j.speed_bps)
+                            .sum::<u64>(),
+                    );
+                }
+            }
+        }
+        if n == 0 {
+            String::new()
+        } else {
+            format!("{n} transfert(s) {}", fmt_speed(bps))
+        }
+    }
+
+    pub fn files_active_transfers(&self, tab_id: u64) -> usize {
+        self.with_files(tab_id, |f| f.active_jobs()).unwrap_or(0)
+    }
+
+    fn files_snapshot(self: &Rc<Self>, tab_id: u64, snap: QueueSnapshot) {
+        // Jobs terminés : rafraîchir la destination, finaliser les déplacements.
+        let mut refresh = [false; 2];
+        let mut move_deletes: Vec<(usize, String)> = Vec::new();
+        self.with_files(tab_id, |f| {
+            for j in &snap.jobs {
+                if j.state.is_finished() && f.seen_done.insert(j.id) {
+                    match j.direction {
+                        Direction::Upload => refresh[REMOTE] = true,
+                        Direction::Download => refresh[LOCAL] = true,
+                    }
+                    if let Some(pos) = f.moves.iter().position(|m| m.0 == j.id) {
+                        let (_, side, path) = f.moves.remove(pos);
+                        // Source supprimée seulement après un transfert complet et sans avertissement.
+                        if j.state == JobState::Done && j.warnings.is_empty() {
+                            move_deletes.push((side, path));
+                        }
+                    }
+                }
+            }
+            let rows: Vec<TransferRow> = snap.jobs.iter().rev().take(500).map(job_row).collect();
+            f.transfers.set_vec(rows);
+            if snap.running + snap.queued > 0 {
+                f.queue_visible = true;
+            }
+            f.snapshot = Some(snap);
+        });
+        for (side, path) in move_deletes {
+            self.delete_paths(tab_id, side, vec![path], false);
+        }
+        for (side, r) in refresh.iter().enumerate() {
+            if *r {
+                self.list_side(tab_id, side);
+            }
+        }
+        self.refresh_files_views();
+        self.refresh_status_right();
+    }
+
+    fn refresh_status_right(&self) {
+        let live = self.st.borrow().conns.iter().filter(|c| c.is_live()).count();
+        let t = self.transfers_summary();
+        let s = if t.is_empty() {
+            format!("{live} connexion(s)")
+        } else {
+            format!("{live} connexion(s) — {t}")
+        };
+        self.ui.set_status_right(s.into());
+    }
+
+    // --- Conflits ---
+
+    fn conflict_dialog(self: &Rc<Self>, tab_id: u64, req: ConflictRequest) {
+        let ConflictRequest { name, src_size, src_mtime, dst_size, dst_mtime, part_size, reply, .. } = req;
+        let detail = format!(
+            "Source      : {} octets — {}\nDestination : {} — {}{}",
+            src_size,
+            fmt_time(src_mtime),
+            dst_size.map(|s| format!("{s} octets")).unwrap_or_else(|| "(absente)".into()),
+            fmt_time(dst_mtime),
+            part_size.map(|p| format!("\nFichier partiel (.part) : {p} octets")).unwrap_or_default()
+        );
+        let resume = part_size.is_some();
+        let mut buttons: Vec<String> = vec!["Écraser".into(), "Renommer".into()];
+        if resume {
+            buttons.push("Reprendre".into());
+        }
+        buttons.push("Ignorer".into());
+        let spec = DialogSpec {
+            title: format!("« {} » existe déjà", display_name(&name)),
+            text: "Que faire ?".into(),
+            detail,
+            check: Some(("Pour tous les conflits de cette file".into(), false)),
+            buttons,
+            owner: Some(tab_id),
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |_, r| {
+            let action = match (r.button, resume) {
+                (0, _) => ConflictAction::Overwrite,
+                (1, _) => ConflictAction::Rename,
+                (2, true) => ConflictAction::Resume,
+                _ => ConflictAction::Skip,
+            };
+            let _ = reply.send(ConflictChoice { action, apply_to_all: r.check });
+        });
+    }
+
+    // --- Événements de l'UI ---
+
+    pub fn files_action(self: &Rc<Self>, group: usize, action: &str, side: i32, arg: &str) {
+        let Some(tab) = self.files_tab_of(group) else { return };
+        let side = if side == 0 { LOCAL } else { REMOTE };
+        match action {
+            "cd" => self.change_dir(tab, side, arg.trim().to_owned()),
+            "up" => self.go_up(tab, side),
+            "refresh" => self.list_side(tab, side),
+            "copy" => self.copy_selection(tab, false),
+            "move" => self.copy_selection(tab, true),
+            "mkdir" => self.mkdir_dialog(tab),
+            "rename" => self.rename_dialog(tab),
+            "delete" => self.delete_dialog(tab),
+            "props" => self.props_dialog(tab),
+            "drop" => {
+                self.with_files(tab, |f| f.active = side);
+                self.copy_selection(tab, false);
+            }
+            "hide-local" => {
+                self.with_files(tab, |f| {
+                    f.hide_local = arg == "1";
+                    if f.hide_local {
+                        f.active = REMOTE;
+                    }
+                });
+                self.refresh_files_views();
+            }
+            "show-hidden" => {
+                let v = arg == "1";
+                self.with_files(tab, |f| f.show_hidden = v);
+                self.st.borrow_mut().settings.show_hidden = v;
+                self.rebuild_rows(tab, LOCAL);
+                self.rebuild_rows(tab, REMOTE);
+                self.refresh_files_views();
+            }
+            "toggle-queue" => {
+                self.with_files(tab, |f| f.queue_visible = !f.queue_visible);
+                self.refresh_files_views();
+            }
+            "parallel" => {
+                let n = arg.parse::<u8>().unwrap_or(2).clamp(1, 4);
+                self.with_files(tab, |f| {
+                    f.parallel = n;
+                    if let Some(q) = &f.queue {
+                        let _ = q.set_parallelism(n);
+                    }
+                });
+                self.st.borrow_mut().settings.parallel_transfers = n;
+                self.refresh_files_views();
+            }
+            "cancel-all" => {
+                self.with_files(tab, |f| {
+                    if let Some(q) = &f.queue {
+                        q.cancel_all();
+                        q.clear_conflict_policy();
+                    }
+                });
+            }
+            "retry" => {
+                self.with_files(tab, |f| f.queue.as_ref().map(TransferQueue::retry_failed));
+            }
+            "cancel" => {
+                let id = arg.parse::<u64>().unwrap_or(0);
+                self.with_files(tab, |f| f.queue.as_ref().map(|q| q.cancel(id)));
+            }
+            _ => {}
+        }
+    }
+
+    fn change_dir(self: &Rc<Self>, tab: u64, side: usize, path: String) {
+        if path.len() > sshclient_core::limits::MAX_PATH_BYTES {
+            return;
+        }
+        self.with_files(tab, |f| {
+            let s = f.side_mut(side);
+            s.path = path;
+            s.cursor = 0;
+            s.anchor = 0;
+            s.selected.clear();
+            f.active = side;
+        });
+        self.list_side(tab, side);
+    }
+
+    fn go_up(self: &Rc<Self>, tab: u64, side: usize) {
+        let parent = self.with_files(tab, |f| {
+            let p = &f.side(side).path;
+            if side == LOCAL {
+                local_parent(p)
+            } else {
+                remote_parent(p)
+            }
+        });
+        if let Some(Some(p)) = parent {
+            self.change_dir(tab, side, p);
+        }
+    }
+
+    /// Entrée/double-clic : dossier → y entrer ; `..` → remonter.
+    fn open_row(self: &Rc<Self>, tab: u64, side: usize, row: usize) {
+        // None : rien ; Some(None) : remonter ; Some(Some(Ok(p))) : entrer ; Some(Some(Err)) : fichier.
+        let target: Option<Option<Result<String, ()>>> = self
+            .with_files(tab, |f| {
+                let s = f.side(side);
+                match s.rows.get(row)? {
+                    RowRef::Parent => Some(None),
+                    RowRef::Entry(i) => {
+                        let e = s.entries.get(*i)?;
+                        let dir_or_link =
+                            is_dir_like(e) || matches!(e.kind, EntryKind::Symlink { target_dir: None });
+                        if !dir_or_link {
+                            return Some(Some(Err(())));
+                        }
+                        let p = if side == LOCAL {
+                            Ok(local_join(&s.path, &e.name).to_string_lossy().into_owned())
+                        } else {
+                            remote_join(&s.path, &e.name).map_err(|_| ())
+                        };
+                        Some(Some(p))
+                    }
+                }
+            })
+            .flatten();
+        match target {
+            None => {}
+            Some(None) => self.go_up(tab, side),
+            Some(Some(Ok(p))) => self.change_dir(tab, side, p),
+            Some(Some(Err(()))) => {
+                self.with_files(tab, |f| {
+                    f.status = "Fichier : F5 pour le copier vers l'autre panneau.".into()
+                });
+                self.refresh_files_views();
+            }
+        }
     }
 
     pub fn files_row(
         self: &Rc<Self>,
-        _group: usize,
-        _side: i32,
-        _index: i32,
-        _ctrl: bool,
-        _shift: bool,
-        _dbl: bool,
+        group: usize,
+        side: i32,
+        index: i32,
+        ctrl: bool,
+        shift: bool,
+        dbl: bool,
     ) {
+        self.group_activated(group);
+        let Some(tab) = self.files_tab_of(group) else { return };
+        let side = if side == 0 { LOCAL } else { REMOTE };
+        let row = usize::try_from(index).unwrap_or(0);
+        if dbl {
+            self.open_row(tab, side, row);
+            return;
+        }
+        self.with_files(tab, |f| {
+            f.active = side;
+            let s = f.side_mut(side);
+            let name = s.entry_at(row).map(|e| e.name.clone());
+            if shift {
+                let a = s.anchor;
+                s.select_range(a, row);
+            } else if ctrl {
+                if let Some(n) = name {
+                    if !s.selected.remove(&n) {
+                        s.selected.insert(n);
+                    }
+                }
+                s.anchor = row;
+            } else {
+                s.selected.clear();
+                if let Some(n) = name {
+                    s.selected.insert(n);
+                }
+                s.anchor = row;
+            }
+            s.cursor = row;
+        });
+        self.refresh_selection(tab, side);
+        self.refresh_files_views();
     }
 
-    pub fn files_sort(self: &Rc<Self>, _group: usize, _side: i32, _col: i32) {}
+    pub fn files_sort(self: &Rc<Self>, group: usize, side: i32, col: i32) {
+        let Some(tab) = self.files_tab_of(group) else { return };
+        let side = if side == 0 { LOCAL } else { REMOTE };
+        self.with_files(tab, |f| {
+            let s = f.side_mut(side);
+            if s.sort_col == col {
+                s.desc = !s.desc;
+            } else {
+                s.sort_col = col.clamp(0, 3);
+                s.desc = false;
+            }
+        });
+        self.rebuild_rows(tab, side);
+        self.refresh_files_views();
+    }
 
-    pub fn confirm_close(self: &Rc<Self>) -> bool {
+    fn move_cursor(self: &Rc<Self>, tab: u64, side: usize, delta: isize, to: Option<usize>, shift: bool) {
+        self.with_files(tab, |f| {
+            let s = f.side_mut(side);
+            let n = s.rows.len();
+            if n == 0 {
+                return;
+            }
+            let last = n - 1;
+            let new = match to {
+                Some(t) => t.min(last),
+                None => s.cursor.saturating_add_signed(delta).min(last),
+            };
+            if shift {
+                let a = s.anchor;
+                s.select_range(a, new);
+            } else {
+                s.anchor = new;
+            }
+            s.cursor = new;
+        });
+        self.refresh_selection(tab, side);
+        self.refresh_files_views();
+    }
+
+    /// Clavier de la vue Fichiers. Renvoie `true` si la touche est consommée.
+    pub fn files_key(self: &Rc<Self>, group: usize, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        if self.global_key(text, ctrl, alt, shift) {
+            return true;
+        }
+        let Some(tab) = self.files_tab_of(group) else { return false };
+        let Some(side) = self.with_files(tab, |f| f.active) else { return false };
+        let mut chars = text.chars();
+        let c = chars.next().unwrap_or('\0');
+        if chars.next().is_some() {
+            return false;
+        }
+        match (c, ctrl, alt) {
+            ('\u{F705}', false, false) => self.rename_dialog(tab), // F2
+            ('\u{F708}', false, false) => self.copy_selection(tab, false), // F5
+            ('\u{F709}', false, false) => self.copy_selection(tab, true), // F6
+            ('\u{F70A}', false, false) => self.mkdir_dialog(tab),  // F7
+            ('\u{F70B}' | '\u{7f}', false, false) => self.delete_dialog(tab), // F8 / Suppr
+            ('\n', false, true) => self.props_dialog(tab),         // Alt+Entrée
+            ('\n', false, false) => {
+                let row = self.with_files(tab, |f| f.side(side).cursor).unwrap_or(0);
+                self.open_row(tab, side, row);
+            }
+            ('\u{8}', false, false) => self.go_up(tab, side),
+            ('\t' | '\u{19}', false, false) => {
+                self.with_files(tab, |f| f.active = if f.hide_local { REMOTE } else { 1 - f.active });
+                self.refresh_files_views();
+            }
+            ('h' | 'H' | '\u{8}', true, true) => {
+                let v = self.with_files(tab, |f| !f.show_hidden).unwrap_or(false);
+                self.files_action(group, "show-hidden", 0, if v { "1" } else { "0" });
+            }
+            ('a' | 'A' | '\u{1}', true, false) => {
+                self.with_files(tab, |f| {
+                    let s = f.side_mut(side);
+                    let last = s.rows.len().saturating_sub(1);
+                    s.select_range(0, last);
+                });
+                self.refresh_selection(tab, side);
+            }
+            ('r' | 'R' | '\u{12}', true, false) => self.list_side(tab, side),
+            ('\u{F700}', false, false) => self.move_cursor(tab, side, -1, None, shift),
+            ('\u{F701}', false, false) => self.move_cursor(tab, side, 1, None, shift),
+            ('\u{F72C}', false, false) => self.move_cursor(tab, side, -20, None, shift),
+            ('\u{F72D}', false, false) => self.move_cursor(tab, side, 20, None, shift),
+            ('\u{F729}', false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
+            ('\u{F72B}', false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
+            _ => return false,
+        }
         true
+    }
+
+    // --- Opérations ---
+
+    /// F5 / F6 / glisser-déposer : copie (ou déplacement) vers l'autre panneau.
+    fn copy_selection(self: &Rc<Self>, tab: u64, mv: bool) {
+        let Some((side, targets, dest, src_dir)) = self.with_files(tab, |f| {
+            let s = f.active;
+            (s, f.side(s).targets(), f.side(1 - s).path.clone(), f.side(s).path.clone())
+        }) else {
+            return;
+        };
+        if targets.is_empty() || (side == LOCAL && src_dir.is_empty()) {
+            return;
+        }
+        if side == REMOTE && dest.is_empty() {
+            self.message(
+                "Copie impossible",
+                "Choisissez un dossier local (pas la liste des lecteurs).",
+                true,
+            );
+            return;
+        }
+        let mut items = Vec::new();
+        let mut renamed = Vec::new();
+        let mut refused = Vec::new();
+        let mut sources = Vec::new();
+        for e in &targets {
+            if side == LOCAL {
+                let local = local_join(&src_dir, &e.name);
+                sources.push(local.to_string_lossy().into_owned());
+                items.push(TransferItem::Upload { local, remote_dir: dest.clone(), name: None });
+                continue;
+            }
+            let Ok(remote) = remote_join(&src_dir, &e.name) else {
+                refused.push(display_name(&e.name));
+                continue;
+            };
+            // Nom reçu du serveur : jamais écrit hors de la destination ;
+            // nom interdit sous Windows → renommage explicite (signalé).
+            let name = match safe_local_name(&e.name) {
+                Ok(_) => None,
+                Err(_) => match sanitize_local_name(&e.name) {
+                    Some(n) => {
+                        renamed.push(format!("{} → {n}", display_name(&e.name)));
+                        Some(n)
+                    }
+                    None => {
+                        refused.push(display_name(&e.name));
+                        continue;
+                    }
+                },
+            };
+            sources.push(remote.clone());
+            items.push(TransferItem::Download { remote, local_dir: PathBuf::from(&dest), name });
+        }
+        let verb = if mv { "Déplacer" } else { "Copier" };
+        let mut detail = String::new();
+        if !renamed.is_empty() {
+            detail.push_str(&format!("Renommés (noms interdits sous Windows) :\n{}\n", renamed.join("\n")));
+        }
+        if !refused.is_empty() {
+            detail.push_str(&format!("Refusés (noms dangereux) :\n{}\n", refused.join("\n")));
+        }
+        if items.is_empty() {
+            self.message("Rien à transférer", detail, true);
+            return;
+        }
+        let mut text = format!("{verb} {} élément(s) vers « {dest} » ?", items.len());
+        if mv {
+            text.push_str("\nLes sources ne sont supprimées qu'après un transfert réussi.");
+        }
+        let spec = DialogSpec {
+            title: format!("{verb} vers l'autre panneau"),
+            text,
+            detail,
+            buttons: vec![verb.into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                return;
+            }
+            let res = app.with_files(tab, |f| {
+                let q = f.queue.as_ref()?;
+                let ids = q.push_all(items);
+                if let (Ok(ids), true) = (&ids, mv) {
+                    for (id, src) in ids.iter().zip(sources) {
+                        f.moves.push((*id, side, src));
+                    }
+                }
+                f.queue_visible = true;
+                Some(ids.map(|v| v.len()).map_err(err_s))
+            });
+            match res.flatten() {
+                Some(Ok(n)) => app.status(format!("{n} transfert(s) ajouté(s) à la file."), false),
+                Some(Err(e)) => app.message("File de transferts", e, true),
+                None => app.status("SFTP non connecté.", true),
+            }
+            app.refresh_files_views();
+        });
+    }
+
+    fn mkdir_dialog(self: &Rc<Self>, tab: u64) {
+        let Some((side, dir)) = self.with_files(tab, |f| (f.active, f.side(f.active).path.clone())) else {
+            return;
+        };
+        if side == LOCAL && dir.is_empty() {
+            return;
+        }
+        let spec = DialogSpec {
+            title: "Nouveau dossier".into(),
+            text: format!("Dans « {dir} »"),
+            input: Some(("Nom du dossier".into(), false, String::new())),
+            buttons: vec!["Créer".into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                return;
+            }
+            let name = r.input.trim().to_owned();
+            app.run_op(tab, side, move |sftp| async move {
+                if side == LOCAL {
+                    safe_local_name(&name).map_err(err_s)?;
+                    let p = local_join(&dir, &name);
+                    tokio::task::spawn_blocking(move || local_mkdir(&p)).await.map_err(err_s)?.map_err(err_s)
+                } else {
+                    valid_remote_name(&name).map_err(err_s)?;
+                    let p = remote_join(&dir, &name).map_err(err_s)?;
+                    let s = sftp.ok_or("SFTP non connecté")?;
+                    remote_mkdir(&s, &p).await.map_err(err_s)
+                }
+            });
+        });
+    }
+
+    fn cursor_entry(&self, tab: u64) -> Option<(usize, String, Entry)> {
+        self.with_files(tab, |f| {
+            let s = f.side(f.active);
+            s.entry_at(s.cursor).cloned().map(|e| (f.active, s.path.clone(), e))
+        })
+        .flatten()
+    }
+
+    fn rename_dialog(self: &Rc<Self>, tab: u64) {
+        let Some((side, dir, entry)) = self.cursor_entry(tab) else { return };
+        let spec = DialogSpec {
+            title: "Renommer".into(),
+            text: display_name(&entry.name),
+            input: Some(("Nouveau nom".into(), false, entry.name.clone())),
+            buttons: vec!["Renommer".into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            let new = r.input.trim().to_owned();
+            if r.button != 0 || new == entry.name {
+                return;
+            }
+            app.run_op(tab, side, move |sftp| async move {
+                if side == LOCAL {
+                    safe_local_name(&new).map_err(err_s)?;
+                    let (from, to) = (local_join(&dir, &entry.name), local_join(&dir, &new));
+                    tokio::task::spawn_blocking(move || local_rename(&from, &to))
+                        .await
+                        .map_err(err_s)?
+                        .map_err(err_s)
+                } else {
+                    valid_remote_name(&new).map_err(err_s)?;
+                    let from = remote_join(&dir, &entry.name).map_err(err_s)?;
+                    let to = remote_join(&dir, &new).map_err(err_s)?;
+                    let s = sftp.ok_or("SFTP non connecté")?;
+                    remote_rename(&s, &from, &to, false).await.map_err(err_s)
+                }
+            });
+        });
+    }
+
+    /// Exécute une opération (hors thread UI) puis rafraîchit le panneau.
+    fn run_op<F>(self: &Rc<Self>, tab: u64, side: usize, op: impl FnOnce(Option<Sftp>) -> F)
+    where
+        F: std::future::Future<Output = Result<(), String>> + Send + 'static,
+    {
+        let sftp = self.with_files(tab, |f| f.sftp.clone()).flatten();
+        let fut = op(sftp);
+        self.ctx.rt.spawn(async move {
+            let r = fut.await;
+            post(move |app| {
+                if let Err(e) = r {
+                    app.message("Opération impossible", e, true);
+                }
+                app.list_side(tab, side);
+            });
+        });
+    }
+
+    /// F8 : comptage, confirmation avec le nombre d'éléments, suppression annulable.
+    fn delete_dialog(self: &Rc<Self>, tab: u64) {
+        let Some((side, dir, targets)) =
+            self.with_files(tab, |f| (f.active, f.side(f.active).path.clone(), f.side(f.active).targets()))
+        else {
+            return;
+        };
+        if targets.is_empty() || (side == LOCAL && dir.is_empty()) {
+            return;
+        }
+        let paths: Vec<String> = targets
+            .iter()
+            .filter_map(|e| {
+                if side == LOCAL {
+                    Some(local_join(&dir, &e.name).to_string_lossy().into_owned())
+                } else {
+                    remote_join(&dir, &e.name).ok()
+                }
+            })
+            .collect();
+        let sftp = self.with_files(tab, |f| f.sftp.clone()).flatten();
+        let token = CancellationToken::new();
+        let p2 = paths.clone();
+        self.status("Comptage des éléments à supprimer…", false);
+        self.ctx.rt.spawn(async move {
+            let mut total = Count::default();
+            let mut err = None;
+            for p in &p2 {
+                let c = if side == LOCAL {
+                    let (pp, t) = (PathBuf::from(p), token.clone());
+                    tokio::task::spawn_blocking(move || local_count(&pp, &t))
+                        .await
+                        .map_err(err_s)
+                        .and_then(|r| r.map_err(err_s))
+                } else {
+                    match &sftp {
+                        Some(s) => remote_count(s, p, &token).await.map_err(err_s),
+                        None => Err("SFTP non connecté".into()),
+                    }
+                };
+                match c {
+                    Ok(c) => {
+                        total.files = total.files.saturating_add(c.files);
+                        total.dirs = total.dirs.saturating_add(c.dirs);
+                        total.links = total.links.saturating_add(c.links);
+                    }
+                    Err(e) => {
+                        err = Some(e);
+                        break;
+                    }
+                }
+            }
+            post(move |app| match err {
+                Some(e) => app.message("Suppression impossible", e, true),
+                None => {
+                    let spec = DialogSpec {
+                        title: format!("Supprimer {} élément(s) ?", total.total()),
+                        text: format!(
+                            "{} fichier(s), {} dossier(s), {} lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
+                             Cette action est définitive.",
+                            total.files, total.dirs, total.links
+                        ),
+                        detail: paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n"),
+                        danger: true,
+                        buttons: vec!["Supprimer".into(), "Annuler".into()],
+                        ..DialogSpec::default()
+                    };
+                    app.dialog(spec, move |app, r| {
+                        if r.button == 0 {
+                            app.delete_paths(tab, side, paths, true);
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    fn delete_paths(self: &Rc<Self>, tab: u64, side: usize, paths: Vec<String>, show_progress: bool) {
+        let sftp = self.with_files(tab, |f| f.sftp.clone()).flatten();
+        let token = CancellationToken::new();
+        let t2 = token.clone();
+        // Dialogue de progression avec « Annuler » (retiré à la fin).
+        let owner = self.st.borrow_mut().new_id();
+        if show_progress {
+            let spec = DialogSpec {
+                title: "Suppression en cours…".into(),
+                text: "Vous pouvez annuler : les éléments déjà supprimés le restent.".into(),
+                buttons: vec!["Annuler".into()],
+                owner: Some(owner),
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |_, _| t2.cancel());
+        }
+        self.ctx.rt.spawn(async move {
+            let mut err = None;
+            for p in paths {
+                let r = if side == LOCAL {
+                    let t = token.clone();
+                    tokio::task::spawn_blocking(move || local_delete(Path::new(&p), &t, |_| {}))
+                        .await
+                        .map_err(err_s)
+                        .and_then(|r| r.map(|_| ()).map_err(err_s))
+                } else {
+                    match &sftp {
+                        Some(s) => remote_delete(s, &p, &token, |_| {}).await.map(|_| ()).map_err(err_s),
+                        None => Err("SFTP non connecté".into()),
+                    }
+                };
+                if let Err(e) = r {
+                    err = Some(e);
+                    break;
+                }
+            }
+            post(move |app| {
+                app.cancel_dialogs_of(owner);
+                if let Some(e) = err {
+                    app.message("Suppression interrompue", e, true);
+                }
+                app.list_side(tab, side);
+            });
+        });
+    }
+
+    /// Alt+Entrée : propriétés et droits (octal + cases rwx + récursif).
+    fn props_dialog(self: &Rc<Self>, tab: u64) {
+        let Some((side, dir, e)) = self.cursor_entry(tab) else { return };
+        let kind = match e.kind {
+            EntryKind::Dir => "dossier",
+            EntryKind::File => "fichier",
+            EntryKind::Symlink { .. } => "lien symbolique",
+            EntryKind::Other => "autre",
+        };
+        let info = format!(
+            "Type : {kind}\nTaille : {}\nModifié : {}\nDroits : {}",
+            fmt_size(&e),
+            fmt_time(e.mtime),
+            fmt_perms(&e)
+        );
+        let ui = &self.ui;
+        ui.set_perms_title(format!("Propriétés de « {} »", display_name(&e.name)).into());
+        ui.set_perms_info(info.into());
+        // Les droits Unix ne s'appliquent qu'au distant.
+        ui.set_perms_editable(side == REMOTE && e.permissions.is_some());
+        ui.set_perms_can_recurse(e.is_dir());
+        ui.set_perms_mode(i32::try_from(e.permissions.unwrap_or(0) & 0o777).unwrap_or(0));
+        ui.set_perms_recursive(false);
+        ui.set_perms_visible(true);
+        let path = if side == REMOTE { remote_join(&dir, &e.name).ok() } else { None };
+        self.st.borrow_mut().perms_target = Some((tab, path));
+    }
+
+    pub fn perms_apply(self: &Rc<Self>) {
+        self.ui.set_perms_visible(false);
+        let Some((tab, Some(path))) = self.st.borrow_mut().perms_target.take() else { return };
+        let mode = u32::try_from(self.ui.get_perms_mode()).unwrap_or(0) & 0o777;
+        let recursive = self.ui.get_perms_recursive();
+        self.run_op(tab, REMOTE, move |sftp| async move {
+            let s = sftp.ok_or("SFTP non connecté")?;
+            remote_chmod(&s, &path, mode, recursive, &CancellationToken::new())
+                .await
+                .map(|_| ())
+                .map_err(err_s)
+        });
+    }
+
+    pub fn perms_cancel(self: &Rc<Self>) {
+        self.ui.set_perms_visible(false);
+        self.st.borrow_mut().perms_target = None;
+    }
+
+    /// Fermeture de la fenêtre : confirmation si des transferts sont actifs.
+    pub fn confirm_close(self: &Rc<Self>) -> bool {
+        let active: usize = self
+            .st
+            .borrow()
+            .tabs
+            .iter()
+            .map(|t| match &t.kind {
+                TabKind::Files(f) => f.active_jobs(),
+                TabKind::Term(_) => 0,
+            })
+            .sum();
+        if active == 0 {
+            return true;
+        }
+        let spec = DialogSpec {
+            title: "Quitter SshClient ?".into(),
+            text: format!("{active} transfert(s) en cours seront annulés (aucun fichier final tronqué)."),
+            danger: true,
+            buttons: vec!["Quitter".into(), "Annuler".into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, |_, r| {
+            if r.button == 0 {
+                let _ = slint::quit_event_loop();
+            }
+        });
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e(name: &str, kind: EntryKind, size: u64) -> Entry {
+        Entry { name: name.into(), kind, size, mtime: Some(0), permissions: Some(0o755), hidden: false }
+    }
+
+    #[test]
+    fn formatting_and_sorting() {
+        assert_eq!(fmt_size(&e("a", EntryKind::File, 512)), "512 o");
+        assert_eq!(fmt_size(&e("a", EntryKind::File, 1536)), "1,5 Kio");
+        assert!(!fmt_size(&e("a", EntryKind::File, u64::MAX)).is_empty());
+        assert_eq!(fmt_size(&e("d", EntryKind::Dir, 4096)), "");
+        assert_eq!(fmt_perms(&e("d", EntryKind::Dir, 0)), "drwxr-xr-x");
+        assert_eq!(fmt_time(Some(u64::MAX)), "");
+        let mut v = vec![e("b", EntryKind::File, 1), e("Z", EntryKind::Dir, 0), e("a", EntryKind::File, 9)];
+        sort_entries(&mut v, 0, false);
+        assert_eq!(v.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Z", "a", "b"]);
+        sort_entries(&mut v, 1, true);
+        assert_eq!(v.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["Z", "a", "b"]);
+        assert_eq!(local_parent(r"C:\"), Some(String::new()));
+        assert_eq!(local_parent(r"C:\a\b"), Some(r"C:\a".into()));
+        assert_eq!(local_parent(""), None);
     }
 }

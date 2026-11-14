@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Platform, WindowAdapter};
-use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
+use slint::{ComponentHandle, Model, PhysicalSize, Rgb8Pixel};
 
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::controller::{with_app, App, Ctx, State};
@@ -160,9 +160,26 @@ fn headless_screens() {
     let ssh = d.path().join(".ssh");
     std::fs::create_dir_all(&ssh).unwrap();
     let (key, public) = common::write_key(&ssh, "id_ed25519", None);
+    let remote = d.path().join("remote");
+    std::fs::create_dir_all(remote.join("projets")).unwrap();
+    std::fs::create_dir_all(remote.join("journaux")).unwrap();
+    std::fs::write(
+        remote.join("rapport.txt"),
+        b"contenu du rapport
+",
+    )
+    .unwrap();
+    std::fs::write(remote.join("archive.tar.gz"), vec![0u8; 3_500_000]).unwrap();
+    std::fs::write(
+        remote.join(".bashrc"),
+        b"# cache
+",
+    )
+    .unwrap();
     let srv = rt.block_on(common::TestServer::start(common::ServerOpts {
         authorized: vec![public],
         password: true,
+        sftp_root: Some(remote.clone()),
         ..Default::default()
     }));
     let config = format!(
@@ -243,23 +260,51 @@ fn headless_screens() {
     bench.pump(300);
     bench.capture("05-terminal-sombre");
 
-    // Côte à côte (la vue Fichiers est complétée à l'étape G).
+    // Côte à côte : terminal (A) + fichiers (B) de la même connexion.
     app.side_by_side();
-    bench.pump(800);
+    // Panneau local forcé dans le bac à sable (jamais le vrai profil).
+    let local = d.path().join("local");
+    std::fs::create_dir_all(&local).unwrap();
+    assert!(bench.wait_for(10_000, || ui.get_files_b().remote_path != ""), "SFTP ouvert attendu");
+    app.files_action(1, "cd", 0, &local.to_string_lossy());
+    assert!(bench.wait_for(10_000, || ui.get_remote_b().row_count() >= 4), "liste distante attendue");
     bench.capture("06-cote-a-cote-sombre");
+
+    // Copie d'un fichier distant vers le local (F5) : confirmation puis file de transferts.
+    let row = (0..ui.get_remote_b().row_count())
+        .find(|i| ui.get_remote_b().row_data(*i).is_some_and(|r| r.name == "rapport.txt"))
+        .unwrap();
+    app.files_row(1, 1, i32::try_from(row).unwrap(), false, false, false);
+    app.files_key(1, "\u{F708}", false, false, false);
+    assert!(bench.wait_for(3000, || ui.get_dialog_visible()));
+    bench.capture("07-confirmation-copie-sombre");
+    app.dialog_button(0);
+    assert!(bench.wait_for(10_000, || local.join("rapport.txt").is_file()), "fichier copié attendu");
+    bench.pump(600);
+    app.apply_theme(false);
+    bench.pump(300);
+    bench.capture("08-fichiers-transfert-clair");
+    assert_eq!(std::fs::read(local.join("rapport.txt")).unwrap(), b"contenu du rapport\n");
+
+    // Propriétés (droits rwx).
+    app.files_key(1, "\n", false, true, false);
+    bench.pump(300);
+    bench.capture("09-proprietes-clair");
+    app.perms_cancel();
+    app.apply_theme(true);
     app.side_by_side();
     bench.pump(300);
 
     // Formulaire de session.
     app.session_edit(0);
     bench.pump(300);
-    bench.capture("07-formulaire-sombre");
+    bench.capture("10-formulaire-sombre");
     app.form_cancel();
 
     // ProxyJump : refus clair avec bouton Windows Terminal.
     app.open_session("bastion", NewTab::Terminal, false, 0);
     assert!(bench.wait_for(5000, || ui.get_dialog_visible()));
-    bench.capture("08-proxyjump-refuse-sombre");
+    bench.capture("11-proxyjump-refuse-sombre");
     app.dialog_button(1);
     bench.pump(200);
 

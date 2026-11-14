@@ -5085,6 +5085,7 @@ name = "sshclient"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "chrono",
  "fontdue",
  "rand",
  "raw-window-handle",
@@ -5098,6 +5099,7 @@ dependencies = [
  "sshclient-platform",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "zeroize",
 ]
 

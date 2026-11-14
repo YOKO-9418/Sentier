@@ -285,3 +285,83 @@ export component LockScreen inherits Rectangle {
         }
     }
 }
+
+// Propriétés / droits : cases rwx (9 bits), saisie octale, option récursive.
+export component PermsDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> info;
+    in property <bool> editable;
+    in property <bool> can-recurse;
+    in-out property <int> mode;
+    in-out property <bool> recursive;
+    callback apply();
+    callback cancel();
+
+    background: Theme.overlay;
+    TouchArea { }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.cancel(); return accept; }
+            reject
+        }
+        Rectangle {
+            width: min(480px, root.width - 32px);
+            height: box.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: max(16px, (root.height - self.height) / 3);
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: 1px;
+            border-radius: 8px;
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+                Text { text: root.info; color: Theme.muted; font-family: "Consolas"; wrap: word-wrap; }
+                GridLayout {
+                    spacing: 6px;
+                    Row {
+                        Text { text: ""; }
+                        Text { text: @tr("Lecture"); color: Theme.muted; }
+                        Text { text: @tr("Écriture"); color: Theme.muted; }
+                        Text { text: @tr("Exécution"); color: Theme.muted; }
+                    }
+                    for who[w] in [@tr("Propriétaire"), @tr("Groupe"), @tr("Autres")]: Row {
+                        Text { text: who; color: Theme.text; vertical-alignment: center; }
+                        for b in [4, 2, 1]: CheckBox {
+                            enabled: root.editable;
+                            property <int> bit: b * (w == 0 ? 64 : w == 1 ? 8 : 1);
+                            checked: Math.mod(floor(root.mode / self.bit), 2) == 1;
+                            toggled => {
+                                root.mode = self.checked ? root.mode + self.bit : root.mode - self.bit;
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: @tr("Octal :"); color: Theme.muted; vertical-alignment: center; }
+                    LineEdit {
+                        enabled: root.editable;
+                        text: Math.mod(floor(root.mode / 64), 8) + "" + Math.mod(floor(root.mode / 8), 8) + "" + Math.mod(root.mode, 8);
+                        accepted(t) => {
+                            if t.is-float() && t.to-float() >= 0 && t.to-float() <= 777 {
+                                root.mode = Math.mod(floor(t.to-float() / 100), 10) * 64 + Math.mod(floor(t.to-float() / 10), 10) * 8 + Math.mod(t.to-float(), 10);
+                            }
+                        }
+                    }
+                }
+                if root.can-recurse && root.editable: CheckBox {
+                    text: @tr("Appliquer récursivement au contenu des dossiers");
+                    checked <=> root.recursive;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    if root.editable: Button { text: @tr("Appliquer"); primary: true; clicked => { root.apply(); } }
+                    Button { text: root.editable ? @tr("Annuler") : @tr("Fermer"); clicked => { root.cancel(); } }
+                }
+            }
+        }
+    }
+}
