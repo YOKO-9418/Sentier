@@ -1,7 +1,7 @@
 //! SshClient : client SSH + SFTP pour Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod args;
+use sshclient_app::args;
 
 fn main() {
     let (ds, dd) = args::defaults();

@@ -1,0 +1,370 @@
+//! Émulation : `alacritty_terminal::Term` + parseur VTE nourris par les
+//! octets du canal SSH (aucun PTY local).
+//!
+//! L'analyse se fait dans la tâche réseau (`Emulator::feed`), le rendu dans le
+//! thread UI : les deux partagent l'émulateur via `Arc<Mutex<Emulator>>`.
+//! Ordre des verrous : `Emulator` (Term) PUIS `Pending` (événements). Aucun
+//! verrou n'est tenu à travers un `.await`.
+
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
+use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
+
+use sshclient_core::limits::{DEFAULT_SCROLLBACK, MAX_COLS, MAX_ROWS, MAX_SCROLLBACK, MIN_COLS, MIN_ROWS};
+use sshclient_core::sanitize::{clean_title, OscGuard};
+
+use super::palette::Palette;
+
+/// Réponses du terminal en attente d'envoi : bornées (un distant qui
+/// demande des réponses en boucle sans lire ne fait pas grossir la mémoire).
+const MAX_PENDING_REPLY: usize = 64 * 1024;
+
+/// Taille de grille (colonnes × lignes visibles).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridSize {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl GridSize {
+    pub fn clamped(cols: u32, rows: u32) -> Self {
+        let c = u16::try_from(cols).unwrap_or(MAX_COLS).clamp(MIN_COLS, MAX_COLS);
+        let r = u16::try_from(rows).unwrap_or(MAX_ROWS).clamp(MIN_ROWS, MAX_ROWS);
+        Self { cols: c, rows: r }
+    }
+}
+
+impl Dimensions for GridSize {
+    fn total_lines(&self) -> usize {
+        usize::from(self.rows)
+    }
+    fn screen_lines(&self) -> usize {
+        usize::from(self.rows)
+    }
+    fn columns(&self) -> usize {
+        usize::from(self.cols)
+    }
+}
+
+/// Événements produits par le terminal pendant l'analyse.
+#[derive(Default)]
+pub struct Pending {
+    /// Octets à renvoyer au distant (DSR, DA, couleurs…).
+    pub reply: Vec<u8>,
+    /// Nouveau titre (Some(None) = titre réinitialisé).
+    pub title: Option<Option<String>>,
+    pub bell: bool,
+    /// Taille de cellule (pixels) pour répondre aux requêtes de taille.
+    cell_px: (u32, u32),
+    palette: Option<Palette>,
+}
+
+impl Pending {
+    fn push_reply(&mut self, s: &str) {
+        if self.reply.len().saturating_add(s.len()) <= MAX_PENDING_REPLY {
+            self.reply.extend_from_slice(s.as_bytes());
+        }
+    }
+}
+
+/// Récepteur d'événements branché sur `Term`.
+#[derive(Clone)]
+pub struct Listener(Arc<Mutex<Pending>>);
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        let mut p = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match event {
+            Event::PtyWrite(s) => p.push_reply(&s),
+            Event::Title(t) => p.title = Some(clean_title(&t)),
+            Event::ResetTitle => p.title = Some(None),
+            Event::Bell => p.bell = true,
+            Event::ColorRequest(idx, fmt) => {
+                if let Some(pal) = &p.palette {
+                    let c = match idx {
+                        0..=255 => pal.indexed(u8::try_from(idx).unwrap_or(0)),
+                        257 => pal.bg,
+                        258 => pal.cursor,
+                        _ => pal.fg,
+                    };
+                    let s = fmt(c);
+                    p.push_reply(&s);
+                }
+            }
+            Event::TextAreaSizeRequest(fmt) => {
+                // La taille réelle est connue de l'émulateur ; réponse minimale sûre.
+                let (cw, ch) = p.cell_px;
+                let ws = WindowSize {
+                    num_lines: 0,
+                    num_cols: 0,
+                    cell_width: u16::try_from(cw).unwrap_or(0),
+                    cell_height: u16::try_from(ch).unwrap_or(0),
+                };
+                let s = fmt(ws);
+                p.push_reply(&s);
+            }
+            // OSC 52 (presse-papiers distant) : IGNORÉ dans les deux sens.
+            Event::ClipboardStore(..) | Event::ClipboardLoad(..) => {}
+            _ => {}
+        }
+    }
+}
+
+pub struct Emulator {
+    pub term: Term<Listener>,
+    parser: Processor<StdSyncHandler>,
+    guard: OscGuard,
+    scratch: Vec<u8>,
+    pending: Arc<Mutex<Pending>>,
+    size: GridSize,
+    /// Le contenu a changé depuis le dernier rendu (sélection, défilement…).
+    pub force_full: bool,
+}
+
+pub fn term_config(scrollback: usize) -> Config {
+    Config {
+        scrolling_history: scrollback.min(MAX_SCROLLBACK),
+        osc52: Osc52::Disabled,
+        kitty_keyboard: false,
+        ..Config::default()
+    }
+}
+
+impl Emulator {
+    pub fn new(size: GridSize, scrollback: usize, palette: Palette) -> Self {
+        let pending = Arc::new(Mutex::new(Pending { palette: Some(palette), ..Pending::default() }));
+        let term = Term::new(term_config(scrollback), &size, Listener(Arc::clone(&pending)));
+        Self {
+            term,
+            parser: Processor::new(),
+            guard: OscGuard::default(),
+            scratch: Vec::new(),
+            pending,
+            size,
+            force_full: true,
+        }
+    }
+
+    pub fn with_defaults(size: GridSize) -> Self {
+        Self::new(size, DEFAULT_SCROLLBACK, Palette::dark())
+    }
+
+    /// Analyse des octets reçus du distant.
+    pub fn feed(&mut self, bytes: &[u8]) {
+        let mut buf = std::mem::take(&mut self.scratch);
+        buf.clear();
+        self.guard.filter(bytes, &mut buf);
+        self.parser.advance(&mut self.term, &buf);
+        // Ne garde pas un gros tampon après un pic de débit.
+        if buf.capacity() > 256 * 1024 {
+            buf = Vec::new();
+        }
+        self.scratch = buf;
+    }
+
+    /// Échéance d'une mise à jour synchronisée (DEC 2026) en cours.
+    pub fn sync_deadline(&self) -> Option<Instant> {
+        self.parser.sync_timeout().sync_timeout()
+    }
+
+    /// Termine une mise à jour synchronisée dont le délai a expiré.
+    pub fn flush_sync(&mut self) {
+        if self.sync_deadline().is_some() {
+            self.parser.stop_sync(&mut self.term);
+        }
+    }
+
+    /// Récupère (et vide) les événements en attente.
+    pub fn take_pending(&self) -> (Vec<u8>, Option<Option<String>>, bool) {
+        let mut p = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let reply = std::mem::take(&mut p.reply);
+        let title = p.title.take();
+        let bell = std::mem::replace(&mut p.bell, false);
+        (reply, title, bell)
+    }
+
+    pub fn size(&self) -> GridSize {
+        self.size
+    }
+
+    /// Redimensionne la grille ; renvoie `true` si la taille a changé.
+    pub fn resize(&mut self, size: GridSize) -> bool {
+        if size == self.size {
+            return false;
+        }
+        self.size = size;
+        self.term.resize(size);
+        self.force_full = true;
+        true
+    }
+
+    pub fn set_cell_px(&self, w: u32, h: u32) {
+        let mut p = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        p.cell_px = (w, h);
+    }
+
+    pub fn set_palette(&mut self, palette: Palette) {
+        let mut p = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        p.palette = Some(palette);
+        drop(p);
+        self.force_full = true;
+    }
+
+    pub fn mode(&self) -> TermMode {
+        *self.term.mode()
+    }
+
+    /// Couleur indexée effective (pour les tests).
+    pub fn color_override(&self, i: usize) -> Option<Rgb> {
+        self.term.colors()[i]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alacritty_terminal::index::{Column, Line, Point};
+    use alacritty_terminal::term::cell::Flags;
+    use alacritty_terminal::vte::ansi::{Color, NamedColor};
+    use sshclient_core::testutil::Rng;
+
+    fn emu() -> Emulator {
+        Emulator::with_defaults(GridSize { cols: 80, rows: 24 })
+    }
+
+    fn cell(e: &Emulator, line: i32, col: usize) -> alacritty_terminal::term::cell::Cell {
+        e.term.grid()[Point::new(Line(line), Column(col))].clone()
+    }
+
+    fn row_text(e: &Emulator, line: i32) -> String {
+        (0..usize::from(e.size().cols)).map(|c| cell(e, line, c).c).collect::<String>().trim_end().to_owned()
+    }
+
+    #[test]
+    fn colors_16_256_truecolor() {
+        let mut e = emu();
+        e.feed(b"\x1b[31mR\x1b[1;92mG\x1b[0m\x1b[38;5;196mI\x1b[38;2;1;2;3mT\x1b[48;2;4;5;6mB");
+        assert_eq!(cell(&e, 0, 0).fg, Color::Named(NamedColor::Red));
+        assert_eq!(cell(&e, 0, 1).fg, Color::Named(NamedColor::BrightGreen));
+        assert!(cell(&e, 0, 1).flags.contains(Flags::BOLD));
+        assert_eq!(cell(&e, 0, 2).fg, Color::Indexed(196));
+        assert_eq!(cell(&e, 0, 3).fg, Color::Spec(Rgb { r: 1, g: 2, b: 3 }));
+        assert_eq!(cell(&e, 0, 4).bg, Color::Spec(Rgb { r: 4, g: 5, b: 6 }));
+    }
+
+    #[test]
+    fn attributes_cursor_erase() {
+        let mut e = emu();
+        e.feed(b"\x1b[4mU\x1b[24m\x1b[7mI\x1b[0m");
+        assert!(cell(&e, 0, 0).flags.contains(Flags::UNDERLINE));
+        assert!(cell(&e, 0, 1).flags.contains(Flags::INVERSE));
+        e.feed(b"\x1b[5;10HX");
+        assert_eq!(cell(&e, 4, 9).c, 'X');
+        e.feed(b"\x1b[2J");
+        assert_eq!(cell(&e, 4, 9).c, ' ');
+        e.feed(b"abc\x1b[1;1H\x1b[K");
+        assert_eq!(row_text(&e, 0), "");
+    }
+
+    #[test]
+    fn alternate_screen_and_scrollback() {
+        let mut e = emu();
+        e.feed(b"principal");
+        e.feed(b"\x1b[?1049h");
+        assert!(e.mode().contains(TermMode::ALT_SCREEN));
+        e.feed(b"\x1b[Halt");
+        assert_eq!(row_text(&e, 0), "alt");
+        e.feed(b"\x1b[?1049l");
+        assert!(!e.mode().contains(TermMode::ALT_SCREEN));
+        assert_eq!(row_text(&e, 0), "principal");
+        for i in 0..100 {
+            e.feed(format!("ligne {i}\r\n").as_bytes());
+        }
+        assert!(e.term.grid().history_size() > 0);
+    }
+
+    #[test]
+    fn wide_chars() {
+        let mut e = emu();
+        e.feed("日本".as_bytes());
+        assert!(cell(&e, 0, 0).flags.contains(Flags::WIDE_CHAR));
+        assert!(cell(&e, 0, 1).flags.contains(Flags::WIDE_CHAR_SPACER));
+        assert_eq!(cell(&e, 0, 2).c, '本');
+    }
+
+    #[test]
+    fn titles_and_osc52() {
+        let mut e = emu();
+        e.feed(b"\x1b]0;mon titre\x07");
+        assert_eq!(e.take_pending().1, Some(Some("mon titre".into())));
+        // Caractères de mise en forme bidi retirés ; ESC termine l'OSC.
+        e.feed("\x1b]2;a\u{202E}b\x1b\\".as_bytes());
+        assert_eq!(e.take_pending().1, Some(Some("ab".into())));
+        e.feed(b"\x1b]2;a\x1b[31mb\x07");
+        assert_eq!(e.take_pending().1, Some(Some("a".into())));
+        // OSC 52 : ni stockage ni lecture du presse-papiers, aucune réponse.
+        e.feed(b"\x1b]52;c;aGVsbG8=\x07\x1b]52;c;?\x07");
+        let (reply, _, _) = e.take_pending();
+        assert!(reply.is_empty());
+        // Titre énorme : ignoré, mémoire bornée.
+        let mut big = b"\x1b]0;".to_vec();
+        big.extend(std::iter::repeat_n(b'x', 100_000));
+        big.push(7);
+        e.feed(&big);
+        assert_eq!(e.take_pending().1, None);
+    }
+
+    #[test]
+    fn dsr_da_replies() {
+        let mut e = emu();
+        e.feed(b"\x1b[3;4H\x1b[6n");
+        assert_eq!(e.take_pending().0, b"\x1b[3;4R".to_vec());
+        e.feed(b"\x1b[c");
+        assert!(e.take_pending().0.starts_with(b"\x1b[?"));
+        e.feed(b"\x1b[5n");
+        assert_eq!(e.take_pending().0, b"\x1b[0n".to_vec());
+    }
+
+    #[test]
+    fn modes_bracketed_and_app_cursor() {
+        let mut e = emu();
+        e.feed(b"\x1b[?2004h\x1b[?1h\x1b[?1006h\x1b[?1000h");
+        let m = e.mode();
+        assert!(m.contains(TermMode::BRACKETED_PASTE));
+        assert!(m.contains(TermMode::APP_CURSOR));
+        assert!(m.contains(TermMode::SGR_MOUSE));
+        assert!(m.contains(TermMode::MOUSE_REPORT_CLICK));
+        e.feed(b"\x1b[?2004l\x1b[?1l");
+        assert!(!e.mode().contains(TermMode::BRACKETED_PASTE));
+    }
+
+    #[test]
+    fn resize_changes_grid() {
+        let mut e = emu();
+        assert!(e.resize(GridSize { cols: 200, rows: 60 }));
+        assert!(!e.resize(GridSize { cols: 200, rows: 60 }));
+        assert_eq!(e.term.grid().columns(), 200);
+        assert_eq!(GridSize::clamped(0, 100_000), GridSize { cols: MIN_COLS, rows: MAX_ROWS });
+    }
+
+    #[test]
+    fn random_input_never_panics_and_is_bounded() {
+        let mut e = emu();
+        let mut rng = Rng::new(0x5eed);
+        let alphabet = b"\x1b[];?0123456789;mHJKhlP\x07\\\x9b\x90\x9d";
+        let mut total = 0usize;
+        while total < 10 * 1024 * 1024 {
+            let chunk = if rng.below(2) == 0 { rng.bytes(8192) } else { rng.texty(8192, alphabet) };
+            total += chunk.len();
+            e.feed(&chunk);
+            let _ = e.take_pending();
+        }
+        // Scrollback borné par la configuration.
+        assert!(e.term.grid().history_size() <= DEFAULT_SCROLLBACK);
+        assert!(e.scratch.capacity() <= 256 * 1024);
+    }
+}

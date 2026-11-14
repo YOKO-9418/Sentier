@@ -6,6 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+name = "sshclient_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "sshclient"
 path = "src/main.rs"
@@ -31,3 +35,6 @@ thiserror = "2"
 
 [build-dependencies]
 slint-build = "1.18"
+
+[dev-dependencies]
+sshclient-core = { path = "../core", features = ["testutil"] }

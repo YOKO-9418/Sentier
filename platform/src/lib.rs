@@ -4,6 +4,8 @@
 //! une API sûre ou un trait de `sshclient_core::ports`.
 #![allow(unsafe_code)]
 
+pub mod process;
+
 #[cfg(feature = "dev-fake-auth")]
 pub mod fake_auth;
 

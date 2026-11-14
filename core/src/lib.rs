@@ -6,6 +6,7 @@
 pub mod appfile;
 pub mod limits;
 pub mod ports;
+pub mod sanitize;
 pub mod secret;
 
 #[cfg(any(test, feature = "testutil"))]

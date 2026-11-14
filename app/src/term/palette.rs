@@ -1,0 +1,170 @@
+//! Palettes du terminal (sombre et claire) et table des 256 couleurs xterm.
+
+use alacritty_terminal::term::color::Colors;
+use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Palette {
+    pub ansi: [Rgb; 16],
+    pub fg: Rgb,
+    pub bg: Rgb,
+    pub cursor: Rgb,
+    pub selection_bg: Rgb,
+    pub selection_fg: Rgb,
+}
+
+const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
+    Rgb { r, g, b }
+}
+
+impl Palette {
+    /// Palette sombre (proche de Campbell, contraste renforcé).
+    pub fn dark() -> Self {
+        Self {
+            ansi: [
+                rgb(0x0c, 0x0c, 0x0c),
+                rgb(0xc5, 0x0f, 0x1f),
+                rgb(0x13, 0xa1, 0x0e),
+                rgb(0xc1, 0x9c, 0x00),
+                rgb(0x3b, 0x78, 0xff),
+                rgb(0x88, 0x17, 0x98),
+                rgb(0x3a, 0x96, 0xdd),
+                rgb(0xcc, 0xcc, 0xcc),
+                rgb(0x76, 0x76, 0x76),
+                rgb(0xe7, 0x48, 0x56),
+                rgb(0x16, 0xc6, 0x0c),
+                rgb(0xf9, 0xf1, 0xa5),
+                rgb(0x6e, 0x9e, 0xff),
+                rgb(0xb4, 0x00, 0x9e),
+                rgb(0x61, 0xd6, 0xd6),
+                rgb(0xf2, 0xf2, 0xf2),
+            ],
+            fg: rgb(0xcc, 0xcc, 0xcc),
+            bg: rgb(0x1e, 0x1e, 0x1e),
+            cursor: rgb(0xe0, 0xe0, 0xe0),
+            selection_bg: rgb(0x26, 0x4f, 0x78),
+            selection_fg: rgb(0xff, 0xff, 0xff),
+        }
+    }
+
+    /// Palette claire (couleurs assombries pour rester lisibles sur blanc).
+    pub fn light() -> Self {
+        Self {
+            ansi: [
+                rgb(0x00, 0x00, 0x00),
+                rgb(0xc5, 0x0f, 0x1f),
+                rgb(0x10, 0x7c, 0x10),
+                rgb(0x8a, 0x6d, 0x00),
+                rgb(0x00, 0x37, 0xda),
+                rgb(0x88, 0x17, 0x98),
+                rgb(0x0b, 0x6e, 0x9e),
+                rgb(0x6e, 0x6e, 0x6e),
+                rgb(0x50, 0x50, 0x50),
+                rgb(0xe7, 0x48, 0x56),
+                rgb(0x13, 0x9e, 0x0c),
+                rgb(0xa0, 0x80, 0x00),
+                rgb(0x3b, 0x78, 0xff),
+                rgb(0xb4, 0x00, 0x9e),
+                rgb(0x10, 0x8a, 0x8a),
+                rgb(0x30, 0x30, 0x30),
+            ],
+            fg: rgb(0x1e, 0x1e, 0x1e),
+            bg: rgb(0xfb, 0xfb, 0xfb),
+            cursor: rgb(0x20, 0x20, 0x20),
+            selection_bg: rgb(0xad, 0xd6, 0xff),
+            selection_fg: rgb(0x00, 0x00, 0x00),
+        }
+    }
+
+    /// Couleur indexée 0..=255 (16 ANSI, cube 6×6×6, rampe de gris).
+    pub fn indexed(&self, i: u8) -> Rgb {
+        match i {
+            0..=15 => self.ansi.get(usize::from(i)).copied().unwrap_or(self.fg),
+            16..=231 => {
+                let n = i - 16;
+                let level = |v: u8| if v == 0 { 0 } else { v.saturating_mul(40).saturating_add(55) };
+                rgb(level(n / 36), level((n / 6) % 6), level(n % 6))
+            }
+            232..=255 => {
+                let v = (i - 232).saturating_mul(10).saturating_add(8);
+                rgb(v, v, v)
+            }
+        }
+    }
+
+    /// Résout une couleur de cellule. `overrides` = couleurs redéfinies par
+    /// le distant (OSC 4/10/11). `bold` éclaircit les 8 couleurs de base.
+    pub fn resolve(&self, c: Color, overrides: &Colors, bold: bool) -> Rgb {
+        match c {
+            Color::Spec(rgb) => rgb,
+            Color::Indexed(i) => {
+                let i = if bold && i < 8 { i + 8 } else { i };
+                overrides[usize::from(i)].unwrap_or_else(|| self.indexed(i))
+            }
+            Color::Named(n) => self.named(n, overrides, bold),
+        }
+    }
+
+    fn named(&self, n: NamedColor, overrides: &Colors, bold: bool) -> Rgb {
+        let idx = n as usize;
+        if let Some(c) = overrides[n] {
+            return c;
+        }
+        match n {
+            NamedColor::Foreground | NamedColor::BrightForeground => self.fg,
+            NamedColor::Background => self.bg,
+            NamedColor::Cursor => self.cursor,
+            NamedColor::DimForeground => dim(self.fg),
+            NamedColor::DimBlack
+            | NamedColor::DimRed
+            | NamedColor::DimGreen
+            | NamedColor::DimYellow
+            | NamedColor::DimBlue
+            | NamedColor::DimMagenta
+            | NamedColor::DimCyan
+            | NamedColor::DimWhite => {
+                let base = idx.saturating_sub(NamedColor::DimBlack as usize);
+                dim(self.ansi.get(base).copied().unwrap_or(self.fg))
+            }
+            _ => {
+                let i = if bold && idx < 8 { idx + 8 } else { idx };
+                self.ansi.get(i).copied().unwrap_or(self.fg)
+            }
+        }
+    }
+}
+
+/// Atténue une couleur (attribut « faible »).
+pub fn dim(c: Rgb) -> Rgb {
+    let f = |v: u8| u8::try_from(u16::from(v) * 2 / 3).unwrap_or(v);
+    rgb(f(c.r), f(c.g), f(c.b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cube_and_gray() {
+        let p = Palette::dark();
+        assert_eq!(p.indexed(16), rgb(0, 0, 0));
+        assert_eq!(p.indexed(231), rgb(255, 255, 255));
+        assert_eq!(p.indexed(196), rgb(255, 0, 0));
+        assert_eq!(p.indexed(232), rgb(8, 8, 8));
+        assert_eq!(p.indexed(255), rgb(238, 238, 238));
+        assert_eq!(p.indexed(1), p.ansi[1]);
+    }
+
+    #[test]
+    fn resolve_named_bold_and_overrides() {
+        let p = Palette::dark();
+        let mut o = Colors::default();
+        assert_eq!(p.resolve(Color::Named(NamedColor::Red), &o, false), p.ansi[1]);
+        assert_eq!(p.resolve(Color::Named(NamedColor::Red), &o, true), p.ansi[9]);
+        assert_eq!(p.resolve(Color::Named(NamedColor::Background), &o, true), p.bg);
+        assert_eq!(p.resolve(Color::Spec(rgb(1, 2, 3)), &o, false), rgb(1, 2, 3));
+        o[3] = Some(rgb(9, 9, 9));
+        assert_eq!(p.resolve(Color::Indexed(3), &o, false), rgb(9, 9, 9));
+        assert_eq!(p.resolve(Color::Named(NamedColor::DimRed), &Colors::default(), false), dim(p.ansi[1]));
+    }
+}
