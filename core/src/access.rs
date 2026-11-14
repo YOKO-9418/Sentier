@@ -39,7 +39,12 @@ pub struct LockScreen {
 
 impl Default for LockScreen {
     fn default() -> Self {
-        Self { state: LockState::Verifying, password_failures: 0, password_allowed: true, hello_unavailable: false }
+        Self {
+            state: LockState::Verifying,
+            password_failures: 0,
+            password_allowed: true,
+            hello_unavailable: false,
+        }
     }
 }
 
@@ -182,7 +187,8 @@ pub fn obtain_stored_passphrase(
                 PasswordOutcome::Cancelled => prompt.message = "Saisie du mot de passe annulée.".into(),
                 PasswordOutcome::NoPassword => {
                     prompt.password_allowed = false;
-                    prompt.message = "Ce compte Windows n'a pas de mot de passe : option indisponible.".into();
+                    prompt.message =
+                        "Ce compte Windows n'a pas de mot de passe : option indisponible.".into();
                 }
                 PasswordOutcome::Failed(m) => prompt.message = format!("Vérification impossible : {m}"),
             },
@@ -216,8 +222,12 @@ mod tests {
 
     fn setup(d: &TempDir) -> (Vault, Arc<SpyStore>) {
         let spy = Arc::new(SpyStore::default());
-        let (mut v, _) =
-            Vault::load(d.path().join("secrets.json"), PathBuf::from("C:\\h"), spy.clone(), Arc::new(RenameReplacer));
+        let (mut v, _) = Vault::load(
+            d.path().join("secrets.json"),
+            PathBuf::from("C:\\h"),
+            spy.clone(),
+            Arc::new(RenameReplacer),
+        );
         v.set("C:\\h\\.ssh\\k", &SecretString::from_str_copy("pp-test")).unwrap();
         (v, spy)
     }
@@ -264,7 +274,8 @@ mod tests {
         let d = TempDir::new("acc1");
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
         assert!(matches!(r, StoredDecision::Use(ref p) if p.expose() == "pp-test"));
         assert_eq!(spy.0.load(Ordering::SeqCst), 1);
     }
@@ -291,9 +302,12 @@ mod tests {
         let d = TempDir::new("acc3");
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::WithoutStored);
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            FallbackChoice::WithoutStored
+        });
         assert!(matches!(r, StoredDecision::PromptInstead));
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(spy.0.load(Ordering::SeqCst), 0);
     }
@@ -303,10 +317,13 @@ mod tests {
         let d = TempDir::new("acc4");
         let (mut v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/autre", None, "srv", &mut |_| FallbackChoice::Cancel);
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/autre", None, "srv", &mut |_| {
+            FallbackChoice::Cancel
+        });
         assert!(matches!(r, StoredDecision::PromptInstead));
         v.lock();
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
         assert!(matches!(r, StoredDecision::PromptInstead));
         assert!(auth.calls.lock().unwrap().is_empty());
         assert_eq!(spy.0.load(Ordering::SeqCst), 0);
@@ -320,8 +337,9 @@ mod tests {
             vec![VerifyOutcome::Refused],
             vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid],
         );
-        let r =
-            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::WindowsPassword);
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            FallbackChoice::WindowsPassword
+        });
         assert!(matches!(r, StoredDecision::Use(_)));
     }
 }

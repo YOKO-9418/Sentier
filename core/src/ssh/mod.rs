@@ -70,7 +70,13 @@ pub struct KbdPrompt {
 #[derive(Debug)]
 pub enum UserRequest {
     /// Hôte inconnu : [Accepter et enregistrer] / [Annuler].
-    UnknownHost { host: String, port: u16, algorithm: String, fingerprint: String, reply: oneshot::Sender<bool> },
+    UnknownHost {
+        host: String,
+        port: u16,
+        algorithm: String,
+        fingerprint: String,
+        reply: oneshot::Sender<bool>,
+    },
     /// Passphrase stockée : vérification d'identité (F3) puis déchiffrement.
     StoredPassphrase { key: PathBuf, reply: oneshot::Sender<StoredDecision> },
     /// Invite masquée (jamais stockée). `None` = annuler / passer.
@@ -152,7 +158,13 @@ impl Interactor {
         }
     }
 
-    pub async fn unknown_host(&self, host: &str, port: u16, algorithm: &str, fp: &str) -> Result<bool, ConnError> {
+    pub async fn unknown_host(
+        &self,
+        host: &str,
+        port: u16,
+        algorithm: &str,
+        fp: &str,
+    ) -> Result<bool, ConnError> {
         self.ask(|reply| UserRequest::UnknownHost {
             host: host.to_owned(),
             port,

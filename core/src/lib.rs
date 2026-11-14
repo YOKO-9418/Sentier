@@ -10,9 +10,11 @@ pub mod known_hosts;
 pub mod limits;
 pub mod ports;
 pub mod sanitize;
-pub mod ssh;
 pub mod secret;
+pub mod ssh;
 pub mod vault;
 
-#[cfg(any(test, feature = "testutil"))]
+// Outils de test (bac à sable, générateur déterministe) : sans effet sur
+// l'exécutable (code mort éliminé à l'édition de liens).
+#[doc(hidden)]
 pub mod testutil;

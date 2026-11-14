@@ -12,13 +12,15 @@ use tokio::sync::{mpsc, watch};
 
 use super::budget::TimeBudget;
 use super::shell::ShellChannel;
-use super::{ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest};
+use super::{
+    ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
+};
 use crate::access::StoredDecision;
 use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
-    AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES, MAX_KBD_INTERACTIVE_PROMPTS,
-    MAX_SFTP_PACKET_BYTES, SFTP_NO_PROGRESS_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
+    MAX_KBD_INTERACTIVE_PROMPTS, MAX_SFTP_PACKET_BYTES, SFTP_NO_PROGRESS_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -53,9 +55,10 @@ impl ClientHandler {
         let name = t.host_key_name.clone();
         let port = t.port;
         let k = key.clone();
-        let status = tokio::task::spawn_blocking(move || known_hosts::load(&path).map(|kh| kh.check(&name, port, &k)))
-            .await
-            .map_err(|e| ConnError::KnownHosts(e.to_string()));
+        let status =
+            tokio::task::spawn_blocking(move || known_hosts::load(&path).map(|kh| kh.check(&name, port, &k)))
+                .await
+                .map_err(|e| ConnError::KnownHosts(e.to_string()));
         let status = match status {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return self.fail(ConnError::KnownHosts(e.to_string())),
@@ -71,7 +74,11 @@ impl ClientHandler {
                     .map(|k| format!("{} {} (ligne {})", k.algorithm, k.fingerprint, k.line))
                     .collect::<Vec<_>>()
                     .join(" ; ");
-                self.fail(ConnError::HostKeyChanged { host: shown, received: format!("{alg} {fp}"), expected })
+                self.fail(ConnError::HostKeyChanged {
+                    host: shown,
+                    received: format!("{alg} {fp}"),
+                    expected,
+                })
             }
             HostKeyStatus::Unknown => {
                 if t.unknown_host == UnknownHostPolicy::Refuse {
@@ -114,8 +121,11 @@ impl client::Handler for ClientHandler {
     }
 
     async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
-        let mut b: String =
-            banner.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').take(MAX_BANNER_BYTES).collect();
+        let mut b: String = banner
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
+            .take(MAX_BANNER_BYTES)
+            .collect();
         b.truncate(MAX_BANNER_BYTES);
         if !b.trim().is_empty() {
             self.interactor.banner(b);
@@ -160,8 +170,12 @@ impl std::fmt::Debug for Connection {
 /// déjà connus pour cet hôte en premier (évite un faux « clé différente »
 /// quand le serveur possède plusieurs types de clés).
 fn host_key_preference(known: &[String]) -> Vec<Algorithm> {
-    let modern: Vec<Algorithm> =
-        Preferred::DEFAULT.key.iter().filter(|a| !matches!(a, Algorithm::Rsa { hash: None })).cloned().collect();
+    let modern: Vec<Algorithm> = Preferred::DEFAULT
+        .key
+        .iter()
+        .filter(|a| !matches!(a, Algorithm::Rsa { hash: None }))
+        .cloned()
+        .collect();
     let type_name = |a: &Algorithm| match a {
         Algorithm::Rsa { .. } => "ssh-rsa".to_owned(),
         other => other.as_str().to_owned(),
@@ -181,7 +195,8 @@ pub async fn connect(
     let target = Arc::new(target);
     let addr = format!("{}:{}", target.host, target.port);
     // TCP : 10 s.
-    let socket = match tokio::time::timeout(TCP_CONNECT_TIMEOUT, tokio::net::TcpStream::connect(&addr)).await {
+    let socket = match tokio::time::timeout(TCP_CONNECT_TIMEOUT, tokio::net::TcpStream::connect(&addr)).await
+    {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => return Err(ConnError::Tcp(addr, e.to_string())),
         Err(_) => return Err(ConnError::Timeout("connexion TCP (10 s)")),
@@ -269,7 +284,9 @@ async fn authenticate(
                 KeyAttempt::Failed(m) => tried.push(m),
             }
             if handle.is_closed() {
-                return Err(ConnError::Other("connexion fermée par le serveur pendant l'authentification".into()));
+                return Err(ConnError::Other(
+                    "connexion fermée par le serveur pendant l'authentification".into(),
+                ));
             }
         }
     }
@@ -286,7 +303,8 @@ async fn authenticate(
     // 4) Mot de passe (invite masquée, jamais stocké).
     if t.try_password && allowed(&methods, MethodKind::Password) {
         for attempt in 0..PROMPT_ATTEMPTS {
-            let kind = SecretKind::Password { user: t.user.clone(), host: t.host.clone(), retry: attempt > 0 };
+            let kind =
+                SecretKind::Password { user: t.user.clone(), host: t.host.clone(), retry: attempt > 0 };
             let Some(pw) = ui.secret(kind).await? else { break };
             match handle.authenticate_password(&t.user, pw.expose()).await.map_err(net)? {
                 client::AuthResult::Success => return Ok("mot de passe".into()),
@@ -303,7 +321,8 @@ async fn authenticate(
 
     // 5) keyboard-interactive.
     if t.try_keyboard_interactive && allowed(&methods, MethodKind::KeyboardInteractive) {
-        let mut resp = handle.authenticate_keyboard_interactive_start(&t.user, None::<String>).await.map_err(net)?;
+        let mut resp =
+            handle.authenticate_keyboard_interactive_start(&t.user, None::<String>).await.map_err(net)?;
         let mut rounds = 0u32;
         loop {
             match resp {
@@ -318,11 +337,15 @@ async fn authenticate(
                         tried.push("keyboard-interactive : trop de questions".into());
                         break;
                     }
-                    let clean = |s: &str| s.chars().filter(|c| !c.is_control() || *c == '\n').take(512).collect();
+                    let clean =
+                        |s: &str| s.chars().filter(|c| !c.is_control() || *c == '\n').take(512).collect();
                     let answers = if prompts.is_empty() {
                         Vec::new()
                     } else {
-                        let ps = prompts.iter().map(|p| KbdPrompt { text: clean(&p.prompt), echo: p.echo }).collect();
+                        let ps = prompts
+                            .iter()
+                            .map(|p| KbdPrompt { text: clean(&p.prompt), echo: p.echo })
+                            .collect();
                         match ui.keyboard_interactive(clean(&name), clean(&instructions), ps).await? {
                             Some(a) => a,
                             None => break,
@@ -360,7 +383,9 @@ async fn try_key_file(
     let p = path.to_path_buf();
     let kf = match tokio::task::spawn_blocking(move || read_key_file(&p)).await {
         Ok(Ok(k)) => k,
-        Ok(Err(KeyError::NotFound(_))) => return Ok(KeyAttempt::Failed(format!("{} introuvable", path.display()))),
+        Ok(Err(KeyError::NotFound(_))) => {
+            return Ok(KeyAttempt::Failed(format!("{} introuvable", path.display())))
+        }
         Ok(Err(e)) => return Ok(KeyAttempt::Failed(format!("{} : {e}", path.display()))),
         Err(e) => return Ok(KeyAttempt::Failed(e.to_string())),
     };
@@ -401,7 +426,11 @@ async fn try_key_file(
         Algorithm::Rsa { .. } => match handle.best_supported_rsa_hash().await {
             Ok(Some(Some(h))) => Some(h),
             // Le serveur n'accepte que RSA/SHA-1 : refusé (option historique).
-            Ok(_) => return Ok(KeyAttempt::Failed(format!("{name} : le serveur n'accepte que RSA/SHA-1 (refusé)"))),
+            Ok(_) => {
+                return Ok(KeyAttempt::Failed(format!(
+                    "{name} : le serveur n'accepte que RSA/SHA-1 (refusé)"
+                )))
+            }
             Err(e) => return Err(ConnError::Other(e.to_string())),
         },
         _ => None,
@@ -461,7 +490,8 @@ impl Connection {
     /// Ouvre un shell avec PTY `xterm-256color`.
     pub async fn open_shell(&self, cols: u16, rows: u16) -> Result<ShellChannel, ConnError> {
         let work = async {
-            let ch = self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
+            let ch =
+                self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
             ch.request_pty(false, "xterm-256color", u32::from(cols), u32::from(rows), 0, 0, &[])
                 .await
                 .map_err(|e| ConnError::Channel(e.to_string()))?;
@@ -476,7 +506,8 @@ impl Connection {
     /// Ouvre le sous-système SFTP.
     pub async fn open_sftp(&self) -> Result<russh_sftp::client::SftpSession, ConnError> {
         let work = async {
-            let mut ch = self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
+            let mut ch =
+                self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
             ch.request_subsystem(true, "sftp").await.map_err(|e| ConnError::Channel(e.to_string()))?;
             loop {
                 match ch.wait().await {

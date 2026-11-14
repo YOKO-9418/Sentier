@@ -1,0 +1,314 @@
+//! Tests d'intégration SSH contre le serveur de test en boucle locale.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+mod common;
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use common::*;
+use sshclient_core::ports::RenameReplacer;
+use sshclient_core::ssh::shell::ShellEvent;
+use sshclient_core::ssh::{connect, ConnError, ConnState, UnknownHostPolicy};
+use sshclient_core::testutil::TempDir;
+
+fn replacer() -> Arc<RenameReplacer> {
+    Arc::new(RenameReplacer)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn key_auth_and_host_key_learning() {
+    let d = TempDir::new("ssh-key");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+
+    // Hôte inconnu : question posée, refusée → aucune connexion, rien d'écrit.
+    let (tx, seen) = auto_user(Answers { accept_host: false, ..Default::default() });
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::HostKeyNotAccepted), "{e}");
+    assert!(seen.contains("unknown-host SHA256:"));
+    assert!(!t.known_hosts.exists());
+
+    // Acceptée → enregistrée en clair au format [hôte]:port.
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert!(c.auth_method.starts_with("clé"));
+    let kh = std::fs::read_to_string(&t.known_hosts).unwrap();
+    assert!(kh.starts_with(&format!("[127.0.0.1]:{} ssh-ed25519 ", srv.port)));
+    c.disconnect().await;
+
+    // Connue → aucune question.
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert!(!seen.contains("unknown-host"));
+    assert!(c.host_key_fingerprint.starts_with("SHA256:"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changed_revoked_and_strict_host_keys_refused() {
+    let d = TempDir::new("ssh-hk");
+    let (key, public) = write_key(d.path(), "id", None);
+    let (_, other) = write_key(d.path(), "other", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    let host = format!("[127.0.0.1]:{}", srv.port);
+
+    // Clé différente : refus net, aucune question, aucune issue.
+    std::fs::write(&t.known_hosts, format!("{host} {}\n", other.to_openssh().unwrap())).unwrap();
+    let (tx, seen) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::HostKeyChanged { .. }), "{e}");
+    let msg = e.to_string();
+    assert!(msg.contains("Reçue") && msg.contains("Attendue") && msg.contains("SHA256:"));
+    assert!(seen.all().is_empty(), "aucune question ne doit être posée : {:?}", seen.all());
+
+    // @revoked : refus.
+    let hk = srv.host_public().to_openssh().unwrap();
+    std::fs::write(&t.known_hosts, format!("@revoked * {hk}\n")).unwrap();
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    assert!(matches!(connect(t.clone(), tx, replacer()).await, Err(ConnError::HostKeyRevoked { .. })));
+
+    // StrictHostKeyChecking yes : hôte inconnu refusé sans question.
+    std::fs::remove_file(&t.known_hosts).unwrap();
+    t.unknown_host = UnknownHostPolicy::Refuse;
+    let (tx, seen) = auto_user(Answers { accept_host: true, ..Default::default() });
+    assert!(matches!(connect(t.clone(), tx, replacer()).await, Err(ConnError::HostKeyStrict { .. })));
+    assert!(seen.all().is_empty());
+}
+
+fn known(t: &sshclient_core::ssh::ConnectTarget, srv: &TestServer) {
+    let line = format!("[127.0.0.1]:{} {}\n", srv.port, srv.host_public().to_openssh().unwrap());
+    std::fs::write(&t.known_hosts, line).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_key_prompt_and_stored() {
+    let d = TempDir::new("ssh-enc");
+    let (key, public) = write_key(d.path(), "id_enc", Some("phrase secrète"));
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    t.try_password = false;
+    t.try_keyboard_interactive = false;
+    known(&t, &srv);
+
+    // Invite masquée.
+    let (tx, seen) = auto_user(Answers { passphrase: Some("phrase secrète".into()), ..Default::default() });
+    connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(seen.all(), vec!["stored", "passphrase"]);
+
+    // Passphrase stockée (après vérification F3 côté UI) : aucune invite.
+    let (tx, seen) = auto_user(Answers { stored: Some("phrase secrète".into()), ..Default::default() });
+    connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(seen.all(), vec!["stored"]);
+
+    // Mauvaise passphrase : 3 essais puis échec propre.
+    let (tx, seen) = auto_user(Answers { passphrase: Some("faux".into()), ..Default::default() });
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Auth(_)), "{e}");
+    assert_eq!(seen.all().iter().filter(|s| *s == "passphrase").count(), 3);
+    assert!(!e.to_string().contains("faux"), "aucun secret dans les messages");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn password_kbd_and_wrong_key() {
+    let d = TempDir::new("ssh-pw");
+    let (wrong, _) = write_key(d.path(), "id_wrong", None);
+    let srv = TestServer::start(ServerOpts { password: true, kbd: true, ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+
+    // Mauvaise clé → refusée, puis mot de passe accepté.
+    t.identity_files = vec![wrong];
+    let (tx, seen) = auto_user(Answers { password: Some(PASSWORD.into()), ..Default::default() });
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    assert!(seen.contains("password"));
+    assert!(srv.events.contains("auth publickey false"));
+
+    // Mot de passe faux 3 fois, puis keyboard-interactive.
+    let (tx, seen) = auto_user(Answers {
+        password: Some("mauvais".into()),
+        kbd: Some(KBD_CODE.into()),
+        ..Default::default()
+    });
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "keyboard-interactive");
+    // Le serveur russh retire « password » des méthodes restantes après un
+    // échec : le client respecte la liste et passe à keyboard-interactive.
+    assert!(seen.all().iter().filter(|s| *s == "password").count() >= 1);
+
+    // Tout échoue : erreur propre, sans secret.
+    let (tx, _) =
+        auto_user(Answers { password: Some("mauvais".into()), kbd: Some("0".into()), ..Default::default() });
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Auth(_)));
+    assert!(!e.to_string().contains("mauvais"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shell_pty_echo_resize_and_flood() {
+    let d = TempDir::new("ssh-shell");
+    let (key, public) = write_key(d.path(), "id", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let mut sh = c.open_shell(100, 30).await.unwrap();
+    assert!(srv.events.contains("pty xterm-256color 100x30"));
+
+    let mut got = Vec::new();
+    while !String::from_utf8_lossy(&got).contains("$ ") {
+        match sh.next().await {
+            ShellEvent::Data(d) => got.extend(d),
+            ShellEvent::Closed(_) => panic!("fermé"),
+        }
+    }
+    sh.writer.send(b"echo-test").await.unwrap();
+    let mut got = Vec::new();
+    while !got.ends_with(b"echo-test") {
+        if let ShellEvent::Data(d) = sh.next().await {
+            got.extend(d);
+        }
+    }
+    sh.writer.resize(132, 43).await.unwrap();
+    let mut got = Vec::new();
+    while !String::from_utf8_lossy(&got).contains("RESIZE 132x43") {
+        if let ShellEvent::Data(d) = sh.next().await {
+            got.extend(d);
+        }
+    }
+
+    // 50 Mo sans perte ni corruption.
+    sh.writer.send(b"flood").await.unwrap();
+    let t0 = Instant::now();
+    let mut n = 0usize;
+    let mut tail = Vec::new();
+    loop {
+        match sh.next().await {
+            ShellEvent::Data(d) => {
+                for b in d {
+                    if n < FLOOD_BYTES {
+                        assert_eq!(b, pattern_byte(n), "octet {n} corrompu");
+                        n += 1;
+                    } else {
+                        tail.push(b);
+                    }
+                }
+                if tail.ends_with(b"FIN\r\n") {
+                    break;
+                }
+            }
+            ShellEvent::Closed(_) => panic!("fermé pendant le flux"),
+        }
+    }
+    assert_eq!(n, FLOOD_BYTES);
+    eprintln!("flux 50 Mo reçu en {:.2} s", t0.elapsed().as_secs_f64());
+
+    sh.writer.send(b"exit").await.unwrap();
+    loop {
+        if let ShellEvent::Closed(code) = sh.next().await {
+            assert_eq!(code, Some(3));
+            break;
+        }
+    }
+}
+
+async fn wait_disconnected(c: &sshclient_core::ssh::Connection, max: Duration) -> String {
+    let mut rx = c.state();
+    let r = tokio::time::timeout(max, async {
+        loop {
+            if let ConnState::Disconnected(m) = rx.borrow_and_update().clone() {
+                return m;
+            }
+            if rx.changed().await.is_err() {
+                return "canal fermé".to_owned();
+            }
+        }
+    })
+    .await;
+    r.expect("déconnexion non détectée")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn brutal_cut_and_keepalive_detect_disconnection() {
+    let d = TempDir::new("ssh-cut");
+    let (key, public) = write_key(d.path(), "id", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let relay = Relay::start(Some(srv.port)).await;
+    let mut t = target(relay.port, d.path());
+    t.identity_files = vec![key];
+    std::fs::write(
+        &t.known_hosts,
+        format!("[127.0.0.1]:{} {}\n", relay.port, srv.host_public().to_openssh().unwrap()),
+    )
+    .unwrap();
+
+    // Coupure brutale (sockets fermées sans message de déconnexion).
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    let _sh = c.open_shell(80, 24).await.unwrap();
+    relay.cut();
+    let m = wait_disconnected(&c, Duration::from_secs(10)).await;
+    assert!(m.starts_with("Déconnecté"), "{m}");
+    assert!(c.is_closed());
+
+    // Connexion gelée (TCP ouvert, plus rien ne passe) : détectée par keepalive.
+    t.keepalive = Some((Duration::from_secs(1), 2));
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    // Connexion saine : le keepalive ne la coupe pas.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!c.is_closed());
+    relay.freeze();
+    let m = wait_disconnected(&c, Duration::from_secs(15)).await;
+    assert!(m.starts_with("Déconnecté"), "{m}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn silent_server_times_out() {
+    let d = TempDir::new("ssh-silent");
+    let relay = Relay::start(None).await;
+    let t = target(relay.port, d.path());
+    let (tx, _) = auto_user(Answers::default());
+    let t0 = Instant::now();
+    let e = connect(t, tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Timeout(_)), "{e}");
+    let el = t0.elapsed();
+    assert!(el >= Duration::from_secs(29) && el < Duration::from_secs(40), "{el:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_silent_after_handshake_times_out_auth() {
+    let d = TempDir::new("ssh-silent2");
+    let srv = TestServer::start(ServerOpts { password: true, ..Default::default() }).await;
+    let relay = Arc::new(Relay::start(Some(srv.port)).await);
+    let mut t = target(relay.port, d.path());
+    t.try_password = true;
+    // L'« utilisateur » gèle le relais au moment de répondre au mot de passe.
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    let r2 = Arc::clone(&relay);
+    tokio::spawn(async move {
+        while let Some(req) = rx.recv().await {
+            match req {
+                sshclient_core::ssh::UserRequest::UnknownHost { reply, .. } => {
+                    let _ = reply.send(true);
+                }
+                sshclient_core::ssh::UserRequest::Secret { reply, .. } => {
+                    r2.freeze();
+                    let _ = reply.send(Some(sshclient_core::secret::SecretString::from_str_copy(PASSWORD)));
+                }
+                _ => {}
+            }
+        }
+    });
+    let t0 = Instant::now();
+    let e = connect(t, tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Timeout(_)), "{e}");
+    assert!(t0.elapsed() < Duration::from_secs(40));
+}

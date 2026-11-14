@@ -109,11 +109,16 @@ impl Vault {
         let mut entries = loaded.value;
         // Entrées invalides (clé ou blob non hexadécimal) ignorées, jamais d'erreur bloquante.
         let before = entries.len();
-        entries.retain(|k, v| !k.is_empty() && k.len() <= 4096 && hex_decode(v).is_some_and(|b| !b.is_empty()));
+        entries
+            .retain(|k, v| !k.is_empty() && k.len() <= 4096 && hex_decode(v).is_some_and(|b| !b.is_empty()));
         // Index renormalisé (fichier édité à la main ou venant d'un autre outil).
-        entries = entries.into_iter().take(MAX_SECRETS).map(|(k, v)| (normalize_key_path(&k, &home), v)).collect();
+        entries =
+            entries.into_iter().take(MAX_SECRETS).map(|(k, v)| (normalize_key_path(&k, &home), v)).collect();
         if entries.len() != before && warning.is_none() {
-            warning = Some(format!("{} entrée(s) invalide(s) ignorée(s) dans secrets.json.", before - entries.len()));
+            warning = Some(format!(
+                "{} entrée(s) invalide(s) ignorée(s) dans secrets.json.",
+                before - entries.len()
+            ));
         }
         (Vault { path, entries, store, replacer, home, locked: false }, warning)
     }
@@ -214,7 +219,8 @@ impl Vault {
 
     fn save(&self) -> Result<(), VaultError> {
         let json = serde_json::to_vec_pretty(&self.entries).map_err(|e| VaultError::Io(e.to_string()))?;
-        appfile::write_atomic(&self.path, &json, self.replacer.as_ref()).map_err(|e| VaultError::Io(e.to_string()))
+        appfile::write_atomic(&self.path, &json, self.replacer.as_ref())
+            .map_err(|e| VaultError::Io(e.to_string()))
     }
 }
 
@@ -296,15 +302,24 @@ mod tests {
         let p = d.path().join("data").join("secrets.json");
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, b"{\"a\": \"zz\", \"b\": \"0102\", \"\": \"01\"}").unwrap();
-        let (v, w) = Vault::load(p.clone(), PathBuf::from("C:\\h"), Arc::new(FakeSecretStore), Arc::new(RenameReplacer));
+        let (v, w) = Vault::load(
+            p.clone(),
+            PathBuf::from("C:\\h"),
+            Arc::new(FakeSecretStore),
+            Arc::new(RenameReplacer),
+        );
         assert_eq!(v.len(), 1);
         assert!(w.is_some());
         // Blob non reconnu par le coffre : erreur propre.
         assert!(v.get("C:\\h\\b").is_err() || v.get("b").is_err());
         for bad in [&b"{{{"[..], b"", b"[1,2,3]", b"\xff\xfe", b"{\"a\": 5}"] {
             std::fs::write(&p, bad).unwrap();
-            let (v, w) =
-                Vault::load(p.clone(), PathBuf::from("C:\\h"), Arc::new(FakeSecretStore), Arc::new(RenameReplacer));
+            let (v, w) = Vault::load(
+                p.clone(),
+                PathBuf::from("C:\\h"),
+                Arc::new(FakeSecretStore),
+                Arc::new(RenameReplacer),
+            );
             assert!(v.is_empty());
             assert!(w.is_some(), "avertissement attendu pour {bad:?}");
         }

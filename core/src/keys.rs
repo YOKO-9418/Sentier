@@ -49,7 +49,9 @@ fn detect_encrypted(text: &str) -> bool {
     if text.contains("-----BEGIN OPENSSH PRIVATE KEY-----") {
         // En cas d'échec d'analyse, on considère « chiffrée » : la tentative
         // de déchiffrement donnera l'erreur exacte.
-        return russh::keys::ssh_key::PrivateKey::from_openssh(text).map(|k| k.is_encrypted()).unwrap_or(true);
+        return russh::keys::ssh_key::PrivateKey::from_openssh(text)
+            .map(|k| k.is_encrypted())
+            .unwrap_or(true);
     }
     text.contains("ENCRYPTED")
 }
@@ -83,9 +85,8 @@ impl KeyFile {
         }
         match (self.encrypted, passphrase) {
             (true, None) => Err(KeyError::Encrypted),
-            (true, Some(p)) => {
-                russh::keys::decode_secret_key(&self.text, Some(p.expose())).map_err(|_| KeyError::WrongPassphrase)
-            }
+            (true, Some(p)) => russh::keys::decode_secret_key(&self.text, Some(p.expose()))
+                .map_err(|_| KeyError::WrongPassphrase),
             (false, _) => russh::keys::decode_secret_key(&self.text, None).map_err(|e| match e {
                 russh::keys::Error::KeyIsEncrypted => KeyError::Encrypted,
                 _ => KeyError::Invalid,
@@ -144,7 +145,8 @@ mod tests {
         assert!(matches!(read_key_file(&p), Err(KeyError::Putty)));
         std::fs::write(&p, [0xff, 0xfe, 0x00]).unwrap();
         assert!(matches!(read_key_file(&p), Err(KeyError::Invalid)));
-        std::fs::write(&p, "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n").unwrap();
+        std::fs::write(&p, "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n")
+            .unwrap();
         let kf = read_key_file(&p).unwrap();
         assert!(kf.decode(None).is_err());
         std::fs::write(&p, vec![b'a'; 300 * 1024]).unwrap();
