@@ -1,0 +1,261 @@
+//! Vérification d'identité : Windows Hello (`UserConsentVerifier`, rattaché
+//! à la fenêtre par l'interop) et mot de passe Windows (`CredUI` +
+//! `LogonUserW`, jamais stocké, effacé de la mémoire).
+//!
+//! Toutes les fonctions sont BLOQUANTES : à appeler hors du thread UI.
+
+use std::ffi::c_void;
+
+use sshclient_core::ports::{Authenticator, PasswordOutcome, VerifyOutcome, WindowId};
+use windows::core::{HSTRING, PCWSTR, PWSTR};
+use windows::Security::Credentials::UI::{
+    UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
+};
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HWND};
+use windows::Win32::Security::Credentials::{
+    CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW, CREDUIWIN_ENUMERATE_CURRENT_USER,
+    CREDUI_INFOW, CRED_PACK_PROTECTED_CREDENTIALS,
+};
+use windows::Win32::Security::{
+    EqualSid, GetTokenInformation, LogonUserW, TokenUser, LOGON32_LOGON_INTERACTIVE,
+    LOGON32_PROVIDER_DEFAULT, TOKEN_QUERY, TOKEN_USER,
+};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::WinRT::{IUserConsentVerifierInterop, RoInitialize, RO_INIT_MULTITHREADED};
+use windows_future::IAsyncOperation;
+use zeroize::Zeroize;
+
+/// Taille des tampons de CredUnPackAuthenticationBuffer (caractères).
+const CRED_BUF: usize = 514;
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WindowsAuthenticator;
+
+fn init_winrt() {
+    // SAFETY: initialisation du thread courant ; un échec (déjà initialisé dans
+    // un autre mode) n'empêche pas les appels suivants, ignoré volontairement.
+    let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+}
+
+fn hwnd(w: Option<WindowId>) -> Option<HWND> {
+    w.filter(|v| *v != 0).map(|v| HWND(v as *mut c_void))
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Windows Hello. Préfère l'interop rattachée à la fenêtre ; repli sur
+/// `RequestVerificationAsync` si l'interop échoue.
+pub fn hello(window: Option<WindowId>, message: &str) -> VerifyOutcome {
+    init_winrt();
+    let avail = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join());
+    match avail {
+        Ok(UserConsentVerifierAvailability::Available) => {}
+        Ok(UserConsentVerifierAvailability::DeviceBusy) => return VerifyOutcome::Refused,
+        _ => return VerifyOutcome::Unavailable,
+    }
+    let msg = HSTRING::from(message);
+    let via_window = || -> windows::core::Result<IAsyncOperation<UserConsentVerificationResult>> {
+        let h = hwnd(window).ok_or_else(|| windows::core::Error::from_hresult(windows::core::HRESULT(-1)))?;
+        let interop = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
+        // SAFETY: HWND de la fenêtre principale (vivante) ; HSTRING valide.
+        unsafe { interop.RequestVerificationForWindowAsync(h, &msg) }
+    };
+    let op = via_window().or_else(|_| UserConsentVerifier::RequestVerificationAsync(&msg));
+    match op.and_then(|o| o.join()) {
+        Ok(UserConsentVerificationResult::Verified) => VerifyOutcome::Verified,
+        Ok(
+            UserConsentVerificationResult::DeviceNotPresent
+            | UserConsentVerificationResult::NotConfiguredForUser
+            | UserConsentVerificationResult::DisabledByPolicy,
+        ) => VerifyOutcome::Unavailable,
+        Ok(_) => VerifyOutcome::Refused,
+        Err(_) => VerifyOutcome::Unavailable,
+    }
+}
+
+/// SID de l'utilisateur d'un jeton (tampon brut contenant TOKEN_USER).
+fn token_user(token: HANDLE) -> Option<Vec<u8>> {
+    let mut len = 0u32;
+    // SAFETY: premier appel pour connaître la taille (échec attendu).
+    let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut len) };
+    let n = usize::try_from(len).ok().filter(|n| *n > 0 && *n < 4096)?;
+    // Tampon aligné sur 8 octets pour TOKEN_USER.
+    let mut buf = vec![0u64; n.div_ceil(8)];
+    // SAFETY: tampon de `len` octets au moins, aligné.
+    unsafe { GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), len, &mut len) }.ok()?;
+    Some(buf.iter().flat_map(|w| w.to_ne_bytes()).collect())
+}
+
+/// Le jeton appartient-il à l'utilisateur du processus courant ?
+fn same_user(token: HANDLE) -> bool {
+    let mut own = HANDLE::default();
+    // SAFETY: pseudo-handle du processus courant ; `own` fermé ci-dessous.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut own) }.is_err() {
+        return false;
+    }
+    let a = token_user(own);
+    let b = token_user(token);
+    // SAFETY: handle ouvert ci-dessus, fermé une fois.
+    let _ = unsafe { CloseHandle(own) };
+    match (a, b) {
+        (Some(mut a), Some(mut b)) => {
+            let sa = a.as_mut_ptr().cast::<TOKEN_USER>();
+            let sb = b.as_mut_ptr().cast::<TOKEN_USER>();
+            // SAFETY: tampons remplis par GetTokenInformation(TokenUser) ; les
+            // SID pointés vivent dans ces tampons pendant la comparaison.
+            unsafe { EqualSid((*sa).User.Sid, (*sb).User.Sid) }.is_ok()
+        }
+        _ => false,
+    }
+}
+
+/// Saisie (CredUI, compte courant) et validation du mot de passe Windows.
+pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
+    let caption = wide("SshClient");
+    let text = wide(&format!("Saisissez votre mot de passe Windows : {message}"));
+    let info = CREDUI_INFOW {
+        cbSize: u32::try_from(std::mem::size_of::<CREDUI_INFOW>()).unwrap_or(0),
+        hwndParent: hwnd(window).unwrap_or_default(),
+        pszMessageText: PCWSTR(text.as_ptr()),
+        pszCaptionText: PCWSTR(caption.as_ptr()),
+        hbmBanner: Default::default(),
+    };
+    let mut package = 0u32;
+    let mut out: *mut c_void = std::ptr::null_mut();
+    let mut out_len = 0u32;
+    // SAFETY: structures et chaînes locales vivantes pendant l'appel ; le
+    // tampon de sortie est effacé puis libéré par CoTaskMemFree ci-dessous.
+    let r = unsafe {
+        CredUIPromptForWindowsCredentialsW(
+            Some(&info),
+            0,
+            &mut package,
+            None,
+            0,
+            &mut out,
+            &mut out_len,
+            None,
+            CREDUIWIN_ENUMERATE_CURRENT_USER,
+        )
+    };
+    if r == ERROR_CANCELLED.0 {
+        return PasswordOutcome::Cancelled;
+    }
+    if r != 0 || out.is_null() {
+        return PasswordOutcome::Failed(format!("boîte de saisie indisponible (code {r})"));
+    }
+    let mut user = [0u16; CRED_BUF];
+    let mut domain = [0u16; CRED_BUF];
+    let mut pass = [0u16; CRED_BUF];
+    let cap = u32::try_from(CRED_BUF).unwrap_or(0);
+    let (mut ul, mut dl, mut pl) = (cap, cap, cap);
+    // SAFETY: tampon de sortie de CredUI de `out_len` octets ; tampons locaux
+    // de `CRED_BUF` caractères annoncés via les longueurs.
+    let unpacked = unsafe {
+        CredUnPackAuthenticationBufferW(
+            CRED_PACK_PROTECTED_CREDENTIALS,
+            out,
+            out_len,
+            Some(PWSTR(user.as_mut_ptr())),
+            &mut ul,
+            Some(PWSTR(domain.as_mut_ptr())),
+            Some(&mut dl),
+            Some(PWSTR(pass.as_mut_ptr())),
+            &mut pl,
+        )
+    };
+    // Effacement et libération du tampon de CredUI dans tous les cas.
+    if let Ok(n) = usize::try_from(out_len) {
+        // SAFETY: zone de `out_len` octets allouée par CredUI, exclusive ici.
+        let s = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), n) };
+        s.zeroize();
+    }
+    // SAFETY: allocation CoTaskMem de CredUI, libérée une seule fois.
+    unsafe { CoTaskMemFree(Some(out.cast_const())) };
+
+    let outcome = if unpacked.is_err() {
+        PasswordOutcome::Failed("lecture des identifiants impossible".into())
+    } else if pass.first().copied().unwrap_or(0) == 0 {
+        // Compte sans mot de passe : la validation échouerait toujours.
+        PasswordOutcome::NoPassword
+    } else {
+        logon(&mut user, &mut domain, &pass)
+    };
+    user.zeroize();
+    domain.zeroize();
+    pass.zeroize();
+    outcome
+}
+
+fn logon(
+    user: &mut [u16; CRED_BUF],
+    domain: &mut [u16; CRED_BUF],
+    pass: &[u16; CRED_BUF],
+) -> PasswordOutcome {
+    // Domaine vide : « DOMAINE\nom », UPN « nom@domaine » (domaine nul) ou local « . ».
+    let ulen = user.iter().position(|c| *c == 0).unwrap_or(CRED_BUF);
+    let dot = wide(".");
+    let (user_ptr, domain_ptr): (PCWSTR, PCWSTR) = if domain.first().copied().unwrap_or(0) != 0 {
+        (PCWSTR(user.as_ptr()), PCWSTR(domain.as_ptr()))
+    } else if let Some(i) = user.iter().take(ulen).position(|c| *c == u16::from(b'\\')) {
+        if let Some(sep) = user.get_mut(i) {
+            *sep = 0;
+        }
+        let rest = user.get(i + 1..).map(<[u16]>::as_ptr).unwrap_or(std::ptr::null());
+        (PCWSTR(rest), PCWSTR(user.as_ptr()))
+    } else if user.iter().take(ulen).any(|c| *c == u16::from(b'@')) {
+        (PCWSTR(user.as_ptr()), PCWSTR::null())
+    } else {
+        (PCWSTR(user.as_ptr()), PCWSTR(dot.as_ptr()))
+    };
+    let mut token = HANDLE::default();
+    // SAFETY: chaînes terminées par NUL dans des tampons locaux vivants ; le
+    // jeton éventuel est fermé immédiatement.
+    let r = unsafe {
+        LogonUserW(
+            user_ptr,
+            domain_ptr,
+            PCWSTR(pass.as_ptr()),
+            LOGON32_LOGON_INTERACTIVE,
+            LOGON32_PROVIDER_DEFAULT,
+            &mut token,
+        )
+    };
+    match r {
+        Ok(()) => {
+            let same = same_user(token);
+            // SAFETY: jeton ouvert par LogonUserW, fermé une seule fois.
+            let _ = unsafe { CloseHandle(token) };
+            if same {
+                PasswordOutcome::Valid
+            } else {
+                PasswordOutcome::Failed("ces identifiants ne sont pas ceux du compte Windows courant".into())
+            }
+        }
+        Err(e) => match e.code().0 & 0xFFFF {
+            1326 => PasswordOutcome::Incorrect,
+            1327 => PasswordOutcome::NoPassword,
+            1909 => PasswordOutcome::Failed("compte verrouillé".into()),
+            1331 => PasswordOutcome::Failed("compte désactivé".into()),
+            1330 | 1907 => PasswordOutcome::Failed("mot de passe expiré : changez-le dans Windows".into()),
+            1311 => PasswordOutcome::Failed("aucun serveur d'authentification disponible".into()),
+            1385 => {
+                PasswordOutcome::Failed("ouverture de session interactive interdite pour ce compte".into())
+            }
+            c => PasswordOutcome::Failed(format!("vérification impossible (code {c})")),
+        },
+    }
+}
+
+impl Authenticator for WindowsAuthenticator {
+    fn verify(&self, window: Option<WindowId>, message: &str) -> VerifyOutcome {
+        hello(window, message)
+    }
+
+    fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome {
+        windows_password(window, message)
+    }
+}
