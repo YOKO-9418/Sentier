@@ -104,10 +104,50 @@ impl App {
         if !warnings.is_empty() {
             self.message("Fichiers de l'application", warnings.join("\n"), true);
         }
+        #[cfg(feature = "dev-fake-auth")]
+        self.dev_automation();
         if locked_mode {
             self.status("Mode verrouillé : passphrases enregistrées inaccessibles.", false);
         } else {
             self.status("Prêt.", false);
+        }
+    }
+}
+
+/// Automatisation des MESURES (build `measure` uniquement, jamais livré) :
+/// `SSHCLIENT_AUTOOPEN=alias[:fichiers]`, `SSHCLIENT_AUTOCMD=texte`,
+/// `SSHCLIENT_AUTOQUIT=secondes`.
+#[cfg(feature = "dev-fake-auth")]
+impl App {
+    pub fn dev_automation(self: &Rc<Self>) {
+        use super::tabs::NewTab;
+        if let Ok(spec) = std::env::var("SSHCLIENT_AUTOOPEN") {
+            let (alias, kind) = match spec.split_once(':') {
+                Some((a, _)) => (a.to_owned(), NewTab::Files),
+                None => (spec.clone(), NewTab::Terminal),
+            };
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(1), move || {
+                if let Some(app) = weak.upgrade() {
+                    app.open_session(&alias, kind, false, 0);
+                }
+            });
+        }
+        if let Ok(cmd) = std::env::var("SSHCLIENT_AUTOCMD") {
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(4), move || {
+                if let Some(app) = weak.upgrade() {
+                    for c in cmd.chars() {
+                        let t = if c == '\n' { "\n".to_owned() } else { c.to_string() };
+                        app.term_key(0, &t, false, false, false);
+                    }
+                }
+            });
+        }
+        if let Some(s) = std::env::var("SSHCLIENT_AUTOQUIT").ok().and_then(|s| s.parse::<u64>().ok()) {
+            slint::Timer::single_shot(Duration::from_secs(s), || {
+                let _ = slint::quit_event_loop();
+            });
         }
     }
 }
