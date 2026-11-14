@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
 
@@ -218,6 +220,66 @@ impl Emulator {
         *self.term.mode()
     }
 
+    /// Point de la grille correspondant à une cellule visible (colonne et
+    /// ligne de la fenêtre, bornées à la grille).
+    pub fn viewport_point(&self, col: usize, vline: usize) -> Point {
+        let cols = usize::from(self.size.cols).saturating_sub(1);
+        let rows = usize::from(self.size.rows).saturating_sub(1);
+        let off = i32::try_from(self.term.grid().display_offset()).unwrap_or(0);
+        let l = i32::try_from(vline.min(rows)).unwrap_or(0);
+        Point::new(Line(l - off), Column(col.min(cols)))
+    }
+
+    /// Début de sélection (simple, mot ou ligne selon `ty`).
+    pub fn start_selection(&mut self, ty: SelectionType, col: usize, vline: usize, side: Side) {
+        let p = self.viewport_point(col, vline);
+        self.term.selection = Some(Selection::new(ty, p, side));
+        self.force_full = true;
+    }
+
+    pub fn update_selection(&mut self, col: usize, vline: usize, side: Side) {
+        let p = self.viewport_point(col, vline);
+        if let Some(sel) = self.term.selection.as_mut() {
+            sel.update(p, side);
+            self.force_full = true;
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        if self.term.selection.take().is_some() {
+            self.force_full = true;
+        }
+    }
+
+    /// Texte sélectionné (vide → `None`).
+    pub fn selection_text(&self) -> Option<String> {
+        self.term.selection_to_string().filter(|s| !s.is_empty())
+    }
+
+    /// Défilement de l'historique (positif = vers le haut).
+    pub fn scroll_lines(&mut self, delta: i32) {
+        // Borné : alacritty déborde (panique) sur un delta extrême.
+        let limit = i32::try_from(self.term.grid().history_size().saturating_add(usize::from(self.size.rows)))
+            .unwrap_or(i32::MAX / 2);
+        let delta = delta.clamp(-limit, limit);
+        if delta != 0 {
+            self.term.scroll_display(Scroll::Delta(delta));
+            self.force_full = true;
+        }
+    }
+
+    /// Revient en bas (à la saisie).
+    pub fn scroll_to_bottom(&mut self) {
+        if self.term.grid().display_offset() != 0 {
+            self.term.scroll_display(Scroll::Bottom);
+            self.force_full = true;
+        }
+    }
+
+    pub fn display_offset(&self) -> usize {
+        self.term.grid().display_offset()
+    }
+
     /// Couleur indexée effective (pour les tests).
     pub fn color_override(&self, i: usize) -> Option<Rgb> {
         self.term.colors()[i]
@@ -227,7 +289,7 @@ impl Emulator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alacritty_terminal::index::{Column, Line, Point};
+
     use alacritty_terminal::term::cell::Flags;
     use alacritty_terminal::vte::ansi::{Color, NamedColor};
     use sshclient_core::testutil::Rng;
@@ -366,5 +428,38 @@ mod tests {
         // Scrollback borné par la configuration.
         assert!(e.term.grid().history_size() <= DEFAULT_SCROLLBACK);
         assert!(e.scratch.capacity() <= 256 * 1024);
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn select_copy_and_scroll() {
+        let mut e = Emulator::with_defaults(GridSize { cols: 40, rows: 5 });
+        e.feed(b"hello world\r\nseconde ligne\r\n");
+        e.start_selection(SelectionType::Simple, 0, 0, Side::Left);
+        e.update_selection(4, 0, Side::Right);
+        assert_eq!(e.selection_text().as_deref(), Some("hello"));
+        e.start_selection(SelectionType::Semantic, 8, 0, Side::Left);
+        assert_eq!(e.selection_text().as_deref(), Some("world"));
+        e.start_selection(SelectionType::Lines, 0, 1, Side::Left);
+        assert_eq!(e.selection_text().as_deref(), Some("seconde ligne\n"));
+        e.clear_selection();
+        assert_eq!(e.selection_text(), None);
+        // Coordonnées hors grille : bornées, jamais de panique.
+        e.start_selection(SelectionType::Simple, 999, 999, Side::Left);
+        e.update_selection(usize::MAX, usize::MAX, Side::Right);
+        let _ = e.selection_text();
+        for i in 0..20 {
+            e.feed(format!("l{i}\r\n").as_bytes());
+        }
+        e.scroll_lines(3);
+        assert_eq!(e.display_offset(), 3);
+        e.scroll_lines(i32::MAX);
+        assert!(e.display_offset() <= e.term.grid().history_size());
+        e.scroll_to_bottom();
+        assert_eq!(e.display_offset(), 0);
     }
 }

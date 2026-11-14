@@ -3,6 +3,7 @@
 
 pub mod emu;
 pub mod font;
+pub mod input;
 pub mod palette;
 pub mod render;
 pub mod view;
