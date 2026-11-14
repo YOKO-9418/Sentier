@@ -31,3 +31,34 @@ Notes :
 
 Décision : le rendu terminal dans Slint (renderer logiciel) est **faisable** ;
 on continue avec la pile imposée.
+
+## Étape H — mesures finales de l'application réelle
+
+Build `measure` (= release + `dev-fake-auth`) lancé avec `--ssh-dir` / `--data`
+du bac à sable, connecté au serveur SSH/SFTP de test en boucle locale
+(`core/examples/test_server.rs`, port aléatoire), session ouverte
+automatiquement (variables `SSHCLIENT_AUTO*`, compilées seulement avec
+`dev-fake-auth`), fenêtre fermée en fin de mesure. Échantillonnage externe
+(PowerShell : `TotalProcessorTime`, `WorkingSet64`, `PrivateMemorySize64`).
+Preuve de connexion : journal du serveur (`auth publickey true`,
+`pty xterm-256color 116x38`, `shell`, `sftp init`).
+
+| Scénario | Mesure | Cible | Verdict |
+|---|---|---|---|
+| Repos, 1 terminal connecté, 30 s | CPU 0,00 % (0,016 s cumulés depuis le lancement) ; working set 36,0 Mo ; privée 19,1 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK |
+| Zéro réveil au repos, 10 s (banc headless, terminal connecté) | minuteurs armés 5 → 5, rendus 5 → 5 | aucun minuteur répétitif | OK |
+| Flux massif 50 Mo dans le terminal | traité en moins d'une seconde, 0,41 s de CPU cumulé ; privée 25,6 Mo puis 25,4 Mo (stable sur 30 s) | UI réactive, pas de croissance | OK |
+| Flux 50 Mo (test `app/tests/flood.rs`, rendu inclus) | privée 21,3 Mo après 10 Mo et après 50 Mo | pas de croissance | OK |
+| Liste distante de 20 000 fichiers (vue Fichiers) | privée 22,0 Mo ; working set 40,9 Mo ; CPU 0 % au repos ensuite | — | OK |
+| Liste de 20 001 entrées (test cœur, release) | 201 lots, 1er lot à 24 ms, total 42 ms | lecture incrémentale | OK |
+| Débit SFTP en boucle locale, 50 Mo (release) | envoi 231–233 Mo/s, réception 232–249 Mo/s ; SHA-256 identiques | — | OK |
+| Taille de l'exe livré (`cargo build --release --locked`) | 21,0 Mo (21 038 080 octets) | ~12 Mo, simple indicateur | Écart |
+
+Écart de taille (dernière priorité, aucune optimisation dédiée conformément
+au cahier des charges) : la pile texte de Slint (parley/fontique/skrifa),
+winit, la cryptographie de russh (ring, RSA, ML-KEM) et le crate `windows`
+en sont les principaux contributeurs. `opt-level = 3` est imposé (le CPU
+passe avant la taille). Pistes si besoin : `opt-level = "s"` sur les crates
+de l'UI uniquement, retrait de RSA si les clés RSA ne sont plus utilisées.
+
+Aucune cible RAM/CPU n'est dépassée : pas de tour d'optimisation nécessaire.

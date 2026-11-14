@@ -136,10 +136,10 @@ impl App {
         if let Ok(cmd) = std::env::var("SSHCLIENT_AUTOCMD") {
             let weak = Rc::downgrade(self);
             slint::Timer::single_shot(Duration::from_secs(4), move || {
+                // Envoyé d'un bloc (comme un collage).
                 if let Some(app) = weak.upgrade() {
-                    for c in cmd.chars() {
-                        let t = if c == '\n' { "\n".to_owned() } else { c.to_string() };
-                        app.term_key(0, &t, false, false, false);
+                    if let Some(id) = app.active_tab(0) {
+                        app.send_input(id, cmd.clone().into_bytes());
                     }
                 }
             });

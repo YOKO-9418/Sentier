@@ -25,9 +25,9 @@ fn main() {
     let ssh = root.join(".ssh");
     let files = root.join("sftp");
     std::fs::create_dir_all(&ssh).unwrap();
-    std::fs::create_dir_all(files.join("grand-dossier")).unwrap();
+    std::fs::create_dir_all(&files).unwrap();
     for i in 0..20_000 {
-        let p = files.join("grand-dossier").join(format!("fichier-{i:05}.txt"));
+        let p = files.join(format!("fichier-{i:05}.txt"));
         if !p.exists() {
             std::fs::write(p, b"x").unwrap();
         }
@@ -54,5 +54,8 @@ fn main() {
     .unwrap();
     println!("PRET port={}", srv.port);
     std::thread::sleep(Duration::from_secs(seconds));
+    for e in srv.events.all() {
+        println!("EVENEMENT {e}");
+    }
     drop(srv);
 }

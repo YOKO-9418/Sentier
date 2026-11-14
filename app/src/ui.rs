@@ -11,7 +11,6 @@
     clippy::panic,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    unsafe_code,
     missing_docs
 )]
 slint::include_modules!();

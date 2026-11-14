@@ -754,7 +754,7 @@ impl App {
         });
     }
 
-    fn send_input(self: &Rc<Self>, tab_id: u64, bytes: Vec<u8>) {
+    pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, bytes: Vec<u8>) {
         let r = self.with_term(tab_id, |t| {
             {
                 let mut e = t.shared.lock();

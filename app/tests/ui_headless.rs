@@ -260,6 +260,27 @@ fn headless_screens() {
     bench.pump(300);
     bench.capture("05-terminal-sombre");
 
+    // Repos : aucun minuteur armé ni rendu pendant 10 s (terminal connecté, inactif).
+    let counters = || {
+        let st = app.st.borrow();
+        st.tabs
+            .iter()
+            .find_map(|t| match &t.kind {
+                sshclient_app::controller::tabs::TabKind::Term(tt) => Some((
+                    tt.shared.timers_armed.load(std::sync::atomic::Ordering::Relaxed),
+                    tt.shared.frames.load(std::sync::atomic::Ordering::Relaxed),
+                )),
+                _ => None,
+            })
+            .unwrap()
+    };
+    bench.pump(1000);
+    let before = counters();
+    bench.pump(10_000);
+    let after = counters();
+    eprintln!("repos 10 s : minuteurs {before:?} → {after:?}");
+    assert_eq!(before, after, "aucun réveil de minuteur ni rendu au repos");
+
     // Côte à côte : terminal (A) + fichiers (B) de la même connexion.
     app.side_by_side();
     // Panneau local forcé dans le bac à sable (jamais le vrai profil).
