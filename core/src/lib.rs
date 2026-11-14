@@ -6,9 +6,11 @@
 pub mod access;
 pub mod appfile;
 pub mod keys;
+pub mod known_hosts;
 pub mod limits;
 pub mod ports;
 pub mod sanitize;
+pub mod ssh;
 pub mod secret;
 pub mod vault;
 

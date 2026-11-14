@@ -2,7 +2,7 @@
 //! (30 s de temps réseau, hors attente de l'utilisateur), canaux.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
@@ -251,13 +251,11 @@ async fn authenticate(
     ui: &Interactor,
 ) -> Result<String, ConnError> {
     let net = |e: russh::Error| ConnError::Other(format!("erreur pendant l'authentification : {e}"));
-    let mut methods: Option<MethodSet> = None;
     let mut tried: Vec<String> = Vec::new();
-
-    match handle.authenticate_none(&t.user).await.map_err(net)? {
+    let mut methods: Option<MethodSet> = match handle.authenticate_none(&t.user).await.map_err(net)? {
         client::AuthResult::Success => return Ok("none".into()),
-        client::AuthResult::Failure { remaining_methods, .. } => methods = Some(remaining_methods),
-    }
+        client::AuthResult::Failure { remaining_methods, .. } => Some(remaining_methods),
+    };
 
     // 1) et 2) Clés.
     if t.try_pubkey && allowed(&methods, MethodKind::PublicKey) {
@@ -510,8 +508,3 @@ impl Connection {
 
 /// Chemin du pipe de l'agent OpenSSH pour Windows.
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
-
-#[allow(dead_code)]
-fn _assert_send(p: PathBuf) -> impl Send {
-    p
-}
