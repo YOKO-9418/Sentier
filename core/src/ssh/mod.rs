@@ -1,0 +1,187 @@
+//! Connexion SSH : vérification de la clé d'hôte, authentification,
+//! canaux multiplexés (shell, SFTP) sur une seule connexion.
+
+pub mod budget;
+mod client;
+pub mod shell;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
+
+pub use client::{connect, Connection};
+
+use crate::access::StoredDecision;
+use crate::limits::PROMPT_TIMEOUT;
+use crate::secret::SecretString;
+use budget::TimeBudget;
+
+/// Politique pour un hôte inconnu (`StrictHostKeyChecking`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownHostPolicy {
+    /// Demander à l'utilisateur (toute valeur autre que `yes`).
+    Ask,
+    /// Refuser sans question (`StrictHostKeyChecking yes`).
+    Refuse,
+}
+
+/// Tout ce qu'il faut pour se connecter (issu de la résolution ssh_config).
+#[derive(Debug, Clone)]
+pub struct ConnectTarget {
+    /// Alias de la session (affichage).
+    pub alias: String,
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    pub known_hosts: PathBuf,
+    /// Nom utilisé pour known_hosts (HostKeyAlias, sinon `host`).
+    pub host_key_name: String,
+    pub unknown_host: UnknownHostPolicy,
+    /// IdentityFile explicites ; vides → `default_identity_files`.
+    pub identity_files: Vec<PathBuf>,
+    pub default_identity_files: Vec<PathBuf>,
+    /// Pipe nommé de l'agent OpenSSH (`None` = agent non utilisé).
+    pub agent_pipe: Option<String>,
+    pub try_pubkey: bool,
+    pub try_password: bool,
+    pub try_keyboard_interactive: bool,
+    /// ServerAliveInterval / ServerAliveCountMax.
+    pub keepalive: Option<(Duration, u32)>,
+}
+
+/// Raison d'une demande de saisie secrète.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SecretKind {
+    Passphrase { key: PathBuf, retry: bool },
+    Password { user: String, host: String, retry: bool },
+}
+
+/// Question posée par une invite keyboard-interactive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KbdPrompt {
+    pub text: String,
+    pub echo: bool,
+}
+
+/// Demandes adressées à l'interface pendant la connexion. Chaque réponse
+/// passe par un `oneshot` ; l'abandon du `oneshot` vaut annulation.
+#[derive(Debug)]
+pub enum UserRequest {
+    /// Hôte inconnu : [Accepter et enregistrer] / [Annuler].
+    UnknownHost { host: String, port: u16, algorithm: String, fingerprint: String, reply: oneshot::Sender<bool> },
+    /// Passphrase stockée : vérification d'identité (F3) puis déchiffrement.
+    StoredPassphrase { key: PathBuf, reply: oneshot::Sender<StoredDecision> },
+    /// Invite masquée (jamais stockée). `None` = annuler / passer.
+    Secret { kind: SecretKind, reply: oneshot::Sender<Option<SecretString>> },
+    /// Invites keyboard-interactive.
+    KeyboardInteractive {
+        name: String,
+        instructions: String,
+        prompts: Vec<KbdPrompt>,
+        reply: oneshot::Sender<Option<Vec<SecretString>>>,
+    },
+    /// Bannière du serveur (information).
+    Banner(String),
+}
+
+/// État d'une connexion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnState {
+    Connected,
+    Disconnected(String),
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum ConnError {
+    #[error("ProxyJump/ProxyCommand non pris en charge (V1) : ouvrez la session dans Windows Terminal")]
+    ProxyUnsupported,
+    #[error("connexion TCP impossible à {0} : {1}")]
+    Tcp(String, String),
+    #[error("délai dépassé : {0}")]
+    Timeout(&'static str),
+    #[error(
+        "CLÉ D'HÔTE DIFFÉRENTE pour {host} : connexion refusée.\nReçue : {received}\nAttendue(s) : {expected}\n\
+         Cela peut indiquer une attaque de l'intermédiaire. Vérifiez auprès de l'administrateur du serveur."
+    )]
+    HostKeyChanged { host: String, received: String, expected: String },
+    #[error("clé d'hôte RÉVOQUÉE (@revoked) pour {host} : connexion refusée ({fingerprint})")]
+    HostKeyRevoked { host: String, fingerprint: String },
+    #[error("hôte inconnu {host} ({fingerprint}) refusé : StrictHostKeyChecking yes")]
+    HostKeyStrict { host: String, fingerprint: String },
+    #[error("clé d'hôte non acceptée : connexion annulée")]
+    HostKeyNotAccepted,
+    #[error("certificats d'hôte non pris en charge : connexion refusée")]
+    HostCertificate,
+    #[error("known_hosts : {0}")]
+    KnownHosts(String),
+    #[error("authentification refusée ({0})")]
+    Auth(String),
+    #[error("connexion annulée")]
+    Cancelled,
+    #[error("{0}")]
+    Other(String),
+    #[error("canal : {0}")]
+    Channel(String),
+}
+
+/// Pont vers l'interface pour les questions posées pendant la connexion.
+#[derive(Clone)]
+pub struct Interactor {
+    tx: mpsc::Sender<UserRequest>,
+    budget: Arc<TimeBudget>,
+}
+
+impl Interactor {
+    pub(crate) fn new(tx: mpsc::Sender<UserRequest>, budget: Arc<TimeBudget>) -> Self {
+        Self { tx, budget }
+    }
+
+    /// Envoie une demande et attend la réponse (5 min au plus ; le budget
+    /// réseau est suspendu pendant l'attente). `Err(Cancelled)` si l'UI a
+    /// abandonné la demande, `Err(Timeout)` sans réponse.
+    async fn ask<T>(&self, make: impl FnOnce(oneshot::Sender<T>) -> UserRequest) -> Result<T, ConnError> {
+        let _pause = self.budget.pause();
+        let (tx, rx) = oneshot::channel();
+        self.tx.send(make(tx)).await.map_err(|_| ConnError::Cancelled)?;
+        match tokio::time::timeout(PROMPT_TIMEOUT, rx).await {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(_)) => Err(ConnError::Cancelled),
+            Err(_) => Err(ConnError::Timeout("invite sans réponse (5 min) : tentative annulée")),
+        }
+    }
+
+    pub async fn unknown_host(&self, host: &str, port: u16, algorithm: &str, fp: &str) -> Result<bool, ConnError> {
+        self.ask(|reply| UserRequest::UnknownHost {
+            host: host.to_owned(),
+            port,
+            algorithm: algorithm.to_owned(),
+            fingerprint: fp.to_owned(),
+            reply,
+        })
+        .await
+    }
+
+    pub async fn stored_passphrase(&self, key: PathBuf) -> Result<StoredDecision, ConnError> {
+        self.ask(|reply| UserRequest::StoredPassphrase { key, reply }).await
+    }
+
+    pub async fn secret(&self, kind: SecretKind) -> Result<Option<SecretString>, ConnError> {
+        let s = self.ask(|reply| UserRequest::Secret { kind, reply }).await?;
+        Ok(s.filter(|s| s.len() <= crate::limits::MAX_PROMPT_INPUT_BYTES))
+    }
+
+    pub async fn keyboard_interactive(
+        &self,
+        name: String,
+        instructions: String,
+        prompts: Vec<KbdPrompt>,
+    ) -> Result<Option<Vec<SecretString>>, ConnError> {
+        self.ask(|reply| UserRequest::KeyboardInteractive { name, instructions, prompts, reply }).await
+    }
+
+    pub fn banner(&self, text: String) {
+        let _ = self.tx.try_send(UserRequest::Banner(text));
+    }
+}
