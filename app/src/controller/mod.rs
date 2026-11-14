@@ -13,6 +13,7 @@ pub mod files;
 pub mod lock;
 pub mod sessions;
 pub mod tabs;
+pub mod wire;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;

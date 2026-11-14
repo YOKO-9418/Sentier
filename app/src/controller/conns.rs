@@ -10,8 +10,8 @@ use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh::{
-    connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
-    OPENSSH_AGENT_PIPE,
+    connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy,
+    UserRequest, OPENSSH_AGENT_PIPE,
 };
 use sshclient_core::ssh_config::{resolve, IdentityAgent, Resolved, StrictHostKeyChecking};
 use tokio::sync::{mpsc, oneshot};
@@ -69,10 +69,9 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> Result<ConnectTarge
         try_pubkey: r.pubkey_authentication.unwrap_or(true),
         try_password: r.password_authentication.unwrap_or(true),
         try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),
-        keepalive: r
-            .server_alive_interval
-            .filter(|i| *i > 0)
-            .map(|i| (std::time::Duration::from_secs(u64::from(i)), r.server_alive_count_max.unwrap_or(3).max(1))),
+        keepalive: r.server_alive_interval.filter(|i| *i > 0).map(|i| {
+            (std::time::Duration::from_secs(u64::from(i)), r.server_alive_count_max.unwrap_or(3).max(1))
+        }),
     })
 }
 
@@ -107,14 +106,16 @@ impl App {
             tasks: Vec::new(),
         });
         let tab = self.create_tab(conn_id, alias, kind, group);
-        self.set_tab_banner(tab, "Connexion en cours…");
+        self.set_tab_info(tab, "Connexion en cours…");
         self.status(format!("Connexion à « {alias} »…"), false);
         let ctx = self.ctx.clone();
         let a = alias.to_owned();
         self.blocking(
-            move || resolve(&resolve_ctx(&ctx), &a).map_err(|e| e.to_string()).and_then(|r| {
-                build_target(&ctx, &a, &r).map_err(|e| e.to_string()).map(|t| (t, r.warnings))
-            }),
+            move || {
+                resolve(&resolve_ctx(&ctx), &a).map_err(|e| e.to_string()).and_then(|r| {
+                    build_target(&ctx, &a, &r).map_err(|e| e.to_string()).map(|t| (t, r.warnings))
+                })
+            },
             move |app, r| match r {
                 Ok((target, warnings)) => {
                     if let Some(w) = warnings.first() {
@@ -163,7 +164,17 @@ impl App {
         self.cancel_dialogs_of(conn_id);
         let conn = Arc::new(conn);
         let alias = conn.target.alias.clone();
-        let method = conn.auth_method.clone();
+        // Nom de la clé seulement (pas le chemin complet) dans la barre d'état.
+        let method = match conn.auth_method.strip_prefix("clé ") {
+            Some(p) => format!(
+                "clé {}",
+                std::path::Path::new(p)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            ),
+            None => conn.auth_method.clone(),
+        };
         // Surveillance de l'état : « Déconnecté — Reconnecter ».
         let mut state = conn.state();
         let watcher = self.ctx.rt.spawn(async move {
@@ -197,7 +208,8 @@ impl App {
             return;
         }
         self.status(format!("Connecté à « {alias} » ({method})."), false);
-        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        let tabs: Vec<u64> =
+            self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
         for t in tabs {
             self.set_tab_banner(t, "");
             self.start_tab(t, Arc::clone(&conn));
@@ -210,12 +222,14 @@ impl App {
         self.cancel_dialogs_of(conn_id);
         let alias = {
             let mut st = self.st.borrow_mut();
-            let alias = st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
+            let alias =
+                st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
             st.conns.retain(|c| c.id != conn_id);
             alias
         };
         // Les onglets en attente de cette connexion sont fermés.
-        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        let tabs: Vec<u64> =
+            self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
         for t in tabs {
             self.remove_tab(t);
         }
@@ -250,7 +264,8 @@ impl App {
                 c.disconnected = Some(msg.clone());
             }
         }
-        let tabs: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        let tabs: Vec<u64> =
+            self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
         for t in tabs {
             self.set_tab_banner(t, &format!("{msg} — Reconnecter ?"));
         }
@@ -296,16 +311,14 @@ impl App {
                     let _ = reply.send(r.button == 0);
                 });
             }
-            UserRequest::StoredPassphrase { key, reply } => self.stored_passphrase(conn_id, alias, key, reply),
+            UserRequest::StoredPassphrase { key, reply } => {
+                self.stored_passphrase(conn_id, alias, key, reply)
+            }
             UserRequest::Secret { kind, reply } => {
                 let (title, text, label) = match &kind {
                     SecretKind::Passphrase { key, retry } => (
                         "Passphrase de la clé".to_owned(),
-                        format!(
-                            "{}{}",
-                            if *retry { "Passphrase incorrecte. " } else { "" },
-                            key.display()
-                        ),
+                        format!("{}{}", if *retry { "Passphrase incorrecte. " } else { "" }, key.display()),
                         "Passphrase (non enregistrée)".to_owned(),
                     ),
                     SecretKind::Password { user, host, retry } => (
@@ -331,7 +344,13 @@ impl App {
                 self.kbd_prompts(conn_id, name, instructions, prompts, Vec::new(), reply);
             }
             UserRequest::Banner(b) => {
-                let first = b.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(200).collect::<String>();
+                let first = b
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .chars()
+                    .take(200)
+                    .collect::<String>();
                 self.status(format!("Message du serveur : {first}"), false);
             }
         }
@@ -398,7 +417,14 @@ impl App {
                     post(move |app| app.fallback_dialog(conn_id, p, tx));
                     rx.recv_timeout(PROMPT_TIMEOUT).unwrap_or(FallbackChoice::Cancel)
                 };
-                obtain_stored_passphrase(ctx.auth.as_ref(), ctx.vault.as_ref(), &key_s, ctx.window(), &alias, &mut choose)
+                obtain_stored_passphrase(
+                    ctx.auth.as_ref(),
+                    ctx.vault.as_ref(),
+                    &key_s,
+                    ctx.window(),
+                    &alias,
+                    &mut choose,
+                )
             },
             move |_, decision| {
                 let _ = reply.send(decision);
@@ -406,7 +432,12 @@ impl App {
         );
     }
 
-    fn fallback_dialog(self: &Rc<Self>, conn_id: u64, p: FallbackPrompt, tx: std::sync::mpsc::Sender<FallbackChoice>) {
+    fn fallback_dialog(
+        self: &Rc<Self>,
+        conn_id: u64,
+        p: FallbackPrompt,
+        tx: std::sync::mpsc::Sender<FallbackChoice>,
+    ) {
         let mut buttons = Vec::new();
         let mut choices = Vec::new();
         if p.password_allowed {

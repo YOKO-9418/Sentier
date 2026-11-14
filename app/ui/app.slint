@@ -14,6 +14,7 @@ component TabGroup inherits Rectangle {
     in property <bool> group-active;
     in property <image> term-image;
     in property <string> banner;
+    in property <bool> banner-info;
     in property <FilesState> files;
     in property <[FileRow]> local-rows;
     in property <[FileRow]> remote-rows;
@@ -60,6 +61,7 @@ component TabGroup inherits Rectangle {
             if root.is-term: TermPane {
                 image: root.term-image;
                 banner: root.banner;
+                banner-info: root.banner-info;
                 has-focus-group: root.group-active;
                 key(t, c, a, s) => { return root.term-key(t, c, a, s); }
                 resized(w, h) => { root.term-resized(w, h); }
@@ -74,6 +76,7 @@ component TabGroup inherits Rectangle {
                 remote-rows: root.remote-rows;
                 transfers: root.transfers;
                 banner: root.banner;
+                banner-info: root.banner-info;
                 action(a, side, arg) => { root.files-action(a, side, arg); }
                 key(t, c, a, s) => { return root.files-key(t, c, a, s); }
                 row-event(side, i, c, s, dbl) => { root.files-row(side, i, c, s, dbl); }
@@ -150,6 +153,8 @@ export component AppWindow inherits Window {
     in property <image> term-image-a;
     in property <image> term-image-b;
     in property <string> banner-a;
+    in property <bool> banner-info-a;
+    in property <bool> banner-info-b;
     in property <string> banner-b;
     in property <FilesState> files-a;
     in property <FilesState> files-b;
@@ -300,6 +305,7 @@ export component AppWindow inherits Window {
                         ListView {
                             vertical-stretch: 1;
                             for s[i] in root.sessions: ContextMenuArea {
+                                height: 46px;
                                 Menu {
                                     MenuItem { title: @tr("Terminal"); activated => { root.session-terminal(i); } }
                                     MenuItem { title: @tr("Fichiers (SFTP)"); activated => { root.session-files(i); } }
@@ -377,6 +383,7 @@ export component AppWindow inherits Window {
                         group-active: root.layout != 0 && root.active-group == 0;
                         term-image: root.term-image-a;
                         banner: root.banner-a;
+                        banner-info: root.banner-info-a;
                         files: root.files-a;
                         local-rows: root.local-a;
                         remote-rows: root.remote-a;
@@ -432,6 +439,7 @@ export component AppWindow inherits Window {
                         group-active: root.active-group == 1;
                         term-image: root.term-image-b;
                         banner: root.banner-b;
+                        banner-info: root.banner-info-b;
                         files: root.files-b;
                         local-rows: root.local-b;
                         remote-rows: root.remote-b;

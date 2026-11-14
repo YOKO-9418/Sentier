@@ -68,7 +68,8 @@ impl Settings {
         self.ratio = self.ratio.clamp(0.15, 0.85);
         self.font_px = self.font_px.clamp(MIN_FONT_PX, MAX_FONT_PX);
         self.scrollback = self.scrollback.min(MAX_SCROLLBACK);
-        self.parallel_transfers = self.parallel_transfers.clamp(MIN_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS);
+        self.parallel_transfers =
+            self.parallel_transfers.clamp(MIN_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS);
         self
     }
 

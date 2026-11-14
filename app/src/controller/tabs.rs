@@ -19,7 +19,9 @@ use super::files::FilesTab;
 use super::{f32_to_u32, post, with_app, App};
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
-use crate::term::input::{encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut};
+use crate::term::input::{
+    encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut,
+};
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
 use crate::term::session::{self, TermCmd, TermEvent};
@@ -75,6 +77,8 @@ pub struct Tab {
     pub alias: String,
     pub title: String,
     pub banner: String,
+    /// Bandeau d'information (neutre) plutôt que d'erreur.
+    pub banner_info: bool,
     pub kind: TabKind,
 }
 
@@ -139,6 +143,7 @@ impl App {
                 alias: alias.to_owned(),
                 title: alias.to_owned(),
                 banner: String::new(),
+                banner_info: false,
                 kind,
             });
             if let Some(g) = st.groups.get_mut(group) {
@@ -165,7 +170,8 @@ impl App {
     }
 
     fn start_shell(self: &Rc<Self>, tab_id: u64, conn: Arc<Connection>) {
-        let size = self.with_term(tab_id, |t| t.shared.lock().size()).unwrap_or(GridSize { cols: 80, rows: 24 });
+        let size =
+            self.with_term(tab_id, |t| t.shared.lock().size()).unwrap_or(GridSize { cols: 80, rows: 24 });
         self.ctx.rt.spawn(async move {
             let r = conn.open_shell(size.cols, size.rows).await;
             post(move |app| match r {
@@ -176,7 +182,8 @@ impl App {
     }
 
     fn attach_shell(self: &Rc<Self>, tab_id: u64, shell: sshclient_core::ssh::shell::ShellChannel) {
-        let Some((shared, on_frame)) = self.with_term(tab_id, |t| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
+        let Some((shared, on_frame)) =
+            self.with_term(tab_id, |t| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
         else {
             return; // onglet fermé entre-temps : le canal est détruit ici
         };
@@ -234,10 +241,20 @@ impl App {
     }
 
     pub fn set_tab_banner(self: &Rc<Self>, tab_id: u64, banner: &str) {
+        self.set_banner_kind(tab_id, banner, false);
+    }
+
+    /// Bandeau d'information (connexion en cours…), sans bouton Reconnecter.
+    pub fn set_tab_info(self: &Rc<Self>, tab_id: u64, banner: &str) {
+        self.set_banner_kind(tab_id, banner, true);
+    }
+
+    fn set_banner_kind(self: &Rc<Self>, tab_id: u64, banner: &str, info: bool) {
         {
             let mut st = self.st.borrow_mut();
             if let Some(t) = st.tabs.iter_mut().find(|t| t.id == tab_id) {
                 t.banner = banner.to_owned();
+                t.banner_info = info;
             }
         }
         self.refresh_tabs();
@@ -254,11 +271,12 @@ impl App {
     /// Met à jour toute l'UI des onglets (modèles, onglet actif, visibilité).
     pub fn refresh_tabs(self: &Rc<Self>) {
         let layout = self.ui.get_layout();
-        let (rows, actives, banners, visible_terms, active_group) = {
+        let (rows, actives, banners, visible_terms, active_group, infos) = {
             let st = self.st.borrow();
             let mut rows: [Vec<TabRow>; 2] = [Vec::new(), Vec::new()];
             let mut actives = [-1i32; 2];
             let mut banners = [String::new(), String::new()];
+            let mut infos = [false; 2];
             let mut visible = Vec::new();
             for (gi, g) in st.groups.iter().enumerate() {
                 for (i, id) in g.order.iter().enumerate() {
@@ -279,15 +297,20 @@ impl App {
                         if let Some(b) = banners.get_mut(gi) {
                             b.clone_from(&t.banner);
                         }
+                        if let Some(f) = infos.get_mut(gi) {
+                            *f = t.banner_info;
+                        }
                         if t.is_term() && (gi == 0 || layout != 0) {
                             visible.push(t.id);
                         }
                     }
                 }
             }
-            (rows, actives, banners, visible, st.active_group)
+            (rows, actives, banners, visible, st.active_group, infos)
         };
         let [ra, rb] = rows;
+        self.ui.set_banner_info_a(infos[0]);
+        self.ui.set_banner_info_b(infos[1]);
         self.ui.set_tabs_a(ModelRc::new(VecModel::from(ra)));
         self.ui.set_tabs_b(ModelRc::new(VecModel::from(rb)));
         self.ui.set_active_a(actives[0]);
@@ -354,7 +377,10 @@ impl App {
                         v.renderer = Renderer::new(raster, pal.clone());
                         t.shared.lock().force_full = true;
                     }
-                    None => t.view = Some(TermView::new(Arc::clone(&t.shared), Renderer::new(raster, pal.clone()))),
+                    None => {
+                        t.view =
+                            Some(TermView::new(Arc::clone(&t.shared), Renderer::new(raster, pal.clone())))
+                    }
                 }
                 t.px = px;
             }
@@ -541,7 +567,13 @@ impl App {
         match existing {
             Some(other) => self.move_to_group(other, 1),
             None => {
-                let conn = self.st.borrow().conns.iter().find(|c| c.id == conn_id && c.is_live()).and_then(|c| c.conn.clone());
+                let conn = self
+                    .st
+                    .borrow()
+                    .conns
+                    .iter()
+                    .find(|c| c.id == conn_id && c.is_live())
+                    .and_then(|c| c.conn.clone());
                 match conn {
                     Some(c) => {
                         let kind = if want_term { NewTab::Terminal } else { NewTab::Files };
@@ -578,7 +610,12 @@ impl App {
         let conn = if force_new {
             None
         } else {
-            self.st.borrow().conns.iter().find(|c| c.id == conn_id && c.is_live()).and_then(|c| c.conn.clone())
+            self.st
+                .borrow()
+                .conns
+                .iter()
+                .find(|c| c.id == conn_id && c.is_live())
+                .and_then(|c| c.conn.clone())
         };
         match conn {
             Some(c) => {
@@ -629,7 +666,8 @@ impl App {
             Shortcut::SideBySide => self.side_by_side(),
             Shortcut::NewTerminal => {
                 if let Some(id) = self.active_tab(g) {
-                    let idx = self.st.borrow().groups[g].order.iter().position(|x| *x == id);
+                    let idx =
+                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
                     if let Some(i) = idx {
                         self.tab_new_view(g, i, NewTab::Terminal, false);
                     }
@@ -637,7 +675,8 @@ impl App {
             }
             Shortcut::CloseTab => {
                 if let Some(id) = self.active_tab(g) {
-                    let idx = self.st.borrow().groups[g].order.iter().position(|x| *x == id);
+                    let idx =
+                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
                     if let Some(i) = idx {
                         self.tab_close(g, i);
                     }
@@ -646,7 +685,7 @@ impl App {
             Shortcut::NextTab | Shortcut::PrevTab => {
                 let next = {
                     let st = self.st.borrow();
-                    let gr = &st.groups[g];
+                    let Some(gr) = st.groups.get(g) else { return };
                     let n = gr.order.len();
                     let cur = gr.active.and_then(|a| gr.order.iter().position(|x| *x == a)).unwrap_or(0);
                     if n == 0 {
@@ -750,7 +789,13 @@ impl App {
     /// Raccourcis globaux (hors terminal).
     pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
-            KeyAction::Shortcut(s @ (Shortcut::NewTerminal | Shortcut::CloseTab | Shortcut::SideBySide | Shortcut::NextTab | Shortcut::PrevTab)) => {
+            KeyAction::Shortcut(
+                s @ (Shortcut::NewTerminal
+                | Shortcut::CloseTab
+                | Shortcut::SideBySide
+                | Shortcut::NextTab
+                | Shortcut::PrevTab),
+            ) => {
                 self.shortcut(s);
                 true
             }
@@ -783,7 +828,17 @@ impl App {
     /// Souris : rapportée au distant s'il l'a demandé (Maj = sélection locale),
     /// sinon sélection (double clic = mot, triple = ligne).
     #[allow(clippy::too_many_arguments)]
-    pub fn term_mouse(self: &Rc<Self>, group: usize, kind: i32, button: i32, x: f32, y: f32, ctrl: bool, alt: bool, shift: bool) {
+    pub fn term_mouse(
+        self: &Rc<Self>,
+        group: usize,
+        kind: i32,
+        button: i32,
+        x: f32,
+        y: f32,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+    ) {
         self.group_activated(group);
         let Some(id) = self.active_tab(group) else { return };
         let Some((col, line)) = self.cell_at(id, x, y) else { return };
@@ -809,7 +864,9 @@ impl App {
         if mouse_reporting(mode) && !shift {
             let c = u16::try_from(col).unwrap_or(u16::MAX);
             let l = u16::try_from(line).unwrap_or(u16::MAX);
-            if let Some(bytes) = encode_mouse(btn, kind, c, l, Mods { ctrl, alt, shift }, mode, held.is_some()) {
+            if let Some(bytes) =
+                encode_mouse(btn, kind, c, l, Mods { ctrl, alt, shift }, mode, held.is_some())
+            {
                 self.send_input_raw(id, bytes);
             }
             return;
@@ -819,7 +876,9 @@ impl App {
                 (MouseKind::Press, MouseButton::Left) => {
                     let now = Instant::now();
                     let count = match t.last_click {
-                        Some((at, c, l, n)) if now.duration_since(at) < DOUBLE_CLICK && c == col && l == line => {
+                        Some((at, c, l, n))
+                            if now.duration_since(at) < DOUBLE_CLICK && c == col && l == line =>
+                        {
                             n % 3 + 1
                         }
                         _ => 1,
@@ -859,7 +918,16 @@ impl App {
 
     /// Molette : au distant (souris), en flèches (écran alternatif), ou historique.
     #[allow(clippy::too_many_arguments)]
-    pub fn term_wheel(self: &Rc<Self>, group: usize, dy: f32, x: f32, y: f32, ctrl: bool, alt: bool, shift: bool) {
+    pub fn term_wheel(
+        self: &Rc<Self>,
+        group: usize,
+        dy: f32,
+        x: f32,
+        y: f32,
+        ctrl: bool,
+        alt: bool,
+        shift: bool,
+    ) {
         let Some(id) = self.active_tab(group) else { return };
         let lines = (dy / 40.0).round();
         let lines = if lines == 0.0 && dy != 0.0 { dy.signum() } else { lines };
@@ -873,7 +941,9 @@ impl App {
             let btn = if n > 0 { MouseButton::WheelUp } else { MouseButton::WheelDown };
             let (c, l) = (u16::try_from(col).unwrap_or(u16::MAX), u16::try_from(line).unwrap_or(u16::MAX));
             for _ in 0..n.unsigned_abs() {
-                if let Some(b) = encode_mouse(btn, MouseKind::Press, c, l, Mods { ctrl, alt, shift }, mode, false) {
+                if let Some(b) =
+                    encode_mouse(btn, MouseKind::Press, c, l, Mods { ctrl, alt, shift }, mode, false)
+                {
                     self.send_input_raw(id, b);
                 }
             }

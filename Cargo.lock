@@ -5086,7 +5086,10 @@ version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
  "fontdue",
+ "rand",
  "raw-window-handle",
+ "russh",
+ "russh-sftp",
  "serde",
  "serde_json",
  "slint",

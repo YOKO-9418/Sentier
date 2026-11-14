@@ -8,7 +8,8 @@ use std::sync::Arc;
 use slint::{ModelRc, SharedString, VecModel};
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh_config::{
-    resolve, ConfigError, ConfigStore, Field, FieldError, IdentityAgent, ResolveContext, Session, SessionInput,
+    resolve, ConfigError, ConfigStore, Field, FieldError, IdentityAgent, ResolveContext, Session,
+    SessionInput,
 };
 
 use super::dialogs::DialogSpec;
@@ -27,7 +28,11 @@ fn store(ctx: &Ctx) -> ConfigStore {
 }
 
 pub fn resolve_ctx(ctx: &Ctx) -> ResolveContext {
-    ResolveContext { ssh_dir: ctx.ssh_dir.clone(), home_dir: ctx.home.clone(), local_user: ctx.local_user.clone() }
+    ResolveContext {
+        ssh_dir: ctx.ssh_dir.clone(),
+        home_dir: ctx.home.clone(),
+        local_user: ctx.local_user.clone(),
+    }
 }
 
 impl App {
@@ -262,10 +267,7 @@ impl App {
             move || resolve(&resolve_ctx(&ctx), &s.alias).map(|r| (s.alias.clone(), r)),
             |app, r| match r {
                 Ok((alias, r)) => {
-                    let mut d = format!(
-                        "HostName : {}\nPort : {}\nUser : {}\n",
-                        r.host_name, r.port, r.user
-                    );
+                    let mut d = format!("HostName : {}\nPort : {}\nUser : {}\n", r.host_name, r.port, r.user);
                     for f in &r.identity_files {
                         d.push_str(&format!("IdentityFile : {}\n", f.display()));
                     }
@@ -316,7 +318,10 @@ impl App {
 
     pub fn open_in_wt(self: &Rc<Self>, alias: &str) {
         // Alias géré : validé `^[A-Za-z0-9._-]+$`, sans `-` initial (pas d'injection d'option).
-        if alias.is_empty() || alias.starts_with('-') || !alias.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+        if alias.is_empty()
+            || alias.starts_with('-')
+            || !alias.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        {
             self.message("Windows Terminal", "Alias non pris en charge.", true);
             return;
         }
@@ -337,7 +342,12 @@ impl App {
 }
 
 fn has_errors(e: &FormErrors) -> bool {
-    !(e.alias.is_empty() && e.host.is_empty() && e.port.is_empty() && e.user.is_empty() && e.identity.is_empty() && e.general.is_empty())
+    !(e.alias.is_empty()
+        && e.host.is_empty()
+        && e.port.is_empty()
+        && e.user.is_empty()
+        && e.identity.is_empty()
+        && e.general.is_empty())
 }
 
 fn apply_field_errors(e: &mut FormErrors, list: &[FieldError]) {
@@ -417,7 +427,8 @@ fn save_session(
         let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(id) = &input.identity_file {
             if !pass.is_empty() {
-                v.set(id, &pass).map_err(|e| SaveError::Other(format!("Config enregistrée, mais passphrase : {e}")))?;
+                v.set(id, &pass)
+                    .map_err(|e| SaveError::Other(format!("Config enregistrée, mais passphrase : {e}")))?;
                 note.push_str(" Passphrase chiffrée enregistrée.");
             } else if forget {
                 let _ = v.remove(id).map_err(|e| SaveError::Other(e.to_string()))?;

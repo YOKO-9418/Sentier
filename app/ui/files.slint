@@ -196,6 +196,8 @@ export component FilesPane inherits Rectangle {
     in property <[FileRow]> remote-rows;
     in property <[TransferRow]> transfers;
     in property <string> banner;
+    // Bandeau d'information (neutre, sans bouton Reconnecter).
+    in property <bool> banner-info;
     // action(nom, côté, argument)
     callback action(string, int, string);
     callback key(string, bool, bool, bool) -> bool;
@@ -217,13 +219,13 @@ export component FilesPane inherits Rectangle {
         VerticalLayout {
             if root.banner != "": Rectangle {
                 height: 40px;
-                background: Theme.danger-bg;
+                background: root.banner-info ? Theme.warning-bg : Theme.danger-bg;
                 HorizontalLayout {
                     padding-left: 12px;
                     spacing: 12px;
                     alignment: start;
-                    Text { text: root.banner; color: Theme.danger; vertical-alignment: center; font-weight: 600; }
-                    Button { text: @tr("Reconnecter"); clicked => { root.reconnect(); } }
+                    Text { text: root.banner; color: root.banner-info ? Theme.warning-text : Theme.danger; vertical-alignment: center; font-weight: 600; }
+                    if !root.banner-info: Button { text: @tr("Reconnecter"); clicked => { root.reconnect(); } }
                 }
             }
             // Barre d'outils.
