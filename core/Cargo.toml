@@ -21,6 +21,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 hmac = "0.13"
 sha1 = { version = "0.11", default-features = false }
 data-encoding = "2.11"
+# Annulation coopérative (jeton hiérarchique file → tâche) ; déjà tiré par russh-sftp.
+tokio-util = { version = "0.7", default-features = false }
+# Pipeline ordonné de requêtes SFTP sans tâche par requête, isolation des
+# paniques (catch_unwind) ; déjà tiré par russh.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [features]
 # Outils de test (bac à sable, générateur déterministe) pour les autres crates.
@@ -28,4 +33,6 @@ testutil = []
 
 [dev-dependencies]
 rand = { version = "0.10", features = ["thread_rng"] }
+# Empreintes SHA-256 des fichiers transférés (tests) ; déjà dans Cargo.lock.
+sha2 = "0.11"
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util", "test-util"] }

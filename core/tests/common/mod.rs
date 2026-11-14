@@ -13,9 +13,9 @@
 
 pub mod sftp_server;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,6 +48,8 @@ pub struct ServerOpts {
     pub sftp_root: Option<PathBuf>,
     /// Paquets SFTP : annonce `limits@openssh.com`.
     pub sftp_limits: bool,
+    /// Crochets du serveur SFTP (liens virtuels, noms hostiles, mode muet).
+    pub sftp_hooks: sftp_server::Hooks,
 }
 
 /// Journal des événements vus par le serveur.
@@ -114,6 +116,7 @@ impl TestServer {
                     events: ev.clone(),
                     channels: HashMap::new(),
                     kbd_round: 0,
+                    sftp_channels: HashSet::new(),
                 };
                 let cfg = Arc::clone(&config);
                 let t = tokio::spawn(async move {
@@ -144,6 +147,8 @@ struct TestHandler {
     events: Events,
     channels: HashMap<ChannelId, Channel<Msg>>,
     kbd_round: u32,
+    /// Canaux SFTP : leurs données vont au serveur SFTP, jamais à l'écho.
+    sftp_channels: HashSet<ChannelId>,
 }
 
 impl server::Handler for TestHandler {
@@ -245,6 +250,9 @@ impl server::Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.sftp_channels.contains(&channel) {
+            return Ok(());
+        }
         if data.windows(5).any(|w| w == b"flood") {
             let handle = session.handle();
             tokio::spawn(async move {
@@ -277,7 +285,13 @@ impl server::Handler for TestHandler {
         match (name, self.opts.sftp_root.clone(), self.channels.remove(&channel)) {
             ("sftp", Some(root), Some(ch)) => {
                 session.channel_success(channel)?;
-                let h = sftp_server::FsHandler::new(root, self.opts.sftp_limits, self.events.clone());
+                self.sftp_channels.insert(channel);
+                let h = sftp_server::FsHandler::new(
+                    root,
+                    self.opts.sftp_limits,
+                    self.events.clone(),
+                    self.opts.sftp_hooks.clone(),
+                );
                 tokio::spawn(russh_sftp::server::run(ch.into_stream(), h));
             }
             _ => session.channel_failure(channel)?,
@@ -292,6 +306,9 @@ pub struct Relay {
     pub port: u16,
     frozen: Arc<AtomicBool>,
     cut: Arc<Notify>,
+    /// Génération de coupure : une connexion se ferme dès qu'elle change
+    /// (un `notify_waiters` seul est perdu pendant une écriture).
+    cut_gen: Arc<AtomicU64>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -308,7 +325,8 @@ impl Relay {
         let port = listener.local_addr().unwrap().port();
         let frozen = Arc::new(AtomicBool::new(false));
         let cut = Arc::new(Notify::new());
-        let (f, c) = (Arc::clone(&frozen), Arc::clone(&cut));
+        let cut_gen = Arc::new(AtomicU64::new(0));
+        let (f, c, cf) = (Arc::clone(&frozen), Arc::clone(&cut), Arc::clone(&cut_gen));
         let task = tokio::spawn(async move {
             let mut held = Vec::new();
             loop {
@@ -318,13 +336,14 @@ impl Relay {
                     continue;
                 };
                 let Ok(mut b) = TcpStream::connect(("127.0.0.1", tp)).await else { continue };
-                let (f, c) = (Arc::clone(&f), Arc::clone(&c));
+                let (f, c, cf) = (Arc::clone(&f), Arc::clone(&c), Arc::clone(&cf));
                 tokio::spawn(async move {
                     let (mut ar, mut aw) = a.split();
                     let (mut br, mut bw) = b.split();
                     let mut b1 = vec![0u8; 64 * 1024];
                     let mut b2 = vec![0u8; 64 * 1024];
-                    loop {
+                    let g0 = cf.load(Ordering::SeqCst);
+                    while cf.load(Ordering::SeqCst) == g0 {
                         tokio::select! {
                             r = ar.read(&mut b1) => match r {
                                 Ok(0) | Err(_) => break,
@@ -340,7 +359,7 @@ impl Relay {
                 });
             }
         });
-        Relay { port, frozen, cut, task }
+        Relay { port, frozen, cut, cut_gen, task }
     }
 
     pub fn freeze(&self) {
@@ -348,6 +367,7 @@ impl Relay {
     }
 
     pub fn cut(&self) {
+        self.cut_gen.fetch_add(1, Ordering::SeqCst);
         self.cut.notify_waiters();
     }
 }
