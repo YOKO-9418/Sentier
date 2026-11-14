@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod appfile;
+pub mod known_hosts;
 pub mod limits;
 pub mod ports;
 pub mod sanitize;

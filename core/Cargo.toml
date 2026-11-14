@@ -18,10 +18,14 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+hmac = "0.13"
+sha1 = { version = "0.11", default-features = false }
+data-encoding = "2.11"
 
 [features]
 # Outils de test (bac à sable, générateur déterministe) pour les autres crates.
 testutil = []
 
 [dev-dependencies]
+rand = { version = "0.10", features = ["thread_rng"] }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util"] }
