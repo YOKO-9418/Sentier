@@ -12,6 +12,7 @@ pub mod ports;
 pub mod sanitize;
 pub mod secret;
 pub mod ssh;
+pub mod ssh_config;
 pub mod vault;
 
 // Outils de test (bac à sable, générateur déterministe) : sans effet sur
