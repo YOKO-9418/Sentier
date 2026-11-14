@@ -36,3 +36,5 @@ rand = { version = "0.10", features = ["thread_rng"] }
 # Empreintes SHA-256 des fichiers transférés (tests) ; déjà dans Cargo.lock.
 sha2 = "0.11"
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util", "test-util"] }
+# Active la feature `testutil` du crate lui-même pour ses tests d'intégration et exemples.
+sshclient-core = { path = ".", features = ["testutil"] }

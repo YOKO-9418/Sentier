@@ -350,7 +350,7 @@ impl App {
     }
 
     /// Recalcule la grille d'un terminal visible pour la taille de son groupe.
-    fn fit_tab(self: &Rc<Self>, tab_id: u64) {
+    pub(crate) fn fit_tab(self: &Rc<Self>, tab_id: u64) {
         let Some(g) = self.group_of(tab_id) else { return };
         let (w, h) = self.st.borrow().groups.get(g).map(|g| g.pane).unwrap_or((0.0, 0.0));
         let sf = self.ui.window().scale_factor();
@@ -597,6 +597,7 @@ impl App {
         }
         self.ui.set_layout(layout);
         self.refresh_tabs();
+        self.settings_changed();
     }
 
     /// Nouvel onglet sur la connexion de l'onglet `index` du groupe.

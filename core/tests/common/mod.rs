@@ -292,7 +292,17 @@ impl server::Handler for TestHandler {
                     self.events.clone(),
                     self.opts.sftp_hooks.clone(),
                 );
-                tokio::spawn(russh_sftp::server::run(ch.into_stream(), h));
+                match self.opts.sftp_hooks.fuzz() {
+                    None => {
+                        tokio::spawn(russh_sftp::server::run(ch.into_stream(), h));
+                    }
+                    Some(seed) => {
+                        // Serveur réel derrière un relais qui altère ses réponses.
+                        let (a, b) = tokio::io::duplex(64 * 1024);
+                        tokio::spawn(russh_sftp::server::run(a, h));
+                        tokio::spawn(sftp_server::fuzz_pump(ch.into_stream(), b, seed));
+                    }
+                }
             }
             _ => session.channel_failure(channel)?,
         }

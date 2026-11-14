@@ -796,6 +796,7 @@ impl App {
                 let v = arg == "1";
                 self.with_files(tab, |f| f.show_hidden = v);
                 self.st.borrow_mut().settings.show_hidden = v;
+                self.settings_changed();
                 self.rebuild_rows(tab, LOCAL);
                 self.rebuild_rows(tab, REMOTE);
                 self.refresh_files_views();
@@ -813,6 +814,7 @@ impl App {
                     }
                 });
                 self.st.borrow_mut().settings.parallel_transfers = n;
+                self.settings_changed();
                 self.refresh_files_views();
             }
             "cancel-all" => {

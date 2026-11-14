@@ -1,0 +1,42 @@
+# cargo-deny : configuration minimale (licences compatibles GPL-3.0-only, avis de sécurité).
+# Usage : cargo deny check licenses advisories
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+# Base RustSec ; toute vulnérabilité est une erreur, les crates non maintenues
+# sont signalées (voir REPRISE.md section 7 pour le suivi).
+yanked = "deny"
+
+[licenses]
+# Licences permissives ou compatibles avec la GPL-3.0-only du projet.
+allow = [
+  "GPL-3.0-only",
+  "GPL-3.0",
+  "LicenseRef-Slint-Royalty-free-2.0",
+  "LicenseRef-Slint-Software-3.0",
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "BSL-1.0",
+  "CC0-1.0",
+  "MPL-2.0",
+  "OFL-1.1",
+  "Unlicense",
+  "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.9
+
+[[licenses.clarify]]
+# ring : licence composite (Apache-2.0 AND ISC), fichier LICENSE non standard.
+crate = "ring"
+expression = "Apache-2.0 AND ISC"
+license-files = []

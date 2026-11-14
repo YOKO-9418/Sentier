@@ -37,6 +37,7 @@ pub struct HooksInner {
     hostile: Mutex<Option<(String, Vec<String>)>>,
     symlinks: Mutex<BTreeMap<String, String>>,
     perms: Mutex<HashMap<String, u32>>,
+    fuzz: Mutex<Option<u64>>,
 }
 
 /// Crochets partagés entre le test et le serveur.
@@ -62,10 +63,99 @@ impl Hooks {
     pub fn symlink_exists(&self, link: &str) -> bool {
         self.0.symlinks.lock().unwrap().contains_key(&norm(link))
     }
+    /// Fuzzing : les prochains canaux SFTP voient les octets du serveur altérés
+    /// (graine déterministe).
+    pub fn set_fuzz(&self, seed: Option<u64>) {
+        *self.0.fuzz.lock().unwrap() = seed;
+    }
+    pub fn fuzz(&self) -> Option<u64> {
+        *self.0.fuzz.lock().unwrap()
+    }
     /// Permissions virtuelles (bits 0o7777) d'un chemin.
     pub fn perms(&self, path: &str) -> Option<u32> {
         self.0.perms.lock().unwrap().get(&norm(path)).copied()
     }
+}
+
+/// Relais d'altération : client → serveur intact ; serveur → client altéré
+/// selon `seed` (octets inversés, octets aléatoires insérés, longueur de
+/// paquet hostile, troncature puis fermeture).
+pub async fn fuzz_pump<A, B>(client_side: A, server_side: B, seed: u64)
+where
+    A: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    B: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    use sshclient_core::testutil::Rng;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (mut cr, mut cw) = tokio::io::split(client_side);
+    let (mut sr, mut sw) = tokio::io::split(server_side);
+    let up = tokio::spawn(async move {
+        let _ = tokio::io::copy(&mut cr, &mut sw).await;
+    });
+    let mut rng = Rng::new(seed);
+    let mode = seed % 5;
+    // Limite de troncature (mode 3) : quelques octets à quelques Kio.
+    let cut_at = rng.below(4096) as usize;
+    let mut sent = 0usize;
+    let mut first = true;
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        let n = match sr.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        let mut chunk = buf[..n].to_vec();
+        match mode {
+            // Octets inversés au hasard.
+            0 => {
+                for b in chunk.iter_mut() {
+                    if rng.below(32) == 0 {
+                        *b ^= 1 << rng.below(8);
+                    }
+                }
+            }
+            // Octets aléatoires insérés avant le paquet.
+            1 => {
+                let k = rng.below(64) as usize + 1;
+                let extra = rng.bytes(k);
+                let mut v = extra;
+                v.extend_from_slice(&chunk);
+                chunk = v;
+            }
+            // Longueur de paquet hostile (énorme ou nulle) sur le premier paquet
+            // ou au hasard ensuite.
+            2 => {
+                if (first || rng.below(4) == 0) && chunk.len() >= 4 {
+                    let len: u32 = match rng.below(3) {
+                        0 => u32::MAX,
+                        1 => 0,
+                        _ => 0x7fff_ffff,
+                    };
+                    chunk[..4].copy_from_slice(&len.to_be_bytes());
+                }
+            }
+            // Troncature puis fermeture.
+            3 => {
+                if sent + chunk.len() > cut_at {
+                    chunk.truncate(cut_at.saturating_sub(sent));
+                    let _ = cw.write_all(&chunk).await;
+                    break;
+                }
+            }
+            // Bruit pur remplaçant la réponse.
+            _ => {
+                let len = chunk.len().max(1);
+                chunk = rng.bytes(len);
+            }
+        }
+        first = false;
+        sent += chunk.len();
+        if cw.write_all(&chunk).await.is_err() {
+            break;
+        }
+    }
+    let _ = cw.shutdown().await;
+    up.abort();
 }
 
 /// Normalisation lexicale : `/a/./b/../c` → `/a/c`, jamais au-dessus de `/`.

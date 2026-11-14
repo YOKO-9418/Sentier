@@ -1,0 +1,59 @@
+import { Theme } from "theme.slint";
+
+// Cadre commun des fenêtres internes (V2) : voile modal, carte centrée,
+// titre, contenu (@children), Échap = fermer.
+export component DialogFrame inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 560px;
+    in property <length> card-height: 0px;
+    callback close();
+
+    background: Theme.overlay;
+    TouchArea { }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            width: min(root.card-width, root.width - 32px);
+            height: root.card-height > 0 ? min(root.card-height, root.height - 32px) : min(box.preferred-height, root.height - 32px);
+            x: (root.width - self.width) / 2;
+            y: max(16px, (root.height - self.height) / 4);
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: 1px;
+            border-radius: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            clip: true;
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                Text {
+                    text: root.title;
+                    font-size: 17px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+                @children
+            }
+        }
+    }
+}
+
+// Libellé de champ.
+export component FieldLabel inherits Text {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+// Message d'erreur sous un champ.
+export component FieldError inherits Text {
+    color: Theme.danger;
+    wrap: word-wrap;
+}

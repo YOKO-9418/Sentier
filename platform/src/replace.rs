@@ -170,6 +170,7 @@ mod tests {
         use windows::Win32::Security::GetSecurityDescriptorDacl;
         let ws: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
         let mut sd = PSECURITY_DESCRIPTOR::default();
+        // SAFETY: (test) descripteur créé ici et libéré après usage ; pointeurs locaux valides.
         unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 PCWSTR(ws.as_ptr()),

@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod dpapi;
 pub mod drives;
 pub mod filedialog;
+pub mod msgbox;
 pub mod process;
 pub mod replace;
 pub mod theme;

@@ -1,0 +1,44 @@
+import { Button, SpinBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel } from "frame.slint";
+
+// Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
+export component PrefsDialog inherits DialogFrame {
+    in-out property <int> font: 14;
+    in-out property <int> scrollback: 2000;
+    in-out property <int> parallel: 2;
+    callback apply();
+    callback cancel();
+
+    title: @tr("Réglages");
+    card-width: 520px;
+    close => { root.cancel(); }
+
+    GridLayout {
+        spacing: 8px;
+        Row {
+            FieldLabel { text: @tr("Taille de police du terminal (8 à 48)"); vertical-alignment: center; }
+            SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
+        }
+        Row {
+            FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
+            SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
+        }
+        Row {
+            FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
+            SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
+        }
+    }
+    Text {
+        text: @tr("Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts.");
+        color: Theme.muted;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button { text: @tr("Appliquer"); primary: true; clicked => { root.apply(); } }
+        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
+    }
+}

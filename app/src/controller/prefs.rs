@@ -1,0 +1,210 @@
+//! Réglages : enregistrement au fil de l'eau (un minuteur monocoup après un
+//! changement, aucune boucle) et fenêtre « Réglages » (police, scrollback,
+//! parallélisme des transferts).
+
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+
+use slint::ComponentHandle;
+use sshclient_core::limits::SETTINGS_SAVE_DELAY;
+
+use super::tabs::TabKind;
+use super::{f32_to_u32, App};
+use crate::settings::{Prefs, Settings};
+use crate::term::emu::term_config;
+
+/// État de l'enregistrement différé.
+#[derive(Default)]
+pub struct SaveState {
+    /// Un minuteur monocoup est armé.
+    pub armed: bool,
+    /// Une écriture est en cours (tâche bloquante).
+    pub in_flight: bool,
+    /// Un changement n'est pas encore écrit.
+    pub dirty: bool,
+}
+
+impl App {
+    /// Instantané des réglages, géométrie de la fenêtre comprise.
+    pub fn settings_snapshot(&self) -> Settings {
+        let mut s = self.st.borrow().settings.clone();
+        let w = self.ui.window();
+        s.maximized = w.is_maximized();
+        if !s.maximized {
+            let sf = w.scale_factor().max(0.5);
+            let size = w.size().to_logical(sf);
+            let pos = w.position();
+            s.window_width = f32_to_u32(size.width);
+            s.window_height = f32_to_u32(size.height);
+            s.window_x = Some(pos.x);
+            s.window_y = Some(pos.y);
+        }
+        s.layout = u8::try_from(self.ui.get_layout()).unwrap_or(0);
+        s.ratio = self.ui.get_ratio();
+        s.sidebar_visible = self.ui.get_sidebar_visible();
+        s.sanitized()
+    }
+
+    /// Signale un changement de réglage : écriture dans les 2 s (un seul
+    /// minuteur monocoup ; les changements suivants sont regroupés).
+    pub fn settings_changed(self: &Rc<Self>) {
+        let arm = {
+            let mut st = self.st.borrow_mut();
+            st.save.dirty = true;
+            let arm = !st.save.armed && !st.save.in_flight;
+            if arm {
+                st.save.armed = true;
+            }
+            arm
+        };
+        if arm {
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(SETTINGS_SAVE_DELAY, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.settings_save_fire();
+                }
+            });
+        }
+    }
+
+    fn settings_save_fire(self: &Rc<Self>) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.save.armed = false;
+            if !st.save.dirty || st.save.in_flight {
+                return;
+            }
+            st.save.dirty = false;
+            st.save.in_flight = true;
+        }
+        let s = self.settings_snapshot();
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || {
+                let r = s.save(&ctx.settings_path(), ctx.replacer.as_ref());
+                if let Err(e) = &r {
+                    report_save_error(&ctx, e);
+                }
+                r.is_ok()
+            },
+            |app, _ok| {
+                let again = {
+                    let mut st = app.st.borrow_mut();
+                    st.save.in_flight = false;
+                    st.save.dirty
+                };
+                if again {
+                    // Changement survenu pendant l'écriture : nouvel essai différé.
+                    app.st.borrow_mut().save.dirty = false;
+                    app.settings_changed();
+                }
+            },
+        );
+    }
+
+    /// Enregistre les réglages tout de suite (fermeture, boucle UI terminée).
+    pub fn save_settings_now(&self) {
+        let s = self.settings_snapshot();
+        if let Err(e) = s.save(&self.ctx.settings_path(), self.ctx.replacer.as_ref()) {
+            report_save_error(&self.ctx, &e);
+        }
+    }
+
+    /// Commande du menu principal.
+    pub fn menu(self: &Rc<Self>, cmd: &str) {
+        if cmd == "quit" {
+            if self.confirm_close() {
+                let _ = slint::quit_event_loop();
+            }
+            return;
+        }
+        // Toutes les autres commandes exigent l'application déverrouillée.
+        if !self.st.borrow().unlocked {
+            return;
+        }
+        match cmd {
+            "session-new" => self.session_new(),
+            "prefs" => self.prefs_open(),
+            _ => {}
+        }
+    }
+
+    /// Ouvre la fenêtre « Réglages ».
+    pub fn prefs_open(self: &Rc<Self>) {
+        if !self.st.borrow().unlocked {
+            return;
+        }
+        let s = self.st.borrow().settings.clone();
+        self.ui.set_prefs_font(i32::from(s.font_px));
+        self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
+        self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
+        self.ui.set_prefs_visible(true);
+    }
+
+    pub fn prefs_cancel(self: &Rc<Self>) {
+        self.ui.set_prefs_visible(false);
+    }
+
+    /// Applique les valeurs saisies (bornées ici, quelle que soit l'UI).
+    pub fn prefs_apply(self: &Rc<Self>) {
+        let p = Prefs::from_ui(
+            self.ui.get_prefs_font(),
+            self.ui.get_prefs_scrollback(),
+            self.ui.get_prefs_parallel(),
+        );
+        self.ui.set_prefs_visible(false);
+        self.apply_prefs(p);
+        self.settings_changed();
+        self.status("Réglages appliqués aux vues ouvertes et enregistrés.", false);
+    }
+
+    /// Applique police, scrollback et parallélisme aux vues ouvertes.
+    pub fn apply_prefs(self: &Rc<Self>, p: Prefs) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.settings.font_px = p.font_px;
+            st.settings.scrollback = p.scrollback;
+            st.settings.parallel_transfers = p.parallel_transfers;
+            st.settings = st.settings.clone().sanitized();
+        }
+        let ids: Vec<u64> = self.st.borrow().tabs.iter().map(|t| t.id).collect();
+        for id in &ids {
+            // Scrollback : appliqué à chaud à chaque terminal.
+            self.with_term(*id, |t| t.shared.lock().term.set_options(term_config(p.scrollback)));
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            for t in &mut st.tabs {
+                if let TabKind::Files(f) = &mut t.kind {
+                    f.parallel = p.parallel_transfers;
+                    if let Some(q) = &f.queue {
+                        let _ = q.set_parallelism(p.parallel_transfers);
+                    }
+                }
+            }
+        }
+        // Police : les terminaux visibles sont recalculés ; les autres le
+        // seront à leur prochain affichage.
+        for g in 0..2 {
+            if let Some(id) = self.active_tab(g) {
+                if self.with_term(id, |_| ()).is_some() {
+                    self.fit_tab(id);
+                }
+            }
+        }
+        self.refresh_files_views();
+    }
+}
+
+/// Échec d'enregistrement : boîte de message native, une seule fois par session.
+fn report_save_error(ctx: &super::Ctx, e: &std::io::Error) {
+    if !ctx.save_error_shown.swap(true, Ordering::Relaxed) {
+        sshclient_platform::msgbox::show_error(
+            "SshClient — réglages",
+            &format!(
+                "Enregistrement des réglages impossible ({e}).\nLes changements risquent d'être perdus. \
+                 Ce message ne sera plus affiché pendant cette session."
+            ),
+        );
+    }
+}

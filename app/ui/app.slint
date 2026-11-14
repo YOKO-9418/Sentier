@@ -4,6 +4,7 @@ import { TermPane } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
+import { PrefsDialog } from "prefs.slint";
 
 export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState }
 
@@ -221,6 +222,33 @@ export component AppWindow inherits Window {
     callback form-save();
     callback form-cancel();
 
+    // --- Réglages ---
+    in property <bool> prefs-visible;
+    in-out property <int> prefs-font: 14;
+    in-out property <int> prefs-scrollback: 2000;
+    in-out property <int> prefs-parallel: 2;
+    callback prefs-open();
+    callback prefs-apply();
+    callback prefs-cancel();
+    callback sidebar-toggled();
+
+    // --- Menu ---
+    // Commandes du menu, identifiées par un nom (« prefs », « quit »…).
+    callback menu(string);
+
+    MenuBar {
+        Menu {
+            title: @tr("Fichier");
+            MenuItem { title: @tr("Nouvelle session"); enabled: root.unlocked; activated => { root.menu("session-new"); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Quitter"); activated => { root.menu("quit"); } }
+        }
+        Menu {
+            title: @tr("Outils");
+            MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
+        }
+    }
+
     in property <bool> perms-visible;
     in property <string> perms-title;
     in property <string> perms-info;
@@ -261,7 +289,10 @@ export component AppWindow inherits Window {
                     alignment: start;
                     Button {
                         text: root.sidebar-visible ? @tr("◀ Sessions") : @tr("▶ Sessions");
-                        clicked => { root.sidebar-visible = !root.sidebar-visible; }
+                        clicked => {
+                            root.sidebar-visible = !root.sidebar-visible;
+                            root.sidebar-toggled();
+                        }
                     }
                     Button {
                         text: @tr("Côte à côte (Ctrl+Maj+D)");
@@ -525,6 +556,14 @@ export component AppWindow inherits Window {
         recursive <=> root.perms-recursive;
         apply => { root.perms-apply(); }
         cancel => { root.perms-cancel(); }
+    }
+
+    if root.prefs-visible: PrefsDialog {
+        font <=> root.prefs-font;
+        scrollback <=> root.prefs-scrollback;
+        parallel <=> root.prefs-parallel;
+        apply => { root.prefs-apply(); }
+        cancel => { root.prefs-cancel(); }
     }
 
     if root.dialog-visible: GenericDialog {

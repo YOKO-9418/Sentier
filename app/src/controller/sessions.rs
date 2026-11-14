@@ -318,23 +318,32 @@ impl App {
 
     pub fn open_in_wt(self: &Rc<Self>, alias: &str) {
         // Alias géré : validé `^[A-Za-z0-9._-]+$`, sans `-` initial (pas d'injection d'option).
-        if alias.is_empty()
-            || alias.starts_with('-')
-            || !alias.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
-        {
+        if !crate::wt::alias_ok(alias) {
             self.message("Windows Terminal", "Alias non pris en charge.", true);
             return;
         }
-        let sys_ssh = PathBuf::from(r"C:\Windows\System32\OpenSSH\ssh.exe");
-        let ssh = if sys_ssh.is_file() { sys_ssh.to_string_lossy().into_owned() } else { "ssh".to_owned() };
-        let mut args: Vec<String> =
-            vec!["-w".into(), "0".into(), "new-tab".into(), "--title".into(), alias.into(), ssh];
+        // Chemins absolus uniquement (aucune recherche dans le PATH).
+        let (wt, ssh) = match crate::wt::plan_from_env() {
+            Ok(p) => p,
+            Err(e) => {
+                self.message("Windows Terminal", e, true);
+                return;
+            }
+        };
+        let mut args: Vec<String> = vec![
+            "-w".into(),
+            "0".into(),
+            "new-tab".into(),
+            "--title".into(),
+            alias.into(),
+            ssh.to_string_lossy().into_owned(),
+        ];
         if !self.ctx.default_ssh_dir {
             args.push("-F".into());
             args.push(self.ctx.config_path().to_string_lossy().into_owned());
         }
         args.push(alias.into());
-        match std::process::Command::new("wt.exe").args(&args).spawn() {
+        match std::process::Command::new(&wt).args(&args).spawn() {
             Ok(_) => self.status(format!("Session « {alias} » ouverte dans Windows Terminal."), false),
             Err(e) => self.message("Windows Terminal introuvable", e.to_string(), true),
         }

@@ -46,4 +46,5 @@ features = [
   "Win32_System_WinRT",
   "Win32_UI_Controls",
   "Win32_UI_Controls_Dialogs",
+  "Win32_UI_WindowsAndMessaging",
 ]

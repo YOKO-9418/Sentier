@@ -84,7 +84,8 @@ pub fn set_text(text: &str) -> bool {
     unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len()) };
     // SAFETY: déverrouillage avant transfert de propriété.
     let _ = unsafe { GlobalUnlock(hg) };
-    // SAFETY: presse-papiers ouvert ; en cas de succès le système devient propriétaire.
+    // SAFETY: presse-papiers ouvert par ce thread (EmptyClipboard) ; SetClipboardData :
+    // handle global valide et déverrouillé, le système en devient propriétaire en cas de succès.
     let ok = unsafe { EmptyClipboard() }.is_ok()
         && unsafe { SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hg.0))) }.is_ok();
     if !ok {

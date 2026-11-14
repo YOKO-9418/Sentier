@@ -7,8 +7,34 @@ use serde::{Deserialize, Serialize};
 use sshclient_core::appfile;
 use sshclient_core::limits::{
     DEFAULT_FONT_PX, DEFAULT_PARALLEL_TRANSFERS, DEFAULT_SCROLLBACK, MAX_APP_FILE_BYTES, MAX_FONT_PX,
-    MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MIN_FONT_PX, MIN_PARALLEL_TRANSFERS,
+    MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MIN_FONT_PX, MIN_PARALLEL_TRANSFERS, MIN_SCROLLBACK,
 };
+
+/// Valeurs saisies dans la fenêtre « Réglages » (entiers bruts de l'UI).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Prefs {
+    pub font_px: u16,
+    pub scrollback: usize,
+    pub parallel_transfers: u8,
+}
+
+impl Prefs {
+    /// Ramène des saisies quelconques (négatives, énormes) dans les bornes.
+    pub fn from_ui(font_px: i32, scrollback: i32, parallel: i32) -> Self {
+        let font = i64::from(font_px).clamp(i64::from(MIN_FONT_PX), i64::from(MAX_FONT_PX));
+        let sb = i64::from(scrollback).clamp(
+            i64::try_from(MIN_SCROLLBACK).unwrap_or(100),
+            i64::try_from(MAX_SCROLLBACK).unwrap_or(100_000),
+        );
+        let par =
+            i64::from(parallel).clamp(i64::from(MIN_PARALLEL_TRANSFERS), i64::from(MAX_PARALLEL_TRANSFERS));
+        Self {
+            font_px: u16::try_from(font).unwrap_or(DEFAULT_FONT_PX),
+            scrollback: usize::try_from(sb).unwrap_or(DEFAULT_SCROLLBACK),
+            parallel_transfers: u8::try_from(par).unwrap_or(DEFAULT_PARALLEL_TRANSFERS),
+        }
+    }
+}
 use sshclient_core::ports::FileReplacer;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,7 +93,7 @@ impl Settings {
         }
         self.ratio = self.ratio.clamp(0.15, 0.85);
         self.font_px = self.font_px.clamp(MIN_FONT_PX, MAX_FONT_PX);
-        self.scrollback = self.scrollback.min(MAX_SCROLLBACK);
+        self.scrollback = self.scrollback.clamp(MIN_SCROLLBACK, MAX_SCROLLBACK);
         self.parallel_transfers =
             self.parallel_transfers.clamp(MIN_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS);
         self
@@ -113,6 +139,25 @@ mod tests {
         assert_eq!(c.parallel_transfers, MIN_PARALLEL_TRANSFERS);
         assert_eq!(c.scrollback, MAX_SCROLLBACK);
         assert_eq!(c.window_x, None);
+        let low = Settings { scrollback: 0, font_px: 0, ..Settings::default() }.sanitized();
+        assert_eq!(low.scrollback, MIN_SCROLLBACK);
+        assert_eq!(low.font_px, MIN_FONT_PX);
+    }
+
+    #[test]
+    fn prefs_bounds() {
+        let p = Prefs::from_ui(i32::MIN, i32::MIN, i32::MIN);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
+        let p = Prefs::from_ui(i32::MAX, i32::MAX, i32::MAX);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
+        let p = Prefs::from_ui(7, 99, 0);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
+        let p = Prefs::from_ui(49, 100_001, 5);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
+        let p = Prefs::from_ui(8, 100, 1);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (8, 100, 1));
+        let p = Prefs::from_ui(48, 100_000, 4);
+        assert_eq!((p.font_px, p.scrollback, p.parallel_transfers), (48, 100_000, 4));
     }
 
     #[test]

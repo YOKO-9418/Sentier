@@ -16,7 +16,9 @@ pub mod ssh;
 pub mod ssh_config;
 pub mod vault;
 
-// Outils de test (bac à sable, générateur déterministe) : sans effet sur
-// l'exécutable (code mort éliminé à l'édition de liens).
+// Outils de test (bac à sable, générateur déterministe) : compilés seulement
+// pour les tests du crate ou avec la feature `testutil` (activée par les
+// dev-dependencies et exemples) ; jamais dans l'exécutable livré.
+#[cfg(any(test, feature = "testutil"))]
 #[doc(hidden)]
 pub mod testutil;

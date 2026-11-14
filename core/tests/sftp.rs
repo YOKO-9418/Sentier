@@ -787,3 +787,60 @@ async fn silent_server_times_out() {
     assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
     assert!(tree(&env.local).is_empty());
 }
+
+/// Fuzzing borné des réponses du serveur SFTP : octets inversés, insérés,
+/// longueurs hostiles, troncature, bruit. Jamais de panique, jamais de
+/// blocage au-delà du délai, connexion SSH toujours utilisable ensuite.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fuzzed_sftp_replies_never_panic_or_hang() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static PANICS: AtomicUsize = AtomicUsize::new(0);
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |i| {
+        PANICS.fetch_add(1, Ordering::SeqCst);
+        prev(i);
+    }));
+
+    let env = setup("sftp-fuzz", true, Hooks::default()).await;
+    std::fs::create_dir_all(env.root.join("d")).unwrap();
+    for i in 0..30 {
+        std::fs::write(env.root.join(format!("d/f{i}.txt")), b"contenu").unwrap();
+    }
+    write_rand(&env.root.join("d/gros.bin"), 300 * 1024, 9);
+    let opts = SftpOptions { request_timeout: Duration::from_secs(1), ..Default::default() };
+    let failures = AtomicUsize::new(0);
+    let t_all = Instant::now();
+    for seed in 1..=40u64 {
+        env.hooks.set_fuzz(Some(seed));
+        let local = env.local.join(format!("s{seed}"));
+        std::fs::create_dir_all(&local).unwrap();
+        let r = tokio::time::timeout(Duration::from_secs(10), async {
+            let Ok(sftp) = env.conn.open_sftp_with(opts).await else {
+                failures.fetch_add(1, Ordering::SeqCst);
+                return;
+            };
+            if list_remote(&sftp, "/d", |_| {}, &CancellationToken::new()).await.is_err() {
+                failures.fetch_add(1, Ordering::SeqCst);
+            }
+            let _ = realpath(&sftp, ".").await;
+            let _ = remote_stat(&sftp, "/d/gros.bin").await;
+            let q = TransferQueue::new(sftp.clone(), None, TransferOptions::default());
+            let _ = run(&q, vec![down("/d/gros.bin", &local)]).await;
+            sftp.close();
+        })
+        .await;
+        assert!(r.is_ok(), "graine {seed} : blocage au-delà de 10 s");
+    }
+    assert_eq!(PANICS.load(Ordering::SeqCst), 0, "panique pendant le fuzzing");
+    // Le fuzzing agit réellement : la plupart des graines provoquent une erreur propre.
+    let f = failures.load(Ordering::SeqCst);
+    assert!(f >= 20, "seulement {f} échecs sur 40 graines");
+    assert!(t_all.elapsed() < Duration::from_secs(300));
+    // La connexion SSH reste utilisable : nouvelle session SFTP intacte.
+    env.hooks.set_fuzz(None);
+    let sftp = env.sftp().await;
+    let mut n = 0usize;
+    let s = list_remote(&sftp, "/d", |b| n += b.len(), &CancellationToken::new()).await.unwrap();
+    assert_eq!(s.entries, 31);
+    assert_eq!(n, 31);
+}

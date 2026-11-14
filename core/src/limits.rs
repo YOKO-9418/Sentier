@@ -64,6 +64,7 @@ pub const MAX_PASTE_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_BANNER_BYTES: usize = 8 * 1024;
 
 /// Scrollback du terminal : défaut et bornes.
+pub const MIN_SCROLLBACK: usize = 100;
 pub const DEFAULT_SCROLLBACK: usize = 2000;
 pub const MAX_SCROLLBACK: usize = 100_000;
 /// Taille de grille : bornes (colonnes, lignes).
@@ -96,3 +97,6 @@ pub const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Nombre maximal d'échecs du mot de passe Windows.
 pub const MAX_WINDOWS_PASSWORD_FAILURES: u32 = 3;
+
+/// Délai d'enregistrement de `settings.json` après un changement (minuteur monocoup).
+pub const SETTINGS_SAVE_DELAY: Duration = Duration::from_secs(2);

@@ -33,9 +33,13 @@ a gagné et l'écart est signalé (section 9).
 | `unwrap`/`expect`/`panic!` hors tests | 1 seul : `expect` dans `core/src/testutil.rs` (outil de test, `#[allow]` explicite) ; 1 `panic!` sous `#[cfg(test)]` dans `sftp/transfer.rs` |
 | `dev-fake-auth` dans l'exe livré | absente (voir section 5) |
 
-Répartition des 161 tests : `sshclient-core` unitaires 108, `core/tests/sftp.rs` 12,
+Répartition des 161 tests (V1) : `sshclient-core` unitaires 108, `core/tests/sftp.rs` 12,
 `core/tests/ssh.rs` 8, `sshclient` (app) unitaires 25, `app/tests/flood.rs` 2,
 `sshclient-platform` unitaires 5, `platform/tests/vault_dpapi.rs` 1.
+
+**Décompte courant (V2, après l'étape B) : 166 réussis, 0 échec, 2 ignorés** — core 108,
+`core/tests/sftp.rs` 13, `core/tests/ssh.rs` 8, app 28, flood 2, platform 6, vault_dpapi 1.
+(Le journal, section 13, donne le décompte après chaque étape.)
 Ignorés (bancs manuels) : `term::render::tests::capture_term_png` et
 `ui_headless::headless_screens`. Le test `platform::fake_auth::tests::modes` n'est
 compilé qu'avec `--features dev-fake-auth` et ne fait donc pas partie des 161.
@@ -53,12 +57,12 @@ Mesures RAM/CPU **non relancées** : aucun fichier source n'est plus récent que
 | F2 Passphrases DPAPI | **Fait** | |
 | F3 Hello / mot de passe Windows | **Fait** (Hello réel non vérifié) | |
 | F4 Clé d'hôte, authentification | **Fait** (agent réel non vérifié) | |
-| F5 Terminal | **Partiel** | taille de police et scrollback réglables seulement en éditant `settings.json` |
+| F5 Terminal | **Fait** (V2 étape B) | taille de police, scrollback et parallélisme réglables dans « Outils > Réglages… » |
 | F6 Fichiers SFTP | **Fait** | glisser-déposer par capture du pointeur (pas `DragArea`/`DropArea`) |
 | F7 Onglets, groupes, côte à côte | **Fait** | |
 | F8 Thème, interface | **Fait** (DPI multi-écrans non vérifié) | |
 
-Bilan : 7 Fait, 1 Partiel, 0 Non fait, 0 Reporté.
+Bilan : 8 Fait, 0 Partiel, 0 Non fait, 0 Reporté.
 
 ### F1 — Sessions = blocs Host de ssh_config
 Fichiers : `core/src/ssh_config/{doc,lex,pattern,edit,validate,store,resolve}.rs`,
@@ -109,7 +113,7 @@ Fichiers : `core/src/known_hosts.rs`, `core/src/keys.rs`, `core/src/ssh/{mod,cli
 - Keepalive, coupure brutale détectée `[testé]` `ssh::brutal_cut_and_keepalive_detect_disconnection` ; bandeau « Déconnecté — Reconnecter » `[lu]` `term.slint`, `files.slint`, `conns.rs`.
 - Délais : TCP 10 s, handshake + authentification 30 s (hors dialogues) `[testé]` `ssh::silent_server_times_out`, `ssh::server_silent_after_handshake_times_out_auth`, `budget::*`.
 
-### F5 — Terminal (Partiel)
+### F5 — Terminal
 Fichiers : `app/src/term/{emu,font,input,palette,render,session,view}.rs`, `core/src/sanitize.rs`, `app/ui/term.slint`.
 - Émulation alacritty_terminal + VTE nourris par le canal ; PTY `xterm-256color` ; resize → `window-change` `[testé]` `ssh::shell_pty_echo_resize_and_flood`, `emu::resize_changes_grid`.
 - Couleurs 16/256/truecolor, attributs, curseur, effacement, écran alternatif, scrollback, caractères larges `[testé]` `emu::colors_16_256_truecolor`, `attributes_cursor_erase`, `alternate_screen_and_scrollback`, `wide_chars`.
@@ -119,7 +123,7 @@ Fichiers : `app/src/term/{emu,font,input,palette,render,session,view}.rs`, `core
 - Collage : `ESC[201~` et contrôles retirés, 4 Mio max `[testé]` `sanitize::paste_neutralised`, `paste_truncated` ; confirmation multi-ligne hors bracketed paste `[lu]` `tabs.rs:721-733`.
 - Analyse hors thread UI (tâche réseau), rendu des seules lignes modifiées, minuteur monocoup 16 ms `[testé]` `render::renders_only_damaged_lines`, `flood::fifty_mb_flood_memory_stable`, `flood::hidden_terminal_does_not_render`.
 - Polices système Cascadia Mono sinon Consolas, gras synthétique `[testé]` `font::embolden_widens` ; chargement hors thread UI `[lu]` `controller/mod.rs:215`.
-- **Écart** : la taille de police (`font_px`, 8–48) et le scrollback (défaut 2000, ≤ 100 000) sont bornés et enregistrés dans `settings.json` `[testé]` `settings::roundtrip_and_bounds`, mais **aucune commande d'interface ne permet de les changer** `[lu]` (aucun callback correspondant dans `app/ui/app.slint`). D'où « Partiel ».
+- Taille de police (8–48), scrollback (100–100 000) et transferts simultanés (1–4) : fenêtre « Réglages » (menu Outils, `app/ui/prefs.slint`, `controller/prefs.rs`), bornes côté UI (SpinBox) ET côté contrôleur (`Prefs::from_ui`) ET à l'enregistrement (`Settings::sanitized`) `[testé]` `settings::prefs_bounds`, `settings::roundtrip_and_bounds`. Application immédiate : scrollback (`Term::set_options`) et parallélisme de chaque file ouverts ; police recalculée pour les terminaux visibles, les autres à leur prochain affichage `[lu]` `prefs.rs::apply_prefs`.
 - AltGr / touches mortes AZERTY : texte Slint envoyé tel quel `[lu]` `input.rs` ; comportement réel `[non vérifié]`.
 
 ### F6 — Fichiers SFTP
@@ -140,7 +144,7 @@ Fichiers : `core/src/sftp/{mod,names,remote,local,transfer,queue}.rs`, `app/src/
 ### F7 — Onglets, groupes et côte à côte
 Fichiers : `app/src/controller/tabs.rs`, `app/ui/{tabs,app}.slint`, `app/src/settings.rs`.
 - Onglets Terminal/Fichiers par connexion, 2 groupes, dispositions un groupe / côte à côte / superposé, ratio, « Déplacer vers l'autre groupe », Ctrl+Maj+D, raccourcis fixes, fermeture avec confirmation si transferts actifs `[lu]` `tabs.rs` (dont `:457`, `:538`), `app.slint` (callbacks `tab-move`, `side-by-side`, `layout-changed`, `ratio-committed`).
-- Réglages `settings.json` (fenêtre, disposition, ratio, cachés, police, scrollback, transferts, heure de modification) bornés, fichier corrompu mis en quarantaine `[testé]` `settings::roundtrip_and_bounds`, `settings::corrupt_or_hostile_files_never_crash`. Enregistrés **seulement à la fermeture** `[lu]` `main.rs:98` (voir section 9).
+- Réglages `settings.json` (fenêtre, disposition, ratio, cachés, police, scrollback, transferts, heure de modification) bornés, fichier corrompu mis en quarantaine `[testé]` `settings::roundtrip_and_bounds`, `settings::corrupt_or_hostile_files_never_crash`. Enregistrés **au fil de l'eau** : dans les 2 s qui suivent un changement (disposition, ratio, panneau des sessions, fichiers cachés, parallélisme, fenêtre Réglages), un seul minuteur monocoup armé à la fois, écriture atomique en tâche bloquante, pas de doublon en vol (changement pendant l'écriture → nouveau minuteur) ; aussi à la fermeture `[lu]` `controller/prefs.rs` (`settings_changed`, `settings_save_fire`). La géométrie de la fenêtre n'a pas d'évènement Slint : elle est enregistrée avec tout autre changement et à la fermeture.
 
 Raccourcis (fixes en V1) : terminal et onglets `[testé]` `input::shortcuts_and_ignored` ; vue Fichiers `[lu]` `files.rs:1001-1034` :
 
@@ -171,7 +175,7 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | Crate | Rôle | Règle |
 |---|---|---|
 | `sshclient-core` (`core/`) | ssh_config, known_hosts, clés, coffre, contrôle d'accès, connexion SSH, shell, SFTP, file de transferts, limites | `#![forbid(unsafe_code)]`, aucune dépendance Windows ni UI |
-| `sshclient-platform` (`platform/`) | DPAPI, Hello + mot de passe Windows, thème, presse-papiers, lecteurs, `ReplaceFileW` + DACL, boîte « Ouvrir », mesures processus, faux authentificateur (feature) | SEUL crate avec `unsafe` (`#![allow(unsafe_code)]`, 61 blocs `unsafe` dans 8 fichiers pour 58 commentaires `SAFETY` : quelques blocs de `clipboard`, `replace` et `theme` n'ont pas leur propre commentaire) |
+| `sshclient-platform` (`platform/`) | DPAPI, Hello + mot de passe Windows, thème, presse-papiers, lecteurs, `ReplaceFileW` + DACL, boîte « Ouvrir », boîte de message native (`msgbox`), mesures processus, faux authentificateur (feature) | SEUL crate avec `unsafe` (`#![allow(unsafe_code)]`) ; chaque bloc ou instruction `unsafe` est précédé d'un commentaire `SAFETY` (V2 B7 : `clipboard`, `replace`, `theme` complétés ; une instruction de `clipboard::set_text` enchaîne deux appels sous un même commentaire) `[testé]` (script : aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes) |
 | `sshclient` (`app/`, bin + lib `sshclient_app`) | interface Slint, terminal, contrôleur | code Slint généré isolé dans `app/src/ui.rs` (lints clippy relâchés, `unsafe_code` toujours refusé) |
 | `pageant` (`stubs/pageant/`) | remplace le client Pageant tiré par russh (`[patch.crates-io]`) : aucun code Pageant, toute tentative → `NotFound` | `#![forbid(unsafe_code)]` |
 
@@ -179,7 +183,7 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 `limits` (toutes les bornes), `ports` (traits `Authenticator`, `SecretStore`, `ThemeSource`, `FileReplacer` + faux), `secret` (`SecretString`/`SecretBytes` : zeroize, `Debug` masqué, pas de `Clone`), `appfile` (écriture atomique, lecture bornée, quarantaine `.corrupt-<date>`), `ssh_config/{lex,doc,pattern,edit,validate,store,resolve}`, `known_hosts`, `keys`, `vault`, `access` (automates F3), `sanitize` (titres, collage, garde OSC), `ssh/{client,budget,shell}`, `sftp/{names,remote,local,transfer,queue}`, `testutil` (bac à sable de test).
 
 ### Modules de `app`
-`args` (`--ssh-dir`, `--data`), `settings`, `png` (encodeur pour les captures de test), `term/{emu,font,input,palette,render,session,view}`, `controller/{mod,lock,sessions,conns,tabs,files,dialogs,wire}`, `ui` (code généré), `ui/*.slint` (theme, term, tabs, dialogs, files, app). `app/examples/spike.rs` : spike de l'étape B (non livré).
+`args` (`--ssh-dir`, `--data`), `settings` (+ `Prefs`), `wt` (chemins absolus de Windows Terminal/ssh), `png` (encodeur pour les captures de test), `term/{emu,font,input,palette,render,session,view}`, `controller/{mod,lock,prefs,sessions,conns,tabs,files,dialogs,wire}`, `ui` (code généré), `ui/*.slint` (theme, frame, term, tabs, dialogs, prefs, files, app). `app/examples/spike.rs` : spike de l'étape B (non livré).
 
 ### Fils d'exécution `[lu]` `main.rs`, `controller/mod.rs`
 - Thread UI Slint : `App` (thread-local), aucun accès direct depuis les autres threads.
@@ -228,7 +232,11 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 - **Polices** : Cascadia Mono sinon Consolas, gras synthétique, pas de police de repli CJK (coût mémoire).
 - **Automatisation des mesures** (`SSHCLIENT_AUTOOPEN/AUTOCMD/AUTOQUIT`) compilée seulement avec `dev-fake-auth` `[lu]` `controller/lock.rs:107,120`.
 - **Écart taille de l'exe** : 21 Mo contre ~12 Mo indicatifs, aucune optimisation (dernière priorité, `opt-level = 3` imposé).
-- **Audit des dépendances non exécuté** : outils non installés (interdiction d'installer).
+- **Audit des dépendances non exécuté** : V1 : outils non installés (interdiction d'installer) ; V2 étape B : installation autorisée par `PROMPT-V2.md` mais refusée par le contrôle des permissions de l'environnement (voir section 9, anomalie 10).
+- **Hello « appareil occupé » (`DeviceBusy`) = refus** (V2, B7) : traité comme un refus et non comme « indisponible » `[lu]` `auth.rs:56`. Raison : « indisponible » propose « Ouvrir en mode verrouillé » et laisse croire que Hello n'existe pas ; un refus propose « Réessayer Windows Hello » (l'appareil se libère en général en quelques secondes) et le mot de passe Windows, ce qui est l'issue la plus sûre et la plus utile. Échec fermé dans les deux cas (aucun déchiffrement).
+- **Fenêtres V2 = fenêtres internes** (Réglages, puis Actions, Tunnels, etc.) : panneaux modaux dans la fenêtre principale (comme les dialogues V1, cadre commun `ui/frame.slint`), pas de fenêtres système séparées : une seule fenêtre Slint, moins de RAM, thème clair/sombre automatique, aucune gestion multi-fenêtre.
+- **Menu** : `MenuBar` Slint (Fichier, Outils…) ; ses commandes (sauf Quitter) sont désactivées tant que l'application n'est pas déverrouillée et ignorées par le contrôleur dans ce cas.
+- **Géométrie de la fenêtre** : enregistrée avec tout autre changement de réglage et à la fermeture (Slint n'émet pas d'évènement de déplacement/redimensionnement sans interrogation).
 - **Sous-agents** : `known_hosts`, `ssh_config` et la couche SFTP ont été écrits par des sous-agents dans des worktrees git puis relus et fusionnés (commits de fusion `74e63bf`, `d1982f1`).
 - **Ce rapport** : `CLAUDE.md` placé à la racine du dépôt git (`SshClient\`), à côté de `REPRISE.md` (option la plus simple ; il n'est chargé automatiquement que si la session travaille dans `SshClient\`).
 
@@ -260,7 +268,8 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | `MAX_KBD_INTERACTIVE_PROMPTS` | 16 |
 | `MAX_PASTE_BYTES` | 4 Mio |
 | `MAX_BANNER_BYTES` | 8 Kio |
-| `DEFAULT_SCROLLBACK` / `MAX_SCROLLBACK` | 2000 / 100 000 |
+| `MIN_SCROLLBACK` / `DEFAULT_SCROLLBACK` / `MAX_SCROLLBACK` | 100 / 2000 / 100 000 |
+| `SETTINGS_SAVE_DELAY` | 2 s (minuteur monocoup d'enregistrement des réglages) |
 | `MIN_COLS`..`MAX_COLS` / `MIN_ROWS`..`MAX_ROWS` | 2..1000 / 1..500 |
 | `MIN_FONT_PX` / `DEFAULT_FONT_PX` / `MAX_FONT_PX` | 8 / 14 / 48 |
 | `MAX_GLYPH_CACHE` | 4096 |
@@ -278,10 +287,10 @@ TCP 10 s ; handshake + authentification 30 s (hors dialogues) ; ouverture de can
 - Mot de passe Windows : CredUI, tampons effacés, jamais stocké `[lu]`.
 - Champs Slint (passphrase du formulaire, invites masquées) : `SharedString` non effaçable, copiée aussitôt dans un `SecretString` puis champ vidé `[lu]` (limite connue).
 - Réponses keyboard-interactive : passent par des `String` (API russh) `[lu]`.
-- Aucun journal ; seuls 3 `eprintln!` (arguments invalides, échec d'enregistrement des réglages, erreur de boucle UI), sans secret `[lu]`.
+- Aucun `eprintln!` : les erreurs fatales et l'échec d'enregistrement des réglages passent par `platform::msgbox` (texte nettoyé, borné, sans secret) `[lu]`.
 
 ### Surfaces d'attaque
-Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du terminal (VTE, OSC bornée), réponses SFTP (paquets ≤ 256 Kio/1 Mio, noms, listings ≤ 1 M entrées), fichiers locaux (`config`, Include, `known_hosts`, `secrets.json`, `settings.json`, clés privées), presse-papiers (collage), lancement de `wt.exe` (alias validé `^[A-Za-z0-9._-]+$`, sans `-` initial) `[lu]` `sessions.rs:319-340`.
+Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du terminal (VTE, OSC bornée), réponses SFTP (paquets ≤ 256 Kio/1 Mio, noms, listings ≤ 1 M entrées), fichiers locaux (`config`, Include, `known_hosts`, `secrets.json`, `settings.json`, clés privées), presse-papiers (collage), lancement de `wt.exe` (chemins absolus `%LOCALAPPDATA%\…\wt.exe` et `%SystemRoot%\System32\OpenSSH\ssh.exe`, jamais le PATH ; alias validé `^[A-Za-z0-9._-]+$`, sans `-` initial) `[testé]` `wt::tests::*`.
 
 ### Tests négatifs, point par point (vérification 13 du cahier des charges)
 1. `ssh_config` vide/aléatoire/énorme/ligne trop longue/Include profond ou trop nombreux `[testé]` `doc::limits`, `doc::random_never_panics`, `resolve::random_input_never_panics`, `include_depth_limit`, `include_file_count_limit`, `included_file_limits`, `invalid_values_are_clean_errors`, `unknown_token_fails_closed`, `warnings_are_bounded`, `store::oversize_file_refused_on_load`, `store::random_documents_edit_scope`.
@@ -290,7 +299,7 @@ Serveur SSH (handshake, bannière ≤ 8 Kio, invites kbd ≤ 16), flux du termin
 4. `settings.json` corrompu/valeurs extrêmes `[testé]` `settings::corrupt_or_hostile_files_never_crash`, `settings::roundtrip_and_bounds`.
 5. Flux du terminal aléatoire, mémoire bornée, OSC hostile `[testé]` `emu::random_input_never_panics_and_is_bounded`, `sanitize::osc_guard_cancels_long`, `osc_guard_random_bounded`, `sanitize::titles`.
 6. Collage hostile (`ESC[201~`, contrôles, taille) `[testé]` `sanitize::paste_neutralised`, `paste_truncated`.
-7. Réponses SFTP : noms hostiles, serveur muet, limites de paquets `[testé]` `sftp::hostile_names_never_escape`, `sftp::silent_server_times_out`, `sftp::throughput_with_limits_extension`. **Pas d'injection d'octets aléatoires au niveau du protocole SFTP** (réserve).
+7. Réponses SFTP : noms hostiles, serveur muet, limites de paquets, octets aléatoires injectés dans les paquets `[testé]` `sftp::hostile_names_never_escape`, `sftp::silent_server_times_out`, `sftp::throughput_with_limits_extension`, `sftp::fuzzed_sftp_replies_never_panic_or_hang`.
 8. Serveur SSH muet (connexion, authentification) `[testé]` `ssh::silent_server_times_out`, `ssh::server_silent_after_handshake_times_out_auth`.
 9. Clés `.ppk`, données aléatoires, clé énorme `[testé]` `keys::rejects_putty_garbage_and_huge`.
 10. Arguments de ligne de commande `[testé]` `args::errors`.
@@ -354,7 +363,7 @@ Versions réelles de `Cargo.lock` (651 paquets), licences lues dans les `Cargo.t
 
 Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 0.7.0-rc.11 (pré-version, tirée par russh)**, rsa, ml-kem, winit, parley/fontique/skrifa (texte Slint), dashmap (russh-sftp).
 
-**Audit : à faire.** `cargo-audit` et `cargo-deny` ne sont pas installés (non installés : interdiction). Commandes : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories`.
+**Audit : non exécuté (bloqué, section 9 anomalie 10).** `deny.toml` minimal à la racine (avis RustSec, licences autorisées : GPL-3.0-only, licences Slint, MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, etc. ; `ring` clarifié `Apache-2.0 AND ISC`). Commandes à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories` ; mise à jour ciblée `cargo update -p <crate>` si un avis a une version corrigée. `ssh-key` 0.7.0-rc.11 : pré-version consignée (anomalie 7).
 
 ---
 
@@ -371,9 +380,7 @@ Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 
 - CJK et emoji non rendus (petit cadre) ; pas d'IME ni de ligatures.
 - Nom distant non UTF-8 → échec de lecture du dossier (russh-sftp).
 - Une erreur sur un fichier arrête tout le job de dossier ; l'envoi ne conserve que la date de modification (pas les droits).
-- Pas de fuzzing du protocole SFTP octet par octet.
 - Certificats d'hôte refusés ; certificats utilisateur non gérés.
-- Taille de police et scrollback non réglables dans l'interface (F5).
 
 ### Hors périmètre V1 (cahier des charges)
 Actions rapides et raccourcis personnalisables, tunnels, ProxyJump, génération/installation de clés, gestion des entrées known_hosts, export/import chiffré, exports CSV/JSON, groupes/tags/favoris, pastille de statut, verrouillage manuel/automatique, journal, synchronisation, « garder à jour », édition distante, recherche distante, checksum, FTP/WebDAV/S3/SCP, glisser-déposer avec l'Explorateur, IME, emoji couleur, ligatures, recherche dans le terminal, multi-fenêtres.
@@ -382,16 +389,20 @@ Actions rapides et raccourcis personnalisables, tunnels, ProxyJump, génération
 
 ## 9. Anomalies et pièges
 
-### Anomalies constatées pendant ce rapport (NON corrigées)
-1. **Écart de documentation** : l'ancien `REPRISE.md` annonçait « ≈ 170 tests » ; la réalité est **161 réussis + 2 ignorés** (`cargo test --locked`, 2026-11-14).
-2. **Erreurs invisibles en release** `[lu]` : `main.rs:21-24` (`fatal`, arguments invalides ou création de fenêtre impossible) et `controller/mod.rs:241` (échec d'enregistrement de `settings.json`) écrivent avec `eprintln!`, alors que l'exe release n'a pas de console (`windows_subsystem = "windows"`). L'utilisateur ne voit rien (sortie code 2 ou réglages perdus en silence). Contraire à « jamais de crash silencieux ».
-3. **Réglages enregistrés seulement à la fermeture normale** `[lu]` `main.rs:98` : un arrêt brutal perd les changements de disposition, de fichiers cachés, etc.
-4. **Taille de police et scrollback sans interface** `[lu]` (voir F5) : le cahier des charges demande « taille réglable » et un scrollback « réglable ».
-5. **Feature `testutil` de `core` sans effet** `[lu]` : `core/Cargo.toml` la déclare, mais `pub mod testutil;` (`core/src/lib.rs:22`) est compilé sans condition. L'exe n'en contient aucune chaîne (`_sandbox`, `testutil` : 0 occurrence), donc le module est éliminé à l'édition de liens, mais c'est fragile.
-6. **Lancement de Windows Terminal** `[lu]` `sessions.rs:328-337` : `wt.exe` est cherché par le chemin de recherche Windows ; si `C:\Windows\System32\OpenSSH\ssh.exe` est absent (chemin codé en dur, pas `%SystemRoot%`), repli sur `ssh` trouvé dans le PATH (par exemple le ssh de Git). Surface faible : l'alias est validé.
-7. **Dépendance en pré-version** : `ssh-key 0.7.0-rc.11`, tirée par russh 0.65.1.
-8. **Test du faux authentificateur non exécuté par défaut** : `platform::fake_auth::tests::modes` n'est compilé qu'avec `--features dev-fake-auth`. La logique F3 reste couverte par les faux de `core::ports` (`access::*`).
-9. **Hello « appareil occupé »** (`DeviceBusy`) traité comme un refus, pas comme « indisponible » `[lu]` `auth.rs:56` : choix défendable, non documenté auparavant.
+### Anomalies du rapport V1 : état après l'étape B de la V2
+1. **Écart de documentation** (« ≈ 170 tests ») — **corrigé** : décompte réel tenu à jour (section 1 et journal).
+2. **Erreurs invisibles en release** — **corrigé** : `platform::msgbox::show_error` (`MessageBoxW`, texte nettoyé et borné à 1024 caractères, sans secret) pour arguments invalides / démarrage / création de fenêtre (`main.rs::fatal`), erreur de boucle UI, échec d'enregistrement des réglages (une seule fois par session, `Ctx::save_error_shown`) `[testé]` `msgbox::tests::clean_bounds_and_strips_controls` (nettoyage) ; affichage réel `[non vérifié]` (boîte modale, non lancée en test). Fichier mis en quarantaine : dialogue + ligne dans la barre d'état `[lu]` `lock.rs::unlock`. Plus aucun `eprintln!` dans `app`, `core`, `platform` hors tests `[testé]` (recherche textuelle).
+3. **Réglages enregistrés seulement à la fermeture** — **corrigé** (F7 ci-dessus).
+4. **Police et scrollback sans interface** — **corrigé** (F5 ci-dessus).
+5. **Feature `testutil` sans effet** — **corrigé** : `#[cfg(any(test, feature = "testutil"))] pub mod testutil;` ; la feature est activée par les dev-dependencies (`app`, `platform`, et `core` lui-même via une dev-dependency sur son propre chemin pour ses tests d'intégration et son exemple). Exe release : `testutil`, `_sandbox` : 0 occurrence `[testé]` (recherche binaire, étape B).
+6. **Lancement de Windows Terminal** — **corrigé** : `app/src/wt.rs` ; `%SystemRoot%\System32\OpenSSH\ssh.exe` et `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe` par chemins absolus résolus à l'exécution, aucune recherche dans le PATH, message clair si absent ; alias `^[A-Za-z0-9._-]+$` sans `-` initial `[testé]` `wt::tests::absolute_paths_only_no_path_fallback`, `wt::tests::alias_validation`. Lancement réel `[non vérifié]`.
+7. **Dépendance en pré-version** `ssh-key 0.7.0-rc.11` (tirée par russh 0.65.1) — **consignée** : pas de version stable compatible avec russh 0.65 ; gravité faible (crate RustCrypto maintenue, utilisée pour le décodage des clés OpenSSH, entrées bornées à 256 Kio et refus `.ppk` avant décodage).
+8. **Test du faux authentificateur** — **exécuté** : `cargo test -p sshclient-platform --features dev-fake-auth` → `fake_auth::tests::modes` OK (7 tests platform avec la feature) `[testé]`. Reste hors du décompte par défaut (feature).
+9. **Hello « appareil occupé » = refus** — **documenté** (section 4).
+10. **Audit des dépendances (B1) non exécuté** — **bloqué** : la commande `cargo install --locked cargo-audit cargo-deny`, autorisée par `PROMPT-V2.md`, a été refusée par le contrôle des permissions de l'environnement d'exécution (Claude Code, mode automatique). `deny.toml` minimal ajouté (licences compatibles GPL-3.0-only, avis RustSec) ; à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories`.
+
+### Fuzzing SFTP (étape B7)
+`core/tests/sftp.rs::fuzzed_sftp_replies_never_panic_or_hang` `[testé]` : le vrai serveur SFTP de test derrière un relais qui altère ses réponses (40 graines, 5 modes : octets inversés, octets aléatoires insérés, longueur de paquet hostile `0`/`0x7fffffff`/`u32::MAX`, troncature puis fermeture, bruit pur), opérations ouverture/listing/realpath/stat/téléchargement 300 Kio avec délai 1 s. Vérifie : 0 panique (crochet de panique), chaque graine < 10 s, ≥ 20 graines sur 40 en erreur propre (le fuzzing agit), connexion SSH intacte ensuite. Mémoire : bornée par `max_packet_len` (`MAX_SFTP_PACKET_BYTES`) passé à russh-sftp `[lu]` ; une longueur `u32::MAX` est refusée sans allocation (le test ne fait pas d'abandon mémoire) `[testé]`.
 
 ### Pièges rencontrés pendant le développement (relevés dans le code et l'historique)
 - vte (feature `std`) accumule une OSC sans limite → garde en amont qui met l'OSC en tampon et la jette au-delà de 1 Kio (vte dispatche même sur CAN).
@@ -477,6 +488,7 @@ Points d'appui : `core::ssh::Connection`, `core::known_hosts`, `controller::tabs
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-14 — Étape B (V2) : durcissement.** Résumé : boîte de message native pour les erreurs fatales et l'échec d'enregistrement des réglages (une fois par session) ; quarantaine signalée aussi en barre d'état ; réglages enregistrés dans les 2 s (minuteur monocoup, pas de doublon en vol) ; `testutil` conditionné à sa feature ; `wt.exe`/`ssh.exe` par chemins absolus ; fenêtre « Réglages » (police, scrollback, parallélisme) appliquée à chaud ; menu `MenuBar` ; fuzzing des réponses SFTP ; commentaires `SAFETY` complétés ; `deny.toml` ; choix Hello occupé documenté. **B1 (audit) bloqué** : installation refusée par les permissions de l'environnement (section 9, anomalie 10). Fichiers : `platform/src/{msgbox,lib,clipboard,theme,replace}.rs`, `platform/Cargo.toml`, `core/src/{lib,limits}.rs`, `core/Cargo.toml`, `core/tests/{sftp.rs,common/mod.rs,common/sftp_server.rs}`, `app/src/{main,lib,settings,wt}.rs`, `app/src/controller/{mod,prefs,wire,lock,sessions,tabs,files}.rs`, `app/ui/{app,frame,prefs}.slint`, `deny.toml`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**166 OK**, 2 ignorés ; +5 : `settings::prefs_bounds`, `wt::tests::{alias_validation,absolute_paths_only_no_path_fallback}`, `msgbox::tests::clean_bounds_and_strips_controls`, `sftp::fuzzed_sftp_replies_never_panic_or_hang`), `cargo test -p sshclient-platform --features dev-fake-auth` (7 OK dont `fake_auth::tests::modes`), `cargo build --release --locked` + recherche binaire (`SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO`, `fake_auth`, `_sandbox`, `testutil`, `EnvAuthenticator` : 0 occurrence ; exe 21 430 784 o). Impact sécurité : + (erreurs visibles, plus de recherche dans le PATH, code de test exclu de l'exe, fuzzing SFTP). RAM/CPU : aucun minuteur répétitif ajouté (un monocoup de 2 s seulement après un changement).
 - **2026-11-14 — Étape A (V2) : début de la V2.** Résumé : tag git `v1-baseline` posé sur `2b243fe` (retour arrière possible), `PROMPT-V2.md` versionné (commit `d0b13ff`), base vérifiée verte. Fichiers : `REPRISE.md`, `PROMPT-V2.md`. Tests lancés : `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés). Impact sécurité/RAM/CPU : aucun.
 - **2026-11-14 — Rapport d'état et CLAUDE.md** (ce commit). Résumé : `REPRISE.md` entièrement réécrit à partir du code et d'exécutions ; création de `CLAUDE.md`. Fichiers : `REPRISE.md`, `CLAUDE.md`. Aucun code source modifié. Tests lancés : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés), recherche binaire dans l'exe livré. Impact sécurité/RAM/CPU : aucun.
 - **2026-11-14 — `c134a29` Étape H** : mesures finales, REPRISE.md, vérifications de l'exe livré, aucun `unsafe` hors `platform`. Fichiers : `MESURES.md`, `REPRISE.md`, `controller/{lock,tabs}.rs`, `ui.rs`, `tests/ui_headless.rs`, `examples/test_server.rs`.

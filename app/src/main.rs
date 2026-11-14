@@ -19,7 +19,7 @@ use sshclient_platform::replace::WinReplacer;
 use sshclient_platform::theme::SystemTheme;
 
 fn fatal(msg: &str) -> ! {
-    eprintln!("{msg}");
+    sshclient_platform::msgbox::show_error("SshClient", msg);
     std::process::exit(2);
 }
 
@@ -92,7 +92,10 @@ fn main() {
     drop(app);
 
     if let Err(e) = ui.run() {
-        eprintln!("boucle d'interface : {e}");
+        sshclient_platform::msgbox::show_error(
+            "SshClient",
+            &format!("Erreur de la boucle d'interface : {e}"),
+        );
     }
     if let Some(app) = App::uninstall() {
         app.save_settings_now();

@@ -11,6 +11,7 @@ pub mod conns;
 pub mod dialogs;
 pub mod files;
 pub mod lock;
+pub mod prefs;
 pub mod sessions;
 pub mod tabs;
 pub mod wire;
@@ -19,7 +20,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
@@ -46,6 +47,8 @@ pub struct Ctx {
     hwnd: AtomicIsize,
     /// Chemin du ssh par défaut (`--ssh-dir` non donné).
     pub default_ssh_dir: bool,
+    /// L'échec d'enregistrement des réglages a déjà été signalé (une fois par session).
+    pub save_error_shown: AtomicBool,
 }
 
 impl Ctx {
@@ -72,6 +75,7 @@ impl Ctx {
             rt,
             hwnd: AtomicIsize::new(0),
             default_ssh_dir,
+            save_error_shown: AtomicBool::new(false),
         }
     }
 
@@ -117,6 +121,8 @@ pub struct State {
     pub startup_warnings: Vec<String>,
     /// Cible du dialogue Propriétés (onglet, chemin distant).
     pub perms_target: Option<(u64, Option<String>)>,
+    /// Enregistrement différé de `settings.json`.
+    pub save: prefs::SaveState,
 }
 
 impl State {
@@ -217,29 +223,6 @@ impl App {
             Err(e) => app.status(format!("Police du terminal : {e}"), true),
         });
         self.lock_start();
-    }
-
-    /// Enregistre les réglages (appelé à la fermeture, boucle UI terminée).
-    pub fn save_settings_now(&self) {
-        let mut s = self.st.borrow().settings.clone();
-        let w = self.ui.window();
-        s.maximized = w.is_maximized();
-        if !s.maximized {
-            let sf = w.scale_factor().max(0.5);
-            let size = w.size().to_logical(sf);
-            let pos = w.position();
-            s.window_width = f32_to_u32(size.width);
-            s.window_height = f32_to_u32(size.height);
-            s.window_x = Some(pos.x);
-            s.window_y = Some(pos.y);
-        }
-        s.layout = u8::try_from(self.ui.get_layout()).unwrap_or(0);
-        s.ratio = self.ui.get_ratio();
-        s.sidebar_visible = self.ui.get_sidebar_visible();
-        let s = s.sanitized();
-        if let Err(e) = s.save(&self.ctx.settings_path(), self.ctx.replacer.as_ref()) {
-            eprintln!("enregistrement des réglages impossible : {e}");
-        }
     }
 }
 

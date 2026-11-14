@@ -106,7 +106,15 @@ impl App {
         }
         #[cfg(feature = "dev-fake-auth")]
         self.dev_automation();
-        if locked_mode {
+        if let Some(first) = warnings.first() {
+            // Fichier mis en quarantaine (.corrupt-<date>) : visible aussi dans la barre d'état.
+            let more = if warnings.len() > 1 {
+                format!(" (+{} autre(s))", warnings.len().saturating_sub(1))
+            } else {
+                String::new()
+            };
+            self.status(format!("{first}{more}"), true);
+        } else if locked_mode {
             self.status("Mode verrouillé : passphrases enregistrées inaccessibles.", false);
         } else {
             self.status("Prêt.", false);

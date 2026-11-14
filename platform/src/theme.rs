@@ -41,6 +41,7 @@ pub fn apps_dark() -> bool {
 struct Event(HANDLE);
 // SAFETY: un handle d'événement peut être utilisé depuis n'importe quel thread.
 unsafe impl Send for Event {}
+// SAFETY: les seules opérations (SetEvent, attente) sont sûres en accès concurrent.
 unsafe impl Sync for Event {}
 impl Drop for Event {
     fn drop(&mut self) {
