@@ -20,7 +20,7 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
-    MAX_KBD_INTERACTIVE_PROMPTS, TCP_CONNECT_TIMEOUT,
+    MAX_KBD_INTERACTIVE_PROMPTS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -159,6 +159,8 @@ pub struct Connection {
     pub target: Arc<ConnectTarget>,
     pub host_key_fingerprint: String,
     pub auth_method: String,
+    /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
+    jumps: Vec<Arc<Connection>>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -189,6 +191,76 @@ fn host_key_preference(known: &[String]) -> Vec<Algorithm> {
 /// Se connecte, vérifie la clé d'hôte et authentifie l'utilisateur.
 /// Les questions à l'utilisateur passent par `requests`.
 pub async fn connect(
+    mut target: ConnectTarget,
+    requests: mpsc::Sender<UserRequest>,
+    replacer: Arc<dyn FileReplacer>,
+) -> Result<Connection, ConnError> {
+    let jumps = std::mem::take(&mut target.jumps);
+    if jumps.len() > MAX_PROXY_JUMPS {
+        return Err(ConnError::Other(format!("ProxyJump : {MAX_PROXY_JUMPS} sauts au plus")));
+    }
+    if jumps.iter().any(|j| !j.jumps.is_empty()) {
+        return Err(ConnError::Other("ProxyJump imbriqué non pris en charge".into()));
+    }
+    // Chaîne : TCP vers le premier saut, puis `direct-tcpip` de saut en saut.
+    let mut chain: Vec<Arc<Connection>> = Vec::new();
+    for (i, hop) in jumps.into_iter().enumerate() {
+        let label = format!("saut {} ({}:{})", i.saturating_add(1), hop.host, hop.port);
+        let conn = match chain.last() {
+            None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer)).await,
+            Some(prev) => {
+                let stream = prev.direct_tcpip(&hop.host, hop.port).await?;
+                connect_over(Arc::new(hop), stream, requests.clone(), Arc::clone(&replacer)).await
+            }
+        };
+        match conn {
+            Ok(c) => chain.push(Arc::new(c)),
+            Err(e) => {
+                close_chain(&chain).await;
+                return Err(hop_error(&label, e));
+            }
+        }
+    }
+    let r = match chain.last() {
+        None => return connect_tcp(target, requests, replacer).await,
+        Some(prev) => match prev.direct_tcpip(&target.host, target.port).await {
+            Ok(stream) => connect_over(Arc::new(target), stream, requests, replacer).await,
+            Err(e) => Err(e),
+        },
+    };
+    match r {
+        Ok(mut c) => {
+            c.jumps = chain;
+            Ok(c)
+        }
+        Err(e) => {
+            close_chain(&chain).await;
+            Err(e)
+        }
+    }
+}
+
+/// Erreur d'un saut : les refus de clé d'hôte gardent leur type (messages
+/// explicites), les autres sont préfixés par le saut.
+fn hop_error(label: &str, e: ConnError) -> ConnError {
+    match e {
+        ConnError::HostKeyChanged { .. }
+        | ConnError::HostKeyRevoked { .. }
+        | ConnError::HostKeyStrict { .. }
+        | ConnError::HostKeyNotAccepted
+        | ConnError::Cancelled => e,
+        other => ConnError::Other(format!("{label} : {other}")),
+    }
+}
+
+async fn close_chain(chain: &[Arc<Connection>]) {
+    for c in chain.iter().rev() {
+        c.disconnect().await;
+    }
+}
+
+/// Connexion directe (TCP 10 s) puis SSH.
+async fn connect_tcp(
     target: ConnectTarget,
     requests: mpsc::Sender<UserRequest>,
     replacer: Arc<dyn FileReplacer>,
@@ -203,7 +275,20 @@ pub async fn connect(
         Err(_) => return Err(ConnError::Timeout("connexion TCP (10 s)")),
     };
     let _ = socket.set_nodelay(true);
+    connect_over(target, socket, requests, replacer).await
+}
 
+/// Négociation SSH, vérification de la clé d'hôte et authentification sur
+/// un flux quelconque (socket TCP ou canal `direct-tcpip` d'un saut).
+async fn connect_over<S>(
+    target: Arc<ConnectTarget>,
+    socket: S,
+    requests: mpsc::Sender<UserRequest>,
+    replacer: Arc<dyn FileReplacer>,
+) -> Result<Connection, ConnError>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
     // Algorithmes connus pour cet hôte (lecture bornée, hors thread asynchrone).
     let kh_path = target.known_hosts.clone();
     let (kh_name, kh_port) = (target.host_key_name.clone(), target.port);
@@ -252,7 +337,7 @@ pub async fn connect(
         Err(_) => return Err(ConnError::Timeout("négociation et authentification (30 s)")),
     };
     let host_key_fingerprint = fp.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
-    Ok(Connection { handle, state: state_rx, target, host_key_fingerprint, auth_method })
+    Ok(Connection { handle, state: state_rx, target, host_key_fingerprint, auth_method, jumps: Vec::new() })
 }
 
 fn allowed(methods: &Option<MethodSet>, m: MethodKind) -> bool {
@@ -539,6 +624,34 @@ impl Connection {
 
     pub async fn disconnect(&self) {
         let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
+        // Fermeture en cascade des sauts (du plus proche au plus lointain).
+        for j in self.jumps.iter().rev() {
+            let _ = j.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
+        }
+    }
+
+    /// Sauts encore ouverts.
+    pub fn jumps_alive(&self) -> usize {
+        self.jumps.iter().filter(|j| !j.is_closed()).count()
+    }
+
+    /// Nombre de sauts ProxyJump de cette connexion.
+    pub fn jump_count(&self) -> usize {
+        self.jumps.len()
+    }
+
+    /// Canal `direct-tcpip` vers `host:port` (vu du serveur), en flux (ProxyJump, tunnels).
+    pub async fn direct_tcpip(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<russh::ChannelStream<russh::client::Msg>, ConnError> {
+        let open = self.handle.channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
+        match tokio::time::timeout(PROXY_JUMP_TIMEOUT, open).await {
+            Ok(Ok(ch)) => Ok(ch.into_stream()),
+            Ok(Err(e)) => Err(ConnError::Channel(format!("direct-tcpip vers {host}:{port} refusé : {e}"))),
+            Err(_) => Err(ConnError::Timeout("ouverture direct-tcpip (30 s)")),
+        }
     }
 }
 

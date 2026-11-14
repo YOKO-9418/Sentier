@@ -365,3 +365,104 @@ async fn exec_exit_codes_truncation_timeout_cancel() {
     assert_eq!(c.exec("echo-test", long, &none, 4096).await.unwrap().exit, Some(0));
     assert!(srv.events.contains("exec echo-test"));
 }
+
+/// ProxyJump (V2-F4) : 1 et 2 sauts (shell et SFTP via les sauts), 5 sauts
+/// refusés, clé d'hôte inconnue/changée à un saut, saut muet, fermeture en cascade.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn proxy_jump_chains() {
+    use sshclient_core::ssh::ConnectTarget;
+    let d = TempDir::new("ssh-jump");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let root = d.path().join("srv");
+    std::fs::create_dir_all(&root).unwrap();
+    let opts = ServerOpts { authorized: vec![public], sftp_root: Some(root), ..Default::default() };
+    let s1 = TestServer::start(opts.clone()).await;
+    let s2 = TestServer::start(opts.clone()).await;
+    let s3 = TestServer::start(opts).await;
+    let mk = |port: u16| -> ConnectTarget {
+        let mut t = target(port, d.path());
+        t.identity_files = vec![key.clone()];
+        t
+    };
+    let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
+
+    // 1 saut : s1 → s2 ; shell et SFTP sur la cible.
+    let mut t = mk(s2.port);
+    t.jumps = vec![mk(s1.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert_eq!(c.jump_count(), 1);
+    assert!(s1.events.contains(&format!("direct-tcpip 127.0.0.1:{}", s2.port)));
+    let mut sh = c.open_shell(80, 24).await.unwrap();
+    sh.writer.send(b"via-saut\n").await.unwrap();
+    let mut got = Vec::new();
+    while !String::from_utf8_lossy(&got).contains("via-saut") {
+        match tokio::time::timeout(Duration::from_secs(10), sh.next()).await.unwrap() {
+            ShellEvent::Data(b) => got.extend(b),
+            ShellEvent::Closed(_) => panic!("shell fermé"),
+        }
+    }
+    let sftp = c.open_sftp().await.unwrap();
+    assert!(sshclient_core::sftp::realpath(&sftp, ".").await.is_ok());
+    // Fermeture en cascade.
+    assert_eq!(c.jumps_alive(), 1);
+    c.disconnect().await;
+    let t0 = Instant::now();
+    while c.jumps_alive() > 0 && t0.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(c.jumps_alive(), 0, "saut fermé avec la cible");
+
+    // 2 sauts : s1 → s2 → s3.
+    let mut t = mk(s3.port);
+    t.jumps = vec![mk(s1.port), mk(s2.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert_eq!(c.jump_count(), 2);
+    assert_eq!(
+        c.exec("echo-test", Duration::from_secs(10), &Default::default(), 4096).await.unwrap().exit,
+        Some(0)
+    );
+    c.disconnect().await;
+
+    // 5 sauts : refusé avant toute connexion.
+    let mut t = mk(s3.port);
+    t.jumps = (0..5).map(|_| mk(s1.port)).collect();
+    let e = connect(t, ok(), replacer()).await.unwrap_err();
+    assert!(e.to_string().contains("4 sauts"), "{e}");
+
+    // Clé d'hôte inconnue au saut, refusée par l'utilisateur.
+    let d2 = TempDir::new("ssh-jump-kh");
+    let mut t = mk(s2.port);
+    let mut j = mk(s1.port);
+    j.known_hosts = d2.path().join("known_hosts");
+    t.jumps = vec![j.clone()];
+    let (tx, _) = auto_user(Answers { accept_host: false, ..Default::default() });
+    let e = connect(t, tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::HostKeyNotAccepted), "{e}");
+    // Clé d'hôte CHANGÉE au saut : refus sans issue.
+    let other = russh::keys::PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+    std::fs::write(
+        &j.known_hosts,
+        format!("[127.0.0.1]:{} {}\n", s1.port, other.public_key().to_openssh().unwrap()),
+    )
+    .unwrap();
+    let mut t = mk(s2.port);
+    t.jumps = vec![j];
+    let e = connect(t, ok(), replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::HostKeyChanged { .. }), "{e}");
+
+    // Saut muet (accepte TCP, ne parle jamais) : délai du budget.
+    let mute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mute_port = mute.local_addr().unwrap().port();
+    let _keep = tokio::spawn(async move {
+        let mut socks = Vec::new();
+        while let Ok((s, _)) = mute.accept().await {
+            socks.push(s);
+        }
+    });
+    let mut t = mk(s2.port);
+    t.jumps = vec![mk(s1.port), mk(mute_port)];
+    let t0 = Instant::now();
+    let e = connect(t, ok(), replacer()).await.unwrap_err();
+    assert!(e.to_string().contains("délai") || e.to_string().contains("saut 2"), "{e}");
+    assert!(t0.elapsed() < Duration::from_secs(45));
+}

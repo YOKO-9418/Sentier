@@ -97,8 +97,11 @@ fn main() {
     warnings.extend(w);
     act.actions = actions;
     act.bindings = bindings;
+    let (tunnels, w) = sshclient_core::tunnel::Tunnels::load(&a.data_dir.join("tunnels.json"));
+    warnings.extend(w);
     warnings.extend(act.recheck_all());
-    let state = State { settings, startup_warnings: warnings, act, ..State::default() };
+    let mut state = State { settings, startup_warnings: warnings, act, ..State::default() };
+    state.tun.list = tunnels;
     let app = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });
     App::install(Rc::clone(&app));
     wire(&ui);

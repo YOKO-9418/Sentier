@@ -16,6 +16,7 @@ pub mod lock;
 pub mod prefs;
 pub mod sessions;
 pub mod tabs;
+pub mod tunnels;
 pub mod wire;
 
 use std::cell::RefCell;
@@ -136,6 +137,8 @@ pub struct State {
     pub idle_timer: slint::Timer,
     /// Actions et raccourcis (V2-F3).
     pub act: actions::ActionsState,
+    /// Tunnels (V2-F4).
+    pub tun: tunnels::TunnelsState,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,

@@ -128,6 +128,7 @@ impl App {
             "journal" => self.journal_open(),
             "actions" => self.actions_open(None),
             "shortcuts" => self.shortcuts_open(),
+            "tunnels" => self.tunnels_open(),
             "actions-cancel" => self.actions_cancel_all(),
             "export-csv" => self.export_list(true),
             "export-json" => self.export_list(false),

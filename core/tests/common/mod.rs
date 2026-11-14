@@ -134,6 +134,7 @@ impl TestServer {
                     channels: HashMap::new(),
                     kbd_round: 0,
                     sftp_channels: HashSet::new(),
+                    tcpip_channels: HashSet::new(),
                 };
                 let cfg = Arc::clone(&config);
                 let t = tokio::spawn(async move {
@@ -166,6 +167,8 @@ struct TestHandler {
     kbd_round: u32,
     /// Canaux SFTP : leurs données vont au serveur SFTP, jamais à l'écho.
     sftp_channels: HashSet<ChannelId>,
+    /// Canaux `direct-tcpip` : relayés, jamais renvoyés en écho.
+    tcpip_channels: HashSet<ChannelId>,
 }
 
 impl server::Handler for TestHandler {
@@ -225,6 +228,38 @@ impl server::Handler for TestHandler {
         Ok(())
     }
 
+    /// `direct-tcpip` (ProxyJump, tunnels) : vers 127.0.0.1 UNIQUEMENT.
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host_to_connect: &str,
+        port_to_connect: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: server::ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let local = host_to_connect == "127.0.0.1" || host_to_connect == "localhost";
+        let port = u16::try_from(port_to_connect).ok().filter(|p| *p > 0);
+        self.events.push(format!("direct-tcpip {host_to_connect}:{port_to_connect}"));
+        let (true, Some(port)) = (local, port) else {
+            reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
+        };
+        match TcpStream::connect(("127.0.0.1", port)).await {
+            Ok(mut tcp) => {
+                self.tcpip_channels.insert(channel.id());
+                reply.accept().await;
+                tokio::spawn(async move {
+                    let mut ch = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut ch, &mut tcp).await;
+                });
+            }
+            Err(_) => reply.reject(russh::ChannelOpenFailure::ConnectFailed).await,
+        }
+        Ok(())
+    }
+
     async fn pty_request(
         &mut self,
         _channel: ChannelId,
@@ -267,7 +302,7 @@ impl server::Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.sftp_channels.contains(&channel) {
+        if self.sftp_channels.contains(&channel) || self.tcpip_channels.contains(&channel) {
             return Ok(());
         }
         if data.windows(5).any(|w| w == b"flood") {
@@ -469,6 +504,7 @@ pub fn target(port: u16, ssh_dir: &Path) -> ConnectTarget {
         try_password: true,
         try_keyboard_interactive: true,
         keepalive: None,
+        jumps: Vec::new(),
     }
 }
 

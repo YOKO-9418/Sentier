@@ -9,8 +9,9 @@ import { SessionList } from "sessions.slint";
 import { JournalDialog } from "journal.slint";
 import { ActionBar, ActionsDialog, ActionButton, ActionItem } from "actions.slint";
 import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
+import { TunnelsDialog, TunnelRow } from "tunnels.slint";
 
-export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow }
+export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -199,6 +200,7 @@ export component AppWindow inherits Window {
     // --- Barre d'état ---
     in property <string> status-left;
     in property <string> status-right;
+    in property <string> status-tunnels;
     in property <bool> status-error;
 
     // --- Dialogues ---
@@ -284,6 +286,28 @@ export component AppWindow inherits Window {
     callback shortcuts-cancel-capture();
     callback shortcuts-close();
 
+    // --- Tunnels (V2-F4) ---
+    in property <bool> tunnels-visible;
+    in property <[TunnelRow]> tunnels-rows;
+    in-out property <int> tunnels-selected: -1;
+    in-out property <string> tf-name;
+    in-out property <int> tf-kind;
+    in-out property <string> tf-session;
+    in-out property <int> tf-port-local: 10000;
+    in-out property <string> tf-target: "127.0.0.1";
+    in-out property <int> tf-port-target: 22;
+    in property <string> tf-error;
+    in property <bool> tf-editing;
+    in property <bool> tf-running;
+    callback tunnels-select(int);
+    callback tunnels-new();
+    callback tunnels-save();
+    callback tunnels-delete();
+    callback tunnels-start();
+    callback tunnels-stop();
+    callback tunnels-refresh();
+    callback tunnels-close();
+
     // --- Journal ---
     in property <bool> journal-visible;
     in property <[string]> journal-lines;
@@ -321,6 +345,7 @@ export component AppWindow inherits Window {
             title: @tr("Outils");
             MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
             MenuItem { title: @tr("Gérer les actions…"); enabled: root.unlocked; activated => { root.menu("actions"); } }
+            MenuItem { title: @tr("Tunnels…"); enabled: root.unlocked; activated => { root.menu("tunnels"); } }
             MenuItem { title: @tr("Raccourcis clavier…"); enabled: root.unlocked; activated => { root.menu("shortcuts"); } }
             MenuItem { title: @tr("Annuler les actions en cours"); enabled: root.unlocked; activated => { root.menu("actions-cancel"); } }
             MenuSeparator { }
@@ -577,6 +602,11 @@ export component AppWindow inherits Window {
                         // Clic : détails de la dernière action (sortie nettoyée).
                         TouchArea { clicked => { root.status-clicked(); } }
                     }
+                    if root.status-tunnels != "": Text {
+                        text: root.status-tunnels;
+                        color: Theme.ok;
+                        vertical-alignment: center;
+                    }
                     Text {
                         text: root.status-right;
                         color: Theme.muted;
@@ -661,6 +691,28 @@ export component AppWindow inherits Window {
         clear => { root.shortcuts-clear(); }
         cancel-capture => { root.shortcuts-cancel-capture(); }
         cancel => { root.shortcuts-close(); }
+    }
+
+    if root.unlocked && root.tunnels-visible: TunnelsDialog {
+        rows: root.tunnels-rows;
+        selected <=> root.tunnels-selected;
+        f-name <=> root.tf-name;
+        f-kind <=> root.tf-kind;
+        f-session <=> root.tf-session;
+        f-port-local <=> root.tf-port-local;
+        f-target <=> root.tf-target;
+        f-port-target <=> root.tf-port-target;
+        f-error: root.tf-error;
+        editing: root.tf-editing;
+        running: root.tf-running;
+        select(i) => { root.tunnels-select(i); }
+        new-tunnel => { root.tunnels-new(); }
+        save => { root.tunnels-save(); }
+        delete => { root.tunnels-delete(); }
+        start => { root.tunnels-start(); }
+        stop => { root.tunnels-stop(); }
+        refresh => { root.tunnels-refresh(); }
+        cancel => { root.tunnels-close(); }
     }
 
     if root.unlocked && root.journal-visible: JournalDialog {

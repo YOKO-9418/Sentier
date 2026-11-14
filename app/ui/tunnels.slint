@@ -1,0 +1,127 @@
+import { Button, LineEdit, ComboBox, SpinBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+
+export struct TunnelRow {
+    name: string,
+    detail: string,
+    state: string,
+    running: bool,
+}
+
+// Fenêtre « Tunnels » : Local (-L) et SOCKS (-D), écoute sur 127.0.0.1 uniquement.
+export component TunnelsDialog inherits DialogFrame {
+    in property <[TunnelRow]> rows;
+    in-out property <int> selected: -1;
+    in-out property <string> f-name;
+    in-out property <int> f-kind;
+    in-out property <string> f-session;
+    in-out property <int> f-port-local: 10000;
+    in-out property <string> f-target: "127.0.0.1";
+    in-out property <int> f-port-target: 22;
+    in property <string> f-error;
+    in property <bool> editing;
+    in property <bool> running;
+    callback select(int);
+    callback new-tunnel();
+    callback save();
+    callback delete();
+    callback start();
+    callback stop();
+    callback refresh();
+    callback cancel();
+
+    title: @tr("Tunnels");
+    card-width: 900px;
+    card-height: 600px;
+    close => { root.cancel(); }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+        VerticalLayout {
+            width: 330px;
+            spacing: 6px;
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.surface-alt;
+                border-color: Theme.border;
+                border-width: 1px;
+                border-radius: Theme.radius;
+                ListView {
+                    for r[i] in root.rows: Rectangle {
+                        height: 54px;
+                        background: i == root.selected ? Theme.selection : rta.has-hover ? Theme.hover : transparent;
+                        rta := TouchArea { clicked => { root.select(i); } }
+                        VerticalLayout {
+                            padding-left: 8px;
+                            alignment: center;
+                            Text { text: r.name; color: i == root.selected ? Theme.selection-text : Theme.text; font-weight: 600; overflow: elide; }
+                            Text { text: r.detail; color: i == root.selected ? Theme.selection-text : Theme.muted; font-size: 11px; overflow: elide; }
+                            Text {
+                                text: r.state;
+                                color: i == root.selected ? Theme.selection-text : (r.running ? Theme.ok : Theme.muted);
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button { text: @tr("Nouveau"); clicked => { root.new-tunnel(); } }
+                Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 6px;
+            FieldLabel { text: @tr("Nom"); }
+            LineEdit { text <=> root.f-name; enabled: !root.running; }
+            FieldLabel { text: @tr("Type"); }
+            ComboBox {
+                model: [@tr("Local (-L) : port local → cible vue du serveur"), @tr("SOCKS5 (-D) : proxy dynamique")];
+                current-index <=> root.f-kind;
+                enabled: !root.running;
+            }
+            FieldLabel { text: @tr("Session (alias)"); }
+            LineEdit { text <=> root.f-session; enabled: !root.running; }
+            HorizontalLayout {
+                spacing: 8px;
+                FieldLabel { text: @tr("Port local (127.0.0.1)"); vertical-alignment: center; }
+                SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-local; enabled: !root.running; }
+            }
+            if root.f-kind == 0: HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    spacing: 6px;
+                    horizontal-stretch: 2;
+                    FieldLabel { text: @tr("Cible (nom ou IPv4, vue du serveur)"); }
+                    LineEdit { text <=> root.f-target; enabled: !root.running; }
+                }
+                VerticalLayout {
+                    spacing: 6px;
+                    horizontal-stretch: 1;
+                    FieldLabel { text: @tr("Port cible"); }
+                    SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-target; enabled: !root.running; }
+                }
+            }
+            FieldLabel {
+                text: @tr("Écoute sur 127.0.0.1 uniquement ; 64 connexions simultanées au plus ; démarrage manuel seulement.");
+                font-size: 11px;
+            }
+            if root.f-error != "": FieldError { text: root.f-error; }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                if root.editing && !root.running: Button { text: @tr("Supprimer"); clicked => { root.delete(); } }
+                if root.editing && !root.running: Button { text: @tr("Démarrer"); clicked => { root.start(); } }
+                if root.running: Button { text: @tr("Arrêter"); clicked => { root.stop(); } }
+                if !root.running: Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
+                Button { text: @tr("Fermer"); clicked => { root.cancel(); } }
+            }
+        }
+    }
+}

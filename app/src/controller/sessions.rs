@@ -245,9 +245,18 @@ impl App {
         let Some(s) = self.session_at(i) else { return };
         let ctx = self.ctx.clone();
         self.blocking(
-            move || resolve(&resolve_ctx(&ctx), &s.alias).map(|r| (s.alias.clone(), r)),
+            move || {
+                let chain =
+                    sshclient_core::jump::resolve_chain(&resolve_ctx(&ctx), &s.alias).map(|(_, h)| {
+                        h.iter()
+                            .map(|x| format!("{}@{}:{}", x.user, x.host_name, x.port))
+                            .collect::<Vec<_>>()
+                            .join(" → ")
+                    });
+                resolve(&resolve_ctx(&ctx), &s.alias).map(|r| (s.alias.clone(), r, chain))
+            },
             |app, r| match r {
-                Ok((alias, r)) => {
+                Ok((alias, r, chain)) => {
                     let mut d = format!("HostName : {}\nPort : {}\nUser : {}\n", r.host_name, r.port, r.user);
                     for f in &r.identity_files {
                         d.push_str(&format!("IdentityFile : {}\n", f.display()));
@@ -265,10 +274,15 @@ impl App {
                         d.push_str(&format!("IdentityAgent : {:?}\n", r.identity_agent));
                     }
                     if let Some(p) = &r.proxy_jump {
-                        d.push_str(&format!("ProxyJump : {p} (non pris en charge en V1)\n"));
+                        match &chain {
+                            Ok(c) => d.push_str(&format!("ProxyJump : {p}\n  sauts : {c}\n")),
+                            Err(e) => d.push_str(&format!("ProxyJump : {p}\n  ⚠ {e}\n")),
+                        }
                     }
                     if let Some(p) = &r.proxy_command {
-                        d.push_str(&format!("ProxyCommand : {p} (non pris en charge en V1)\n"));
+                        d.push_str(&format!(
+                            "ProxyCommand : {p} (non pris en charge : Ouvrir dans Windows Terminal)\n"
+                        ));
                     }
                     let mut text = String::new();
                     for w in &r.warnings {

@@ -50,6 +50,8 @@ pub struct ConnectTarget {
     pub try_keyboard_interactive: bool,
     /// ServerAliveInterval / ServerAliveCountMax.
     pub keepalive: Option<(Duration, u32)>,
+    /// Sauts ProxyJump, dans l'ordre (≤ `MAX_PROXY_JUMPS`, chacun sans sauts propres).
+    pub jumps: Vec<ConnectTarget>,
 }
 
 /// Raison d'une demande de saisie secrète.

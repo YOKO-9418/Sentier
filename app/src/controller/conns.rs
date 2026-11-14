@@ -13,7 +13,7 @@ use sshclient_core::ssh::{
     connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy,
     UserRequest, OPENSSH_AGENT_PIPE,
 };
-use sshclient_core::ssh_config::{resolve, IdentityAgent, Resolved, StrictHostKeyChecking};
+use sshclient_core::ssh_config::{IdentityAgent, Resolved, StrictHostKeyChecking};
 use tokio::sync::{mpsc, oneshot};
 
 use super::dialogs::DialogSpec;
@@ -51,13 +51,19 @@ impl Drop for ConnEntry {
     }
 }
 
-/// Construit la cible de connexion depuis la résolution ssh_config.
-pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> Result<ConnectTarget, ConnError> {
-    if r.proxy_jump.is_some() || r.proxy_command.is_some() {
-        return Err(ConnError::ProxyUnsupported);
-    }
+/// Cible complète : résolution, chaîne ProxyJump (≤ 4 sauts, boucles et
+/// imbrication refusées), ProxyCommand refusé. Renvoie aussi les avertissements.
+pub fn build_chain(ctx: &Ctx, alias: &str) -> Result<(ConnectTarget, Vec<String>), String> {
+    let (r, hops) = sshclient_core::jump::resolve_chain(&resolve_ctx(ctx), alias)?;
+    let mut t = build_target(ctx, alias, &r);
+    t.jumps = hops.iter().map(|h| build_target(ctx, &h.host_name, h)).collect();
+    Ok((t, r.warnings))
+}
+
+/// Construit la cible d'un hôte (cible ou saut) depuis la résolution ssh_config.
+pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
     let agent = !r.identities_only && r.identity_agent == IdentityAgent::Default;
-    Ok(ConnectTarget {
+    ConnectTarget {
         alias: alias.to_owned(),
         host: r.host_name.clone(),
         port: r.port,
@@ -78,7 +84,8 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> Result<ConnectTarge
         keepalive: r.server_alive_interval.filter(|i| *i > 0).map(|i| {
             (std::time::Duration::from_secs(u64::from(i)), r.server_alive_count_max.unwrap_or(3).max(1))
         }),
-    })
+        jumps: Vec::new(),
+    }
 }
 
 impl App {
@@ -108,11 +115,7 @@ impl App {
         let ctx = self.ctx.clone();
         let a = alias.to_owned();
         self.blocking(
-            move || {
-                resolve(&resolve_ctx(&ctx), &a)
-                    .map_err(|e| e.to_string())
-                    .and_then(|r| build_target(&ctx, &a, &r).map_err(|e| e.to_string()))
-            },
+            move || build_chain(&ctx, &a).map(|(t, _)| t),
             move |app, r| match r {
                 Ok(target) => app.spawn_connect(conn_id, target),
                 Err(e) => app.on_connect_failed(conn_id, e, false),
@@ -148,11 +151,7 @@ impl App {
         let ctx = self.ctx.clone();
         let a = alias.to_owned();
         self.blocking(
-            move || {
-                resolve(&resolve_ctx(&ctx), &a).map_err(|e| e.to_string()).and_then(|r| {
-                    build_target(&ctx, &a, &r).map_err(|e| e.to_string()).map(|t| (t, r.warnings))
-                })
-            },
+            move || build_chain(&ctx, &a),
             move |app, r| match r {
                 Ok((target, warnings)) => {
                     if let Some(w) = warnings.first() {
@@ -276,6 +275,13 @@ impl App {
             let alias =
                 st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
             st.conns.retain(|c| c.id != conn_id);
+            // Tunnels en attente de cette session : démarrage abandonné.
+            let pending: Vec<u64> = st.tun.starting.clone();
+            for id in pending {
+                if st.tun.list.get(id).is_some_and(|t| t.session == alias) {
+                    st.tun.starting.retain(|x| *x != id);
+                }
+            }
             alias
         };
         // Les onglets en attente de cette connexion sont fermés.
@@ -286,7 +292,7 @@ impl App {
         }
         self.status(format!("Connexion à « {alias} » impossible."), true);
         let mut buttons = vec!["Fermer".to_owned()];
-        let proxy = proxy || err.contains("ProxyJump");
+        let proxy = proxy || err.contains("ProxyCommand");
         if proxy {
             buttons.insert(0, "Ouvrir dans Windows Terminal".into());
         }
@@ -329,7 +335,10 @@ impl App {
 
     /// Ferme une connexion qui n'est plus utilisée par aucun onglet.
     pub fn release_conn_if_unused(self: &Rc<Self>, conn_id: u64) {
-        let used = self.st.borrow().tabs.iter().any(|t| t.conn_id == conn_id);
+        let used = {
+            let st = self.st.borrow();
+            st.tabs.iter().any(|t| t.conn_id == conn_id) || st.tun.uses_conn(conn_id)
+        };
         if used {
             return;
         }

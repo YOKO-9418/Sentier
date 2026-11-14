@@ -9,6 +9,7 @@ pub mod appfile;
 pub mod export;
 pub mod idle;
 pub mod journal;
+pub mod jump;
 pub mod keys;
 pub mod known_hosts;
 pub mod limits;
@@ -19,8 +20,10 @@ pub mod sanitize;
 pub mod secret;
 pub mod sftp;
 pub mod shortcuts;
+pub mod socks;
 pub mod ssh;
 pub mod ssh_config;
+pub mod tunnel;
 pub mod vault;
 
 // Outils de test (bac à sable, générateur déterministe) : compilés seulement

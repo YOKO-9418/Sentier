@@ -44,6 +44,14 @@ pub fn wire(ui: &AppWindow) {
     ui.on_shortcuts_clear(|| with_app(|a| a.shortcuts_clear()));
     ui.on_shortcuts_cancel_capture(|| with_app(|a| a.shortcuts_cancel_capture()));
     ui.on_shortcuts_close(|| with_app(|a| a.shortcuts_close()));
+    ui.on_tunnels_select(|i| with_app(|a| a.tunnels_select(i)));
+    ui.on_tunnels_new(|| with_app(|a| a.tunnels_new()));
+    ui.on_tunnels_save(|| with_app(|a| a.tunnels_save()));
+    ui.on_tunnels_delete(|| with_app(|a| a.tunnels_delete()));
+    ui.on_tunnels_start(|| with_app(|a| a.tunnels_start()));
+    ui.on_tunnels_stop(|| with_app(|a| a.tunnels_stop()));
+    ui.on_tunnels_refresh(|| with_app(|a| a.refresh_tunnels_window()));
+    ui.on_tunnels_close(|| with_app(|a| a.tunnels_close()));
     ui.on_lock_now(|| with_app(|a| a.lock_now()));
     ui.on_lock_quit(|| {
         let _ = slint::quit_event_loop();
