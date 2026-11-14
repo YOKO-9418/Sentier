@@ -1,0 +1,691 @@
+//! Sauvegarde chiffrée (V2-F6) : export / import.
+//!
+//! - Contenu : sessions gérées, `meta.json`, `actions.json`, `raccourcis.json`,
+//!   `tunnels.json`, `settings.json` (sans position de fenêtre), passphrases
+//!   du coffre (déchiffrées pour l'export, REPROTÉGÉES DPAPI à l'import).
+//!   Les clés privées ne sont PAS exportées.
+//! - Vérification Hello / mot de passe Windows avant l'export et l'import.
+//! - Import : aperçu, choix par élément (ignorer / remplacer), tout repasse
+//!   par les validateurs, actions importées toujours confirmées.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use slint::{Model, ModelRc, SharedString, VecModel};
+use sshclient_core::actions::{self, Actions};
+use sshclient_core::backup::{self, BackupData, BackupSecret, BackupSession, KdfParams};
+use sshclient_core::meta::{Meta, SessionMeta};
+use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
+use sshclient_core::secret::SecretString;
+use sshclient_core::shortcuts::{Bindings, Combo, Command};
+use sshclient_core::ssh_config::{ConfigError, ConfigStore, SessionInput};
+use sshclient_core::tunnel::{self, Tunnels};
+
+use super::{App, Ctx};
+use crate::settings::Settings;
+use crate::ui::ImportRow;
+
+/// Nature d'un élément importé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemKind {
+    Session(usize),
+    Action(usize),
+    Tunnel(usize),
+    Secret(usize),
+    Shortcuts,
+    Settings,
+}
+
+/// Élément de l'aperçu d'import.
+#[derive(Debug, Clone)]
+pub struct ImportItem {
+    pub kind: ItemKind,
+    pub name: String,
+    pub conflict: bool,
+    /// `Err` : rejeté par les validateurs (jamais importé).
+    pub valid: Result<(), String>,
+    pub include: bool,
+}
+
+/// Vérification Windows Hello puis mot de passe Windows (3 essais), bloquante.
+pub fn verify_identity(ctx: &Ctx, why: &str) -> bool {
+    if ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified {
+        return true;
+    }
+    for _ in 0..sshclient_core::limits::MAX_WINDOWS_PASSWORD_FAILURES {
+        match ctx.auth.verify_windows_password(ctx.window(), why) {
+            PasswordOutcome::Valid => return true,
+            PasswordOutcome::Incorrect => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn read_json(path: &std::path::Path) -> serde_json::Value {
+    sshclient_core::appfile::read_bounded(path, sshclient_core::limits::MAX_APP_FILE_BYTES)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+fn store(ctx: &Ctx) -> ConfigStore {
+    ConfigStore::new(ctx.config_path(), Arc::clone(&ctx.replacer))
+}
+
+/// Rassemble le contenu (bloquant ; à appeler APRÈS vérification de l'identité).
+pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
+    let loaded = store(ctx).load().map_err(|e| e.to_string())?;
+    let home = ctx.home.clone();
+    let sessions = loaded
+        .file
+        .sessions()
+        .into_iter()
+        .map(|s| BackupSession {
+            hostname: s.host_name.clone().unwrap_or_default(),
+            port: s.port.unwrap_or(22),
+            user: s.user.clone().unwrap_or_default(),
+            identityfile: s
+                .identity_file
+                .as_deref()
+                .map(|p| backup::relativize(p, &home))
+                .unwrap_or_default(),
+            alias: s.alias,
+        })
+        .collect();
+    let (settings, _) = Settings::load(&ctx.settings_path());
+    let settings = Settings { window_x: None, window_y: None, ..settings };
+    let mut secrets = Vec::new();
+    {
+        let v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for k in v.key_paths() {
+            if let Ok(Some(p)) = v.get(&k) {
+                secrets.push(BackupSecret {
+                    key: backup::relativize(&k, &home),
+                    passphrase: p.expose().to_owned(),
+                });
+            }
+        }
+    }
+    Ok(BackupData {
+        version: 1,
+        sessions,
+        meta: read_json(&ctx.meta_path()),
+        actions: read_json(&ctx.data_dir.join("actions.json")),
+        raccourcis: read_json(&ctx.data_dir.join("raccourcis.json")),
+        tunnels: read_json(&ctx.data_dir.join("tunnels.json")),
+        settings: serde_json::to_value(settings).unwrap_or(serde_json::Value::Null),
+        secrets,
+    })
+}
+
+fn parse_actions(v: &serde_json::Value) -> Vec<Result<actions::Action, String>> {
+    v.get("actions")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(sshclient_core::limits::MAX_ACTIONS)
+                .map(|x| {
+                    serde_json::from_value::<actions::Action>(x.clone())
+                        .map_err(|_| "action illisible".to_owned())
+                        .and_then(|a| actions::validate(&a))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_tunnels(v: &serde_json::Value) -> Vec<Result<tunnel::TunnelSpec, String>> {
+    v.get("tunnels")
+        .and_then(|a| a.as_array())
+        .map(|arr| {
+            arr.iter()
+                .take(sshclient_core::limits::MAX_TUNNELS)
+                .map(|x| {
+                    serde_json::from_value::<tunnel::TunnelSpec>(x.clone())
+                        .map_err(|_| "tunnel illisible".to_owned())
+                        .and_then(|t| tunnel::validate(&t))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn session_input(s: &BackupSession, home: &std::path::Path) -> SessionInput {
+    let opt = |v: &str| Some(v.trim().to_owned()).filter(|x| !x.is_empty());
+    SessionInput {
+        alias: s.alias.trim().to_owned(),
+        host_name: s.hostname.trim().to_owned(),
+        port: s.port,
+        user: opt(&s.user),
+        identity_file: opt(&s.identityfile).map(|p| backup::expand(&p, home)),
+    }
+}
+
+/// Aperçu : validation de chaque élément et détection des conflits.
+pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
+    let loaded = store(ctx).load().map_err(|e| e.to_string())?;
+    let existing: Vec<String> = loaded.file.sessions().into_iter().map(|s| s.alias).collect();
+    let mut items = Vec::new();
+    for (i, s) in d.sessions.iter().enumerate().take(sshclient_core::limits::MAX_META_ENTRIES) {
+        let conflict = existing.contains(&s.alias);
+        let input = session_input(s, &ctx.home);
+        let valid = loaded
+            .file
+            .validate(&input, conflict.then_some(s.alias.as_str()))
+            .map_err(|e| e.iter().map(|f| f.message.clone()).collect::<Vec<_>>().join(" ; "));
+        items.push(ImportItem {
+            kind: ItemKind::Session(i),
+            name: s.alias.chars().take(64).collect(),
+            conflict,
+            include: valid.is_ok() && !conflict,
+            valid,
+        });
+    }
+    let (cur_actions, _) = Actions::load(&ctx.data_dir.join("actions.json"));
+    for (i, a) in parse_actions(&d.actions).into_iter().enumerate() {
+        let (name, valid) = match &a {
+            Ok(a) => (a.nom.clone(), Ok(())),
+            Err(e) => (format!("action {}", i.saturating_add(1)), Err(e.clone())),
+        };
+        let conflict = cur_actions.list.iter().any(|x| x.nom == name);
+        items.push(ImportItem {
+            kind: ItemKind::Action(i),
+            name,
+            conflict,
+            include: valid.is_ok() && !conflict,
+            valid,
+        });
+    }
+    let (cur_tunnels, _) = Tunnels::load(&ctx.data_dir.join("tunnels.json"));
+    for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
+        let (name, valid) = match &t {
+            Ok(t) => (t.nom.clone(), Ok(())),
+            Err(e) => (format!("tunnel {}", i.saturating_add(1)), Err(e.clone())),
+        };
+        let conflict = cur_tunnels.list.iter().any(|x| x.nom == name);
+        items.push(ImportItem {
+            kind: ItemKind::Tunnel(i),
+            name,
+            conflict,
+            include: valid.is_ok() && !conflict,
+            valid,
+        });
+    }
+    {
+        let v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (i, s) in d.secrets.iter().enumerate().take(sshclient_core::limits::MAX_SECRETS) {
+            let key = backup::expand(&s.key, &ctx.home);
+            let valid = if key.trim().is_empty() || key.chars().any(char::is_control) {
+                Err("chemin de clé invalide".to_owned())
+            } else if s.passphrase.is_empty()
+                || s.passphrase.len() > sshclient_core::limits::MAX_PROMPT_INPUT_BYTES
+            {
+                Err("passphrase vide ou trop longue".to_owned())
+            } else {
+                Ok(())
+            };
+            let conflict = v.has(&key);
+            items.push(ImportItem {
+                kind: ItemKind::Secret(i),
+                name: format!("passphrase de {}", s.key.chars().take(80).collect::<String>()),
+                conflict,
+                include: valid.is_ok() && !conflict,
+                valid,
+            });
+        }
+    }
+    if d.raccourcis.is_object() {
+        items.push(ImportItem {
+            kind: ItemKind::Shortcuts,
+            name: "raccourcis clavier".into(),
+            conflict: true,
+            valid: Ok(()),
+            include: false,
+        });
+    }
+    if d.settings.is_object() {
+        items.push(ImportItem {
+            kind: ItemKind::Settings,
+            name: "réglages (sans position de fenêtre)".into(),
+            conflict: true,
+            valid: Ok(()),
+            include: false,
+        });
+    }
+    Ok(items)
+}
+
+/// Applique les éléments choisis. Écritures atomiques ; `config` sauvegardé
+/// (`config.bak-*`) par le magasin ; passphrases reprotégées par le coffre (DPAPI).
+pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> Result<String, String> {
+    let chosen = |k: &ItemKind| items.iter().any(|i| i.kind == *k && i.include && i.valid.is_ok());
+    let mut report = Vec::new();
+    // Sessions (+ métadonnées associées).
+    let st = store(ctx);
+    let loaded = st.load().map_err(|e| e.to_string())?;
+    let mut new = loaded.file.clone();
+    let mut changed = Vec::new();
+    for (i, s) in d.sessions.iter().enumerate() {
+        if !chosen(&ItemKind::Session(i)) {
+            continue;
+        }
+        let input = session_input(s, &ctx.home);
+        let original = new.sessions().iter().any(|x| x.alias == s.alias).then(|| s.alias.clone());
+        match new.upsert(original.as_deref(), &input) {
+            Ok(()) => changed.push(input.alias.clone()),
+            Err(ConfigError::Invalid(_)) | Err(_) => report.push(format!("session « {} » refusée", s.alias)),
+        }
+    }
+    if !changed.is_empty() {
+        st.save(&loaded, &new, &changed).map_err(|e| e.to_string())?;
+        report.push(format!("{} session(s)", changed.len()));
+        // Métadonnées des sessions importées, revalidées.
+        let src = serde_json::from_value::<serde_json::Map<String, serde_json::Value>>(
+            d.meta.get("sessions").cloned().unwrap_or_default(),
+        )
+        .unwrap_or_default();
+        let mut m = ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for alias in &changed {
+            if let Some(v) =
+                src.get(alias).and_then(|v| serde_json::from_value::<SessionMeta>(v.clone()).ok())
+            {
+                let _ = m.set(alias, &v);
+            }
+        }
+        let live: Vec<String> = new.sessions().into_iter().map(|s| s.alias).collect();
+        m.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(String::as_str))
+            .map_err(|e| e.to_string())?;
+    }
+    // Actions : toujours avec confirmation.
+    let parsed = parse_actions(&d.actions);
+    let (mut acts, _) = Actions::load(&ctx.data_dir.join("actions.json"));
+    let mut n_act = 0usize;
+    for (i, a) in parsed.into_iter().enumerate() {
+        let (true, Ok(mut a)) = (chosen(&ItemKind::Action(i)), a) else { continue };
+        a.confirmer = true;
+        a.raccourci.clear();
+        acts.remove(acts.list.iter().find(|x| x.nom == a.nom).map(|x| x.id).unwrap_or(0));
+        a.id = 0;
+        if acts.upsert(&a).is_ok() {
+            n_act = n_act.saturating_add(1);
+        }
+    }
+    if n_act > 0 {
+        acts.save(&ctx.data_dir.join("actions.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        report.push(format!("{n_act} action(s) (confirmation activée, raccourci à réassigner)"));
+    }
+    // Tunnels.
+    let (mut tuns, _) = Tunnels::load(&ctx.data_dir.join("tunnels.json"));
+    let mut n_tun = 0usize;
+    for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
+        let (true, Ok(mut t)) = (chosen(&ItemKind::Tunnel(i)), t) else { continue };
+        tuns.remove(tuns.list.iter().find(|x| x.nom == t.nom).map(|x| x.id).unwrap_or(0));
+        t.id = 0;
+        if tuns.upsert(&t).is_ok() {
+            n_tun = n_tun.saturating_add(1);
+        }
+    }
+    if n_tun > 0 {
+        tuns.save(&ctx.data_dir.join("tunnels.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        report.push(format!("{n_tun} tunnel(s)"));
+    }
+    // Raccourcis : chaque entrée revalidée.
+    if chosen(&ItemKind::Shortcuts) {
+        let mut b = Bindings { map: Default::default() };
+        if let Some(obj) = d.raccourcis.get("raccourcis").and_then(|v| v.as_object()) {
+            for (k, v) in obj.iter().take(sshclient_core::limits::MAX_SHORTCUTS) {
+                let cmd = serde_json::from_value::<Command>(serde_json::Value::String(k.clone()));
+                if let (Ok(c), Some(Ok(combo))) = (cmd, v.as_str().map(Combo::parse)) {
+                    b.map.insert(c, combo);
+                }
+            }
+        }
+        b.save(&ctx.data_dir.join("raccourcis.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        report.push("raccourcis (revérifiés au prochain démarrage)".into());
+    }
+    // Réglages : bornés (sanitized), position de fenêtre jamais importée.
+    if chosen(&ItemKind::Settings) {
+        if let Ok(s) = serde_json::from_value::<Settings>(d.settings.clone()) {
+            let s = Settings { window_x: None, window_y: None, ..s }.sanitized();
+            s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+            report.push("réglages (au prochain démarrage)".into());
+        }
+    }
+    // Passphrases : reprotégées DPAPI par le coffre.
+    if !locked {
+        let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut n = 0usize;
+        for (i, s) in d.secrets.iter().enumerate() {
+            if chosen(&ItemKind::Secret(i)) {
+                let p = SecretString::from_str_copy(&s.passphrase);
+                if v.set(&backup::expand(&s.key, &ctx.home), &p).is_ok() {
+                    n = n.saturating_add(1);
+                }
+            }
+        }
+        if n > 0 {
+            report.push(format!("{n} passphrase(s) reprotégée(s) par Windows"));
+        }
+    }
+    Ok(if report.is_empty() {
+        "Rien n'a été importé.".into()
+    } else {
+        format!("Importé : {}.", report.join(", "))
+    })
+}
+
+/// État de l'import en cours (thread UI).
+#[derive(Default)]
+pub struct BackupState {
+    pub data: Option<BackupData>,
+    pub items: Vec<ImportItem>,
+}
+
+impl App {
+    pub fn backup_export_open(self: &Rc<Self>) {
+        self.ui.set_bk_import(false);
+        self.ui.set_bk_pass1(SharedString::default());
+        self.ui.set_bk_pass2(SharedString::default());
+        self.ui.set_bk_error(SharedString::default());
+        self.ui.set_bk_busy(false);
+        self.ui.set_backup_visible(true);
+    }
+
+    pub fn backup_import_open(self: &Rc<Self>) {
+        self.ui.set_bk_import(true);
+        self.ui.set_bk_pass1(SharedString::default());
+        self.ui.set_bk_pass2(SharedString::default());
+        self.ui.set_bk_error(SharedString::default());
+        self.ui.set_bk_busy(false);
+        self.ui.set_backup_visible(true);
+    }
+
+    pub fn backup_cancel(self: &Rc<Self>) {
+        self.ui.set_bk_pass1(SharedString::default());
+        self.ui.set_bk_pass2(SharedString::default());
+        self.ui.set_backup_visible(false);
+        self.ui.set_import_visible(false);
+        self.st.borrow_mut().backup = BackupState::default();
+    }
+
+    /// Bouton principal de la fenêtre de sauvegarde (export ou import).
+    pub fn backup_go(self: &Rc<Self>) {
+        let p1 = SecretString::new(self.ui.get_bk_pass1().to_string());
+        let p2 = SecretString::new(self.ui.get_bk_pass2().to_string());
+        self.ui.set_bk_pass1(SharedString::default());
+        self.ui.set_bk_pass2(SharedString::default());
+        let import = self.ui.get_bk_import();
+        if let Err(e) = backup::check_password(&p1) {
+            self.ui.set_bk_error(e.into());
+            return;
+        }
+        if !import && p1.expose() != p2.expose() {
+            self.ui.set_bk_error("Les deux mots de passe diffèrent.".into());
+            return;
+        }
+        drop(p2);
+        self.ui.set_bk_busy(true);
+        let ctx = self.ctx.clone();
+        if import {
+            self.blocking(
+                move || -> Result<(BackupData, Vec<ImportItem>), String> {
+                    let path = sshclient_platform::filedialog::pick_file(
+                        ctx.window(),
+                        "Choisir la sauvegarde",
+                        Some(&ctx.home),
+                    )
+                    .ok_or("Import annulé.")?;
+                    let bytes = sshclient_core::appfile::read_bounded(
+                        &path,
+                        sshclient_core::limits::MAX_BACKUP_BYTES,
+                    )
+                    .map_err(|e| format!("Lecture impossible : {e}"))?;
+                    backup::read_params(&bytes)?;
+                    if !verify_identity(&ctx, "Importer une sauvegarde SshClient") {
+                        return Err("Vérification de l'identité Windows refusée.".into());
+                    }
+                    let plain = backup::open(&p1, &bytes)?;
+                    let data = backup::from_json(&plain)?;
+                    let items = plan(&ctx, &data)?;
+                    Ok((data, items))
+                },
+                |app, r| {
+                    app.ui.set_bk_busy(false);
+                    match r {
+                        Ok((data, items)) => {
+                            app.ui.set_backup_visible(false);
+                            app.st.borrow_mut().backup = BackupState { data: Some(data), items };
+                            app.import_refresh();
+                            app.ui.set_import_visible(true);
+                        }
+                        Err(e) => app.ui.set_bk_error(e.into()),
+                    }
+                },
+            );
+        } else {
+            self.blocking(
+                move || -> Result<String, String> {
+                    if !verify_identity(&ctx, "Exporter une sauvegarde SshClient") {
+                        return Err("Vérification de l'identité Windows refusée.".into());
+                    }
+                    let data = gather(&ctx)?;
+                    let json = backup::to_json(&data)?;
+                    drop(data);
+                    let file = backup::seal(&p1, KdfParams::default(), json.expose())?;
+                    drop(json);
+                    let path = sshclient_platform::filedialog::save_file(
+                        ctx.window(),
+                        "Enregistrer la sauvegarde chiffrée",
+                        Some(&ctx.home),
+                        "sshclient-sauvegarde.sshcbk",
+                        ("Sauvegarde SshClient", "*.sshcbk"),
+                        "sshcbk",
+                    )
+                    .ok_or("Export annulé.")?;
+                    if path.exists() {
+                        // Jamais d'écrasement silencieux : nom libre suivant.
+                        return Err(format!("« {} » existe déjà : choisissez un autre nom.", path.display()));
+                    }
+                    sshclient_core::appfile::write_atomic(&path, &file, ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+                    Ok(path.display().to_string())
+                },
+                |app, r| {
+                    app.ui.set_bk_busy(false);
+                    match r {
+                        Ok(p) => {
+                            app.ui.set_backup_visible(false);
+                            app.journal("sauvegarde", "-", "exportée");
+                            app.message(
+                                "Sauvegarde exportée",
+                                format!("Fichier : {p}\nLes fichiers de clés privées ne sont pas inclus : copiez-les à la main."),
+                                false,
+                            );
+                        }
+                        Err(e) => app.ui.set_bk_error(e.into()),
+                    }
+                },
+            );
+        }
+    }
+
+    fn import_refresh(&self) {
+        let rows: Vec<ImportRow> = self
+            .st
+            .borrow()
+            .backup
+            .items
+            .iter()
+            .map(|i| ImportRow {
+                name: i.name.as_str().into(),
+                status: match (&i.valid, i.conflict) {
+                    (Err(e), _) => format!("rejeté : {e}").into(),
+                    (Ok(()), true) => "existe déjà — cocher pour REMPLACER".into(),
+                    (Ok(()), false) => "nouveau".into(),
+                },
+                include: i.include,
+                enabled: i.valid.is_ok(),
+            })
+            .collect();
+        self.ui.set_import_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    pub fn import_toggle(self: &Rc<Self>, i: i32) {
+        if let Some(it) = usize::try_from(i).ok().and_then(|i| {
+            self.st.borrow_mut().backup.items.get_mut(i).map(|x| {
+                if x.valid.is_ok() {
+                    x.include = !x.include;
+                }
+                x.include
+            })
+        }) {
+            let m = self.ui.get_import_rows();
+            if let Some(mut row) = m.row_data(usize::try_from(i).unwrap_or(0)) {
+                row.include = it;
+                m.set_row_data(usize::try_from(i).unwrap_or(0), row);
+            }
+        }
+    }
+
+    pub fn import_apply(self: &Rc<Self>) {
+        let Some(data) = self.st.borrow_mut().backup.data.take() else { return };
+        let items = std::mem::take(&mut self.st.borrow_mut().backup.items);
+        let locked = self.st.borrow().locked_mode;
+        let n_actions = items.iter().filter(|i| matches!(i.kind, ItemKind::Action(_)) && i.include).count();
+        let ctx = self.ctx.clone();
+        self.ui.set_import_visible(false);
+        self.blocking(
+            move || apply(&ctx, &data, &items, locked),
+            move |app, r| match r {
+                Ok(report) => {
+                    app.journal("sauvegarde", "-", "importée");
+                    let warn = if n_actions > 0 {
+                        "\nActions importées : la confirmation avant exécution est activée ; vérifiez chaque commande."
+                    } else {
+                        ""
+                    };
+                    app.message("Import terminé", format!("{report}{warn}"), false);
+                    app.load_sessions();
+                    let (acts, _) = Actions::load(&app.ctx.data_dir.join("actions.json"));
+                    let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join("tunnels.json"));
+                    app.st.borrow_mut().act.actions = acts;
+                    app.st.borrow_mut().tun.list = tuns;
+                    let _ = app.st.borrow_mut().act.recheck_all();
+                    app.refresh_action_bar();
+                    let (m, _) = Meta::load(&app.ctx.meta_path());
+                    *app.ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = m;
+                }
+                Err(e) => app.message("Import impossible", e, true),
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sshclient_core::ports::fake::{FakeSecretStore, ScriptedAuthenticator};
+    use sshclient_core::ports::RenameReplacer;
+    use sshclient_core::testutil::TempDir;
+    use sshclient_core::vault::Vault;
+
+    fn ctx(d: &TempDir, rt: &tokio::runtime::Runtime, name: &str) -> Ctx {
+        let root = d.path().join(name);
+        let ssh = root.join(".ssh");
+        let data = root.join("data");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let (vault, _) = Vault::load(
+            data.join("secrets.json"),
+            root.clone(),
+            Arc::new(FakeSecretStore),
+            Arc::new(RenameReplacer),
+        );
+        Ctx::new(
+            ssh,
+            data,
+            "alice".into(),
+            Arc::new(ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![])),
+            vault,
+            Arc::new(RenameReplacer),
+            rt.handle().clone(),
+            false,
+            Meta::default(),
+            sshclient_core::journal::Journal::disabled(),
+        )
+    }
+
+    #[test]
+    fn export_import_with_conflicts_invalid_items_and_reprotection() {
+        let d = TempDir::new("backup-app");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let a = ctx(&d, &rt, "a");
+        std::fs::write(
+            a.config_path(),
+            format!(
+                "Host web\n  HostName web.example\n  User u\n  IdentityFile {}/.ssh/id\n\nHost db\n  HostName db.example\n",
+                a.home.display().to_string().replace('\\', "/")
+            ),
+        )
+        .unwrap();
+        a.vault
+            .lock()
+            .unwrap()
+            .set(&format!("{}/.ssh/id", a.home.display()), &SecretString::from_str_copy("PASS-DE-TEST-123"))
+            .unwrap();
+        std::fs::create_dir_all(&a.data_dir).unwrap();
+        std::fs::write(
+            a.data_dir.join("actions.json"),
+            r#"{"actions":[{"id":1,"nom":"ok","type":"distante","session":"web","commande":"uptime","confirmer":false},{"id":2,"nom":"","type":"distante","session":"web","commande":"x"}]}"#,
+        )
+        .unwrap();
+        assert!(verify_identity(&a, "test"));
+        let data = gather(&a).unwrap();
+        assert_eq!(data.sessions.len(), 2);
+        assert_eq!(data.sessions[0].identityfile, "~/.ssh/id", "chemin relatif au profil");
+        assert_eq!(data.secrets.len(), 1);
+        // Chiffré puis relu.
+        let json = backup::to_json(&data).unwrap();
+        let file = backup::seal(
+            &SecretString::from_str_copy("mot-de-passe-solide"),
+            KdfParams { mem_kib: 8192, iterations: 1, parallelism: 1 },
+            json.expose(),
+        )
+        .unwrap();
+        let data = backup::from_json(
+            &backup::open(&SecretString::from_str_copy("mot-de-passe-solide"), &file).unwrap(),
+        )
+        .unwrap();
+
+        // Profil cible : « web » existe déjà (conflit), « db » est nouveau.
+        let b = ctx(&d, &rt, "b");
+        std::fs::write(b.config_path(), "Host web\n  HostName autre.example\n").unwrap();
+        let mut items = plan(&b, &data).unwrap();
+        let web = items.iter().position(|i| i.name == "web").unwrap();
+        assert!(items[web].conflict && !items[web].include, "conflit : ignoré par défaut");
+        let bad_action = items.iter().find(|i| matches!(i.kind, ItemKind::Action(_)) && i.valid.is_err());
+        assert!(bad_action.is_none() || !bad_action.unwrap().include);
+        // L'action invalide (nom vide) est rejetée dès l'aperçu ou absente.
+        assert_eq!(items.iter().filter(|i| matches!(i.kind, ItemKind::Action(_))).count(), 2);
+        assert!(items.iter().any(|i| matches!(i.kind, ItemKind::Action(_)) && i.valid.is_err()));
+        // L'utilisateur choisit de remplacer « web ».
+        items[web].include = true;
+        let report = apply(&b, &data, &items, false).unwrap();
+        assert!(report.contains("2 session(s)"), "{report}");
+        let cfg = std::fs::read_to_string(b.config_path()).unwrap();
+        assert!(cfg.contains("web.example") && cfg.contains("db.example"));
+        // Chemin `~` réexpansé vers le profil courant.
+        assert!(cfg.contains(&b.home.display().to_string().replace('\\', "/")), "{cfg}");
+        // Action importée : confirmation forcée.
+        let (acts, _) = Actions::load(&b.data_dir.join("actions.json"));
+        assert_eq!(acts.list.len(), 1);
+        assert!(acts.list[0].confirmer);
+        // Passphrase reprotégée par le coffre (faux coffre ici ; vrai DPAPI : test platform).
+        let v = b.vault.lock().unwrap();
+        assert_eq!(
+            v.get(&format!("{}/.ssh/id", b.home.display())).unwrap().unwrap().expose(),
+            "PASS-DE-TEST-123"
+        );
+        let raw = std::fs::read(b.data_dir.join("secrets.json")).unwrap();
+        assert!(!raw.windows(16).any(|w| w == b"PASS-DE-TEST-123"));
+    }
+}

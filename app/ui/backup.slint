@@ -1,0 +1,97 @@
+import { Button, LineEdit, CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+
+// Sauvegarde chiffrée : mot de passe (export : deux fois ; import : une fois).
+export component BackupDialog inherits DialogFrame {
+    in property <bool> import;
+    in-out property <string> pass1;
+    in-out property <string> pass2;
+    in property <string> error;
+    in property <bool> busy;
+    callback go();
+    callback cancel();
+
+    title: root.import ? @tr("Importer une sauvegarde chiffrée") : @tr("Exporter une sauvegarde chiffrée");
+    card-width: 560px;
+    close => { root.cancel(); }
+
+    FieldLabel {
+        text: root.import
+            ? @tr("Choisissez ensuite le fichier. Votre identité Windows est vérifiée avant l'import ; un aperçu permet de choisir chaque élément.")
+            : @tr("Contenu : sessions, groupes/tags, actions, raccourcis, tunnels, réglages et passphrases enregistrées. Les fichiers de clés privées ne sont PAS inclus : copiez-les à la main.");
+    }
+    FieldLabel { text: @tr("Mot de passe de la sauvegarde (12 à 256 octets)"); }
+    LineEdit { text <=> root.pass1; input-type: password; }
+    if !root.import: FieldLabel { text: @tr("Confirmation"); }
+    if !root.import: LineEdit { text <=> root.pass2; input-type: password; }
+    FieldLabel {
+        text: @tr("Chiffrement : Argon2id (19 Mio, 2 itérations) puis ChaCha20-Poly1305. Un mot de passe perdu rend la sauvegarde illisible.");
+        font-size: 11px;
+    }
+    if root.busy: FieldLabel { text: @tr("Traitement en cours…"); }
+    if root.error != "": FieldError { text: root.error; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button {
+            text: root.import ? @tr("Choisir le fichier…") : @tr("Exporter…");
+            primary: true;
+            enabled: !root.busy;
+            clicked => { root.go(); }
+        }
+        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
+    }
+}
+
+export struct ImportRow {
+    name: string,
+    status: string,
+    include: bool,
+    enabled: bool,
+}
+
+// Aperçu de l'import : un choix par élément (importer / remplacer).
+export component ImportDialog inherits DialogFrame {
+    in property <[ImportRow]> rows;
+    callback toggle(int);
+    callback apply();
+    callback cancel();
+
+    title: @tr("Aperçu de l'import");
+    card-width: 760px;
+    card-height: 580px;
+    close => { root.cancel(); }
+
+    FieldLabel {
+        text: @tr("Cochez les éléments à importer. Un élément existant n'est remplacé que s'il est coché. Les éléments rejetés par les contrôles ne peuvent pas être importés.");
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        ListView {
+            for r[i] in root.rows: HorizontalLayout {
+                height: 34px;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 8px;
+                CheckBox {
+                    checked: r.include;
+                    enabled: r.enabled;
+                    toggled => { root.toggle(i); }
+                }
+                Text { text: r.name; color: r.enabled ? Theme.text : Theme.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: r.status; color: r.enabled ? Theme.muted : Theme.danger; font-size: 11px; vertical-alignment: center; }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button { text: @tr("Importer la sélection"); primary: true; clicked => { root.apply(); } }
+        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
+    }
+}

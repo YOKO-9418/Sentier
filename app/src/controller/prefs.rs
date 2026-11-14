@@ -131,6 +131,8 @@ impl App {
             "tunnels" => self.tunnels_open(),
             "keygen" => self.keygen_open(),
             "known-hosts" => self.kh_open(),
+            "backup-export" => self.backup_export_open(),
+            "backup-import" => self.backup_import_open(),
             "actions-cancel" => self.actions_cancel_all(),
             "export-csv" => self.export_list(true),
             "export-json" => self.export_list(false),

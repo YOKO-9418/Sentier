@@ -30,6 +30,9 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = { version = "0.4", default-features = false, features = ["sys_rng"] }
 rand_core = { version = "0.10", default-features = false }
 # Clés OpenSSH (génération, chiffrement bcrypt-pbkdf) : la version tirée par russh.
+# Sauvegarde chiffrée (V2-F6) : AEAD RustCrypto (même famille que chacha20/poly1305 déjà présents).
+chacha20poly1305 = { version = "0.11.0-rc.3", default-features = false, features = ["alloc"] }
+argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
 ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["std", "ed25519", "encryption", "rand_core"] }
 
 [features]

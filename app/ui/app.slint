@@ -11,8 +11,9 @@ import { ActionBar, ActionsDialog, ActionButton, ActionItem } from "actions.slin
 import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
 import { TunnelsDialog, TunnelRow } from "tunnels.slint";
 import { KeygenDialog, KnownHostsDialog, KnownHostRow } from "keys.slint";
+import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 
-export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow }
+export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -334,6 +335,20 @@ export component AppWindow inherits Window {
     callback kh-close();
     callback session-install-key(int);
 
+    // --- Sauvegarde chiffrée (V2-F6) ---
+    in property <bool> backup-visible;
+    in property <bool> bk-import;
+    in-out property <string> bk-pass1;
+    in-out property <string> bk-pass2;
+    in property <string> bk-error;
+    in property <bool> bk-busy;
+    callback backup-go();
+    callback backup-cancel();
+    in property <bool> import-visible;
+    in property <[ImportRow]> import-rows;
+    callback import-toggle(int);
+    callback import-apply();
+
     // --- Journal ---
     in property <bool> journal-visible;
     in property <[string]> journal-lines;
@@ -359,6 +374,12 @@ export component AppWindow inherits Window {
                 enabled: root.unlocked;
                 MenuItem { title: @tr("CSV…"); activated => { root.menu("export-csv"); } }
                 MenuItem { title: @tr("JSON…"); activated => { root.menu("export-json"); } }
+            }
+            Menu {
+                title: @tr("Sauvegarde chiffrée");
+                enabled: root.unlocked;
+                MenuItem { title: @tr("Exporter…"); activated => { root.menu("backup-export"); } }
+                MenuItem { title: @tr("Importer…"); activated => { root.menu("backup-import"); } }
             }
             MenuSeparator { }
             MenuItem { title: @tr("Quitter"); activated => { root.menu("quit"); } }
@@ -768,6 +789,23 @@ export component AppWindow inherits Window {
         delete => { root.kh-delete(); }
         refresh => { root.kh-refresh(); }
         cancel => { root.kh-close(); }
+    }
+
+    if root.unlocked && root.backup-visible: BackupDialog {
+        import: root.bk-import;
+        pass1 <=> root.bk-pass1;
+        pass2 <=> root.bk-pass2;
+        error: root.bk-error;
+        busy: root.bk-busy;
+        go => { root.backup-go(); }
+        cancel => { root.backup-cancel(); }
+    }
+
+    if root.unlocked && root.import-visible: ImportDialog {
+        rows: root.import-rows;
+        toggle(i) => { root.import-toggle(i); }
+        apply => { root.import-apply(); }
+        cancel => { root.backup-cancel(); }
     }
 
     if root.unlocked && root.journal-visible: JournalDialog {

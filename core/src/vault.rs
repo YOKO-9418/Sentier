@@ -148,6 +148,15 @@ impl Vault {
         self.entries.contains_key(&self.key_for(key_path))
     }
 
+    /// Clés (chemins normalisés) ayant une passphrase stockée (sans déchiffrer).
+    pub fn key_paths(&self) -> Vec<String> {
+        self.entries.keys().cloned().collect()
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

@@ -8,6 +8,7 @@
 //!   rappeler le contrôleur (emprunts courts, données copiées).
 
 pub mod actions;
+pub mod backup;
 pub mod conns;
 pub mod dialogs;
 pub mod files;
@@ -142,6 +143,8 @@ pub struct State {
     pub tun: tunnels::TunnelsState,
     /// Clés et hôtes connus (V2-F5).
     pub keys: keys::KeysState,
+    /// Import de sauvegarde en cours (V2-F6).
+    pub backup: backup::BackupState,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,

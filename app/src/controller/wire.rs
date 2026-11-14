@@ -60,6 +60,10 @@ pub fn wire(ui: &AppWindow) {
     ui.on_kh_refresh(|| with_app(|a| a.kh_refresh()));
     ui.on_kh_close(|| with_app(|a| a.kh_close()));
     ui.on_session_install_key(|i| with_app(|a| a.session_install_key(i)));
+    ui.on_backup_go(|| with_app(|a| a.backup_go()));
+    ui.on_backup_cancel(|| with_app(|a| a.backup_cancel()));
+    ui.on_import_toggle(|i| with_app(|a| a.import_toggle(i)));
+    ui.on_import_apply(|| with_app(|a| a.import_apply()));
     ui.on_lock_now(|| with_app(|a| a.lock_now()));
     ui.on_lock_quit(|| {
         let _ = slint::quit_event_loop();

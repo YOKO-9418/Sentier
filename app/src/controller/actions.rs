@@ -637,6 +637,11 @@ impl App {
             || ui.get_journal_visible()
             || ui.get_actions_visible()
             || ui.get_shortcuts_visible()
+            || ui.get_tunnels_visible()
+            || ui.get_keygen_visible()
+            || ui.get_kh_visible()
+            || ui.get_backup_visible()
+            || ui.get_import_visible()
     }
 
     /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de
