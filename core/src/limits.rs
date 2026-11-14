@@ -85,6 +85,8 @@ pub const CONFIG_BACKUPS_KEPT: usize = 10;
 pub const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const HANDSHAKE_AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const SFTP_NO_PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
+/// Intervalle minimal entre deux instantanés de la file de transferts (~5/s).
+pub const TRANSFER_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Délai pour joindre l'agent OpenSSH (pipe nommé).
 pub const AGENT_TIMEOUT: Duration = Duration::from_secs(5);

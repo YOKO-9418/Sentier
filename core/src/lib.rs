@@ -11,6 +11,7 @@ pub mod limits;
 pub mod ports;
 pub mod sanitize;
 pub mod secret;
+pub mod sftp;
 pub mod ssh;
 pub mod vault;
 

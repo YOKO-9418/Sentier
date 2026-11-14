@@ -20,10 +20,11 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
-    MAX_KBD_INTERACTIVE_PROMPTS, MAX_SFTP_PACKET_BYTES, SFTP_NO_PROGRESS_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    MAX_KBD_INTERACTIVE_PROMPTS, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
+use crate::sftp::{Sftp, SftpOptions};
 
 /// Nombre d'essais d'une invite (passphrase, mot de passe).
 const PROMPT_ATTEMPTS: u32 = 3;
@@ -503,8 +504,14 @@ impl Connection {
             .map_err(|_| ConnError::Timeout("ouverture du terminal (30 s)"))?
     }
 
-    /// Ouvre le sous-système SFTP.
-    pub async fn open_sftp(&self) -> Result<russh_sftp::client::SftpSession, ConnError> {
+    /// Ouvre le sous-système SFTP (réglages par défaut).
+    pub async fn open_sftp(&self) -> Result<Sftp, ConnError> {
+        self.open_sftp_with(SftpOptions::default()).await
+    }
+
+    /// Ouvre le sous-système SFTP : négocie les extensions et en déduit
+    /// la taille des blocs et le pipeline des transferts.
+    pub async fn open_sftp_with(&self, opts: SftpOptions) -> Result<Sftp, ConnError> {
         let work = async {
             let mut ch =
                 self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
@@ -518,14 +525,7 @@ impl Connection {
                     Some(_) => {}
                 }
             }
-            let cfg = russh_sftp::client::Config {
-                max_packet_len: MAX_SFTP_PACKET_BYTES,
-                request_timeout_secs: SFTP_NO_PROGRESS_TIMEOUT.as_secs(),
-                ..russh_sftp::client::Config::default()
-            };
-            russh_sftp::client::SftpSession::new_with_config(ch.into_stream(), cfg)
-                .await
-                .map_err(|e| ConnError::Channel(format!("SFTP : {e}")))
+            Sftp::new(ch.into_stream(), opts).await.map_err(|e| ConnError::Channel(format!("SFTP : {e}")))
         };
         tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work)
             .await

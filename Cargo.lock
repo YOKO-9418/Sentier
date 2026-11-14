@@ -5102,6 +5102,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "data-encoding",
+ "futures-util",
  "hmac",
  "rand",
  "russh",
@@ -5109,8 +5110,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "sha2",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "zeroize",
 ]
 
