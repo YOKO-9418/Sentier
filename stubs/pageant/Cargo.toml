@@ -1,0 +1,12 @@
+[package]
+name = "pageant"
+# Même version que celle exigée par russh, pour que [patch] s'applique.
+version = "0.2.5"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Stub vide remplaçant le client Pageant de russh : SshClient n'utilise JAMAIS Pageant."
+
+[dependencies]
+tokio = { version = "1", default-features = false }
+thiserror = "2"

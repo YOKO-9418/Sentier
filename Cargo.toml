@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = ["core", "platform", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.85"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+todo = "deny"
+dbg_macro = "deny"
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+panic = "unwind"
+overflow-checks = true
+
+# Build de mesure : release + feature dev-fake-auth (jamais livré).
+[profile.measure]
+inherits = "release"
+
+# Remplace le client Pageant tiré par russh sous Windows par un stub vide
+# (interdiction de Pageant ; voir REPRISE.md).
+[patch.crates-io]
+pageant = { path = "stubs/pageant" }

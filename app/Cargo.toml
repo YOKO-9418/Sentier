@@ -1,0 +1,33 @@
+[package]
+name = "sshclient"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sshclient"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+# Faux authentificateur piloté par SSHCLIENT_FAKE_AUTH : tests et mesures uniquement, JAMAIS livré.
+dev-fake-auth = ["sshclient-platform/dev-fake-auth"]
+
+[dependencies]
+sshclient-core = { path = "../core" }
+sshclient-platform = { path = "../platform" }
+tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+alacritty_terminal = { version = "0.26", default-features = false }
+fontdue = { version = "0.9", default-features = false, features = ["std"] }
+zeroize = "1.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[build-dependencies]
+slint-build = "1.18"
