@@ -64,6 +64,22 @@ Mesures RAM/CPU **non relancées** : aucun fichier source n'est plus récent que
 
 Bilan : 8 Fait, 0 Partiel, 0 Non fait, 0 Reporté.
 
+### Fonctions V2 (cahier des charges `PROMPT-V2.md`)
+
+| F | État | Résumé |
+|---|---|---|
+| V2-F1 Groupes, tags, favoris, pastilles, exports | **Fait** (étape C) | rendu visuel à inspecter à l'étape I |
+
+#### V2-F1 — Groupes, tags, favoris, pastille de statut, exports
+Fichiers : `core/src/{meta,reach,export}.rs`, `app/src/controller/list.rs`, `app/src/controller/sessions.rs`, `app/ui/sessions.slint`, `app/ui/dialogs.slint` (formulaire), `app/ui/app.slint` (menus), `platform/src/filedialog.rs` (`save_file`).
+- `<data>\meta.json` (`{version, sessions: {alias: {favori, groupe, tags}}}`), jamais dans `ssh_config` ; lecture bornée (1 Mio, 4096 entrées), entrées invalides écartées et comptées, fichier corrompu/trop gros mis en quarantaine, octets aléatoires sans panique `[testé]` `meta::tests::hostile_corrupt_and_huge_files`.
+- Noms ≤ 64 caractères sans contrôle, tags ≤ 16 × 32 caractères (sans `,` ni `#`), doublons retirés ; valeurs piégées (`=cmd`, `+1`, `-x`, `@a`, `"`, `;`) conservées telles quelles (neutralisées à l'export) `[testé]` `meta::tests::tags_and_names_validation`.
+- Renommer/supprimer une session met `meta.json` à jour dans la même opération (tâche bloquante), alias disparus purgés à l'enregistrement, ignorés à l'affichage `[testé]` `meta::tests::roundtrip_rename_delete_purge`, `controller::sessions::tests::meta_follows_rename_and_delete`, `controller::list::tests::favorites_first_then_groups_then_ungrouped`.
+- Liste : section « ★ Favoris » en tête, puis groupes (ordre alphabétique), puis « Sans groupe » ; sans favori ni groupe, aucune section ; sections repliables (clic sur l'en-tête) ; recherche texte + jetons `#tag` (tous requis) `[testé]` `list::tests::*` ; étoile cliquable et menu contextuel « Ajouter/Retirer des favoris » ; champs Groupe/Tags/Favori dans le formulaire `[lu]`.
+- Pastille de statut : TCP vers `HostName:Port` résolus (`resolve`), délai 3 s, 8 en parallèle, ≤ 500 hôtes (au-delà : non testé), ProxyJump/ProxyCommand → « non testé » ; forme ET couleur distinctes (● joignable, ✕ injoignable, ○ non testé, ◌ en cours) et `accessible-label` « Statut : … » `[testé]` `reach::tests::reachable_unreachable_not_tested_and_bounds`, `reach::tests::cancel_and_labels` (boucle locale uniquement) ; délai par hôte `[lu]` (`tokio::time::timeout`). Déclenchement : à la première ouverture de la liste après déverrouillage, menu « Affichage > Actualiser les statuts », F5 hors terminal/vue Fichiers (F5 garde son sens V1 dans Fichiers et va au distant dans un terminal) `[lu]`. Série précédente annulée par jeton, résultats périmés ignorés (génération), mise à jour en place de la ligne `[lu]` `list.rs`.
+- Actualisation périodique facultative : réglage « minutes, 0 = jamais » (défaut 0, borne 1440), UN minuteur monocoup armé à la fin d'une série, jamais de test si l'application n'est pas déverrouillée `[lu]` `list.rs::arm_status_timer` ; bornes `[testé]` `settings::prefs_bounds`.
+- Exports (menu « Fichier > Exporter la liste > CSV… / JSON… ») : colonnes `alias, hostname, port, user, identityfile, groupe, tags, favori` (valeurs du bloc Host géré, pas les valeurs résolues), aucune passphrase ; CSV RFC 4180 (CRLF, guillemets doublés), UTF-8 avec BOM, neutralisation des formules (`=`, `+`, `-`, `@`, tabulation, CR → apostrophe) `[testé]` `export::tests::csv_formula_injection_and_quoting`, `export::tests::json_is_valid_and_has_no_secret_fields` ; boîte « Enregistrer sous », confirmation avant écrasement, écriture atomique `[lu]` `list.rs::export_list`.
+
 ### F1 — Sessions = blocs Host de ssh_config
 Fichiers : `core/src/ssh_config/{doc,lex,pattern,edit,validate,store,resolve}.rs`,
 `app/src/controller/sessions.rs`, `app/ui/dialogs.slint` (SessionForm), `platform/src/replace.rs`.
@@ -204,6 +220,7 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | known_hosts | `<ssh-dir>\known_hosts` ou `UserKnownHostsFile` | sauvegardes `known_hosts.bak-*`, 10 gardées |
 | Passphrases | `<data>\secrets.json` (défaut `%APPDATA%\SshClient`) | DPAPI, ≤ 1 Mio, ≤ 4096 entrées |
 | Réglages | `<data>\settings.json` | ≤ 1 Mio, bornés à la lecture |
+| Métadonnées des sessions (V2) | `<data>\meta.json` | ≤ 1 Mio, ≤ 4096 entrées ; favori, groupe, tags |
 | Fichier corrompu | `<nom>.corrupt-<date>[-n]` | jamais écrasé |
 | Journal | aucun (aucun fichier de log) | `eprintln!` seulement, invisible en release |
 
@@ -270,6 +287,17 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | `MAX_BANNER_BYTES` | 8 Kio |
 | `MIN_SCROLLBACK` / `DEFAULT_SCROLLBACK` / `MAX_SCROLLBACK` | 100 / 2000 / 100 000 |
 | `SETTINGS_SAVE_DELAY` | 2 s (minuteur monocoup d'enregistrement des réglages) |
+| V2 : `MAX_META_ENTRIES` / `MAX_ACTIONS` / `MAX_SHORTCUTS` / `MAX_TUNNELS` | 4096 / 64 / 128 / 16 (fichiers ≤ `MAX_APP_FILE_BYTES`) |
+| V2 : `MAX_NAME_CHARS` / `MAX_TAGS` / `MAX_TAG_CHARS` | 64 / 16 / 32 |
+| V2 : `MAX_ACTION_COMMAND_BYTES` / `MAX_ACTION_OUTPUT_BYTES` / `MAX_ACTION_SUMMARY_CHARS` | 4096 / 4096 / 200 |
+| V2 : délai d'action `MIN/DEFAULT/MAX_ACTION_TIMEOUT_S` | 5 / 60 / 600 s |
+| V2 : `STATUS_PROBE_TIMEOUT` / `STATUS_PROBE_PARALLEL` / `MAX_STATUS_HOSTS` | 3 s / 8 / 500 ; actualisation `MIN/MAX_STATUS_REFRESH_S` 60 s / 24 h |
+| V2 : `MAX_TUNNEL_CONNECTIONS` / `SOCKS_HANDSHAKE_TIMEOUT` / `MAX_SOCKS_HANDSHAKE_BYTES` / `TUNNEL_COPY_BUFFER` | 64 / 10 s / 600 o / 32 Kio |
+| V2 : `MAX_PROXY_JUMPS` / `PROXY_JUMP_TIMEOUT` | 4 / 30 s par saut |
+| V2 : `MAX_JOURNAL_LINE_BYTES` / `MAX_JOURNAL_BYTES` / `JOURNAL_QUEUE` / `JOURNAL_VIEW_LINES` | 512 o / 1 Mio (+ `.1`) / 256 / 500 |
+| V2 : `MAX_AUTOLOCK_MIN` / `DEFAULT_AUTOLOCK_MIN` | 240 / 10 min (0 = désactivé) |
+| V2 : `MAX_BACKUP_BYTES` ; mot de passe `MIN/MAX_BACKUP_PASSWORD_BYTES` | 8 Mio ; 12 / 256 o |
+| V2 : Argon2id mémoire / itérations / parallélisme (min–max, défaut) | 8–64 Mio (19) / 1–6 (2) / 1–4 (1) |
 | `MIN_COLS`..`MAX_COLS` / `MIN_ROWS`..`MAX_ROWS` | 2..1000 / 1..500 |
 | `MIN_FONT_PX` / `DEFAULT_FONT_PX` / `MAX_FONT_PX` | 8 / 14 / 48 |
 | `MAX_GLYPH_CACHE` | 4096 |
@@ -488,6 +516,7 @@ Points d'appui : `core::ssh::Connection`, `core::known_hosts`, `controller::tabs
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-14 — Étape C (V2) : V2-F1 groupes, tags, favoris, pastilles, exports.** Résumé : `core::meta` (`meta.json` borné, validé, quarantaine), `core::reach` (test TCP borné, annulable), `core::export` (CSV RFC 4180 + BOM + neutralisation des formules, JSON) ; liste à sections (favoris, groupes repliables, sans groupe), filtre `#tag`, étoile, champs Groupe/Tags/Favori ; pastilles (à l'ouverture, menu, F5, minuteur monocoup facultatif) ; menus Exporter/Affichage ; boîte « Enregistrer sous » ; toutes les bornes V2 ajoutées à `limits.rs`. Fichiers : `core/src/{lib,limits,meta,reach,export}.rs`, `app/src/{main,settings}.rs`, `app/src/controller/{mod,list,sessions,prefs,wire,tabs}.rs`, `app/ui/{theme,app,dialogs,prefs,sessions}.slint`, `app/tests/ui_headless.rs`, `platform/src/filedialog.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**176 OK**, 2 ignorés ; +10 : `meta::tests::*` (3), `reach::tests::*` (2), `export::tests::*` (2), `list::tests::*` (2), `sessions::tests::meta_follows_rename_and_delete` ; `settings::prefs_bounds` étendu). Impact sécurité : exports sans secret et neutralisés ; tests TCP en boucle locale seulement ; aucune résolution/test pendant le verrouillage. RAM/CPU : aucun minuteur répétitif (actualisation périodique désactivée par défaut, monocoup sinon) ; liste mise à jour en place.
 - **2026-11-14 — Étape B (V2) : durcissement.** Résumé : boîte de message native pour les erreurs fatales et l'échec d'enregistrement des réglages (une fois par session) ; quarantaine signalée aussi en barre d'état ; réglages enregistrés dans les 2 s (minuteur monocoup, pas de doublon en vol) ; `testutil` conditionné à sa feature ; `wt.exe`/`ssh.exe` par chemins absolus ; fenêtre « Réglages » (police, scrollback, parallélisme) appliquée à chaud ; menu `MenuBar` ; fuzzing des réponses SFTP ; commentaires `SAFETY` complétés ; `deny.toml` ; choix Hello occupé documenté. **B1 (audit) bloqué** : installation refusée par les permissions de l'environnement (section 9, anomalie 10). Fichiers : `platform/src/{msgbox,lib,clipboard,theme,replace}.rs`, `platform/Cargo.toml`, `core/src/{lib,limits}.rs`, `core/Cargo.toml`, `core/tests/{sftp.rs,common/mod.rs,common/sftp_server.rs}`, `app/src/{main,lib,settings,wt}.rs`, `app/src/controller/{mod,prefs,wire,lock,sessions,tabs,files}.rs`, `app/ui/{app,frame,prefs}.slint`, `deny.toml`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**166 OK**, 2 ignorés ; +5 : `settings::prefs_bounds`, `wt::tests::{alias_validation,absolute_paths_only_no_path_fallback}`, `msgbox::tests::clean_bounds_and_strips_controls`, `sftp::fuzzed_sftp_replies_never_panic_or_hang`), `cargo test -p sshclient-platform --features dev-fake-auth` (7 OK dont `fake_auth::tests::modes`), `cargo build --release --locked` + recherche binaire (`SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO`, `fake_auth`, `_sandbox`, `testutil`, `EnvAuthenticator` : 0 occurrence ; exe 21 430 784 o). Impact sécurité : + (erreurs visibles, plus de recherche dans le PATH, code de test exclu de l'exe, fuzzing SFTP). RAM/CPU : aucun minuteur répétitif ajouté (un monocoup de 2 s seulement après un changement).
 - **2026-11-14 — Étape A (V2) : début de la V2.** Résumé : tag git `v1-baseline` posé sur `2b243fe` (retour arrière possible), `PROMPT-V2.md` versionné (commit `d0b13ff`), base vérifiée verte. Fichiers : `REPRISE.md`, `PROMPT-V2.md`. Tests lancés : `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés). Impact sécurité/RAM/CPU : aucun.
 - **2026-11-14 — Rapport d'état et CLAUDE.md** (ce commit). Résumé : `REPRISE.md` entièrement réécrit à partir du code et d'exécutions ; création de `CLAUDE.md`. Fichiers : `REPRISE.md`, `CLAUDE.md`. Aucun code source modifié. Tests lancés : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés), recherche binaire dans l'exe livré. Impact sécurité/RAM/CPU : aucun.

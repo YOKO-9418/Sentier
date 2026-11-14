@@ -59,6 +59,9 @@ pub fn wire(ui: &AppWindow) {
     ui.on_session_details(|i| with_app(|a| a.session_details(i)));
     ui.on_session_wt(|i| with_app(|a| a.session_wt(i)));
     ui.on_reload_config(|| with_app(|a| a.load_sessions()));
+    ui.on_session_toggle_group(|i| with_app(|a| a.session_toggle_group(i)));
+    ui.on_session_toggle_favorite(|i| with_app(|a| a.session_toggle_favorite(i)));
+    ui.on_refresh_statuses(|| with_app(|a| a.refresh_statuses()));
 
     ui.on_tab_select(|g, i| with_app(|a| a.tab_select(idx(g), idx(i))));
     ui.on_tab_close(|g, i| with_app(|a| a.tab_close(idx(g), idx(i))));

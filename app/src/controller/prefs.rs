@@ -125,6 +125,9 @@ impl App {
         match cmd {
             "session-new" => self.session_new(),
             "prefs" => self.prefs_open(),
+            "export-csv" => self.export_list(true),
+            "export-json" => self.export_list(false),
+            "refresh-statuses" => self.refresh_statuses(),
             _ => {}
         }
     }
@@ -138,6 +141,7 @@ impl App {
         self.ui.set_prefs_font(i32::from(s.font_px));
         self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
+        self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_visible(true);
     }
 
@@ -151,6 +155,7 @@ impl App {
             self.ui.get_prefs_font(),
             self.ui.get_prefs_scrollback(),
             self.ui.get_prefs_parallel(),
+            self.ui.get_prefs_refresh(),
         );
         self.ui.set_prefs_visible(false);
         self.apply_prefs(p);
@@ -165,6 +170,7 @@ impl App {
             st.settings.font_px = p.font_px;
             st.settings.scrollback = p.scrollback;
             st.settings.parallel_transfers = p.parallel_transfers;
+            st.settings.status_refresh_min = p.status_refresh_min;
             st.settings = st.settings.clone().sanitized();
         }
         let ids: Vec<u64> = self.st.borrow().tabs.iter().map(|t| t.id).collect();
@@ -193,6 +199,7 @@ impl App {
             }
         }
         self.refresh_files_views();
+        self.arm_status_timer(p.status_refresh_min);
     }
 }
 

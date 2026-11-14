@@ -789,6 +789,11 @@ impl App {
 
     /// Raccourcis globaux (hors terminal).
     pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        // F5 hors terminal et vue Fichiers (qui le gardent en priorité) : actualiser les statuts.
+        if text == "\u{F708}" && !ctrl && !alt && !shift {
+            self.refresh_statuses();
+            return true;
+        }
         match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
             KeyAction::Shortcut(
                 s @ (Shortcut::NewTerminal

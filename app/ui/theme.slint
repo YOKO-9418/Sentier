@@ -22,10 +22,19 @@ export global Theme {
     out property <length> radius: 4px;
 }
 
+// Ligne de la liste des sessions. kind : 0 session, 1 en-tête de section
+// (alias = titre de la section, detail = nombre de sessions).
 export struct SessionRow {
+    kind: int,
     alias: string,
     detail: string,
     connected: bool,
+    favorite: bool,
+    tags: string,
+    // 0 non testé, 1 en cours, 2 joignable, 3 injoignable.
+    reach: int,
+    reach-label: string,
+    collapsed: bool,
 }
 
 export struct TabRow {

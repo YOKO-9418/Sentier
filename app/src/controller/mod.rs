@@ -10,6 +10,7 @@
 pub mod conns;
 pub mod dialogs;
 pub mod files;
+pub mod list;
 pub mod lock;
 pub mod prefs;
 pub mod sessions;
@@ -25,6 +26,7 @@ use std::sync::{Arc, Mutex};
 
 use slint::ComponentHandle;
 use sshclient_core::access::LockScreen;
+use sshclient_core::meta::Meta;
 use sshclient_core::ports::{Authenticator, FileReplacer, WindowId};
 use sshclient_core::ssh_config::Loaded;
 use sshclient_core::ssh_config::Session;
@@ -49,6 +51,8 @@ pub struct Ctx {
     pub default_ssh_dir: bool,
     /// L'échec d'enregistrement des réglages a déjà été signalé (une fois par session).
     pub save_error_shown: AtomicBool,
+    /// Métadonnées des sessions (`meta.json`) ; verrou jamais tenu à travers un `.await`.
+    pub meta: Arc<Mutex<Meta>>,
 }
 
 impl Ctx {
@@ -62,6 +66,7 @@ impl Ctx {
         replacer: Arc<dyn FileReplacer>,
         rt: tokio::runtime::Handle,
         default_ssh_dir: bool,
+        meta: Meta,
     ) -> Self {
         let home = ssh_dir.parent().map(PathBuf::from).unwrap_or_else(|| ssh_dir.clone());
         Self {
@@ -76,6 +81,7 @@ impl Ctx {
             hwnd: AtomicIsize::new(0),
             default_ssh_dir,
             save_error_shown: AtomicBool::new(false),
+            meta: Arc::new(Mutex::new(meta)),
         }
     }
 
@@ -86,6 +92,10 @@ impl Ctx {
 
     pub fn settings_path(&self) -> PathBuf {
         self.data_dir.join("settings.json")
+    }
+
+    pub fn meta_path(&self) -> PathBuf {
+        self.data_dir.join("meta.json")
     }
 
     pub fn config_path(&self) -> PathBuf {
@@ -104,8 +114,14 @@ pub struct State {
     pub dark: bool,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,
-    /// Index des sessions affichées (après recherche) → index dans `sessions`.
-    pub shown: Vec<usize>,
+    /// Lignes affichées (en-têtes de section, sessions → index dans `sessions`).
+    pub rows: Vec<list::RowRef>,
+    /// Sections repliées (clés de groupe).
+    pub collapsed: std::collections::HashSet<String>,
+    /// Modèle Slint de la liste, mis à jour en place.
+    pub list_model: Rc<slint::VecModel<crate::ui::SessionRow>>,
+    /// Pastilles de statut.
+    pub reach: list::ReachState,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,
@@ -211,6 +227,7 @@ impl App {
 
     /// Démarre l'application : écran de verrouillage, thème, police.
     pub fn start(self: &Rc<Self>, theme: Box<dyn sshclient_core::ports::ThemeSource>) {
+        self.install_session_model();
         self.apply_theme(theme.is_dark());
         let watch = theme.watch(Box::new(|dark| post(move |app| app.apply_theme(dark))));
         match watch {

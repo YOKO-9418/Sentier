@@ -54,6 +54,8 @@ fn main() {
         Arc::clone(&replacer),
     );
     warnings.extend(w);
+    let (meta, w) = sshclient_core::meta::Meta::load(&a.data_dir.join("meta.json"));
+    warnings.extend(w);
     let local_user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
 
     let ui = match AppWindow::new() {
@@ -83,6 +85,7 @@ fn main() {
         replacer,
         rt.handle().clone(),
         a.ssh_dir == default_ssh,
+        meta,
     ));
     let state = State { settings, startup_warnings: warnings, ..State::default() };
     let app = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });

@@ -100,3 +100,74 @@ pub const MAX_WINDOWS_PASSWORD_FAILURES: u32 = 3;
 
 /// Délai d'enregistrement de `settings.json` après un changement (minuteur monocoup).
 pub const SETTINGS_SAVE_DELAY: Duration = Duration::from_secs(2);
+
+// ---------------------------------------------------------------------------
+// V2 : fichiers JSON (meta, actions, raccourcis, tunnels) ≤ MAX_APP_FILE_BYTES.
+// ---------------------------------------------------------------------------
+
+/// Entrées maximales de `meta.json`.
+pub const MAX_META_ENTRIES: usize = 4096;
+/// Actions maximales (`actions.json`).
+pub const MAX_ACTIONS: usize = 64;
+/// Raccourcis maximaux (`raccourcis.json`).
+pub const MAX_SHORTCUTS: usize = 128;
+/// Tunnels maximaux (`tunnels.json`).
+pub const MAX_TUNNELS: usize = 16;
+/// Noms (action, tunnel, groupe) : caractères, sans contrôle.
+pub const MAX_NAME_CHARS: usize = 64;
+/// Tags par session et longueur d'un tag.
+pub const MAX_TAGS: usize = 16;
+pub const MAX_TAG_CHARS: usize = 32;
+
+/// Commande d'action (octets), sortie capturée, délai.
+pub const MAX_ACTION_COMMAND_BYTES: usize = 4096;
+pub const MAX_ACTION_OUTPUT_BYTES: usize = 4096;
+/// Résumé affiché dans la barre d'état (caractères).
+pub const MAX_ACTION_SUMMARY_CHARS: usize = 200;
+pub const DEFAULT_ACTION_TIMEOUT_S: u32 = 60;
+pub const MIN_ACTION_TIMEOUT_S: u32 = 5;
+pub const MAX_ACTION_TIMEOUT_S: u32 = 600;
+
+/// Pastille de statut : délai TCP, tests simultanés, hôtes par série.
+pub const STATUS_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+pub const STATUS_PROBE_PARALLEL: usize = 8;
+pub const MAX_STATUS_HOSTS: usize = 500;
+/// Actualisation périodique facultative : intervalle minimal et maximal (s).
+pub const MIN_STATUS_REFRESH_S: u32 = 60;
+pub const MAX_STATUS_REFRESH_S: u32 = 24 * 3600;
+
+/// Tunnels : connexions simultanées par tunnel, négociation SOCKS.
+pub const MAX_TUNNEL_CONNECTIONS: usize = 64;
+pub const SOCKS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+pub const MAX_SOCKS_HANDSHAKE_BYTES: usize = 600;
+/// Tampon de copie d'un sens d'une connexion tunnelisée (fixe, jamais croissant).
+pub const TUNNEL_COPY_BUFFER: usize = 32 * 1024;
+
+/// ProxyJump : sauts maximaux et budget par saut.
+pub const MAX_PROXY_JUMPS: usize = 4;
+pub const PROXY_JUMP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Journal local : ligne, taille avant rotation, file d'écriture.
+pub const MAX_JOURNAL_LINE_BYTES: usize = 512;
+pub const MAX_JOURNAL_BYTES: u64 = 1024 * 1024;
+pub const JOURNAL_QUEUE: usize = 256;
+/// Lignes affichées dans la fenêtre « Journal ».
+pub const JOURNAL_VIEW_LINES: usize = 500;
+
+/// Verrouillage automatique (minutes ; 0 = désactivé).
+pub const MAX_AUTOLOCK_MIN: u32 = 240;
+pub const DEFAULT_AUTOLOCK_MIN: u32 = 10;
+
+/// Sauvegarde chiffrée : fichier, mot de passe, paramètres Argon2id.
+pub const MAX_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
+pub const MIN_BACKUP_PASSWORD_BYTES: usize = 12;
+pub const MAX_BACKUP_PASSWORD_BYTES: usize = 256;
+pub const MIN_ARGON2_MEM_KIB: u32 = 8 * 1024;
+pub const MAX_ARGON2_MEM_KIB: u32 = 64 * 1024;
+pub const DEFAULT_ARGON2_MEM_KIB: u32 = 19 * 1024;
+pub const MIN_ARGON2_ITER: u32 = 1;
+pub const MAX_ARGON2_ITER: u32 = 6;
+pub const DEFAULT_ARGON2_ITER: u32 = 2;
+pub const MIN_ARGON2_PAR: u32 = 1;
+pub const MAX_ARGON2_PAR: u32 = 4;
+pub const DEFAULT_ARGON2_PAR: u32 = 1;

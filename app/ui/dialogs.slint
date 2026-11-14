@@ -110,6 +110,7 @@ export struct FormErrors {
     port: string,
     user: string,
     identity: string,
+    meta: string,
     general: string,
 }
 
@@ -123,6 +124,9 @@ export component SessionForm inherits Rectangle {
     in-out property <string> identity;
     in-out property <string> passphrase;
     in-out property <bool> forget;
+    in-out property <bool> favorite;
+    in-out property <string> group;
+    in-out property <string> tags;
     in property <bool> has-stored;
     in property <bool> vault-locked;
     in property <FormErrors> errors;
@@ -192,6 +196,23 @@ export component SessionForm inherits Rectangle {
                     Button { text: @tr("Parcourir…"); clicked => { root.browse(); } }
                 }
                 if root.errors.identity != "": Text { text: root.errors.identity; color: Theme.danger; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 1;
+                        Text { text: @tr("Groupe (facultatif)"); color: Theme.muted; }
+                        LineEdit { text <=> root.group; placeholder-text: @tr("Production"); }
+                    }
+                    VerticalLayout {
+                        spacing: 6px;
+                        horizontal-stretch: 2;
+                        Text { text: @tr("Tags (séparés par des virgules)"); color: Theme.muted; }
+                        LineEdit { text <=> root.tags; placeholder-text: @tr("linux, web"); }
+                    }
+                }
+                CheckBox { text: @tr("★ Favori (affiché en tête de liste)"); checked <=> root.favorite; }
+                if root.errors.meta != "": Text { text: root.errors.meta; color: Theme.danger; wrap: word-wrap; }
                 Text {
                     text: root.vault-locked ? @tr("Passphrase (indisponible en mode verrouillé)")
                         : root.has-stored ? @tr("Passphrase (vide = conserver celle enregistrée)")

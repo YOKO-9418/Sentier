@@ -1,0 +1,146 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, SessionRow } from "theme.slint";
+
+// Pastille de statut : forme ET couleur différentes par état, libellé accessible.
+// reach : 0 non testé, 1 en cours, 2 joignable, 3 injoignable.
+export component Pastille inherits Text {
+    in property <int> reach;
+    in property <string> label;
+    text: root.reach == 2 ? "●" : root.reach == 3 ? "✕" : root.reach == 1 ? "◌" : "○";
+    color: root.reach == 2 ? Theme.ok : root.reach == 3 ? Theme.danger : root.reach == 1 ? Theme.accent : Theme.muted;
+    font-size: 13px;
+    font-weight: 700;
+    width: 14px;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    accessible-role: text;
+    accessible-label: root.label;
+}
+
+// Liste des sessions : favoris en tête, sections par groupe repliables.
+// kind : 0 session, 1 en-tête de section.
+export component SessionList inherits Rectangle {
+    in property <[SessionRow]> sessions;
+    in-out property <int> selected: -1;
+    callback terminal(int);
+    callback files(int);
+    callback new-connection(int);
+    callback wt(int);
+    callback details(int);
+    callback edit(int);
+    callback delete(int);
+    callback toggle-group(int);
+    callback toggle-favorite(int);
+
+    ListView {
+        for s[i] in root.sessions: ContextMenuArea {
+            height: s.kind == 1 ? 26px : 46px;
+            enabled: s.kind == 0;
+            Menu {
+                MenuItem { title: @tr("Terminal"); activated => { root.terminal(i); } }
+                MenuItem { title: @tr("Fichiers (SFTP)"); activated => { root.files(i); } }
+                MenuItem { title: @tr("Nouvelle connexion"); activated => { root.new-connection(i); } }
+                MenuItem { title: @tr("Ouvrir dans Windows Terminal"); activated => { root.wt(i); } }
+                MenuSeparator { }
+                MenuItem { title: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris"); activated => { root.toggle-favorite(i); } }
+                MenuItem { title: @tr("Détails"); activated => { root.details(i); } }
+                MenuItem { title: @tr("Modifier"); activated => { root.edit(i); } }
+                MenuItem { title: @tr("Supprimer"); activated => { root.delete(i); } }
+            }
+            // En-tête de section (groupe, favoris).
+            if s.kind == 1: Rectangle {
+                height: 26px;
+                background: hta.has-hover ? Theme.hover : transparent;
+                hta := TouchArea {
+                    clicked => { root.toggle-group(i); }
+                }
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    Text {
+                        text: s.collapsed ? "▸" : "▾";
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                        width: 12px;
+                    }
+                    Text {
+                        text: s.alias;
+                        color: Theme.muted;
+                        font-weight: 700;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: s.detail;
+                        color: Theme.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            }
+            // Session.
+            if s.kind == 0: Rectangle {
+                height: 46px;
+                border-radius: Theme.radius;
+                background: i == root.selected ? Theme.selection : sta.has-hover ? Theme.hover : transparent;
+                sta := TouchArea {
+                    clicked => { root.selected = i; }
+                    double-clicked => { root.terminal(i); }
+                }
+                // Connexion ouverte : barre d'accent à gauche.
+                if s.connected: Rectangle {
+                    x: 0;
+                    width: 3px;
+                    height: parent.height - 8px;
+                    y: 4px;
+                    border-radius: 1px;
+                    background: Theme.accent;
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 4px;
+                    spacing: 6px;
+                    Pastille {
+                        reach: s.reach;
+                        label: s.reach-label;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: s.alias;
+                            color: i == root.selected ? Theme.selection-text : Theme.text;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: s.tags == "" ? s.detail : s.detail + "  · " + s.tags;
+                            color: i == root.selected ? Theme.selection-text : Theme.muted;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                    star := Rectangle {
+                        width: 22px;
+                        Text {
+                            text: s.favorite ? "★" : "☆";
+                            color: s.favorite ? Theme.warning-text : (fta.has-hover ? Theme.text : Theme.border);
+                            font-size: 15px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            accessible-role: button;
+                            accessible-label: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                        }
+                        fta := TouchArea {
+                            clicked => { root.toggle-favorite(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

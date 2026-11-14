@@ -7,6 +7,7 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> font: 14;
     in-out property <int> scrollback: 2000;
     in-out property <int> parallel: 2;
+    in-out property <int> refresh: 0;
     callback apply();
     callback cancel();
 
@@ -27,6 +28,10 @@ export component PrefsDialog inherits DialogFrame {
         Row {
             FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
             SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
+        }
+        Row {
+            FieldLabel { text: @tr("Actualisation automatique des statuts (minutes, 0 = jamais)"); vertical-alignment: center; }
+            SpinBox { minimum: 0; maximum: 1440; value <=> root.refresh; }
         }
     }
     Text {

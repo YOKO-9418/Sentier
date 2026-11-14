@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use slint::{ModelRc, SharedString, VecModel};
+use slint::SharedString;
+use sshclient_core::meta::{parse_tags, validate as validate_meta, Meta, SessionMeta};
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh_config::{
     resolve, ConfigError, ConfigStore, Field, FieldError, IdentityAgent, ResolveContext, Session,
@@ -14,7 +15,7 @@ use sshclient_core::ssh_config::{
 
 use super::dialogs::DialogSpec;
 use super::{App, Ctx};
-use crate::ui::{FormErrors, SessionRow};
+use crate::ui::FormErrors;
 
 /// Contexte du formulaire ouvert.
 pub struct FormCtx {
@@ -49,6 +50,7 @@ impl App {
                         st.config = Some(loaded);
                     }
                     app.refresh_session_list();
+                    app.initial_statuses();
                 }
                 Err(e) => {
                     app.st.borrow_mut().sessions.clear();
@@ -57,45 +59,6 @@ impl App {
                 }
             },
         );
-    }
-
-    /// Met à jour la liste affichée (recherche, état connecté).
-    pub fn refresh_session_list(self: &Rc<Self>) {
-        let needle = self.ui.get_search().to_lowercase();
-        let local_user = self.ctx.local_user.clone();
-        let (rows, shown) = {
-            let st = self.st.borrow();
-            let mut rows = Vec::new();
-            let mut shown = Vec::new();
-            for (i, s) in st.sessions.iter().enumerate() {
-                let host = s.host_name.clone().unwrap_or_else(|| s.alias.clone());
-                let user = s.user.clone().unwrap_or_else(|| local_user.clone());
-                let detail = format!("{user}@{host}:{}", s.port.unwrap_or(22));
-                if !needle.is_empty()
-                    && !s.alias.to_lowercase().contains(&needle)
-                    && !detail.to_lowercase().contains(&needle)
-                {
-                    continue;
-                }
-                let connected = st.conns.iter().any(|c| c.alias == s.alias && c.is_live());
-                rows.push(SessionRow { alias: s.alias.as_str().into(), detail: detail.into(), connected });
-                shown.push(i);
-            }
-            (rows, shown)
-        };
-        let n = rows.len();
-        self.st.borrow_mut().shown = shown;
-        self.ui.set_sessions(ModelRc::new(VecModel::from(rows)));
-        if usize::try_from(self.ui.get_selected_session()).map_or(true, |s| s >= n) {
-            self.ui.set_selected_session(if n > 0 { 0 } else { -1 });
-        }
-    }
-
-    /// Session affichée à l'index `i` de la liste.
-    pub fn session_at(&self, i: i32) -> Option<Session> {
-        let st = self.st.borrow();
-        let idx = *st.shown.get(usize::try_from(i).ok()?)?;
-        st.sessions.get(idx).cloned()
     }
 
     pub fn session_new(self: &Rc<Self>) {
@@ -132,6 +95,10 @@ impl App {
         ui.set_form_passphrase(SharedString::default());
         ui.set_form_forget(false);
         ui.set_form_has_stored(has_stored);
+        let m = self.ctx.meta.lock().map(|m| m.get(&s.alias)).unwrap_or_default();
+        ui.set_form_favorite(m.favori);
+        ui.set_form_group(m.groupe.as_str().into());
+        ui.set_form_tags(m.tags.join(", ").into());
         ui.set_form_errors(FormErrors::default());
         self.st.borrow_mut().form = Some(FormCtx {
             original: editing.then(|| s.alias.clone()),
@@ -201,6 +168,19 @@ impl App {
                 apply_field_errors(&mut errors, &list);
             }
         }
+        let meta = match parse_tags(&ui.get_form_tags()).and_then(|tags| {
+            validate_meta(&SessionMeta {
+                favori: ui.get_form_favorite(),
+                groupe: ui.get_form_group().to_string(),
+                tags,
+            })
+        }) {
+            Ok(m) => m,
+            Err(e) => {
+                errors.meta = e.into();
+                SessionMeta::default()
+            }
+        };
         if has_errors(&errors) {
             ui.set_form_errors(errors);
             return;
@@ -208,7 +188,7 @@ impl App {
         let locked = self.st.borrow().locked_mode;
         let ctx = self.ctx.clone();
         self.blocking(
-            move || save_session(&ctx, original, original_identity, input, pass, forget, locked),
+            move || save_session(&ctx, original, original_identity, input, pass, forget, locked, &meta),
             |app, r| match r {
                 Ok(note) => {
                     app.ui.set_form_visible(false);
@@ -356,6 +336,7 @@ fn has_errors(e: &FormErrors) -> bool {
         && e.port.is_empty()
         && e.user.is_empty()
         && e.identity.is_empty()
+        && e.meta.is_empty()
         && e.general.is_empty())
 }
 
@@ -372,6 +353,7 @@ fn apply_field_errors(e: &mut FormErrors, list: &[FieldError]) {
     }
 }
 
+#[derive(Debug)]
 enum SaveError {
     Fields(Vec<FieldError>),
     Identity(&'static str),
@@ -392,6 +374,7 @@ fn identity_path(ctx: &Ctx, s: &str) -> PathBuf {
 }
 
 /// Enregistrement (thread bloquant) : config, puis coffre.
+#[allow(clippy::too_many_arguments)]
 fn save_session(
     ctx: &Ctx,
     original: Option<String>,
@@ -400,6 +383,7 @@ fn save_session(
     pass: SecretString,
     forget: bool,
     locked: bool,
+    meta: &SessionMeta,
 ) -> Result<String, SaveError> {
     if let Some(id) = &input.identity_file {
         if !identity_path(ctx, id).is_file() {
@@ -431,6 +415,17 @@ fn save_session(
         ),
         None => format!("Session « {} » enregistrée.", input.alias),
     };
+    // Métadonnées (même opération) : renommage suivi, alias disparus purgés.
+    let live = new.sessions();
+    let r = update_meta(ctx, &live, |m| {
+        if let Some(o) = &original {
+            m.rename(o, &input.alias);
+        }
+        m.set(&input.alias, meta)
+    });
+    if let Err(e) = r {
+        note.push_str(&format!(" Attention : {e}"));
+    }
     // Coffre : seulement hors mode verrouillé.
     if !locked {
         let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -460,6 +455,12 @@ fn delete_session(ctx: &Ctx, s: &Session, locked: bool) -> Result<String, String
     new.delete(&s.alias).map_err(|e| e.to_string())?;
     st.save(&loaded, &new, std::slice::from_ref(&s.alias)).map_err(|e| e.to_string())?;
     let mut note = format!("Session « {} » supprimée.", s.alias);
+    if let Err(e) = update_meta(ctx, &new.sessions(), |m| {
+        m.remove(&s.alias);
+        Ok(())
+    }) {
+        note.push_str(&format!(" Attention : {e}"));
+    }
     if let (Some(id), false) = (&s.identity_file, locked) {
         let remaining: Vec<String> = new.sessions().into_iter().filter_map(|x| x.identity_file).collect();
         let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -468,4 +469,92 @@ fn delete_session(ctx: &Ctx, s: &Session, locked: bool) -> Result<String, String
         }
     }
     Ok(note)
+}
+
+/// Modifie `meta.json` (verrou tenu le temps de l'écriture, en tâche bloquante)
+/// puis l'enregistre en purgeant les alias disparus.
+fn update_meta(
+    ctx: &Ctx,
+    live: &[Session],
+    f: impl FnOnce(&mut Meta) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut m = ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    f(&mut m).map_err(|e| format!("métadonnées : {e}"))?;
+    m.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(|s| s.alias.as_str()))
+        .map_err(|e| format!("meta.json non enregistré : {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sshclient_core::ports::fake::{FakeSecretStore, ScriptedAuthenticator};
+    use sshclient_core::ports::RenameReplacer;
+    use sshclient_core::testutil::TempDir;
+    use sshclient_core::vault::Vault;
+
+    fn ctx(d: &TempDir, rt: &tokio::runtime::Runtime) -> Ctx {
+        let ssh = d.path().join("ssh");
+        let data = d.path().join("data");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let (vault, _) = Vault::load(
+            data.join("secrets.json"),
+            d.path().to_path_buf(),
+            Arc::new(FakeSecretStore),
+            Arc::new(RenameReplacer),
+        );
+        Ctx::new(
+            ssh,
+            data,
+            "alice".into(),
+            Arc::new(ScriptedAuthenticator::new(vec![], vec![])),
+            vault,
+            Arc::new(RenameReplacer),
+            rt.handle().clone(),
+            false,
+            Meta::default(),
+        )
+    }
+
+    fn input(alias: &str) -> SessionInput {
+        SessionInput {
+            alias: alias.into(),
+            host_name: "h.example".into(),
+            port: 22,
+            user: None,
+            identity_file: None,
+        }
+    }
+
+    #[test]
+    fn meta_follows_rename_and_delete() {
+        let d = TempDir::new("sess-meta");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let c = ctx(&d, &rt);
+        let m = SessionMeta { favori: true, groupe: "=Prod".into(), tags: vec!["@a".into(), "-x".into()] };
+        let none = || SecretString::new(String::new());
+        save_session(&c, None, None, input("web"), none(), false, false, &m).unwrap();
+        save_session(&c, None, None, input("db"), none(), false, false, &SessionMeta::default()).unwrap();
+        let (l, _) = Meta::load(&c.meta_path());
+        assert_eq!(l.get("web"), m);
+        // Renommage : les métadonnées suivent dans la même opération.
+        save_session(&c, Some("web".into()), None, input("web2"), none(), false, false, &m).unwrap();
+        let (l, _) = Meta::load(&c.meta_path());
+        assert!(l.get("web").is_empty());
+        assert_eq!(l.get("web2"), m);
+        // Suppression : entrée retirée.
+        let s = store(&c).load().unwrap().file.sessions().into_iter().find(|s| s.alias == "web2").unwrap();
+        delete_session(&c, &s, false).unwrap();
+        let (l, _) = Meta::load(&c.meta_path());
+        assert!(l.is_empty());
+        // Entrée d'un alias disparu (fichier modifié à la main) : purgée au prochain enregistrement.
+        std::fs::write(c.meta_path(), br#"{"sessions":{"fantome":{"favori":true}}}"#).unwrap();
+        *c.meta.lock().unwrap() = Meta::load(&c.meta_path()).0;
+        save_session(&c, Some("db".into()), None, input("db"), none(), false, false, &m).unwrap();
+        let (l, _) = Meta::load(&c.meta_path());
+        assert!(l.get("fantome").is_empty());
+        assert_eq!(l.get("db"), m);
+        // Aucune passphrase dans meta.json.
+        let raw = std::fs::read_to_string(c.meta_path()).unwrap();
+        assert!(!raw.to_lowercase().contains("pass"));
+    }
 }
