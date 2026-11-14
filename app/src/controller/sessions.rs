@@ -369,7 +369,7 @@ fn apply_field_errors(e: &mut FormErrors, list: &[FieldError]) {
 }
 
 #[derive(Debug)]
-enum SaveError {
+pub(crate) enum SaveError {
     Fields(Vec<FieldError>),
     Identity(&'static str),
     Other(String),
@@ -390,7 +390,7 @@ fn identity_path(ctx: &Ctx, s: &str) -> PathBuf {
 
 /// Enregistrement (thread bloquant) : config, puis coffre.
 #[allow(clippy::too_many_arguments)]
-fn save_session(
+pub(crate) fn save_session(
     ctx: &Ctx,
     original: Option<String>,
     original_identity: Option<String>,

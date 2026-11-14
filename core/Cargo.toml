@@ -26,6 +26,11 @@ tokio-util = { version = "0.7", default-features = false }
 # Pipeline ordonné de requêtes SFTP sans tâche par requête, isolation des
 # paniques (catch_unwind) ; déjà tiré par russh.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# Génération de clé ed25519 (V2-F5) : aléa système (CSPRNG) ; déjà dans Cargo.lock (tirés par ssh-key).
+getrandom = { version = "0.4", default-features = false, features = ["sys_rng"] }
+rand_core = { version = "0.10", default-features = false }
+# Clés OpenSSH (génération, chiffrement bcrypt-pbkdf) : la version tirée par russh.
+ssh-key = { version = "=0.7.0-rc.11", default-features = false, features = ["std", "ed25519", "encryption", "rand_core"] }
 
 [features]
 # Outils de test (bac à sable, générateur déterministe) pour les autres crates.

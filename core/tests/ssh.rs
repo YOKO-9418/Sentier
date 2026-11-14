@@ -466,3 +466,50 @@ async fn proxy_jump_chains() {
     assert!(e.to_string().contains("délai") || e.to_string().contains("saut 2"), "{e}");
     assert!(t0.elapsed() < Duration::from_secs(45));
 }
+
+/// Installation de clé publique (V2-F5) : script fixe envoyé par `exec`,
+/// idempotent (deux installations = une seule ligne). Si un `sh` local est
+/// disponible (Git pour Windows), le VRAI script est exécuté avec HOME dans
+/// le bac à sable ; sinon le serveur de test émule le script attendu.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn install_public_key_idempotent() {
+    use sshclient_core::keygen::{generate, install_script};
+    let d = TempDir::new("ssh-install");
+    let home = d.path().join("home-distant");
+    std::fs::create_dir_all(&home).unwrap();
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let g = generate("nouvelle@cle", None).unwrap();
+    let expected_script = install_script(&g.public_line).unwrap();
+    let sh = std::path::PathBuf::from(r"C:\Program Files\Git\bin\sh.exe");
+    let (home2, script2, line2) = (home.clone(), expected_script.clone(), g.public_line.clone());
+    let hooks = ExecHooks::new(move |cmd| {
+        if cmd != script2 {
+            return None;
+        }
+        if sh.is_file() {
+            let out = std::process::Command::new(&sh).arg("-c").arg(cmd).env("HOME", &home2).output().ok()?;
+            return Some((out.stdout, u32::try_from(out.status.code().unwrap_or(1)).unwrap_or(1)));
+        }
+        let ak = home2.join(".ssh").join("authorized_keys");
+        std::fs::create_dir_all(ak.parent().unwrap()).ok()?;
+        let cur = std::fs::read_to_string(&ak).unwrap_or_default();
+        if !cur.lines().any(|l| l == line2) {
+            std::fs::write(&ak, format!("{cur}{line2}\n")).ok()?;
+        }
+        Some((Vec::new(), 0))
+    });
+    let srv =
+        TestServer::start(ServerOpts { authorized: vec![public], exec_hooks: hooks, ..Default::default() })
+            .await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    let c = connect(t, auto_user(Answers { accept_host: true, ..Default::default() }).0, replacer())
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let r = c.exec(&expected_script, Duration::from_secs(30), &Default::default(), 4096).await.unwrap();
+        assert_eq!(r.exit, Some(0), "{}", String::from_utf8_lossy(&r.output));
+    }
+    let ak = std::fs::read_to_string(home.join(".ssh").join("authorized_keys")).unwrap();
+    assert_eq!(ak.lines().filter(|l| *l == g.public_line).count(), 1, "{ak}");
+}

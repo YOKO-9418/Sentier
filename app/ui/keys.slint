@@ -1,0 +1,130 @@
+import { Button, LineEdit, CheckBox, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+
+// Génération d'une clé ed25519 (format OpenSSH).
+export component KeygenDialog inherits DialogFrame {
+    in-out property <string> name;
+    in-out property <string> comment;
+    in-out property <string> pass1;
+    in-out property <string> pass2;
+    in property <string> session;
+    in-out property <bool> set-identity;
+    in-out property <bool> store-pass;
+    in property <string> error;
+    in property <bool> busy;
+    callback generate();
+    callback cancel();
+
+    title: @tr("Générer une clé SSH (ed25519)");
+    card-width: 560px;
+    close => { root.cancel(); }
+
+    FieldLabel { text: @tr("Nom du fichier (dans le dossier ssh, jamais écrasé)"); }
+    LineEdit { text <=> root.name; }
+    FieldLabel { text: @tr("Commentaire (lettres, chiffres, . _ @ + -)"); }
+    LineEdit { text <=> root.comment; }
+    FieldLabel { text: @tr("Passphrase (facultative, chiffrement OpenSSH bcrypt)"); }
+    LineEdit { text <=> root.pass1; input-type: password; }
+    FieldLabel { text: @tr("Confirmation de la passphrase"); }
+    LineEdit { text <=> root.pass2; input-type: password; }
+    if root.session != "": CheckBox {
+        text: @tr("Utiliser cette clé pour la session « {} » (IdentityFile)", root.session);
+        checked <=> root.set-identity;
+    }
+    if root.session != "": CheckBox {
+        text: @tr("Enregistrer la passphrase dans le coffre Windows (vérification Windows Hello)");
+        checked <=> root.store-pass;
+        enabled: root.set-identity && root.pass1 != "";
+    }
+    FieldLabel {
+        text: @tr("La clé privée est créée avec des droits limités à votre compte Windows ; le fichier .pub est écrit à côté.");
+        font-size: 11px;
+    }
+    if root.error != "": FieldError { text: root.error; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button { text: @tr("Générer"); primary: true; enabled: !root.busy; clicked => { root.generate(); } }
+        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
+    }
+}
+
+export struct KnownHostRow {
+    hosts: string,
+    detail: string,
+    aliases: string,
+    protected: bool,
+}
+
+// Fenêtre « Hôtes connus » (known_hosts).
+export component KnownHostsDialog inherits DialogFrame {
+    in property <[KnownHostRow]> rows;
+    in-out property <int> selected: -1;
+    in-out property <string> filter;
+    in property <string> info;
+    callback filter-edited(string);
+    callback select(int);
+    callback delete();
+    callback refresh();
+    callback cancel();
+
+    title: @tr("Hôtes connus");
+    card-width: 900px;
+    card-height: 600px;
+    close => { root.cancel(); }
+
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit {
+            horizontal-stretch: 1;
+            placeholder-text: @tr("Filtrer (hôte, alias, empreinte)…");
+            text <=> root.filter;
+            edited(t) => { root.filter-edited(t); }
+        }
+        Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
+    }
+    FieldLabel { text: root.info; font-size: 11px; }
+    Rectangle {
+        vertical-stretch: 1;
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        ListView {
+            for r[i] in root.rows: Rectangle {
+                height: 54px;
+                background: i == root.selected ? Theme.selection : kta.has-hover ? Theme.hover : transparent;
+                kta := TouchArea { clicked => { root.select(i); } }
+                VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: r.hosts;
+                            color: i == root.selected ? Theme.selection-text : Theme.text;
+                            font-weight: 600;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if r.protected: Text {
+                            text: @tr("protégée");
+                            color: i == root.selected ? Theme.selection-text : Theme.warning-text;
+                            font-size: 11px;
+                        }
+                    }
+                    Text { text: r.detail; color: i == root.selected ? Theme.selection-text : Theme.muted; font-size: 11px; font-family: "Consolas"; overflow: elide; }
+                    Text { text: r.aliases; color: i == root.selected ? Theme.selection-text : Theme.muted; font-size: 11px; overflow: elide; }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+        Button { text: @tr("Supprimer l'entrée…"); enabled: root.selected >= 0; clicked => { root.delete(); } }
+        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
+    }
+}

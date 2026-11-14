@@ -52,6 +52,14 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tunnels_stop(|| with_app(|a| a.tunnels_stop()));
     ui.on_tunnels_refresh(|| with_app(|a| a.refresh_tunnels_window()));
     ui.on_tunnels_close(|| with_app(|a| a.tunnels_close()));
+    ui.on_keygen_generate(|| with_app(|a| a.keygen_generate()));
+    ui.on_keygen_cancel(|| with_app(|a| a.keygen_cancel()));
+    ui.on_kh_filter_edited(|_| with_app(|a| a.kh_apply_filter()));
+    ui.on_kh_select(|i| with_app(|a| a.kh_select(i)));
+    ui.on_kh_delete(|| with_app(|a| a.kh_delete()));
+    ui.on_kh_refresh(|| with_app(|a| a.kh_refresh()));
+    ui.on_kh_close(|| with_app(|a| a.kh_close()));
+    ui.on_session_install_key(|i| with_app(|a| a.session_install_key(i)));
     ui.on_lock_now(|| with_app(|a| a.lock_now()));
     ui.on_lock_quit(|| {
         let _ = slint::quit_event_loop();

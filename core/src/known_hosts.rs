@@ -97,7 +97,7 @@ struct Entry {
 }
 
 #[derive(Debug)]
-enum HostField {
+pub(crate) enum HostField {
     /// `|1|base64(sel)|base64(HMAC-SHA1(sel, nom))`.
     Hashed { salt: Vec<u8>, hash: Vec<u8> },
     /// Liste de motifs (déjà en minuscules).
@@ -105,7 +105,7 @@ enum HostField {
 }
 
 #[derive(Debug)]
-struct Pattern {
+pub(crate) struct Pattern {
     negated: bool,
     glob: Vec<char>,
 }
@@ -341,7 +341,7 @@ fn parse_line(text: &str, line: usize) -> ParsedLine {
 }
 
 impl HostField {
-    fn parse(field: &str) -> Option<Self> {
+    pub(crate) fn parse(field: &str) -> Option<Self> {
         if let Some(rest) = field.strip_prefix('|') {
             // Format haché : le champ entier, jamais dans une liste.
             let (salt, hash) = rest.strip_prefix("1|")?.split_once('|')?;
@@ -364,7 +364,7 @@ impl HostField {
     }
 
     /// `name` est déjà en minuscules (`hôte` ou `[hôte]:port`) ; `chars` idem.
-    fn matches(&self, name: &str, chars: &[char]) -> bool {
+    pub(crate) fn matches(&self, name: &str, chars: &[char]) -> bool {
         match self {
             Self::Hashed { salt, hash } => match <HmacSha1 as KeyInit>::new_from_slice(salt) {
                 Ok(mut mac) => {
@@ -418,7 +418,7 @@ fn glob_match(pattern: &[char], text: &[char]) -> bool {
 }
 
 /// Copie `bytes` dans `<nom>.bak-<date>[-n]`, sans jamais écraser un fichier.
-fn write_backup(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+pub(crate) fn write_backup(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let leaf = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "nom invalide"))?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut base = leaf.to_os_string();
@@ -470,7 +470,7 @@ fn backup_rank(name: &str, leaf: &str) -> Option<(String, u64)> {
 }
 
 /// Supprime les sauvegardes au-delà des [`CONFIG_BACKUPS_KEPT`] plus récentes.
-fn rotate_backups(path: &Path) {
+pub(crate) fn rotate_backups(path: &Path) {
     let (Some(dir), Some(leaf)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
         return;
     };

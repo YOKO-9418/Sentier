@@ -13,6 +13,7 @@ pub mod hotkey;
 pub mod msgbox;
 pub mod process;
 pub mod replace;
+pub mod secfile;
 pub mod theme;
 
 #[cfg(feature = "dev-fake-auth")]

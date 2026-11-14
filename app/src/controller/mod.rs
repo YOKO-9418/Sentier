@@ -11,6 +11,7 @@ pub mod actions;
 pub mod conns;
 pub mod dialogs;
 pub mod files;
+pub mod keys;
 pub mod list;
 pub mod lock;
 pub mod prefs;
@@ -139,6 +140,8 @@ pub struct State {
     pub act: actions::ActionsState,
     /// Tunnels (V2-F4).
     pub tun: tunnels::TunnelsState,
+    /// Clés et hôtes connus (V2-F5).
+    pub keys: keys::KeysState,
     pub dialogs: VecDeque<dialogs::Pending>,
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,

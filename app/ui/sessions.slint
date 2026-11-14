@@ -31,6 +31,7 @@ export component SessionList inherits Rectangle {
     callback delete(int);
     callback toggle-group(int);
     callback toggle-favorite(int);
+    callback install-key(int);
 
     ListView {
         for s[i] in root.sessions: ContextMenuArea {
@@ -43,6 +44,7 @@ export component SessionList inherits Rectangle {
                 MenuItem { title: @tr("Ouvrir dans Windows Terminal"); activated => { root.wt(i); } }
                 MenuSeparator { }
                 MenuItem { title: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris"); activated => { root.toggle-favorite(i); } }
+                MenuItem { title: @tr("Installer une clé publique…"); activated => { root.install-key(i); } }
                 MenuItem { title: @tr("Détails"); activated => { root.details(i); } }
                 MenuItem { title: @tr("Modifier"); activated => { root.edit(i); } }
                 MenuItem { title: @tr("Supprimer"); activated => { root.delete(i); } }

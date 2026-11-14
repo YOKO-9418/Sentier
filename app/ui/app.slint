@@ -10,8 +10,9 @@ import { JournalDialog } from "journal.slint";
 import { ActionBar, ActionsDialog, ActionButton, ActionItem } from "actions.slint";
 import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
 import { TunnelsDialog, TunnelRow } from "tunnels.slint";
+import { KeygenDialog, KnownHostsDialog, KnownHostRow } from "keys.slint";
 
-export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow }
+export { Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -308,6 +309,31 @@ export component AppWindow inherits Window {
     callback tunnels-refresh();
     callback tunnels-close();
 
+    // --- Clés et hôtes connus (V2-F5) ---
+    in property <bool> keygen-visible;
+    in-out property <string> kg-name;
+    in-out property <string> kg-comment;
+    in-out property <string> kg-pass1;
+    in-out property <string> kg-pass2;
+    in property <string> kg-session;
+    in-out property <bool> kg-set-identity;
+    in-out property <bool> kg-store-pass;
+    in property <string> kg-error;
+    in property <bool> kg-busy;
+    callback keygen-generate();
+    callback keygen-cancel();
+    in property <bool> kh-visible;
+    in property <[KnownHostRow]> kh-rows;
+    in-out property <int> kh-selected: -1;
+    in-out property <string> kh-filter;
+    in property <string> kh-info;
+    callback kh-filter-edited(string);
+    callback kh-select(int);
+    callback kh-delete();
+    callback kh-refresh();
+    callback kh-close();
+    callback session-install-key(int);
+
     // --- Journal ---
     in property <bool> journal-visible;
     in property <[string]> journal-lines;
@@ -345,6 +371,8 @@ export component AppWindow inherits Window {
             title: @tr("Outils");
             MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
             MenuItem { title: @tr("Gérer les actions…"); enabled: root.unlocked; activated => { root.menu("actions"); } }
+            MenuItem { title: @tr("Générer une clé SSH…"); enabled: root.unlocked; activated => { root.menu("keygen"); } }
+            MenuItem { title: @tr("Hôtes connus…"); enabled: root.unlocked; activated => { root.menu("known-hosts"); } }
             MenuItem { title: @tr("Tunnels…"); enabled: root.unlocked; activated => { root.menu("tunnels"); } }
             MenuItem { title: @tr("Raccourcis clavier…"); enabled: root.unlocked; activated => { root.menu("shortcuts"); } }
             MenuItem { title: @tr("Annuler les actions en cours"); enabled: root.unlocked; activated => { root.menu("actions-cancel"); } }
@@ -465,6 +493,7 @@ export component AppWindow inherits Window {
                             delete(i) => { root.session-delete(i); }
                             toggle-group(i) => { root.session-toggle-group(i); }
                             toggle-favorite(i) => { root.session-toggle-favorite(i); }
+                            install-key(i) => { root.session-install-key(i); }
                         }
                         HorizontalLayout {
                             spacing: 4px;
@@ -713,6 +742,32 @@ export component AppWindow inherits Window {
         stop => { root.tunnels-stop(); }
         refresh => { root.tunnels-refresh(); }
         cancel => { root.tunnels-close(); }
+    }
+
+    if root.unlocked && root.keygen-visible: KeygenDialog {
+        name <=> root.kg-name;
+        comment <=> root.kg-comment;
+        pass1 <=> root.kg-pass1;
+        pass2 <=> root.kg-pass2;
+        session: root.kg-session;
+        set-identity <=> root.kg-set-identity;
+        store-pass <=> root.kg-store-pass;
+        error: root.kg-error;
+        busy: root.kg-busy;
+        generate => { root.keygen-generate(); }
+        cancel => { root.keygen-cancel(); }
+    }
+
+    if root.unlocked && root.kh-visible: KnownHostsDialog {
+        rows: root.kh-rows;
+        selected <=> root.kh-selected;
+        filter <=> root.kh-filter;
+        info: root.kh-info;
+        filter-edited(t) => { root.kh-filter-edited(t); }
+        select(i) => { root.kh-select(i); }
+        delete => { root.kh-delete(); }
+        refresh => { root.kh-refresh(); }
+        cancel => { root.kh-close(); }
     }
 
     if root.unlocked && root.journal-visible: JournalDialog {

@@ -1,0 +1,235 @@
+//! Clés SSH (V2-F5) : génération ed25519 dans le processus (crate
+//! `ssh-key`, format OpenSSH, KDF bcrypt standard si passphrase) et
+//! installation de la clé publique sur un serveur par un script `sh` FIXE.
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use rand_core::UnwrapErr;
+use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+
+use crate::secret::SecretString;
+
+/// Nom de fichier de clé : `^[A-Za-z0-9._-]{1,64}$`, sans `.` ni `-` initial.
+pub fn validate_key_name(name: &str) -> Result<String, String> {
+    let n = name.trim();
+    let ok = !n.is_empty()
+        && n.len() <= 64
+        && !n.starts_with('.')
+        && !n.starts_with('-')
+        && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if !ok {
+        return Err("nom de fichier : lettres, chiffres, « . _ - » (64 au plus, sans . ni - initial)".into());
+    }
+    if n.to_lowercase().ends_with(".pub") || n.to_lowercase().ends_with(".ppk") {
+        return Err("nom de fichier : extension .pub/.ppk interdite".into());
+    }
+    Ok(n.to_owned())
+}
+
+/// Commentaire nettoyé : `[A-Za-z0-9._@+-]`, 64 caractères au plus.
+pub fn clean_comment(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric() || "._@+-".contains(*c)).take(64).collect()
+}
+
+/// Paire générée (la clé privée reste dans un `SecretString`).
+pub struct Generated {
+    pub private_openssh: SecretString,
+    pub public_line: String,
+    pub fingerprint: String,
+}
+
+impl std::fmt::Debug for Generated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Generated").field("fingerprint", &self.fingerprint).finish()
+    }
+}
+
+/// Génère une clé ed25519. Passphrase vide ou absente → clé non chiffrée.
+pub fn generate(comment: &str, passphrase: Option<&SecretString>) -> Result<Generated, String> {
+    let mut rng = UnwrapErr(getrandom::SysRng);
+    let mut key =
+        PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|e| format!("génération : {e}"))?;
+    key.set_comment(clean_comment(comment));
+    let public_line = key.public_key().to_openssh().map_err(|e| format!("clé publique : {e}"))?;
+    let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+    let key = match passphrase.filter(|p| !p.is_empty()) {
+        Some(p) => key.encrypt(&mut rng, p.expose().as_bytes()).map_err(|e| format!("chiffrement : {e}"))?,
+        None => key,
+    };
+    let pem = key.to_openssh(LineEnding::LF).map_err(|e| format!("encodage : {e}"))?;
+    // `pem` (Zeroizing) est effacé à la destruction ; copie dans un SecretString.
+    Ok(Generated { private_openssh: SecretString::from_str_copy(&pem), public_line, fingerprint })
+}
+
+/// Écrit la paire dans `dir` : `name` (privée, via `write_private` qui pose
+/// une DACL limitée à l'utilisateur) et `name.pub`. Jamais d'écrasement.
+pub fn write_pair(
+    dir: &Path,
+    name: &str,
+    g: &Generated,
+    write_private: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
+) -> Result<(PathBuf, PathBuf), String> {
+    let name = validate_key_name(name)?;
+    let private = dir.join(&name);
+    let public = dir.join(format!("{name}.pub"));
+    if private.exists() || public.exists() {
+        return Err(format!("« {name} » ou « {name}.pub » existe déjà : aucun écrasement"));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("dossier ssh : {e}"))?;
+    write_private(&private, g.private_openssh.expose().as_bytes())
+        .map_err(|e| format!("clé privée : {e}"))?;
+    let r = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&public)
+        .and_then(|mut f| f.write_all(format!("{}\n", g.public_line).as_bytes()));
+    if let Err(e) = r {
+        let _ = std::fs::remove_file(&private);
+        return Err(format!("clé publique : {e}"));
+    }
+    Ok((private, public))
+}
+
+/// Ligne de clé publique acceptée pour l'installation :
+/// `^ssh-ed25519 [A-Za-z0-9+/=]{1,200}( [A-Za-z0-9._@+-]{0,64})?$`.
+pub fn validate_public_line(line: &str) -> Result<String, String> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let err = || {
+        "clé publique refusée : seule une ligne « ssh-ed25519 AAAA… [commentaire] » simple est acceptée"
+            .to_owned()
+    };
+    let rest = line.strip_prefix("ssh-ed25519 ").ok_or_else(err)?;
+    let (b64, comment) = match rest.split_once(' ') {
+        Some((b, c)) => (b, Some(c)),
+        None => (rest, None),
+    };
+    if b64.is_empty()
+        || b64.len() > 200
+        || !b64.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c))
+    {
+        return Err(err());
+    }
+    if let Some(c) = comment {
+        if c.len() > 64 || !c.chars().all(|c| c.is_ascii_alphanumeric() || "._@+-".contains(c)) {
+            return Err(err());
+        }
+    }
+    // Décodage réel : la ligne doit être une clé ed25519 valide.
+    ssh_key::PublicKey::from_openssh(line).map_err(|_| err())?;
+    Ok(line.to_owned())
+}
+
+/// Empreinte SHA256 d'une ligne de clé publique (vide si illisible).
+pub fn fingerprint_of_line(line: &str) -> String {
+    ssh_key::PublicKey::from_openssh(line.trim())
+        .map(|k| k.fingerprint(HashAlg::Sha256).to_string())
+        .unwrap_or_default()
+}
+
+/// Échappement `sh` : entre apostrophes, apostrophe → `'\''`.
+pub fn sh_single_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Script d'installation FIXE et idempotent (la clé n'est jamais interpolée brute).
+pub fn install_script(public_line: &str) -> Result<String, String> {
+    let k = sh_single_quote(&validate_public_line(public_line)?);
+    Ok(format!(
+        "umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && \
+         chmod 600 ~/.ssh/authorized_keys && {{ grep -qxF {k} ~/.ssh/authorized_keys || \
+         printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keys::read_key_file;
+    use crate::testutil::TempDir;
+
+    fn plain_writer(p: &Path, b: &[u8]) -> io::Result<()> {
+        std::fs::OpenOptions::new().write(true).create_new(true).open(p)?.write_all(b)
+    }
+
+    #[test]
+    fn generate_with_and_without_passphrase_and_reload() {
+        let d = TempDir::new("keygen");
+        let pass = SecretString::from_str_copy("phrase-secrete-de-test-77");
+        let g = generate("moi@poste", Some(&pass)).unwrap();
+        let (priv_p, pub_p) = write_pair(d.path(), "id_test", &g, &plain_writer).unwrap();
+        // Rechargée par le code de chargement existant, avec la passphrase.
+        let kf = read_key_file(&priv_p).unwrap();
+        let k = kf.decode(Some(&pass)).unwrap();
+        assert_eq!(k.public_key().fingerprint(HashAlg::Sha256).to_string(), g.fingerprint);
+        assert!(kf.decode(Some(&SecretString::from_str_copy("mauvaise"))).is_err());
+        assert!(kf.decode(None).is_err());
+        // .pub valide, empreinte recalculée identique.
+        let pubtxt = std::fs::read_to_string(&pub_p).unwrap();
+        assert!(validate_public_line(pubtxt.trim()).is_ok());
+        let pk = ssh_key::PublicKey::from_openssh(pubtxt.trim()).unwrap();
+        assert_eq!(pk.fingerprint(HashAlg::Sha256).to_string(), g.fingerprint);
+        assert!(pubtxt.trim().ends_with("moi@poste"));
+        // Passphrase absente de tout fichier en clair ; clé chiffrée (bcrypt).
+        for p in [&priv_p, &pub_p] {
+            let raw = std::fs::read(p).unwrap();
+            assert!(!raw.windows(pass.len()).any(|w| w == pass.expose().as_bytes()));
+        }
+        assert!(ssh_key::PrivateKey::from_openssh(std::fs::read_to_string(&priv_p).unwrap())
+            .unwrap()
+            .is_encrypted());
+        // Sans passphrase.
+        let g2 = generate("x y;$(z)", None).unwrap();
+        let (p2, _) = write_pair(d.path(), "id_sans", &g2, &plain_writer).unwrap();
+        assert!(read_key_file(&p2).unwrap().decode(None).is_ok());
+        assert!(g2.public_line.ends_with(" xyz"), "commentaire nettoyé : {}", g2.public_line);
+        // Refus d'écraser.
+        assert!(write_pair(d.path(), "id_test", &g2, &plain_writer).unwrap_err().contains("existe"));
+        std::fs::write(d.path().join("seul.pub"), b"x").unwrap();
+        assert!(write_pair(d.path(), "seul", &g2, &plain_writer).is_err());
+        assert!(!d.path().join("seul").exists());
+        // Noms refusés.
+        for bad in ["", "../x", "a/b", "a\\b", ".cache", "-x", "k.pub", "k.ppk", "é", &"a".repeat(65)] {
+            assert!(validate_key_name(bad).is_err(), "{bad}");
+        }
+        assert!(format!("{g:?}").contains("SHA256:") && !format!("{g:?}").contains("BEGIN"));
+    }
+
+    #[test]
+    fn hostile_public_lines_refused() {
+        let g = generate("c", None).unwrap();
+        let good = g.public_line.clone();
+        assert!(validate_public_line(&good).is_ok());
+        let b64 = good.split(' ').nth(1).unwrap().to_owned();
+        for bad in [
+            format!("ssh-ed25519 {b64} a'b"),
+            format!("ssh-ed25519 {b64} a\"b"),
+            format!("ssh-ed25519 {b64} a;b"),
+            format!("ssh-ed25519 {b64} $(rm)"),
+            format!("ssh-ed25519 {b64}\nssh-ed25519 {b64}"),
+            format!("ssh-ed25519 {b64} a b"),
+            format!("ssh-rsa {b64}"),
+            format!("command=\"x\" ssh-ed25519 {b64}"),
+            "ssh-ed25519 AAAA".to_owned(),
+            format!("ssh-ed25519 {b64}`id`"),
+        ] {
+            assert!(validate_public_line(&bad).is_err(), "{bad:?}");
+            assert!(install_script(&bad).is_err());
+        }
+    }
+
+    #[test]
+    fn install_script_exact_bytes_and_escaping() {
+        assert_eq!(sh_single_quote("a'b"), "'a'\\''b'");
+        let g = generate("u@h", None).unwrap();
+        let s = install_script(&g.public_line).unwrap();
+        let k = format!("'{}'", g.public_line);
+        let expect = format!(
+            "umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && \
+             chmod 600 ~/.ssh/authorized_keys && {{ grep -qxF {k} ~/.ssh/authorized_keys || \
+             printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}"
+        );
+        assert_eq!(s.as_bytes(), expect.as_bytes());
+        assert!(!s.contains('\n') && !s.contains('"') && !s.contains('`') && !s.contains("$("));
+    }
+}

@@ -76,8 +76,10 @@ pub fn hello(window: Option<WindowId>, message: &str) -> VerifyOutcome {
     }
 }
 
-/// SID de l'utilisateur d'un jeton (tampon brut contenant TOKEN_USER).
-fn token_user(token: HANDLE) -> Option<Vec<u8>> {
+/// SID de l'utilisateur d'un jeton : tampon (aligné) contenant TOKEN_USER. Le
+/// pointeur `User.Sid` désigne l'INTÉRIEUR de ce tampon : il ne doit jamais être
+/// recopié (V2 : la V1 en renvoyait une copie, pointeur pendant).
+pub(crate) fn token_user(token: HANDLE) -> Option<Vec<u64>> {
     let mut len = 0u32;
     // SAFETY: premier appel pour connaître la taille (échec attendu).
     let _ = unsafe { GetTokenInformation(token, TokenUser, None, 0, &mut len) };
@@ -86,7 +88,7 @@ fn token_user(token: HANDLE) -> Option<Vec<u8>> {
     let mut buf = vec![0u64; n.div_ceil(8)];
     // SAFETY: tampon de `len` octets au moins, aligné.
     unsafe { GetTokenInformation(token, TokenUser, Some(buf.as_mut_ptr().cast()), len, &mut len) }.ok()?;
-    Some(buf.iter().flat_map(|w| w.to_ne_bytes()).collect())
+    Some(buf)
 }
 
 /// Le jeton appartient-il à l'utilisateur du processus courant ?
