@@ -470,13 +470,14 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 9. Noms distants non UTF-8 ; police de repli CJK (coût mémoire à mesurer).
 10. Taille de l'exe (`opt-level = "s"` sur les crates UI, retrait de RSA) : dernière priorité.
 
-Points d'appui : `core::ssh::Connection`, `core::known_hosts`, `controller::tabs`, `core::sftp::queue`, `ui/*.slint`. Spécification V2 : `..\PROMPT-V2.md`.
+Points d'appui : `core::ssh::Connection`, `core::known_hosts`, `controller::tabs`, `core::sftp::queue`, `ui/*.slint`. Spécification V2 : `PROMPT-V2.md` (racine du dépôt).
 
 ---
 
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-14 — Étape A (V2) : début de la V2.** Résumé : tag git `v1-baseline` posé sur `2b243fe` (retour arrière possible), `PROMPT-V2.md` versionné (commit `d0b13ff`), base vérifiée verte. Fichiers : `REPRISE.md`, `PROMPT-V2.md`. Tests lancés : `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés). Impact sécurité/RAM/CPU : aucun.
 - **2026-11-14 — Rapport d'état et CLAUDE.md** (ce commit). Résumé : `REPRISE.md` entièrement réécrit à partir du code et d'exécutions ; création de `CLAUDE.md`. Fichiers : `REPRISE.md`, `CLAUDE.md`. Aucun code source modifié. Tests lancés : `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked` (161 OK, 2 ignorés), recherche binaire dans l'exe livré. Impact sécurité/RAM/CPU : aucun.
 - **2026-11-14 — `c134a29` Étape H** : mesures finales, REPRISE.md, vérifications de l'exe livré, aucun `unsafe` hors `platform`. Fichiers : `MESURES.md`, `REPRISE.md`, `controller/{lock,tabs}.rs`, `ui.rs`, `tests/ui_headless.rs`, `examples/test_server.rs`.
 - **2026-11-14 — `3a9d741`** Banc headless : lint (`app/tests`).
