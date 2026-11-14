@@ -265,7 +265,7 @@ fn headless_screens() {
     // Panneau local forcé dans le bac à sable (jamais le vrai profil).
     let local = d.path().join("local");
     std::fs::create_dir_all(&local).unwrap();
-    assert!(bench.wait_for(10_000, || ui.get_files_b().remote_path != ""), "SFTP ouvert attendu");
+    assert!(bench.wait_for(10_000, || !ui.get_files_b().remote_path.is_empty()), "SFTP ouvert attendu");
     app.files_action(1, "cd", 0, &local.to_string_lossy());
     assert!(bench.wait_for(10_000, || ui.get_remote_b().row_count() >= 4), "liste distante attendue");
     bench.capture("06-cote-a-cote-sombre");
