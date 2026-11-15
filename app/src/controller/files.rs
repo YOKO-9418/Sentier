@@ -1217,6 +1217,121 @@ impl App {
         });
     }
 
+    // --- V3 G : glisser-déposer depuis l'Explorateur (envoi seulement) ---
+
+    /// Un chemin déposé (évènement winit `DroppedFile`, un par élément) : le
+    /// premier du lot arme UN minuteur monocoup qui traite tout le lot.
+    pub fn drop_file(self: &Rc<Self>, p: PathBuf) {
+        let arm = self.st.borrow_mut().drop.push(p);
+        if arm {
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(sshclient_core::limits::DROP_GROUP_DELAY, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.drop_fire();
+                }
+            });
+        }
+    }
+
+    /// Vue Fichiers connectée et visible du groupe actif : (onglet, dossier distant, alias).
+    fn drop_target(&self) -> Option<(u64, String, String)> {
+        let group = self.st.borrow().active_group;
+        let tab = self.files_tab_of(group)?;
+        let dir = self
+            .with_files(tab, |f| {
+                (f.queue.is_some() && !f.side(REMOTE).path.is_empty()).then(|| f.side(REMOTE).path.clone())
+            })
+            .flatten()?;
+        let alias = self.st.borrow().tabs.iter().find(|t| t.id == tab).map(|t| t.alias.clone())?;
+        Some((tab, dir, alias))
+    }
+
+    fn drop_fire(self: &Rc<Self>) {
+        let (paths, overflow) = self.st.borrow_mut().drop.take();
+        if paths.is_empty() {
+            return;
+        }
+        let target = self.drop_target();
+        let unlocked = self.ui.get_unlocked() && !self.st.borrow().locked_now;
+        if let Err(why) = sshclient_core::dropfiles::gate(unlocked, target.is_some(), self.modal_open()) {
+            if !why.is_empty() {
+                self.status(why, true);
+            }
+            return;
+        }
+        if overflow {
+            self.message(
+                "Dépôt refusé",
+                format!(
+                    "Plus de {} éléments déposés : rien n'est envoyé. Déposez le dossier parent plutôt que son contenu.",
+                    sshclient_core::limits::MAX_DROP_ITEMS
+                ),
+                true,
+            );
+            return;
+        }
+        let Some((tab, dir, alias)) = target else { return };
+        self.blocking(
+            move || sshclient_core::dropfiles::validate(&paths),
+            move |app, plan| app.drop_confirm(tab, dir, alias, plan),
+        );
+    }
+
+    /// Confirmation OBLIGATOIRE ; rien n'est mis en file avant « Envoyer ».
+    fn drop_confirm(
+        self: &Rc<Self>,
+        tab: u64,
+        dir: String,
+        alias: String,
+        plan: sshclient_core::dropfiles::DropPlan,
+    ) {
+        let mut detail: Vec<String> = plan.refused.iter().map(|(n, w)| format!("{n} : {w}")).collect();
+        let more = plan.refused_count.saturating_sub(plan.refused.len());
+        if more > 0 {
+            detail.push(format!("… et {more} autre(s) refusé(s)"));
+        }
+        if plan.accepted.is_empty() {
+            self.message("Rien à envoyer", detail.join("\n"), true);
+            return;
+        }
+        let n = plan.accepted.len();
+        let mut text = format!("Envoyer {n} élément(s) vers « {} » sur « {alias} » ?", display_name(&dir));
+        if plan.refused_count > 0 {
+            text.push_str(&format!("\n{} élément(s) refusé(s), voir le détail.", plan.refused_count));
+        }
+        let spec = DialogSpec {
+            title: "Envoyer vers le serveur".into(),
+            text,
+            detail: detail.join("\n"),
+            buttons: vec!["Envoyer".into(), "Annuler".into()],
+            owner: Some(tab),
+            ..DialogSpec::default()
+        };
+        let accepted = plan.accepted;
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 || !app.ui.get_unlocked() {
+                return;
+            }
+            let items: Vec<TransferItem> = accepted
+                .into_iter()
+                .map(|local| TransferItem::Upload { local, remote_dir: dir.clone(), name: None })
+                .collect();
+            let res = app
+                .with_files(tab, |f| {
+                    let q = f.queue.as_ref()?;
+                    f.queue_visible = true;
+                    Some(q.push_all(items).map(|v| v.len()).map_err(err_s))
+                })
+                .flatten();
+            match res {
+                Some(Ok(n)) => app.status(format!("{n} envoi(s) ajouté(s) à la file."), false),
+                Some(Err(e)) => app.message("File de transferts", e, true),
+                None => app.status("Vue Fichiers fermée ou SFTP déconnecté : rien n'est envoyé.", true),
+            }
+            app.refresh_files_views();
+        });
+    }
+
     fn mkdir_dialog(self: &Rc<Self>, tab: u64) {
         let Some((side, dir)) = self.with_files(tab, |f| (f.active, f.side(f.active).path.clone())) else {
             return;

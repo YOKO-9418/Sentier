@@ -7,6 +7,7 @@ pub mod access;
 pub mod actions;
 pub mod appfile;
 pub mod backup;
+pub mod dropfiles;
 pub mod export;
 pub mod idle;
 pub mod journal;

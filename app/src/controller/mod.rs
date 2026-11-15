@@ -139,6 +139,8 @@ pub struct State {
     pub idle_timer: slint::Timer,
     /// Actions et raccourcis (V2-F3).
     pub act: actions::ActionsState,
+    /// V3 G : regroupement des fichiers déposés depuis l'Explorateur.
+    pub drop: sshclient_core::dropfiles::DropCollector,
     /// Tunnels (V2-F4).
     pub tun: tunnels::TunnelsState,
     /// Clés et hôtes connus (V2-F5).

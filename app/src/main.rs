@@ -122,6 +122,13 @@ fn main() {
     {
         use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
         ui.window().on_winit_window_event(|_, ev| {
+            // V3 G : dépôt depuis l'Explorateur (OLE géré par le backend winit
+            // de Slint, aucun `unsafe` ici) : un évènement par chemin.
+            if let WindowEvent::DroppedFile(p) = ev {
+                let p = p.clone();
+                sshclient_app::controller::with_app(move |a| a.drop_file(p));
+                return EventResult::Propagate;
+            }
             if matches!(
                 ev,
                 WindowEvent::KeyboardInput { .. }

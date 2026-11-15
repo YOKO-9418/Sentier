@@ -786,7 +786,7 @@ impl App {
     }
 
     /// Une fenêtre modale est ouverte (raccourcis ignorés).
-    fn modal_open(&self) -> bool {
+    pub(crate) fn modal_open(&self) -> bool {
         let ui = &self.ui;
         ui.get_dialog_visible()
             || ui.get_form_visible()

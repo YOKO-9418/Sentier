@@ -54,6 +54,10 @@ pub const MAX_TRANSFER_QUEUE: usize = 10_000;
 pub const MAX_JOB_WARNINGS: usize = 100;
 /// V3 : échecs par fichier conservés (relançables) par travail ; au-delà : comptés.
 pub const MAX_JOB_FAILURES: usize = 1000;
+/// V3 : glisser-déposer entrant : éléments d'un dépôt au plus (au-delà :
+/// dépôt refusé) et délai de regroupement des évènements (minuteur monocoup).
+pub const MAX_DROP_ITEMS: usize = 10_000;
+pub const DROP_GROUP_DELAY: Duration = Duration::from_millis(150);
 /// Transferts simultanés : bornes et défaut.
 pub const MIN_PARALLEL_TRANSFERS: u8 = 1;
 pub const MAX_PARALLEL_TRANSFERS: u8 = 4;
