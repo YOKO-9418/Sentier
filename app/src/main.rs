@@ -97,8 +97,14 @@ fn main() {
     ));
     // Actions et raccourcis (V2-F3) : conflits revérifiés au chargement.
     let mut act = sshclient_app::controller::actions::ActionsState::default();
-    let (actions, w) = sshclient_core::actions::Actions::load(&a.data_dir.join("actions.json"));
+    // V3 B6 : comparé à l'empreinte de la dernière écriture de l'application ;
+    // modifié ailleurs → confirmation forcée sur toutes les actions locales.
+    let (actions, w, integrity) = sshclient_core::actions::Actions::load_verified(
+        &a.data_dir.join("actions.json"),
+        &settings.actions_sha256,
+    );
     warnings.extend(w);
+    warnings.extend(integrity.message());
     let (bindings, w) = sshclient_core::shortcuts::Bindings::load(&a.data_dir.join("raccourcis.json"));
     warnings.extend(w);
     act.actions = actions;
@@ -110,6 +116,7 @@ fn main() {
     state.tun.list = tunnels;
     let app = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });
     App::install(Rc::clone(&app));
+    app.apply_actions_integrity(&integrity);
     wire(&ui);
     // Inactivité (V2-F2) : toute entrée clavier/souris met à jour un horodatage.
     {

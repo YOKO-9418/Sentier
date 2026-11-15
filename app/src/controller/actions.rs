@@ -110,6 +110,7 @@ impl App {
     }
 
     /// Enregistre `actions.json` et `raccourcis.json` (tâche bloquante, écriture atomique).
+    /// L'empreinte SHA-256 des octets écrits devient la référence (V3 B6).
     fn save_actions_and_bindings(self: &Rc<Self>) {
         let (a, b) = {
             let st = self.st.borrow();
@@ -120,14 +121,40 @@ impl App {
         self.blocking(
             move || {
                 sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())
-                    .and_then(|()| sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()))
+                    .map(|()| sshclient_core::actions::fingerprint(&a))
+                    .and_then(|fp| {
+                        sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()).map(|()| fp)
+                    })
             },
-            |app, r| {
-                if let Err(e) = r {
-                    app.status(format!("Actions/raccourcis non enregistrés : {e}"), true);
-                }
+            |app, r| match r {
+                Ok(fp) => app.set_actions_fingerprint(Some(fp)),
+                Err(e) => app.status(format!("Actions/raccourcis non enregistrés : {e}"), true),
             },
         );
+    }
+
+    /// Démarrage : fichier modifié hors de l'application → réécrit tout de
+    /// suite (confirmations forcées rendues durables) ; son empreinte devient
+    /// la nouvelle référence (l'avertissement n'est montré qu'une fois).
+    pub fn apply_actions_integrity(self: &Rc<Self>, i: &sshclient_core::actions::Integrity) {
+        if i.modified {
+            self.save_actions_and_bindings();
+        }
+    }
+
+    /// Nouvelle empreinte de référence de `actions.json`, enregistrée dans
+    /// `settings.json` (minuteur monocoup existant des réglages).
+    pub fn set_actions_fingerprint(self: &Rc<Self>, fp: Option<String>) {
+        let fp = fp.unwrap_or_default();
+        let changed = {
+            let mut st = self.st.borrow_mut();
+            let changed = st.settings.actions_sha256 != fp;
+            st.settings.actions_sha256 = fp;
+            changed
+        };
+        if changed {
+            self.settings_changed();
+        }
     }
 
     /// Barre d'actions rapides.

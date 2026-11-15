@@ -107,26 +107,35 @@ pub fn quarantine(path: &Path) -> io::Result<PathBuf> {
 /// Charge un JSON ; absent → défaut ; corrompu → mis en quarantaine + défaut.
 /// Ne panique jamais et ne renvoie jamais d'erreur bloquante.
 pub fn load_json_tolerant<T: DeserializeOwned + Default>(path: &Path, max: u64) -> Loaded<T> {
+    load_json_tolerant_raw(path, max).0
+}
+
+/// Comme `load_json_tolerant`, et renvoie aussi les octets LUS (une seule
+/// lecture) quand le JSON a été analysé : sert à l'empreinte d'intégrité.
+pub fn load_json_tolerant_raw<T: DeserializeOwned + Default>(
+    path: &Path,
+    max: u64,
+) -> (Loaded<T>, Option<Vec<u8>>) {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("fichier").to_owned();
     let bytes = match read_bounded(path, max) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            return Loaded { value: T::default(), warning: None };
+            return (Loaded { value: T::default(), warning: None }, None);
         }
         Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-            return corrupt(path, &name, &e.to_string());
+            return (corrupt(path, &name, &e.to_string()), None);
         }
         Err(e) => {
             // Illisible (droits, verrou) : on ne touche pas au fichier.
-            return Loaded {
-                value: T::default(),
-                warning: Some(format!("{name} illisible ({e}) : valeurs par défaut utilisées.")),
-            };
+            let warning = Some(format!("{name} illisible ({e}) : valeurs par défaut utilisées."));
+            return (Loaded { value: T::default(), warning }, None);
         }
     };
     match serde_json::from_slice::<T>(&bytes) {
-        Ok(v) => Loaded { value: v, warning: None },
-        Err(e) => corrupt(path, &name, &format!("JSON invalide ligne {} colonne {}", e.line(), e.column())),
+        Ok(v) => (Loaded { value: v, warning: None }, Some(bytes)),
+        Err(e) => {
+            (corrupt(path, &name, &format!("JSON invalide ligne {} colonne {}", e.line(), e.column())), None)
+        }
     }
 }
 

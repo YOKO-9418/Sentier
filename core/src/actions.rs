@@ -150,11 +150,91 @@ pub struct Actions {
     pub list: Vec<Action>,
 }
 
+/// Empreinte SHA-256 (hexadécimal minuscule) des octets de `actions.json`.
+pub fn fingerprint(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    data_encoding::HEXLOWER.encode(&sha2::Sha256::digest(bytes))
+}
+
+/// Empreinte bien formée (64 caractères hexadécimaux minuscules).
+pub fn fingerprint_ok(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+/// Contrôle d'intégrité de `actions.json` au chargement (V3 B6).
+///
+/// Limite : un programme malveillant du MÊME compte peut réécrire à la fois
+/// `actions.json` et l'empreinte de `settings.json` ; ce garde-fou détecte les
+/// modifications accidentelles ou faites par un autre outil, pas ce programme.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Integrity {
+    /// Empreinte des octets lus (`None` : fichier absent, illisible ou corrompu).
+    pub fingerprint: Option<String>,
+    /// Le fichier diffère de la dernière écriture de l'application (ou aucune
+    /// empreinte de référence n'existe).
+    pub modified: bool,
+    /// Actions locales dont la confirmation a été réactivée de force.
+    pub forced: Vec<String>,
+}
+
+impl Integrity {
+    /// Avertissement à afficher (aucun si le fichier est intact).
+    pub fn message(&self) -> Option<String> {
+        if !self.modified {
+            return None;
+        }
+        let names: Vec<String> = self.forced.iter().take(16).map(|n| format!("« {n} »")).collect();
+        let more = self.forced.len().saturating_sub(names.len());
+        let list = if names.is_empty() {
+            "aucune action locale sans confirmation".to_owned()
+        } else if more > 0 {
+            format!("confirmation réactivée pour {} et {more} autre(s)", names.join(", "))
+        } else {
+            format!("confirmation réactivée pour {}", names.join(", "))
+        };
+        Some(format!(
+            "actions.json a été modifié en dehors de SshClient (ou n'a pas d'empreinte connue) : {list}."
+        ))
+    }
+}
+
 impl Actions {
     /// Charge (absent → vide ; corrompu → quarantaine ; actions invalides ou
     /// en surnombre écartées et comptées).
     pub fn load(path: &Path) -> (Actions, Option<String>) {
-        let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
+        let (l, _) = appfile::load_json_tolerant_raw::<RawFile>(path, MAX_APP_FILE_BYTES);
+        Self::from_loaded(l)
+    }
+
+    /// Charge et compare à l'empreinte `expected` de la dernière écriture de
+    /// l'application : si le fichier diffère (ou si `expected` est vide ou mal
+    /// formée alors que le fichier existe), TOUTE action locale est forcée en
+    /// `confirmer = true` (échec fermé). Une seule lecture du fichier.
+    pub fn load_verified(path: &Path, expected: &str) -> (Actions, Option<String>, Integrity) {
+        let (l, raw) = appfile::load_json_tolerant_raw::<RawFile>(path, MAX_APP_FILE_BYTES);
+        let fp = raw.as_deref().map(fingerprint);
+        let (mut actions, warning) = Self::from_loaded(l);
+        let modified = fp.as_deref().is_some_and(|f| !fingerprint_ok(expected) || f != expected);
+        let mut forced = Vec::new();
+        if modified {
+            for a in actions.list.iter_mut().filter(|a| a.kind == ActionKind::Local && !a.confirmer) {
+                a.confirmer = true;
+                forced.push(a.nom.clone());
+            }
+        }
+        (actions, warning, Integrity { fingerprint: fp, modified, forced })
+    }
+
+    /// Charge un fichier que l'application VIENT d'écrire (import de
+    /// sauvegarde) et renvoie l'empreinte des octets lus, nouvelle référence.
+    pub fn load_trusted(path: &Path) -> (Actions, Option<String>, Option<String>) {
+        let (l, raw) = appfile::load_json_tolerant_raw::<RawFile>(path, MAX_APP_FILE_BYTES);
+        let fp = raw.as_deref().map(fingerprint);
+        let (a, w) = Self::from_loaded(l);
+        (a, w, fp)
+    }
+
+    fn from_loaded(l: appfile::Loaded<RawFile>) -> (Actions, Option<String>) {
         let mut warning = l.warning;
         let mut list: Vec<Action> = Vec::new();
         let mut rejected = 0usize;
@@ -322,6 +402,66 @@ mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
+
+    /// V3 B6 : empreinte SHA-256 de la dernière écriture de l'application.
+    #[test]
+    fn integrity_fingerprint_forces_confirmation_when_modified() {
+        let d = TempDir::new("actions-integrity");
+        let p = d.path().join("actions.json");
+        let local = |nom: &str| Action {
+            nom: nom.into(),
+            kind: ActionKind::Local,
+            commande: r"C:\Windows\System32\cmd.exe".into(),
+            ..Action::default()
+        };
+        let mut a = Actions::default();
+        let l1 = a.upsert(&local("sauvegarde")).unwrap();
+        let l2 = a.upsert(&local("nettoyage")).unwrap();
+        let r1 = a.upsert(&remote("redémarrer", "systemctl restart x")).unwrap();
+        for id in [l1, l2, r1] {
+            let mut x = a.get(id).unwrap().clone();
+            x.confirmer = false;
+            a.upsert(&x).unwrap();
+        }
+        a.save(&p, &RenameReplacer).unwrap();
+        let fp = fingerprint(&a.to_json());
+        assert!(fingerprint_ok(&fp));
+        assert_eq!(fingerprint(&std::fs::read(&p).unwrap()), fp, "empreinte des octets écrits");
+
+        // Intact : rien de forcé, aucun message.
+        let (back, w, i) = Actions::load_verified(&p, &fp);
+        assert!(w.is_none() && !i.modified && i.forced.is_empty() && i.message().is_none());
+        assert_eq!(i.fingerprint.as_deref(), Some(fp.as_str()));
+        assert!(back.list.iter().all(|x| !x.confirmer));
+
+        // Modifié hors de l'application (un octet) : actions LOCALES confirmées de force.
+        let mut bytes = std::fs::read(&p).unwrap();
+        bytes.extend_from_slice(b"\n");
+        std::fs::write(&p, &bytes).unwrap();
+        let (back, _, i) = Actions::load_verified(&p, &fp);
+        assert!(i.modified);
+        assert_eq!(i.forced, vec!["sauvegarde".to_owned(), "nettoyage".to_owned()]);
+        assert!(back.list.iter().filter(|x| x.kind == ActionKind::Local).all(|x| x.confirmer));
+        assert!(!back.get(r1).unwrap().confirmer, "action distante inchangée");
+        let m = i.message().unwrap();
+        assert!(
+            m.contains("modifié en dehors") && m.contains("« sauvegarde »") && m.contains("« nettoyage »")
+        );
+        assert_ne!(i.fingerprint.as_deref(), Some(fp.as_str()));
+
+        // Aucune empreinte de référence (passage de V2 à V3) ou empreinte hostile : échec fermé.
+        for expected in ["", "zz", &"A".repeat(64), &fp[..63]] {
+            let (_, _, i) = Actions::load_verified(&p, expected);
+            assert!(i.modified && i.forced.len() == 2, "{expected:?}");
+        }
+        // Fichier absent : rien à protéger, pas d'alerte.
+        let (l, _, i) = Actions::load_verified(&d.path().join("absent.json"), &fp);
+        assert!(l.list.is_empty() && !i.modified && i.fingerprint.is_none());
+        // Fichier corrompu : quarantaine (comportement existant), pas d'empreinte.
+        std::fs::write(&p, b"{pas du json").unwrap();
+        let (l, w, i) = Actions::load_verified(&p, &fp);
+        assert!(l.list.is_empty() && w.is_some() && i.fingerprint.is_none() && !i.modified);
+    }
 
     fn remote(nom: &str, cmd: &str) -> Action {
         Action { nom: nom.into(), session: "web".into(), commande: cmd.into(), ..Action::default() }

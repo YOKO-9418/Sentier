@@ -72,6 +72,9 @@ pub struct Settings {
     pub status_refresh_min: u32,
     /// Verrouillage automatique après inactivité (minutes, 0 = désactivé).
     pub autolock_min: u32,
+    /// V3 : empreinte SHA-256 de la dernière écriture de `actions.json` par
+    /// l'application (vide = inconnue ; voir `actions::Actions::load_verified`).
+    pub actions_sha256: String,
 }
 
 impl Default for Settings {
@@ -92,6 +95,7 @@ impl Default for Settings {
             preserve_mtime: true,
             status_refresh_min: 0,
             autolock_min: DEFAULT_AUTOLOCK_MIN,
+            actions_sha256: String::new(),
         }
     }
 }
@@ -118,6 +122,10 @@ impl Settings {
             self.parallel_transfers.clamp(MIN_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS);
         self.status_refresh_min = self.status_refresh_min.min(MAX_STATUS_REFRESH_MIN);
         self.autolock_min = self.autolock_min.min(MAX_AUTOLOCK_MIN);
+        // Empreinte mal formée : oubliée (le chargement des actions échoue alors fermé).
+        if !sshclient_core::actions::fingerprint_ok(&self.actions_sha256) {
+            self.actions_sha256.clear();
+        }
         self
     }
 
@@ -164,6 +172,20 @@ mod tests {
         let low = Settings { scrollback: 0, font_px: 0, ..Settings::default() }.sanitized();
         assert_eq!(low.scrollback, MIN_SCROLLBACK);
         assert_eq!(low.font_px, MIN_FONT_PX);
+    }
+
+    #[test]
+    fn actions_fingerprint_kept_or_cleared() {
+        let good = sshclient_core::actions::fingerprint(b"{}");
+        let s = Settings { actions_sha256: good.clone(), ..Settings::default() }.sanitized();
+        assert_eq!(s.actions_sha256, good);
+        for bad in ["zz", "", &good.to_uppercase(), &format!("{good}0"), "a\u{0}b"] {
+            let s = Settings { actions_sha256: bad.to_owned(), ..Settings::default() }.sanitized();
+            assert!(s.actions_sha256.is_empty(), "{bad:?}");
+        }
+        // Ancien fichier sans le champ : vide (référence inconnue).
+        let s: Settings = serde_json::from_str(r#"{"font_px":14}"#).unwrap();
+        assert!(s.sanitized().actions_sha256.is_empty());
     }
 
     #[test]

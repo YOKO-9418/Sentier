@@ -94,7 +94,8 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
         })
         .collect();
     let (settings, _) = Settings::load(&ctx.settings_path());
-    let settings = Settings { window_x: None, window_y: None, ..settings };
+    // Ni position de fenêtre, ni empreinte locale de actions.json (propre à ce poste).
+    let settings = Settings { window_x: None, window_y: None, actions_sha256: String::new(), ..settings };
     let mut secrets = Vec::new();
     {
         let v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -347,7 +348,9 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     // Réglages : bornés (sanitized), position de fenêtre jamais importée.
     if chosen(&ItemKind::Settings) {
         if let Ok(s) = serde_json::from_value::<Settings>(d.settings.clone()) {
-            let s = Settings { window_x: None, window_y: None, ..s }.sanitized();
+            // L'empreinte de actions.json reste celle de ce poste (jamais importée).
+            let local_fp = Settings::load(&ctx.settings_path()).0.actions_sha256;
+            let s = Settings { window_x: None, window_y: None, actions_sha256: local_fp, ..s }.sanitized();
             s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
             report.push("réglages (au prochain démarrage)".into());
         }
@@ -568,8 +571,10 @@ impl App {
                     };
                     app.message("Import terminé", format!("{report}{warn}"), false);
                     app.load_sessions();
-                    let (acts, _) = Actions::load(&app.ctx.data_dir.join("actions.json"));
+                    // actions.json vient d'être écrit par l'application : son empreinte devient la référence.
+                    let (acts, _, fp) = Actions::load_trusted(&app.ctx.data_dir.join("actions.json"));
                     let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join("tunnels.json"));
+                    app.set_actions_fingerprint(fp);
                     app.st.borrow_mut().act.actions = acts;
                     app.st.borrow_mut().tun.list = tuns;
                     let _ = app.st.borrow_mut().act.recheck_all();
