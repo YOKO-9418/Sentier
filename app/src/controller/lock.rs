@@ -179,6 +179,8 @@ impl App {
         // Saisies sensibles retirées de l'interface (le reste est conservé).
         self.ui.set_form_passphrase(slint::SharedString::default());
         self.ui.set_dialog_input(slint::SharedString::default());
+        // V3 : identifiants SOCKS affichés effacés (réaffichés au déverrouillage).
+        self.clear_tunnel_credentials();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -205,6 +207,9 @@ impl App {
         self.idle_rearm_after_unlock();
         self.refresh_session_list();
         self.refresh_tabs();
+        if self.ui.get_tunnels_visible() {
+            self.refresh_tunnels_window();
+        }
         self.status("Déverrouillé.", false);
     }
 

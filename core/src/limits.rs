@@ -139,7 +139,14 @@ pub const MAX_STATUS_REFRESH_S: u32 = 24 * 3600;
 /// Tunnels : connexions simultanées par tunnel, négociation SOCKS.
 pub const MAX_TUNNEL_CONNECTIONS: usize = 64;
 pub const SOCKS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-pub const MAX_SOCKS_HANDSHAKE_BYTES: usize = 600;
+/// Négociation SOCKS5 complète : salut (≤ 257) + 3 essais d'authentification
+/// RFC 1929 (≤ 513 chacun) + requête (≤ 262) = 2 058 octets légitimes au plus.
+pub const MAX_SOCKS_HANDSHAKE_BYTES: usize = 2112;
+/// V3 : échecs d'authentification SOCKS5 tolérés par connexion avant fermeture.
+pub const MAX_SOCKS_AUTH_FAILURES: u32 = 3;
+/// V3 : longueur des identifiants SOCKS5 aléatoires (alphanumériques).
+pub const SOCKS_USER_CHARS: usize = 16;
+pub const SOCKS_PASS_CHARS: usize = 24;
 /// Tampon de copie d'un sens d'une connexion tunnelisée (fixe, jamais croissant).
 pub const TUNNEL_COPY_BUFFER: usize = 32 * 1024;
 

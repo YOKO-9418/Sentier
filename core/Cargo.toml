@@ -29,6 +29,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Génération de clé ed25519 (V2-F5) : aléa système (CSPRNG) ; déjà dans Cargo.lock (tirés par ssh-key).
 getrandom = { version = "0.4", default-features = false, features = ["sys_rng"] }
 rand_core = { version = "0.10", default-features = false }
+# V3 : comparaison en temps constant des identifiants SOCKS5 ; déjà tiré par russh.
+subtle = { version = "2.6", default-features = false }
 # Clés OpenSSH (génération, chiffrement bcrypt-pbkdf) : la version tirée par russh.
 # Sauvegarde chiffrée (V2-F6) : AEAD RustCrypto (même famille que chacha20/poly1305 déjà présents).
 chacha20poly1305 = { version = "0.11.0-rc.3", default-features = false, features = ["alloc"] }

@@ -38,7 +38,7 @@ pub enum TunnelKind {
 }
 
 /// Un tunnel (format de `tunnels.json`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelSpec {
     pub id: u64,
     pub nom: String,
@@ -51,6 +51,29 @@ pub struct TunnelSpec {
     pub cible: String,
     #[serde(default)]
     pub port_cible: u16,
+    /// SOCKS (V3) : authentification RFC 1929 exigée (défaut VRAI, y compris
+    /// quand le champ est absent d'un ancien fichier). Sans effet pour Local.
+    #[serde(default = "default_auth")]
+    pub auth: bool,
+}
+
+fn default_auth() -> bool {
+    true
+}
+
+impl Default for TunnelSpec {
+    fn default() -> Self {
+        TunnelSpec {
+            id: 0,
+            nom: String::new(),
+            session: String::new(),
+            kind: TunnelKind::Local,
+            port_local: 0,
+            cible: String::new(),
+            port_cible: 0,
+            auth: true,
+        }
+    }
 }
 
 /// Cible acceptable : nom `^[A-Za-z0-9._-]+$` (sans `-` initial) ou IPv4.
@@ -87,7 +110,9 @@ pub fn validate(t: &TunnelSpec) -> Result<TunnelSpec, String> {
         }
         TunnelKind::Socks => (String::new(), 0),
     };
-    Ok(TunnelSpec { id: t.id, nom, session, kind: t.kind, port_local: t.port_local, cible, port_cible })
+    // Local : `auth` sans objet, gardé à vrai (valeur sûre si le type change).
+    let auth = t.auth || t.kind == TunnelKind::Local;
+    Ok(TunnelSpec { id: t.id, nom, session, kind: t.kind, port_local: t.port_local, cible, port_cible, auth })
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -166,6 +191,10 @@ pub struct TunnelStats {
 pub struct RunningTunnel {
     pub port: u16,
     pub stats: Arc<TunnelStats>,
+    /// SOCKS authentifié (V3) : identifiants de CE démarrage (jamais écrits
+    /// sur disque ni au journal ; effacés quand le tunnel et ses connexions
+    /// sont détruits).
+    pub credentials: Option<Arc<socks::SocksAuth>>,
     cancel: CancellationToken,
     done: tokio::sync::watch::Receiver<bool>,
 }
@@ -212,6 +241,12 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
         }
     })?;
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(spec.port_local);
+    let credentials = if spec.kind == TunnelKind::Socks && spec.auth {
+        Some(Arc::new(socks::SocksAuth::generate()?))
+    } else {
+        None
+    };
+    let creds_task = credentials.clone();
     let stats: Arc<TunnelStats> = Arc::default();
     let cancel = CancellationToken::new();
     let (done_tx, done) = tokio::sync::watch::channel(false);
@@ -239,8 +274,9 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
                     st.active.fetch_add(1, Ordering::SeqCst);
                     st.total.fetch_add(1, Ordering::SeqCst);
                     let (conn, spec, st2) = (Arc::clone(&conn), spec.clone(), Arc::clone(&st));
+                    let auth = creds_task.clone();
                     tasks.spawn(async move {
-                        let _ = serve(sock, &conn, &spec).await;
+                        let _ = serve(sock, &conn, &spec, auth.as_deref()).await;
                         st2.active.fetch_sub(1, Ordering::SeqCst);
                     });
                 }
@@ -249,18 +285,24 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
         // Arrêt : l'accepteur se ferme, toutes les connexions sont coupées.
         drop(listener);
         tasks.shutdown().await;
+        drop(creds_task);
         st.active.store(0, Ordering::SeqCst);
         let _ = done_tx.send(true);
     });
-    Ok(RunningTunnel { port, stats, cancel, done })
+    Ok(RunningTunnel { port, stats, credentials, cancel, done })
 }
 
-async fn serve(mut sock: TcpStream, conn: &Connection, spec: &TunnelSpec) -> Result<(), String> {
+async fn serve(
+    mut sock: TcpStream,
+    conn: &Connection,
+    spec: &TunnelSpec,
+    auth: Option<&socks::SocksAuth>,
+) -> Result<(), String> {
     let _ = sock.set_nodelay(true);
     let (host, port) = match spec.kind {
         TunnelKind::Local => (spec.cible.clone(), spec.port_cible),
         TunnelKind::Socks => {
-            let t = tokio::time::timeout(SOCKS_HANDSHAKE_TIMEOUT, socks::handshake(&mut sock))
+            let t = tokio::time::timeout(SOCKS_HANDSHAKE_TIMEOUT, socks::handshake(&mut sock, auth))
                 .await
                 .map_err(|_| "négociation SOCKS : délai dépassé".to_owned())??;
             (t.host(), t.port())
@@ -334,6 +376,15 @@ mod tests {
         let (l, w) = Tunnels::load(&p);
         assert!(l.list.is_empty());
         assert!(w.unwrap().contains("2 tunnel"));
+        // V3 : `auth` absent = vrai ; faux explicite conservé pour SOCKS ; Local toujours vrai.
+        std::fs::write(&p, r#"{"tunnels":[{"id":1,"nom":"a","session":"w","type":"socks","port_local":1080},{"id":2,"nom":"b","session":"w","type":"socks","port_local":1081,"auth":false},{"id":3,"nom":"c","session":"w","type":"local","port_local":1,"cible":"x","port_cible":2,"auth":false}]}"#).unwrap();
+        let (l, w) = Tunnels::load(&p);
+        assert!(w.is_none());
+        let auths: Vec<bool> = l.list.iter().map(|t| t.auth).collect();
+        assert_eq!(auths, vec![true, false, true]);
+        assert!(TunnelSpec::default().auth);
+        let json = String::from_utf8(l.to_json()).unwrap();
+        assert!(json.contains("\"auth\": false") && json.contains("\"auth\": true"));
         let mut rng = Rng::new(9);
         for _ in 0..50 {
             std::fs::write(&p, rng.texty(300, b"{}[]\":,tunnelsportlocalsocks")).unwrap();

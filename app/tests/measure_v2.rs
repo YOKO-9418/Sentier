@@ -81,6 +81,7 @@ fn measure_v2() {
             port_local: port,
             cible: "127.0.0.1".into(),
             port_cible: echo,
+            auth: true,
         };
         let tun = start(Arc::clone(&c), &spec).await.unwrap();
 

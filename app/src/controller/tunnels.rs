@@ -91,11 +91,27 @@ impl App {
                 }
             })
             .collect();
-        let sel_running = st.tun.editing.is_some_and(|id| st.tun.running.contains_key(&id));
+        let sel = st.tun.editing.and_then(|id| st.tun.running.get(&id));
+        let sel_running = sel.is_some();
+        // Identifiants SOCKS du tunnel sélectionné EN MARCHE seulement (V3) ;
+        // vidés dès qu'il s'arrête ou n'est plus sélectionné. Jamais copiés.
+        let (user, pass): (SharedString, SharedString) =
+            match sel.and_then(|(_, r)| if r.is_stopped() { None } else { r.credentials.as_ref() }) {
+                Some(c) => (c.user().into(), c.pass().into()),
+                None => (SharedString::default(), SharedString::default()),
+            };
         drop(st);
         self.ui.set_tunnels_rows(ModelRc::new(VecModel::from(rows)));
         self.ui.set_tf_running(sel_running);
+        self.ui.set_tf_cred_user(user);
+        self.ui.set_tf_cred_pass(pass);
         self.update_tunnel_status();
+    }
+
+    /// Efface les identifiants affichés (verrouillage, fermeture, arrêt).
+    pub fn clear_tunnel_credentials(&self) {
+        self.ui.set_tf_cred_user(SharedString::default());
+        self.ui.set_tf_cred_pass(SharedString::default());
     }
 
     fn update_tunnel_status(&self) {
@@ -122,6 +138,7 @@ impl App {
         ui.set_tf_port_local(i32::from(t.port_local.max(1)));
         ui.set_tf_target(if t.cible.is_empty() { "127.0.0.1".into() } else { t.cible.as_str().into() });
         ui.set_tf_port_target(i32::from(t.port_cible.max(1)));
+        ui.set_tf_no_auth(!t.auth);
         ui.set_tf_error(SharedString::default());
         ui.set_tf_editing(t.id != 0);
     }
@@ -175,6 +192,8 @@ impl App {
             } else {
                 0
             },
+            // Case « Sans authentification » décochée par défaut.
+            auth: kind == TunnelKind::Local || !ui.get_tf_no_auth(),
         }
     }
 
@@ -309,5 +328,6 @@ impl App {
 
     pub fn tunnels_close(self: &Rc<Self>) {
         self.ui.set_tunnels_visible(false);
+        self.clear_tunnel_credentials();
     }
 }

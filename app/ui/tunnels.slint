@@ -1,4 +1,4 @@
-import { Button, LineEdit, ComboBox, SpinBox, ListView } from "std-widgets.slint";
+import { Button, LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
 
@@ -22,6 +22,11 @@ export component TunnelsDialog inherits DialogFrame {
     in property <string> f-error;
     in property <bool> editing;
     in property <bool> running;
+    // SOCKS (V3) : authentification RFC 1929 par défaut ; identifiants du
+    // démarrage en cours (affichés seulement, jamais copiés ni enregistrés).
+    in-out property <bool> f-no-auth;
+    in property <string> cred-user;
+    in property <string> cred-pass;
     callback select(int);
     callback new-tunnel();
     callback save();
@@ -106,6 +111,44 @@ export component TunnelsDialog inherits DialogFrame {
                     FieldLabel { text: @tr("Port cible"); }
                     SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-target; enabled: !root.running; }
                 }
+            }
+            if root.f-kind == 1: CheckBox {
+                text: @tr("Sans authentification");
+                checked <=> root.f-no-auth;
+                enabled: !root.running;
+            }
+            if root.f-kind == 1: FieldLabel {
+                text: root.f-no-auth
+                    ? @tr("Attention : sans authentification, tout compte ou programme de cet ordinateur peut utiliser ce proxy.")
+                    : @tr("Nom d'utilisateur et mot de passe aléatoires, nouveaux à chaque démarrage. Firefox gère l'authentification SOCKS5 ; Chrome ne la gère pas.");
+                font-size: 11px;
+                color: root.f-no-auth ? Theme.danger : Theme.muted;
+                wrap: word-wrap;
+            }
+            if root.f-kind == 1 && root.running && root.cred-user != "": Rectangle {
+                background: Theme.surface-alt;
+                border-color: Theme.border;
+                border-width: 1px;
+                border-radius: Theme.radius;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FieldLabel { text: @tr("Utilisateur"); width: 100px; }
+                        Text { text: root.cred-user; font-family: "Consolas"; color: Theme.text; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FieldLabel { text: @tr("Mot de passe"); width: 100px; }
+                        Text { text: root.cred-pass; font-family: "Consolas"; color: Theme.text; }
+                    }
+                }
+            }
+            if root.f-kind == 0: FieldLabel {
+                text: @tr("Attention : tout compte de cet ordinateur peut utiliser ce port.");
+                font-size: 11px;
+                color: Theme.danger;
             }
             FieldLabel {
                 text: @tr("Écoute sur 127.0.0.1 uniquement ; 64 connexions simultanées au plus ; démarrage manuel seulement.");

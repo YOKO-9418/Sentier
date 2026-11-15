@@ -55,6 +55,8 @@ fn spec(kind: TunnelKind, port_local: u16, cible_port: u16) -> TunnelSpec {
         port_local,
         cible: "127.0.0.1".into(),
         port_cible: cible_port,
+        // Sans authentification (choix explicite) : voir `socks_authenticated_end_to_end`.
+        auth: false,
     }
 }
 
@@ -194,4 +196,95 @@ async fn socks_valid_hostile_and_churn() {
     let mut t = t;
     tokio::time::timeout(Duration::from_secs(15), t.stopped()).await.unwrap();
     assert!(t.is_stopped());
+}
+
+/// Recherche binaire d'une chaîne dans tous les fichiers d'un dossier.
+fn found_in_files(dir: &std::path::Path, needle: &[u8]) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else { return false };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if p.is_dir() {
+            found_in_files(&p, needle)
+        } else {
+            std::fs::read(&p).is_ok_and(|b| b.windows(needle.len()).any(|w| w == needle))
+        }
+    })
+}
+
+/// V3 B5 : SOCKS5 authentifié (RFC 1929) de bout en bout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn socks_authenticated_end_to_end() {
+    let (conn, _srv, d) = setup("tun-socks-auth").await;
+    let echo = echo_server().await;
+    let port = free_port();
+    let sp = TunnelSpec { auth: true, ..spec(TunnelKind::Socks, port, 0) };
+    let mut t = start(Arc::clone(&conn), &sp).await.unwrap();
+    let creds = Arc::clone(t.credentials.as_ref().expect("identifiants générés"));
+    let (user, pass) = (creds.user().to_owned(), creds.pass().to_owned());
+    // Un tunnel Local ou SOCKS sans authentification n'a pas d'identifiants.
+    let t2 = start(Arc::clone(&conn), &spec(TunnelKind::Socks, free_port(), 0)).await.unwrap();
+    assert!(t2.credentials.is_none());
+    t2.stop();
+
+    fn auth_req(user: &str, pass: &str) -> Vec<u8> {
+        let mut v = vec![1, user.len() as u8];
+        v.extend_from_slice(user.as_bytes());
+        v.push(pass.len() as u8);
+        v.extend_from_slice(pass.as_bytes());
+        v
+    }
+    let p = echo.to_be_bytes();
+    let connect_req = [5u8, 1, 0, 1, 127, 0, 0, 1, p[0], p[1]];
+
+    // Bons identifiants : relayé.
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(&[5, 1, 2]).await.unwrap();
+    s.write_all(&auth_req(&user, &pass)).await.unwrap();
+    s.write_all(&connect_req).await.unwrap();
+    let mut rep = [0u8; 14];
+    tokio::time::timeout(Duration::from_secs(10), s.read_exact(&mut rep)).await.unwrap().unwrap();
+    assert_eq!(&rep[..4], &[5, 2, 1, 0]);
+    assert_eq!(rep[5], 0, "CONNECT réussi");
+    roundtrip(&mut s, b"socks authentifie").await;
+    drop(s);
+
+    // Mauvais mot de passe ×3 : fermeture.
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(&[5, 1, 2]).await.unwrap();
+    for _ in 0..3 {
+        s.write_all(&auth_req(&user, "mauvais-mot-de-passe")).await.unwrap();
+    }
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut out)).await.unwrap().unwrap();
+    assert_eq!(out, vec![5, 2, 1, 1, 1, 1, 1, 1]);
+
+    // Méthode sans authentification : refusée.
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    s.write_all(&[5, 1, 0]).await.unwrap();
+    let mut out = Vec::new();
+    tokio::time::timeout(Duration::from_secs(10), s.read_to_end(&mut out)).await.unwrap().unwrap();
+    assert_eq!(out, vec![5, 0xFF]);
+
+    // Identifiants absents du disque : tunnels.json et journal écrits dans le
+    // bac à sable comme le fait l'application (type/alias/résultat seulement).
+    let mut list = sshclient_core::tunnel::Tunnels::default();
+    list.upsert(&sp).unwrap();
+    list.save(&d.path().join("tunnels.json"), &RenameReplacer).unwrap();
+    let j = sshclient_core::journal::Journal::start(
+        d.path().join("journal.log"),
+        &tokio::runtime::Handle::current(),
+    );
+    j.log("tunnel", "web", &format!("t : démarré (127.0.0.1:{port})"));
+    wait_for(|| j.written() == 1).await;
+    assert!(d.path().join("tunnels.json").exists());
+    for needle in [&user, &pass] {
+        assert!(!found_in_files(d.path(), needle.as_bytes()), "identifiant trouvé sur disque");
+    }
+    assert!(!format!("{creds:?}").contains(&pass));
+
+    // Arrêt : identifiants détruits (dernière référence = celle du test).
+    t.stop();
+    tokio::time::timeout(Duration::from_secs(10), t.stopped()).await.unwrap();
+    drop(t);
+    assert_eq!(Arc::strong_count(&creds), 1, "le tunnel arrêté ne garde plus les identifiants");
 }
