@@ -8,6 +8,19 @@ targets = ["x86_64-pc-windows-msvc"]
 # Base RustSec ; toute vulnérabilité est une erreur, les crates non maintenues
 # sont signalées (voir REPRISE.md section 7 pour le suivi).
 yanked = "deny"
+# V3 (2026-11-15) : avis « non maintenu » SANS correctif disponible, consignés
+# dans REPRISE.md (section 9). Aucun avis de vulnérabilité ignoré :
+# RUSTSEC-2023-0071 (`rsa`) n'a plus lieu d'être, RSA est retiré du graphe.
+# Identifiants relevés sur l'index rustsec.org (seul RUSTSEC-2025-0141 vérifié
+# sur sa page de détail) : à revérifier au premier `cargo deny` réel.
+ignore = [
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25 non maintenu, tiré par fontdue (imposé) ; aucune version de remplacement compatible ; polices système seulement (Cascadia Mono/Consolas)" },
+  { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1 non maintenu, tiré par spin_on (Slint) ; macro de pin sans état, remplacée en amont par std::pin::pin!" },
+  { id = "RUSTSEC-2025-0141", reason = "bincode non maintenu (fin volontaire du projet) ; dans Cargo.lock via typed-index-collections mais non compilé (`cargo tree -i bincode --target all` : vide)" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
+]
 
 [licenses]
 # Licences permissives ou compatibles avec la GPL-3.0-only du projet.
