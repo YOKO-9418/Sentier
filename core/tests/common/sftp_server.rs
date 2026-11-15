@@ -84,6 +84,9 @@ impl Hooks {
     }
 }
 
+/// Graine spéciale de `set_fuzz` : remplace `@#` par 0xFF 0xFE dans les réponses.
+pub const PATCH_NON_UTF8: u64 = u64::MAX;
+
 /// Relais d'altération : client → serveur intact ; serveur → client altéré
 /// selon `seed` (octets inversés, octets aléatoires insérés, longueur de
 /// paquet hostile, troncature puis fermeture).
@@ -112,6 +115,24 @@ where
             Ok(n) => n,
         };
         let mut chunk = buf[..n].to_vec();
+        // V3 F : mode « noms non UTF-8 » : le jeton ASCII `@#` (même longueur)
+        // est remplacé par les octets 0xFF 0xFE ; aucune autre altération.
+        if seed == PATCH_NON_UTF8 {
+            let mut i = 0;
+            while i + 1 < chunk.len() {
+                if chunk[i] == b'@' && chunk[i + 1] == b'#' {
+                    chunk[i] = 0xFF;
+                    chunk[i + 1] = 0xFE;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            if cw.write_all(&chunk).await.is_err() {
+                break;
+            }
+            continue;
+        }
         match mode {
             // Octets inversés au hasard.
             0 => {

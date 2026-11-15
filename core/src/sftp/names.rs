@@ -34,6 +34,8 @@ pub enum NameError {
     Format(String),
     #[error("nom de la forme courte 8.3 (« NOM~1.EXT ») refusé : {0}")]
     ShortName(String),
+    #[error("nom non UTF-8 : opérations impossibles ({0})")]
+    NonUtf8(String),
 }
 
 /// V3 B6 : forme courte 8.3 (`PROGRA~1`, `LONGFI~1.TXT`) : sous NTFS, elle peut
@@ -222,6 +224,11 @@ pub fn check_remote_path(path: &str) -> Result<(), NameError> {
     }
     if path.contains(is_control) {
         return Err(NameError::Control);
+    }
+    // V3 F : U+FFFD = octets non UTF-8 perdus au décodage : le chemin ne
+    // désigne plus le fichier du serveur (peut-être un autre) → refusé.
+    if path.contains('\u{FFFD}') {
+        return Err(NameError::NonUtf8(display_name(&path.replace('\u{FFFD}', "\\x??"))));
     }
     Ok(())
 }

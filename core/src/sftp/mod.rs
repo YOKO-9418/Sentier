@@ -140,6 +140,16 @@ pub struct Entry {
     pub permissions: Option<u32>,
     /// Nom commençant par un point.
     pub hidden: bool,
+    /// V3 F : nom distant non UTF-8 (russh-sftp remplace les octets invalides
+    /// par U+FFFD : le nom reçu n'est PLUS celui du serveur et pourrait
+    /// désigner un autre fichier). Affiché, jamais utilisé pour une opération.
+    pub non_utf8: bool,
+}
+
+/// V3 F : nom affiché d'une entrée non UTF-8 : chaque octet perdu (U+FFFD)
+/// devient « \x?? », contrôles masqués, longueur bornée.
+pub fn display_non_utf8(name: &str) -> String {
+    names::display_name(&name.replace('\u{FFFD}', "\\x??"))
 }
 
 const S_IFMT: u32 = 0o170_000;
@@ -155,6 +165,7 @@ impl Entry {
         };
         Self {
             hidden: name.starts_with('.'),
+            non_utf8: name.contains('\u{FFFD}'),
             name,
             kind,
             size: a.size.unwrap_or(0),

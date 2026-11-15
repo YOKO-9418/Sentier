@@ -38,6 +38,9 @@ fn entry_of(name: String, path: &Path, md: &Metadata) -> Entry {
         size: if kind == EntryKind::File { md.len() } else { 0 },
         mtime: md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()),
         permissions: None,
+        // Noms locaux : Windows (UTF-16) ; un nom non représentable est déjà
+        // converti par `to_string_lossy` à la lecture du dossier.
+        non_utf8: false,
     }
 }
 

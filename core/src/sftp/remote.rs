@@ -276,6 +276,18 @@ pub(crate) async fn walk_remote(
         // qu'après) : l'ordre inverse donne « enfants avant parents ».
         let mut subdirs = Vec::new();
         for e in entries {
+            // V3 F : nom non UTF-8 : jamais copié, supprimé ni modifié (le nom
+            // reçu ne désigne plus le fichier du serveur).
+            if e.non_utf8 {
+                super::transfer::push_bounded(
+                    warnings,
+                    format!(
+                        "{} : nom non UTF-8 ignoré (opérations impossibles)",
+                        super::display_non_utf8(&e.name)
+                    ),
+                );
+                continue;
+            }
             let path = remote_join(&dir, &e.name)?;
             let mut r = rel.clone();
             r.push(e.name.clone());

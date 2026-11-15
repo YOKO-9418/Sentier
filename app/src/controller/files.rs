@@ -81,14 +81,24 @@ impl Side {
         }
     }
 
-    /// Entrées visées : la sélection, sinon la ligne du curseur.
+    /// Entrées visées : la sélection, sinon la ligne du curseur. V3 F : un nom
+    /// distant non UTF-8 n'est JAMAIS visé (aucune opération possible).
     fn targets(&self) -> Vec<Entry> {
+        self.raw_targets().into_iter().filter(|e| !e.non_utf8).collect()
+    }
+
+    fn raw_targets(&self) -> Vec<Entry> {
         let sel: Vec<Entry> =
             self.entries.iter().filter(|e| self.selected.contains(&e.name)).cloned().collect();
         if !sel.is_empty() {
             return sel;
         }
         self.entry_at(self.cursor).cloned().into_iter().collect()
+    }
+
+    /// V3 F : la sélection contient un nom non UTF-8 (écarté des opérations).
+    fn has_non_utf8_target(&self) -> bool {
+        self.raw_targets().iter().any(|e| e.non_utf8)
     }
 
     fn select_range(&mut self, a: usize, b: usize) {
@@ -295,7 +305,16 @@ fn local_join(dir: &str, name: &str) -> PathBuf {
 
 fn file_row(e: &Entry, selected: bool) -> FileRow {
     FileRow {
-        name: display_name(&e.name).into(),
+        unusable: e.non_utf8,
+        name: if e.non_utf8 {
+            format!(
+                "{}  (nom non UTF-8 : opérations impossibles)",
+                sshclient_core::sftp::display_non_utf8(&e.name)
+            )
+            .into()
+        } else {
+            display_name(&e.name).into()
+        },
         size: fmt_size(e).into(),
         modified: fmt_time(e.mtime).into(),
         perms: fmt_perms(e).into(),
@@ -485,6 +504,7 @@ impl App {
                                 mtime: None,
                                 permissions: None,
                                 hidden: false,
+                                non_utf8: false,
                             })
                             .collect())
                     } else {
@@ -598,6 +618,7 @@ impl App {
                         is_dir: true,
                         is_link: false,
                         selected: false,
+                        unusable: false,
                     }),
                     RowRef::Entry(i) => s.entries.get(*i).map(|e| file_row(e, s.selected.contains(&e.name))),
                 })
@@ -796,6 +817,12 @@ impl App {
     pub fn files_action(self: &Rc<Self>, group: usize, action: &str, side: i32, arg: &str) {
         let Some(tab) = self.files_tab_of(group) else { return };
         let side = if side == 0 { LOCAL } else { REMOTE };
+        // V3 F : signaler qu'un nom non UTF-8 sélectionné est écarté de l'opération.
+        if matches!(action, "copy" | "move" | "rename" | "delete" | "props" | "drop")
+            && self.with_files(tab, |f| f.side(f.active).has_non_utf8_target()).unwrap_or(false)
+        {
+            self.status("Nom non UTF-8 : opérations impossibles (élément écarté).", true);
+        }
         match action {
             "cd" => self.change_dir(tab, side, arg.trim().to_owned()),
             "up" => self.go_up(tab, side),
@@ -1489,7 +1516,15 @@ mod tests {
     use super::*;
 
     fn e(name: &str, kind: EntryKind, size: u64) -> Entry {
-        Entry { name: name.into(), kind, size, mtime: Some(0), permissions: Some(0o755), hidden: false }
+        Entry {
+            name: name.into(),
+            kind,
+            size,
+            mtime: Some(0),
+            permissions: Some(0o755),
+            hidden: false,
+            non_utf8: false,
+        }
     }
 
     #[test]

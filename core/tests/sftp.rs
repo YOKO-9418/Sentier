@@ -760,6 +760,53 @@ async fn cancel_mid_transfer_leaves_no_file() {
     assert!(part > 0 && part < 50 * MB as u64);
 }
 
+/// V3 F : nom distant non UTF-8 (`0xFF 0xFE`) : le listing réussit, l'entrée est
+/// marquée et JAMAIS utilisée (elle pourrait désigner un autre fichier).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn non_utf8_remote_names_listed_never_used() {
+    let env = setup("sftp-v3-utf8", false, Hooks::default()).await;
+    let n = env.root.join("n");
+    std::fs::create_dir_all(&n).unwrap();
+    // Sur le disque du serveur : « a@# .txt » (envoyé « a\xFF\xFE.txt ») et un
+    // AUTRE fichier dont le nom UTF-8 valide est celui que donnerait le décodage.
+    std::fs::write(n.join("a@#.txt"), "vrai").unwrap();
+    std::fs::write(n.join("a\u{FFFD}\u{FFFD}.txt"), "autre").unwrap();
+    std::fs::write(n.join("ok.txt"), "ok").unwrap();
+    env.hooks.set_fuzz(Some(common::sftp_server::PATCH_NON_UTF8));
+    let sftp = env.sftp().await;
+    let c = CancellationToken::new();
+
+    // 1) Listing : réussi, entrées marquées, nom affiché « \x?? ».
+    let mut got = Vec::new();
+    let sum = list_remote(&sftp, "/n", |b| got.extend(b), &c).await.unwrap();
+    assert_eq!(sum.entries, 3);
+    let bad: Vec<_> = got.iter().filter(|e| e.non_utf8).collect();
+    assert_eq!(bad.len(), 2, "{got:?}");
+    assert!(got.iter().any(|e| e.name == "ok.txt" && !e.non_utf8));
+    assert_eq!(sshclient_core::sftp::display_non_utf8(&bad[0].name), "a\\x??\\x??.txt");
+
+    // 2) Aucune opération : chemin refusé avant toute requête.
+    let p = format!("/n/{}", bad[0].name);
+    for r in [
+        remote_delete(&sftp, &p, &c, |_| {}).await.err(),
+        remote_lstat(&sftp, &p).await.err(),
+        remote_rename(&sftp, &p, "/n/x.txt", false).await.err(),
+    ] {
+        let e = r.expect("refusé");
+        assert!(e.to_string().contains("non UTF-8"), "{e}");
+    }
+    assert_eq!(std::fs::read_to_string(n.join("a\u{FFFD}\u{FFFD}.txt")).unwrap(), "autre");
+
+    // 3) Téléchargement du dossier : seules les entrées sûres, avertissements.
+    let q = TransferQueue::new(sftp, None, TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/n", &env.local)]).await;
+    let j = s.job(ids[0]).unwrap();
+    assert_eq!(j.state, JobState::Done);
+    assert_eq!(j.warnings.iter().filter(|w| w.contains("non UTF-8")).count(), 2, "{:?}", j.warnings);
+    assert_eq!(tree(&env.local.join("n")), vec!["ok.txt".to_owned()]);
+    env.hooks.set_fuzz(None);
+}
+
 /// V3 E : une erreur sur un fichier n'arrête plus le job d'un dossier.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn folder_job_continues_after_file_errors() {
