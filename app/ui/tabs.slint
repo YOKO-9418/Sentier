@@ -26,6 +26,9 @@ export component TabBar inherits Rectangle {
         row := HorizontalLayout {
             alignment: start;
             for t[i] in root.tabs: ContextMenuArea {
+                // Largeur portée par l'élément du layout (sinon l'onglet suivant recouvre
+                // le bouton de fermeture).
+                width: tab.width;
                 Menu {
                     MenuItem { title: @tr("Nouveau terminal sur cette connexion"); activated => { root.new-terminal(i); } }
                     MenuItem { title: @tr("Fichiers (SFTP) sur cette connexion"); activated => { root.open-files(i); } }
