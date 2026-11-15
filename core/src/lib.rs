@@ -17,6 +17,7 @@ pub mod keys;
 pub mod known_hosts;
 pub mod known_hosts_edit;
 pub mod limits;
+pub mod palette;
 pub mod meta;
 pub mod ports;
 pub mod reach;

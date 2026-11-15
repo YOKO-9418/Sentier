@@ -201,6 +201,13 @@ pub const MIN_SPLIT_RATIO: f32 = 0.15;
 pub const MAX_SPLIT_RATIO: f32 = 0.85;
 pub const DEFAULT_SPLIT_RATIO: f32 = 0.5;
 
+/// Palette de commandes (V4 G) : requête tronquée à 128 caractères (le reste est
+/// ignoré, contrôles retirés), 50 résultats affichés au plus, 5 000 éléments
+/// examinés au plus (les suivants sont ignorés).
+pub const MAX_PALETTE_QUERY_CHARS: usize = 128;
+pub const MAX_PALETTE_RESULTS: usize = 50;
+pub const MAX_PALETTE_ITEMS: usize = 5000;
+
 /// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
 #[must_use]
 pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
