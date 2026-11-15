@@ -7,11 +7,11 @@ import { FrameButton } from "frame.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
-import { JournalDialog } from "journal.slint";
-import { ActionBar, ActionsDialog, ActionButton, ActionItem } from "actions.slint";
+import { JournalPanel } from "journal.slint";
+import { ActionBar, ActionsPanel, ActionButton, ActionItem } from "actions.slint";
 import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
-import { TunnelsDialog, TunnelRow } from "tunnels.slint";
-import { KeygenDialog, KnownHostsDialog, KnownHostRow } from "keys.slint";
+import { TunnelsPanel, TunnelRow } from "tunnels.slint";
+import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
@@ -141,12 +141,25 @@ export component AppWindow inherits Window {
     // V4 D : une fenêtre modale est ouverte ; à sa fermeture, le focus revient à la
     // vue active (terminal ou Fichiers) du groupe actif.
     out property <bool> modal-open: root.dialog-visible || root.form-visible || root.prefs-visible
-        || root.perms-visible || root.journal-visible || root.actions-visible || root.shortcuts-visible
-        || root.tunnels-visible || root.keygen-visible || root.kh-visible || root.backup-visible
+        || root.perms-visible || root.shortcuts-visible || root.keygen-visible || root.backup-visible
         || root.import-visible;
     property <int> refocus-tick;
     changed modal-open => {
         if !self.modal-open {
+            root.refocus-tick += 1;
+        }
+    }
+
+    // --- V4 E : panneau latéral non modal (Journal, Tunnels, Actions, Hôtes connus) ---
+    out property <bool> panel-open: root.journal-visible || root.tunnels-visible || root.actions-visible
+        || root.kh-visible;
+    in-out property <float> panel-ratio: 0.3;
+    // Code : 1 Journal, 2 Tunnels, 3 Actions, 4 Hôtes connus.
+    callback panel-toggle(int);
+    callback panel-close();
+    callback panel-ratio-committed(float);
+    changed panel-open => {
+        if !self.panel-open {
             root.refocus-tick += 1;
         }
     }
@@ -672,6 +685,136 @@ export component AppWindow inherits Window {
                         files-sort(side, col) => { root.files-sort(1, side, col); }
                     }
                 }
+                // V4 E : panneau latéral NON modal (un seul à la fois) : réduit la
+                // zone des onglets ; largeur = part de la fenêtre bornée 20–50 %
+                // (au moins 320 px), poignée à capture du pointeur.
+                if root.panel-open: Rectangle {
+                    width: 6px;
+                    background: pta.has-hover || pta.pressed ? Theme.accent : Theme.border;
+                    accessible-role: none;
+                    pta := TouchArea {
+                        mouse-cursor: MouseCursor.col-resize;
+                        moved => {
+                            if self.pressed {
+                                root.panel-ratio = max(0.2, min(0.5,
+                                    (root.width - 40px - self.absolute-position.x - self.mouse-x) / root.width));
+                            }
+                        }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.up {
+                                root.panel-ratio-committed(root.panel-ratio);
+                            }
+                        }
+                    }
+                }
+                if root.panel-open: Rectangle {
+                    width: min(root.width * 0.5, max(root.width * root.panel-ratio, 320px));
+                    if root.actions-visible: ActionsPanel {
+                        items: root.actions-items;
+                        selected <=> root.actions-selected;
+                        f-name <=> root.af-name;
+                        f-kind <=> root.af-kind;
+                        f-session <=> root.af-session;
+                        f-command <=> root.af-command;
+                        f-args <=> root.af-args;
+                        f-delay <=> root.af-delay;
+                        f-confirm <=> root.af-confirm;
+                        f-shortcut: root.af-shortcut;
+                        f-capturing: root.af-capturing;
+                        start-capture => { root.af-start-capture(); }
+                        capture-key(t, c, a, s, m) => { root.af-key(t, c, a, s, m); }
+                        clear-shortcut => { root.af-clear-shortcut(); }
+                        cancel-capture => { root.af-cancel-capture(); }
+                        f-error: root.af-error;
+                        editing: root.af-editing;
+                        select(i) => { root.actions-select(i); }
+                        new-action => { root.actions-new(); }
+                        save => { root.actions-save(); }
+                        test => { root.actions-test(); }
+                        delete => { root.actions-delete(); }
+                        cancel => { root.panel-close(); }
+                    }
+                    if root.tunnels-visible: TunnelsPanel {
+                        rows: root.tunnels-rows;
+                        selected <=> root.tunnels-selected;
+                        f-name <=> root.tf-name;
+                        f-kind <=> root.tf-kind;
+                        f-session <=> root.tf-session;
+                        f-port-local <=> root.tf-port-local;
+                        f-target <=> root.tf-target;
+                        f-port-target <=> root.tf-port-target;
+                        f-error: root.tf-error;
+                        editing: root.tf-editing;
+                        running: root.tf-running;
+                        f-no-auth <=> root.tf-no-auth;
+                        cred-user: root.tf-cred-user;
+                        cred-pass: root.tf-cred-pass;
+                        select(i) => { root.tunnels-select(i); }
+                        new-tunnel => { root.tunnels-new(); }
+                        save => { root.tunnels-save(); }
+                        delete => { root.tunnels-delete(); }
+                        start => { root.tunnels-start(); }
+                        stop => { root.tunnels-stop(); }
+                        refresh => { root.tunnels-refresh(); }
+                        cancel => { root.panel-close(); }
+                    }
+                    if root.kh-visible: KnownHostsPanel {
+                        rows: root.kh-rows;
+                        selected <=> root.kh-selected;
+                        filter <=> root.kh-filter;
+                        info: root.kh-info;
+                        sources: root.kh-sources;
+                        source-index <=> root.kh-source-index;
+                        source-changed(i) => { root.kh-source-changed(i); }
+                        filter-edited(t) => { root.kh-filter-edited(t); }
+                        select(i) => { root.kh-select(i); }
+                        delete => { root.kh-delete(); }
+                        refresh => { root.kh-refresh(); }
+                        cancel => { root.panel-close(); }
+                    }
+                    if root.journal-visible: JournalPanel {
+                        lines: root.journal-lines;
+                        info: root.journal-info;
+                        refresh => { root.journal-refresh(); }
+                        cancel => { root.panel-close(); }
+                    }
+                }
+                // Bande d'icônes : bascule des panneaux (toujours visible, 4 boutons).
+                Rectangle {
+                    width: 40px;
+                    background: Theme.surface;
+                    Rectangle { x: 0; width: 1px; background: Theme.border; }
+                    VerticalLayout {
+                        padding-top: 6px;
+                        padding-left: 6px;
+                        spacing: 4px;
+                        alignment: start;
+                        IconButton {
+                            icon: IconName.journal;
+                            label: @tr("Journal");
+                            checked: root.journal-visible;
+                            clicked => { root.panel-toggle(1); }
+                        }
+                        IconButton {
+                            icon: IconName.tunnel;
+                            label: @tr("Tunnels");
+                            checked: root.tunnels-visible;
+                            clicked => { root.panel-toggle(2); }
+                        }
+                        IconButton {
+                            icon: IconName.actions;
+                            label: @tr("Actions");
+                            checked: root.actions-visible;
+                            clicked => { root.panel-toggle(3); }
+                        }
+                        IconButton {
+                            icon: IconName.shield;
+                            label: @tr("Hôtes connus");
+                            checked: root.kh-visible;
+                            clicked => { root.panel-toggle(4); }
+                        }
+                    }
+                }
             }
             ActionBar {
                 buttons: root.action-buttons;
@@ -764,32 +907,6 @@ export component AppWindow inherits Window {
         cancel => { root.prefs-cancel(); }
     }
 
-    if root.unlocked && root.actions-visible: ActionsDialog {
-        items: root.actions-items;
-        selected <=> root.actions-selected;
-        f-name <=> root.af-name;
-        f-kind <=> root.af-kind;
-        f-session <=> root.af-session;
-        f-command <=> root.af-command;
-        f-args <=> root.af-args;
-        f-delay <=> root.af-delay;
-        f-confirm <=> root.af-confirm;
-        f-shortcut: root.af-shortcut;
-        f-capturing: root.af-capturing;
-        start-capture => { root.af-start-capture(); }
-        capture-key(t, c, a, s, m) => { root.af-key(t, c, a, s, m); }
-        clear-shortcut => { root.af-clear-shortcut(); }
-        cancel-capture => { root.af-cancel-capture(); }
-        f-error: root.af-error;
-        editing: root.af-editing;
-        select(i) => { root.actions-select(i); }
-        new-action => { root.actions-new(); }
-        save => { root.actions-save(); }
-        test => { root.actions-test(); }
-        delete => { root.actions-delete(); }
-        cancel => { root.actions-close(); }
-    }
-
     if root.unlocked && root.shortcuts-visible: ShortcutsDialog {
         rows: root.shortcuts-rows;
         selected <=> root.shortcuts-selected;
@@ -804,31 +921,6 @@ export component AppWindow inherits Window {
         cancel => { root.shortcuts-close(); }
     }
 
-    if root.unlocked && root.tunnels-visible: TunnelsDialog {
-        rows: root.tunnels-rows;
-        selected <=> root.tunnels-selected;
-        f-name <=> root.tf-name;
-        f-kind <=> root.tf-kind;
-        f-session <=> root.tf-session;
-        f-port-local <=> root.tf-port-local;
-        f-target <=> root.tf-target;
-        f-port-target <=> root.tf-port-target;
-        f-error: root.tf-error;
-        editing: root.tf-editing;
-        running: root.tf-running;
-        f-no-auth <=> root.tf-no-auth;
-        cred-user: root.tf-cred-user;
-        cred-pass: root.tf-cred-pass;
-        select(i) => { root.tunnels-select(i); }
-        new-tunnel => { root.tunnels-new(); }
-        save => { root.tunnels-save(); }
-        delete => { root.tunnels-delete(); }
-        start => { root.tunnels-start(); }
-        stop => { root.tunnels-stop(); }
-        refresh => { root.tunnels-refresh(); }
-        cancel => { root.tunnels-close(); }
-    }
-
     if root.unlocked && root.keygen-visible: KeygenDialog {
         name <=> root.kg-name;
         comment <=> root.kg-comment;
@@ -841,21 +933,6 @@ export component AppWindow inherits Window {
         busy: root.kg-busy;
         generate => { root.keygen-generate(); }
         cancel => { root.keygen-cancel(); }
-    }
-
-    if root.unlocked && root.kh-visible: KnownHostsDialog {
-        rows: root.kh-rows;
-        selected <=> root.kh-selected;
-        filter <=> root.kh-filter;
-        info: root.kh-info;
-        sources: root.kh-sources;
-        source-index <=> root.kh-source-index;
-        source-changed(i) => { root.kh-source-changed(i); }
-        filter-edited(t) => { root.kh-filter-edited(t); }
-        select(i) => { root.kh-select(i); }
-        delete => { root.kh-delete(); }
-        refresh => { root.kh-refresh(); }
-        cancel => { root.kh-close(); }
     }
 
     if root.unlocked && root.backup-visible: BackupDialog {
@@ -873,13 +950,6 @@ export component AppWindow inherits Window {
         toggle(i) => { root.import-toggle(i); }
         apply => { root.import-apply(); }
         cancel => { root.backup-cancel(); }
-    }
-
-    if root.unlocked && root.journal-visible: JournalDialog {
-        lines: root.journal-lines;
-        info: root.journal-info;
-        refresh => { root.journal-refresh(); }
-        cancel => { root.journal-close(); }
     }
 
     if root.unlocked && root.dialog-visible: GenericDialog {

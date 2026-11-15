@@ -486,6 +486,7 @@ impl App {
     }
 
     pub fn actions_open(self: &Rc<Self>, edit: Option<u64>) {
+        self.panel_prepare(super::panel::Panel::Actions);
         self.refresh_actions_window();
         let a = edit.and_then(|id| self.st.borrow().act.actions.get(id).cloned());
         let sel = a
@@ -785,19 +786,16 @@ impl App {
         self.ui.set_shortcuts_visible(false);
     }
 
-    /// Une fenêtre modale est ouverte (raccourcis ignorés).
+    /// Une fenêtre modale est ouverte (raccourcis ignorés). V4 E : Journal,
+    /// Tunnels, Actions et Hôtes connus sont des panneaux latéraux NON modaux.
     pub(crate) fn modal_open(&self) -> bool {
         let ui = &self.ui;
         ui.get_dialog_visible()
             || ui.get_form_visible()
             || ui.get_prefs_visible()
             || ui.get_perms_visible()
-            || ui.get_journal_visible()
-            || ui.get_actions_visible()
             || ui.get_shortcuts_visible()
-            || ui.get_tunnels_visible()
             || ui.get_keygen_visible()
-            || ui.get_kh_visible()
             || ui.get_backup_visible()
             || ui.get_import_visible()
     }
@@ -805,7 +803,7 @@ impl App {
     /// V4 D : clavier de l'interface principale bloqué (fenêtre modale ouverte ou
     /// application verrouillée) : la touche est consommée sans effet, jamais
     /// transmise au terminal distant ni à une commande.
-    pub(crate) fn keys_blocked(&self) -> bool {
+    pub fn keys_blocked(&self) -> bool {
         !self.ui.get_unlocked() || self.modal_open()
     }
 

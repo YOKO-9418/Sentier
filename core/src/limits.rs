@@ -185,6 +185,32 @@ pub const JOURNAL_VIEW_LINES: usize = 500;
 pub const MAX_AUTOLOCK_MIN: u32 = 240;
 pub const DEFAULT_AUTOLOCK_MIN: u32 = 10;
 
+// --- V4 : disposition de l'interface ---
+
+/// Part de la largeur de la fenêtre occupée par le panneau latéral (Journal,
+/// Tunnels, Actions, Hôtes connus) : bornée à la lecture de `settings.json` et
+/// au glissement de la poignée. Une valeur non finie revient au défaut.
+pub const MIN_PANEL_RATIO: f32 = 0.2;
+pub const MAX_PANEL_RATIO: f32 = 0.5;
+pub const DEFAULT_PANEL_RATIO: f32 = 0.3;
+/// Largeur minimale du panneau latéral (pixels logiques), sous la borne haute.
+pub const MIN_PANEL_WIDTH_PX: f32 = 320.0;
+/// Partage entre deux groupes d'onglets (côte à côte / superposé), global ou
+/// mémorisé par session (`meta.json`).
+pub const MIN_SPLIT_RATIO: f32 = 0.15;
+pub const MAX_SPLIT_RATIO: f32 = 0.85;
+pub const DEFAULT_SPLIT_RATIO: f32 = 0.5;
+
+/// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
+#[must_use]
+pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        default
+    }
+}
+
 /// Sauvegarde chiffrée : fichier, mot de passe, paramètres Argon2id.
 pub const MAX_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
 pub const MIN_BACKUP_PASSWORD_BYTES: usize = 12;
@@ -203,3 +229,38 @@ pub const DEFAULT_ARGON2_ITER: u32 = 8;
 pub const MIN_ARGON2_PAR: u32 = 1;
 pub const MAX_ARGON2_PAR: u32 = 4;
 pub const DEFAULT_ARGON2_PAR: u32 = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// V4 : ratios de disposition (panneau, partage des groupes) : bornes,
+    /// valeurs hostiles (NaN, infinis, négatifs, énormes, aléatoires).
+    #[test]
+    fn ratios_bounded() {
+        let p = |v| bounded_ratio(v, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO);
+        assert!((p(0.3) - 0.3).abs() < f32::EPSILON);
+        assert!((p(0.0) - MIN_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(-1e30) - MIN_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(1.0) - MAX_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(f32::MAX) - MAX_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(f32::NAN) - DEFAULT_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(f32::INFINITY) - DEFAULT_PANEL_RATIO).abs() < f32::EPSILON);
+        assert!((p(f32::NEG_INFINITY) - DEFAULT_PANEL_RATIO).abs() < f32::EPSILON);
+        let s = |v| bounded_ratio(v, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, DEFAULT_SPLIT_RATIO);
+        assert!((s(f32::NAN) - 0.5).abs() < f32::EPSILON);
+        assert!((s(0.01) - MIN_SPLIT_RATIO).abs() < f32::EPSILON);
+        // Pseudo-aléatoire : toujours dans les bornes.
+        let mut x: u32 = 0x9E37_79B9;
+        for _ in 0..10_000 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let v = f32::from_bits(x);
+            let r = p(v);
+            assert!((MIN_PANEL_RATIO..=MAX_PANEL_RATIO).contains(&r), "{v} → {r}");
+            let r = s(v);
+            assert!((MIN_SPLIT_RATIO..=MAX_SPLIT_RATIO).contains(&r), "{v} → {r}");
+        }
+    }
+}

@@ -242,6 +242,7 @@ impl App {
     // ----- Hôtes connus -----
 
     pub fn kh_open(self: &Rc<Self>) {
+        self.panel_prepare(super::panel::Panel::KnownHosts);
         self.ui.set_kh_filter(SharedString::default());
         self.ui.set_kh_selected(-1);
         self.ui.set_kh_source_index(0);
@@ -295,6 +296,8 @@ impl App {
                 Ok::<_, String>((sources, ignored, idx, bytes, entries))
             },
             |app, r| match r {
+                // V4 E : panneau fermé (ou verrouillé) entre-temps : rien n'est réaffiché.
+                _ if !app.ui.get_kh_visible() || !app.ui.get_unlocked() => {}
                 Ok((sources, ignored, idx, bytes, entries)) => {
                     let labels: Vec<SharedString> = sources
                         .iter()

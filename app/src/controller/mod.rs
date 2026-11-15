@@ -15,6 +15,7 @@ pub mod files;
 pub mod keys;
 pub mod list;
 pub mod lock;
+pub mod panel;
 pub mod prefs;
 pub mod sessions;
 pub mod tabs;
@@ -120,6 +121,10 @@ pub struct State {
     pub unlocked: bool,
     pub locked_mode: bool,
     pub settings: Settings,
+    /// V4 E : panneau latéral ouvert au verrouillage (rouvert au déverrouillage).
+    pub last_panel: Option<panel::Panel>,
+    /// V4 E : tunnel sélectionné dans le panneau au verrouillage (-1 : aucun).
+    pub last_tunnel_sel: i32,
     pub font: Option<Arc<FontFace>>,
     pub dark: bool,
     pub config: Option<Loaded>,

@@ -1,6 +1,6 @@
 import { Button, LineEdit, CheckBox, ListView, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { DialogFrame, PanelFrame, FieldLabel, FieldError } from "frame.slint";
 import { IconName } from "icons.slint";
 
 // Génération d'une clé ed25519 (format OpenSSH).
@@ -62,8 +62,8 @@ export struct KnownHostRow {
     protected: bool,
 }
 
-// Fenêtre « Hôtes connus » (known_hosts).
-export component KnownHostsDialog inherits DialogFrame {
+// Panneau latéral « Hôtes connus » (known_hosts ; V4 E, non modal).
+export component KnownHostsPanel inherits PanelFrame {
     in property <[KnownHostRow]> rows;
     in-out property <int> selected: -1;
     in-out property <string> filter;
@@ -79,16 +79,13 @@ export component KnownHostsDialog inherits DialogFrame {
     callback cancel();
 
     title: @tr("Hôtes connus");
-    card-width: 900px;
-    card-height: 600px;
     close => { root.cancel(); }
     icon: IconName.shield;
     buttons: [
         { id: "delete", label: @tr("Supprimer l'entrée…"), primary: false, enabled: root.selected >= 0 },
-        { id: "close", label: @tr("Fermer"), primary: true, enabled: true },
     ];
-    // Entrée = Fermer (jamais Supprimer).
-    default-button: "close";
+    // Entrée ne fait rien (jamais Supprimer).
+    default-button: "";
     button(id) => {
         if id == "delete" { root.delete(); } else { root.cancel(); }
     }

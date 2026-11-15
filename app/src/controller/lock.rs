@@ -185,6 +185,8 @@ impl App {
         // vidés ; aperçu d'import (passphrases déchiffrées) détruit et fermé.
         self.backup_cancel();
         self.keygen_cancel();
+        // V4 E : panneau latéral fermé et vidé (rouvert au déverrouillage).
+        self.panel_lock();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -211,9 +213,9 @@ impl App {
         self.idle_rearm_after_unlock();
         self.refresh_session_list();
         self.refresh_tabs();
-        if self.ui.get_tunnels_visible() {
-            self.refresh_tunnels_window();
-        }
+        // V4 E : le dernier panneau rouvre, contenu relu (identifiants SOCKS
+        // réaffichés selon les règles V3 : tunnel sélectionné en marche).
+        self.panel_unlock();
         self.status("Déverrouillé.", false);
     }
 
@@ -326,11 +328,15 @@ impl App {
 /// Fenêtre « Journal » (lecture seule, hors thread UI).
 impl App {
     pub fn journal_open(self: &Rc<Self>) {
+        self.panel_prepare(super::panel::Panel::Journal);
         let path = self.ctx.data_dir.join("journal.log");
         let dropped = self.ctx.journal.dropped();
         self.blocking(
             move || sshclient_core::journal::read_tail(&path).map(|l| (l, path)),
             move |app, r| match r {
+                // V4 E : verrouillé ou autre panneau ouvert entre-temps : lecture ignorée.
+                _ if !app.ui.get_unlocked()
+                    || app.current_panel().is_some_and(|p| p != super::panel::Panel::Journal) => {}
                 Ok((lines, path)) => {
                     let n = lines.len();
                     let model: Vec<slint::SharedString> = lines.into_iter().map(Into::into).collect();

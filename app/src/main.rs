@@ -71,6 +71,7 @@ fn main() {
     };
     ui.set_layout(i32::from(settings.layout));
     ui.set_ratio(settings.ratio);
+    ui.set_panel_ratio(settings.panel_ratio);
     ui.set_sidebar_visible(settings.sidebar_visible);
     ui.window().set_size(slint::LogicalSize::new(
         f32::from(u16::try_from(settings.window_width).unwrap_or(1200)),

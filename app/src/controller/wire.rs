@@ -124,6 +124,16 @@ pub fn wire(ui: &AppWindow) {
             a.settings_changed();
         })
     });
+    // V4 E : panneau latéral.
+    ui.on_panel_toggle(|code| {
+        with_app(|a| {
+            if let Some(p) = super::panel::Panel::from_code(code) {
+                a.panel_toggle(p);
+            }
+        })
+    });
+    ui.on_panel_close(|| with_app(|a| a.panel_close()));
+    ui.on_panel_ratio_committed(|r| with_app(|a| a.panel_ratio_committed(r)));
 
     ui.on_term_key(|g, t, c, al, s| with_app_ret(false, |a| a.term_key(idx(g), t.as_str(), c, al, s)));
     ui.on_global_key(|t, c, al, s, m| with_app_ret(false, |a| a.global_key(t.as_str(), c, al, s, m)));

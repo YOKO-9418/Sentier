@@ -6,9 +6,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sshclient_core::appfile;
 use sshclient_core::limits::{
-    DEFAULT_AUTOLOCK_MIN, DEFAULT_FONT_PX, DEFAULT_PARALLEL_TRANSFERS, DEFAULT_SCROLLBACK,
-    MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX, MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MIN_FONT_PX,
-    MIN_PARALLEL_TRANSFERS, MIN_SCROLLBACK,
+    bounded_ratio, DEFAULT_AUTOLOCK_MIN, DEFAULT_FONT_PX, DEFAULT_PANEL_RATIO, DEFAULT_PARALLEL_TRANSFERS,
+    DEFAULT_SCROLLBACK, DEFAULT_SPLIT_RATIO, MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX, MAX_PANEL_RATIO,
+    MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MAX_SPLIT_RATIO, MIN_FONT_PX, MIN_PANEL_RATIO, MIN_PARALLEL_TRANSFERS,
+    MIN_SCROLLBACK, MIN_SPLIT_RATIO,
 };
 
 /// Valeurs saisies dans la fenêtre « Réglages » (entiers bruts de l'UI).
@@ -75,6 +76,8 @@ pub struct Settings {
     /// V3 : empreinte SHA-256 de la dernière écriture de `actions.json` par
     /// l'application (vide = inconnue ; voir `actions::Actions::load_verified`).
     pub actions_sha256: String,
+    /// V4 E : part de la largeur de la fenêtre occupée par le panneau latéral.
+    pub panel_ratio: f32,
 }
 
 impl Default for Settings {
@@ -96,6 +99,7 @@ impl Default for Settings {
             status_refresh_min: 0,
             autolock_min: DEFAULT_AUTOLOCK_MIN,
             actions_sha256: String::new(),
+            panel_ratio: DEFAULT_PANEL_RATIO,
         }
     }
 }
@@ -112,10 +116,8 @@ impl Settings {
         if self.layout > 2 {
             self.layout = d.layout;
         }
-        if !self.ratio.is_finite() {
-            self.ratio = d.ratio;
-        }
-        self.ratio = self.ratio.clamp(0.15, 0.85);
+        self.ratio = bounded_ratio(self.ratio, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, DEFAULT_SPLIT_RATIO);
+        self.panel_ratio = bounded_ratio(self.panel_ratio, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO);
         self.font_px = self.font_px.clamp(MIN_FONT_PX, MAX_FONT_PX);
         self.scrollback = self.scrollback.clamp(MIN_SCROLLBACK, MAX_SCROLLBACK);
         self.parallel_transfers =
@@ -241,5 +243,28 @@ mod tests {
         // Champs inconnus ignorés, valeurs partielles complétées.
         std::fs::write(&p, b"{\"inconnu\": 1, \"font_px\": 20}").unwrap();
         assert_eq!(Settings::load(&p).0.font_px, 20);
+    }
+
+    /// V4 E : largeur du panneau latéral bornée à la lecture (20–50 %).
+    #[test]
+    fn panel_ratio_bounded_on_load() {
+        let d = TempDir::new("settings-panel");
+        let p = d.path().join("settings.json");
+        for (json, want) in [
+            ("{\"panel_ratio\": 0.4}", 0.4_f32),
+            ("{\"panel_ratio\": 0.05}", 0.2),
+            ("{\"panel_ratio\": -3}", 0.2),
+            ("{\"panel_ratio\": 0.99}", 0.5),
+            ("{\"panel_ratio\": 1e300}", 0.3),
+            ("{\"panel_ratio\": \"large\"}", 0.3),
+            ("{\"panel_ratio\": null}", 0.3),
+            ("{}", 0.3),
+        ] {
+            std::fs::write(&p, json).unwrap();
+            let s = Settings::load(&p).0;
+            assert!((s.panel_ratio - want).abs() < 1e-6, "{json} → {}", s.panel_ratio);
+        }
+        let s = Settings { panel_ratio: f32::NAN, ..Settings::default() }.sanitized();
+        assert!((s.panel_ratio - 0.3).abs() < f32::EPSILON);
     }
 }

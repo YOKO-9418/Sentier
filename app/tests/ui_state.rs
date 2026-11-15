@@ -212,6 +212,65 @@ fn v4_ui_state() {
     let h = Harness::new("ui-state");
     dialog_enter_escape_safe_defaults(&h);
     keys_blocked_under_modal_and_escape_closes_frames(&h);
+    side_panel_exclusive_non_modal_and_lock(&h);
+}
+
+/// V4 E : panneau latéral : un seul à la fois, non modal (clavier du terminal
+/// libre), fermé et VIDÉ au verrouillage, rouvert au déverrouillage, largeur bornée.
+fn side_panel_exclusive_non_modal_and_lock(h: &Harness) {
+    use slint::Model;
+    use sshclient_app::controller::panel::Panel;
+    let app = &h.app;
+    let ui = &h.ui;
+
+    // Journal puis Hôtes connus : le premier est fermé et vidé.
+    app.panel_toggle(Panel::Journal);
+    assert!(h.wait_for(2000, || ui.get_journal_visible()));
+    app.panel_toggle(Panel::KnownHosts);
+    h.pump(200);
+    assert!(ui.get_kh_visible());
+    assert!(!ui.get_journal_visible());
+    assert_eq!(ui.get_journal_lines().row_count(), 0);
+    assert_eq!(app.current_panel(), Some(Panel::KnownHosts));
+    // Non modal : le clavier de l'interface principale n'est pas bloqué.
+    assert!(!app.keys_blocked());
+    // Bascule : un second clic ferme.
+    app.panel_toggle(Panel::KnownHosts);
+    assert_eq!(app.current_panel(), None);
+    assert_eq!(ui.get_kh_rows().row_count(), 0);
+
+    // Tunnels ouvert, identifiants SOCKS « affichés », puis verrouillage.
+    app.panel_toggle(Panel::Tunnels);
+    h.pump(60);
+    ui.set_tf_cred_user("utilisateur-test".into());
+    ui.set_tf_cred_pass("motdepasse-test".into());
+    ui.set_af_command("commande".into());
+    app.lock_now();
+    h.pump(60);
+    assert!(!ui.get_unlocked());
+    assert_eq!(app.current_panel(), None, "panneau fermé au verrouillage");
+    assert_eq!(ui.get_tf_cred_user(), "");
+    assert_eq!(ui.get_tf_cred_pass(), "");
+    assert_eq!(ui.get_af_command(), "");
+    assert_eq!(ui.get_tunnels_rows().row_count(), 0);
+    // Verrouillé : aucune ouverture possible (menu, bande, palette).
+    app.panel_toggle(Panel::Journal);
+    app.panel_open(Panel::Actions);
+    assert_eq!(app.current_panel(), None);
+    // Déverrouillage (faux authentificateur) : le dernier panneau rouvre.
+    app.lock_hello();
+    assert!(h.wait_for(5000, || ui.get_unlocked()), "déverrouillage attendu");
+    h.pump(100);
+    assert_eq!(app.current_panel(), Some(Panel::Tunnels));
+    app.panel_close();
+    assert_eq!(app.current_panel(), None);
+
+    // Largeur : bornée 20–50 % (valeurs hostiles comprises).
+    for (v, want) in [(0.35_f32, 0.35_f32), (5.0, 0.5), (-1.0, 0.2), (f32::NAN, 0.3)] {
+        app.panel_ratio_committed(v);
+        assert!((ui.get_panel_ratio() - want).abs() < 1e-6, "{v}");
+        assert!((app.st.borrow().settings.panel_ratio - want).abs() < 1e-6);
+    }
 }
 
 /// V4 D : Entrée = bouton SÛR (le dernier par défaut), Échap = dernier, saisie :
@@ -305,11 +364,13 @@ fn keys_blocked_under_modal_and_escape_closes_frames(h: &Harness) {
     h.key(esc.clone());
     assert!(!h.ui.get_prefs_visible());
 
-    // Journal : Échap ferme.
+    // V4 E : le Journal est un panneau NON modal : il ne prend pas le focus,
+    // Échap tapé ailleurs ne le ferme pas (et n'est pas bloqué).
     h.app.journal_open();
     assert!(h.wait_for(2000, || h.ui.get_journal_visible()));
     h.pump(60);
-    h.key(esc.clone());
+    assert!(!h.app.keys_blocked());
+    h.app.panel_close();
     assert!(!h.ui.get_journal_visible());
 
     // Aperçu d'import (remplacement) : Entrée = Annuler (jamais « Importer »).

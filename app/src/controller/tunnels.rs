@@ -144,6 +144,7 @@ impl App {
     }
 
     pub fn tunnels_open(self: &Rc<Self>) {
+        self.panel_prepare(super::panel::Panel::Tunnels);
         self.ui.set_tunnels_selected(-1);
         let mut fresh = TunnelSpec {
             port_local: 10000,

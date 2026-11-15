@@ -190,6 +190,98 @@ export component DialogFrame inherits Rectangle {
     }
 }
 
+// V4 E : panneau latéral NON modal (Journal, Tunnels, Actions, Hôtes connus) :
+// même API que `DialogFrame` (titre, icône, boutons du pied, `close`, `button`),
+// sans voile ni prise de focus à l'ouverture (on continue à taper dans le
+// terminal). Échap dans le panneau = fermer (le focus revient à la vue active) ;
+// Entrée = `default-button` ("" = rien). Les autres touches non consommées
+// remontent normalement (raccourcis de la fenêtre).
+export component PanelFrame inherits Rectangle {
+    in property <string> title;
+    in property <IconName> icon: IconName.none;
+    in property <[FrameButton]> buttons;
+    in property <string> default-button;
+    callback close();
+    callback button(string);
+
+    background: Theme.surface;
+    Rectangle { x: 0; width: 1px; background: Theme.border; }
+
+    FocusScope {
+        // Pas de focus au clic sur le fond : le focus reste là où il était.
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if e.text == Key.Return && root.default-button != "" {
+                root.button(root.default-button);
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 6px;
+                padding-top: 8px;
+                padding-bottom: 2px;
+                spacing: 8px;
+                if root.icon != IconName.none: Icon {
+                    y: (parent.height - self.height) / 2;
+                    name: root.icon;
+                    size: 18px;
+                    tint: Theme.text;
+                }
+                Text {
+                    text: root.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                CloseButton {
+                    y: (parent.height - self.height) / 2;
+                    label: @tr("Fermer le panneau (Échap)");
+                    activated => { root.close(); }
+                }
+            }
+            sv := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                content-height: max(self.visible-height, body.min-height);
+                body := VerticalLayout {
+                    width: sv.visible-width;
+                    height: sv.content-height;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 8px;
+                    @children
+                }
+            }
+            if root.buttons.length > 0: HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 4px;
+                padding-bottom: 10px;
+                spacing: 6px;
+                alignment: end;
+                for b in root.buttons: Button {
+                    text: b.label;
+                    primary: b.primary;
+                    enabled: b.enabled;
+                    clicked => { root.button(b.id); }
+                }
+            }
+        }
+    }
+}
+
 // Libellé de champ.
 export component FieldLabel inherits Text {
     color: Theme.muted;

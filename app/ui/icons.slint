@@ -155,17 +155,28 @@ export component IconButton inherits Rectangle {
     in property <length> icon-size: 16px;
     in property <bool> enabled: true;
     in property <brush> tint: Theme.muted;
+    // Bouton à bascule (bande des panneaux) : état actif = fond ET barre d'accent (pas la couleur seule).
+    in property <bool> checked: false;
     callback clicked();
 
     width: 28px;
     height: 28px;
     border-radius: Theme.radius;
-    background: ta.pressed && root.enabled ? Theme.border : ta.has-hover && root.enabled ? Theme.hover : transparent;
+    background: ta.pressed && root.enabled ? Theme.border : root.checked ? Theme.selection : ta.has-hover && root.enabled ? Theme.hover : transparent;
+    accessible-checkable: root.checked;
+    accessible-checked: root.checked;
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
 
+    if root.checked: Rectangle {
+        x: 0;
+        y: 4px;
+        width: 2px;
+        height: parent.height - 8px;
+        background: Theme.accent;
+    }
     Icon {
         name: root.icon;
         size: root.icon-size;

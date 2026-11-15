@@ -41,6 +41,7 @@ impl App {
         }
         s.layout = u8::try_from(self.ui.get_layout()).unwrap_or(0);
         s.ratio = self.ui.get_ratio();
+        s.panel_ratio = self.ui.get_panel_ratio();
         s.sidebar_visible = self.ui.get_sidebar_visible();
         s.sanitized()
     }
@@ -125,12 +126,12 @@ impl App {
         match cmd {
             "session-new" => self.session_new(),
             "prefs" => self.prefs_open(),
-            "journal" => self.journal_open(),
-            "actions" => self.actions_open(None),
+            "journal" => self.panel_toggle(super::panel::Panel::Journal),
+            "actions" => self.panel_toggle(super::panel::Panel::Actions),
             "shortcuts" => self.shortcuts_open(),
-            "tunnels" => self.tunnels_open(),
+            "tunnels" => self.panel_toggle(super::panel::Panel::Tunnels),
             "keygen" => self.keygen_open(),
-            "known-hosts" => self.kh_open(),
+            "known-hosts" => self.panel_toggle(super::panel::Panel::KnownHosts),
             "backup-export" => self.backup_export_open(),
             "backup-import" => self.backup_import_open(),
             "actions-cancel" => self.actions_cancel_all(),

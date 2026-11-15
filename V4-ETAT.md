@@ -3,7 +3,8 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape E, sous-point 1/6 (panneau latéral non modal) : rien de commencé.
+- Étape E, sous-point 4/6 : PanelFrame, panel.rs, app.slint (poignée, bande), lock/unlock,
+  settings.panel_ratio, ui_state section panneau verts. Reste : captures, mesures, REPRISE, commit.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;

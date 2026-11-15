@@ -1,6 +1,6 @@
 import { Button, LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { PanelFrame, FieldLabel, FieldError } from "frame.slint";
 import { Icon, IconName } from "icons.slint";
 
 export struct TunnelRow {
@@ -10,8 +10,8 @@ export struct TunnelRow {
     running: bool,
 }
 
-// Fenêtre « Tunnels » : Local (-L) et SOCKS (-D), écoute sur 127.0.0.1 uniquement.
-export component TunnelsDialog inherits DialogFrame {
+// Panneau latéral « Tunnels » (V4 E, non modal) : Local (-L) et SOCKS (-D), écoute sur 127.0.0.1 uniquement.
+export component TunnelsPanel inherits PanelFrame {
     in property <[TunnelRow]> rows;
     in-out property <int> selected: -1;
     in-out property <string> f-name;
@@ -38,21 +38,16 @@ export component TunnelsDialog inherits DialogFrame {
     callback cancel();
 
     title: @tr("Tunnels");
-    card-width: 900px;
-    card-height: 600px;
     close => { root.cancel(); }
     icon: IconName.tunnel;
     buttons: root.running ? [
         { id: "stop", label: @tr("Arrêter"), primary: false, enabled: true },
-        { id: "close", label: @tr("Fermer"), primary: true, enabled: true },
     ] : root.editing ? [
         { id: "delete", label: @tr("Supprimer"), primary: false, enabled: true },
         { id: "start", label: @tr("Démarrer"), primary: false, enabled: true },
         { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
-        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
     ] : [
         { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
-        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
     ];
     // Formulaire : Entrée hors d'un champ ne fait rien (ni démarrer ni supprimer).
     default-button: "";
@@ -64,11 +59,11 @@ export component TunnelsDialog inherits DialogFrame {
         else { root.cancel(); }
     }
 
-    HorizontalLayout {
+    // V4 E : panneau étroit (≥ 320 px) : liste au-dessus du formulaire.
+    VerticalLayout {
         vertical-stretch: 1;
         spacing: 12px;
         VerticalLayout {
-            width: 330px;
             spacing: 6px;
             Rectangle {
                 vertical-stretch: 1;
@@ -131,11 +126,11 @@ export component TunnelsDialog inherits DialogFrame {
                 FieldLabel { text: @tr("Port local (127.0.0.1)"); vertical-alignment: center; }
                 SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-local; enabled: !root.running; }
             }
-            if root.f-kind == 0: HorizontalLayout {
+            if root.f-kind == 0: VerticalLayout {
                 spacing: 8px;
                 VerticalLayout {
                     spacing: 6px;
-                    horizontal-stretch: 2;
+                    horizontal-stretch: 1;
                     FieldLabel { text: @tr("Cible (nom ou IPv4, vue du serveur)"); }
                     LineEdit { text <=> root.f-target; enabled: !root.running; }
                 }
