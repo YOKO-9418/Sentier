@@ -468,6 +468,32 @@ fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     assert!(bench.wait_for(4000, || Meta::load(&app.ctx.meta_path()).0.get("demo").disposition.is_none()));
     app.layout_changed(0);
     bench.pump(100);
+
+    // V4 I : menus contextuels (icônes + raccourcis) et segments de la barre d'état.
+    let row = (0..i32::try_from(app.st.borrow().rows.len()).unwrap())
+        .find(|i| app.session_at(*i).is_some_and(|s| s.alias == "demo"))
+        .unwrap();
+    app.st.borrow_mut().act.running.push(tokio_util::sync::CancellationToken::new());
+    app.status_segments_refresh();
+    app.session_menu(row, 120.0, 210.0);
+    bench.capture("65-menu-session-clair");
+    app.menu_close();
+    app.apply_theme(true);
+    let files_group = (0..2).find(|g| {
+        let st = app.st.borrow();
+        st.groups[*g].active.is_some_and(|id| st.tabs.iter().any(|t| t.id == id && !t.is_term()))
+    });
+    if let Some(g) = files_group {
+        app.files_menu(g, 1, 1, false, 900.0, 300.0);
+        bench.capture("66-menu-fichiers-sombre");
+        app.menu_close();
+    }
+    app.status_segment("actions", 400.0, 770.0);
+    bench.capture("67-menu-barre-etat-sombre");
+    app.menu_close();
+    app.st.borrow_mut().act.running.clear();
+    app.status_segments_refresh();
+    app.apply_theme(false);
 }
 
 /// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %

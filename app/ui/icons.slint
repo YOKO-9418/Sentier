@@ -205,6 +205,8 @@ export component ToolButton inherits Rectangle {
     in property <IconName> icon;
     in property <string> text;
     in property <string> tip;
+    // V4 I : clic droit (position dans la fenêtre).
+    callback context(length, length);
     in property <bool> enabled: true;
     callback clicked();
 
@@ -237,8 +239,17 @@ export component ToolButton inherits Rectangle {
         }
     }
     ta := TouchArea {
-        enabled: root.enabled;
-        clicked => { root.clicked(); }
+        // Toujours actif : le clic droit (menu) reste possible sur un bouton inactif.
+        clicked => {
+            if root.enabled {
+                root.clicked();
+            }
+        }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
     if root.tip != "": Tooltip {
         Rectangle {

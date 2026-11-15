@@ -3,7 +3,7 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape I, sous-point 1/3 (barre d'état, menus contextuels, fenêtre hors écran) : rien.
+- Étape J (revue indépendante) : 2 sous-agents à lancer (lecture seule).
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
@@ -20,15 +20,14 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
 - G : core::palette + controller/palette.rs + palette.slint, Ctrl+Maj+P ; 265 OK / 7 ign. ;
   4 096 sessions ≤ 0,71 ms.
 - H : meta.json disposition/ratio tolérants, disposition.rs, minuteur existant ; 267 OK / 7.
+- I : statusbar.rs, menu.rs + MenuPopup, monitors.rs + window_geometry.rs ; 273 OK / 7.
 
 ## Prochaine action exacte
-- I.1 barre d'état : segments cliquables (transferts → file Fichiers, tunnels → panneau,
-  actions en cours → menu Annuler, verrouillage auto statique, message), icônes + texte,
-  `accessible-label`. I.2 : `MenuPopup` (PopupWindow) remplaçant les ContextMenuArea
-  (sessions, onglets, boutons d'action) + nouveaux menus (fichiers, terminal copier/coller),
-  raccourcis lus à l'ouverture. I.3 : `platform::monitors::rect_is_visible` + pure
-  `window_geometry` côté app (tests visible/offscreen_recentered/absurd_sizes).
-- PIÈGE banc : la vue Fichiers ouverte auto liste le vrai profil : `files_action cd` sandbox.
+- J.1 : lancer 2 sous-agents en parallèle (verrouillage/secrets/clavier ; robustesse),
+  diff `git diff v3-final..HEAD`, puis corriger élevé/moyen avec test nommé,
+  consigner le reste (section 9, tableau « V4 — revue de l'interface »).
+- Icônes encore réservées : disconnect, unlock, search, error, success, more (à
+  utiliser ou justifier en K).
 
 ## Dépôt
 - Dernier commit : voir `git log -1` (V4 Étape D). `cargo-deny.txt` non suivi (utilisateur).

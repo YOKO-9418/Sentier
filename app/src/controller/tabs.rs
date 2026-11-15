@@ -270,6 +270,8 @@ impl App {
 
     /// Met à jour toute l'UI des onglets (modèles, onglet actif, visibilité).
     pub fn refresh_tabs(self: &Rc<Self>) {
+        // V4 I : segments de la barre d'état (onglet fermé, déverrouillage…).
+        self.status_segments_refresh();
         let layout = self.ui.get_layout();
         let (rows, actives, banners, visible_terms, active_group, infos) = {
             let st = self.st.borrow();

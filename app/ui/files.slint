@@ -70,6 +70,7 @@ component Panel inherits Rectangle {
     callback row-event(int, int, bool, bool, bool);
     callback sort(int, int);
     callback focus-me();
+    callback row-menu(int, int, bool, length, length);
 
     property <length> c-size: root.width < 360px ? 0px : 80px;
     property <length> c-date: root.width < 560px ? 0px : 125px;
@@ -156,6 +157,11 @@ component Panel inherits Rectangle {
                 border-width: i == root.cursor && root.active ? 1px : 0px;
                 rta := TouchArea {
                     pointer-event(e) => {
+                        // V4 I : clic droit = menu de l'application.
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                            root.focus-me();
+                            root.row-menu(root.side, i, r.selected, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                             root.focus-me();
                             root.row-event(root.side, i, e.modifiers.control, e.modifiers.shift, false);
@@ -248,6 +254,8 @@ export component FilesPane inherits Rectangle {
     callback sort(int, int);
     callback reconnect();
     callback activated();
+    // V4 I : menu contextuel d'une ligne (côté, ligne, sélectionnée, position).
+    callback row-menu(int, int, bool, length, length);
 
     background: Theme.bg;
     forward-focus: fs;
@@ -328,6 +336,7 @@ export component FilesPane inherits Rectangle {
                     other-width: rp.width;
                     action(a, s, t) => { root.action(a, s, t); }
                     row-event(s, i, c, sh, d) => { fs.focus(); root.activated(); root.row-event(s, i, c, sh, d); }
+                    row-menu(s, r, sel, x, y) => { fs.focus(); root.activated(); root.row-menu(s, r, sel, x, y); }
                     sort(s, c) => { root.sort(s, c); }
                     focus-me => { fs.focus(); root.activated(); }
                 }
@@ -347,6 +356,7 @@ export component FilesPane inherits Rectangle {
                     other-width: root.state.hide-local ? 0px : lp.width;
                     action(a, s, t) => { root.action(a, s, t); }
                     row-event(s, i, c, sh, d) => { fs.focus(); root.activated(); root.row-event(s, i, c, sh, d); }
+                    row-menu(s, r, sel, x, y) => { fs.focus(); root.activated(); root.row-menu(s, r, sel, x, y); }
                     sort(s, c) => { root.sort(s, c); }
                     focus-me => { fs.focus(); root.activated(); }
                 }

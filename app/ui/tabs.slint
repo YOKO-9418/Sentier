@@ -27,6 +27,8 @@ export component TabBar inherits Rectangle {
     callback drop-other(int);
     // Fin d'un glisser (le focus revient à la vue active).
     callback drag-ended();
+    // V4 I : menu contextuel (onglet, position dans la fenêtre).
+    callback menu(int, length, length);
 
     property <length> min-tab: 140px;
     property <length> max-tab: 240px;
@@ -106,18 +108,11 @@ export component TabBar inherits Rectangle {
         content-width: max(root.view-w, root.tabs.length * root.tab-w);
         content-height: root.height;
 
-        for t[i] in root.tabs: ContextMenuArea {
+        for t[i] in root.tabs: Rectangle {
             x: i * root.tab-w + (root.dragging && i == root.drag-from ? root.drag-dx : 0px);
             y: 0;
             width: root.tab-w;
             height: root.height;
-            Menu {
-                MenuItem { title: @tr("Nouveau terminal sur cette connexion"); activated => { root.new-terminal(i); } }
-                MenuItem { title: @tr("Fichiers (SFTP) sur cette connexion"); activated => { root.open-files(i); } }
-                MenuItem { title: @tr("Nouvelle connexion"); activated => { root.new-connection(i); } }
-                MenuItem { title: @tr("Déplacer vers l'autre groupe"); activated => { root.move-other(i); } }
-                MenuItem { title: @tr("Fermer l'onglet"); activated => { root.close(i); } }
-            }
             Rectangle {
                 background: i == root.active ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
                 opacity: root.dragging && i == root.drag-from ? 0.75 : 1.0;
@@ -130,6 +125,10 @@ export component TabBar inherits Rectangle {
                         }
                     }
                     pointer-event(e) => {
+                        // V4 I : clic droit = menu de l'application.
+                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                            root.menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
                         if e.button == PointerEventButton.middle && e.kind == PointerEventKind.up {
                             root.close(i);
                         }

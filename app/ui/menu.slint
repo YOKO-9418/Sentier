@@ -1,0 +1,119 @@
+import { Theme } from "theme.slint";
+import { Icon, IconName } from "icons.slint";
+
+// Ligne d'un menu contextuel (V4 I). `separator` : trait de séparation seul.
+export struct MenuEntry {
+    id: string,
+    icon: IconName,
+    label: string,
+    shortcut: string,
+    enabled: bool,
+    separator: bool,
+}
+
+// Menu contextuel de l'application (remplace les menus natifs, qui n'acceptent
+// pas d'icône `Path`) : icône + libellé + raccourci aligné à droite ; ↑/↓
+// sautent les séparateurs et les lignes inactives, Entrée active, Échap ferme ;
+// contenu instancié seulement à l'ouverture (`PopupWindow`). Les lignes et les
+// raccourcis sont fournis par le contrôleur À L'OUVERTURE.
+export component MenuPopup inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    callback activated(string);
+
+    property <int> current: -1;
+    property <length> row-h: 28px;
+    property <length> sep-h: 9px;
+
+    // Prochaine ligne active (calcul pur côté Rust : `controller::menu::next_entry`).
+    callback step-request(int, int) -> int;
+    function step(dir: int) {
+        root.current = root.step-request(root.current, dir);
+    }
+    pure function ok(i: int) -> bool {
+        return i >= 0 && i < root.entries.length && root.entries[i].enabled && !root.entries[i].separator;
+    }
+
+    width: 290px;
+
+    Rectangle {
+        background: Theme.surface;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000050;
+        fs := FocusScope {
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.close();
+                    return accept;
+                }
+                if e.text == Key.DownArrow {
+                    root.step(1);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    root.step(-1);
+                    return accept;
+                }
+                if e.text == Key.Return && root.ok(root.current) {
+                    root.close();
+                    root.activated(root.entries[root.current].id);
+                    return accept;
+                }
+                // Rien ne traverse vers le terminal ou la fenêtre.
+                accept
+            }
+            VerticalLayout {
+                padding: 4px;
+                for e[i] in root.entries: Rectangle {
+                    height: e.separator ? root.sep-h : root.row-h;
+                    border-radius: 4px;
+                    background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
+                    accessible-role: list-item;
+                    accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
+                    accessible-enabled: e.enabled;
+                    accessible-item-selected: i == root.current;
+                    if e.separator: Rectangle {
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    ta := TouchArea {
+                        enabled: e.enabled && !e.separator;
+                        clicked => {
+                            root.close();
+                            root.activated(e.id);
+                        }
+                        moved => { root.current = i; }
+                    }
+                    if !e.separator: HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: e.icon;
+                            size: 16px;
+                            tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                        }
+                        Text {
+                            text: e.label;
+                            color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if e.shortcut != "": Text {
+                            text: e.shortcut;
+                            color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

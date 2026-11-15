@@ -152,6 +152,28 @@ pub fn wire(ui: &AppWindow) {
         })
     });
     ui.on_panel_close(|| with_app(|a| a.panel_close()));
+    // V4 I : barre d'état à segments.
+    ui.on_status_segment(|id, x, y| with_app(|a| a.status_segment(&id, x, y)));
+    // V4 I : menus contextuels.
+    ui.on_ctx_menu_activated(|id| with_app(|a| a.menu_activated(&id)));
+    ui.on_ctx_menu_step(|c, d| {
+        let mut r = -1;
+        with_app(|a| r = a.menu_step(c, d));
+        r
+    });
+    ui.on_session_menu(|i, x, y| with_app(|a| a.session_menu(i, x, y)));
+    ui.on_tab_menu(|g, i, x, y| {
+        if let (Ok(g), Ok(i)) = (usize::try_from(g), usize::try_from(i)) {
+            with_app(|a| a.tab_menu(g, i, x, y));
+        }
+    });
+    ui.on_action_menu(|id, x, y| with_app(|a| a.action_menu(id, x, y)));
+    ui.on_files_menu(|g, side, row, sel, x, y| with_app(|a| a.files_menu(idx(g), side, row, sel, x, y)));
+    ui.on_term_menu(|g, shift, x, y| {
+        let mut r = false;
+        with_app(|a| r = a.term_menu(idx(g), shift, x, y));
+        r
+    });
     // V4 G : palette de commandes.
     ui.on_palette_edited(|q| with_app(|a| a.palette_query(&q)));
     ui.on_palette_run(|i| with_app(|a| a.palette_run(i)));

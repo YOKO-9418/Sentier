@@ -2,7 +2,7 @@ import { Button, LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } fro
 import { Theme } from "theme.slint";
 import { PanelFrame, FieldLabel, FieldError } from "frame.slint";
 import { CaptureField } from "shortcuts.slint";
-import { Icon, IconName, IconButton } from "icons.slint";
+import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
 // Bouton de la barre d'actions rapides.
 export struct ActionButton {
@@ -27,6 +27,7 @@ export component ActionBar inherits Rectangle {
     callback edit(int);
     callback duplicate(int);
     callback remove(int);
+    callback menu(int, length, length);
 
     height: 34px;
     background: Theme.surface;
@@ -44,29 +45,16 @@ export component ActionBar inherits Rectangle {
             font-size: 11px;
             vertical-alignment: center;
         }
-        for b in root.buttons: ContextMenuArea {
-            Menu {
-                MenuItem { title: @tr("Modifier"); activated => { root.edit(b.id); } }
-                MenuItem { title: @tr("Dupliquer"); activated => { root.duplicate(b.id); } }
-                MenuItem { title: @tr("Supprimer"); activated => { root.remove(b.id); } }
-            }
-            Button {
-                text: b.name;
-                enabled: b.enabled;
-                clicked => { root.run(b.id); }
-                Tooltip {
-                    Rectangle {
-                        background: Theme.surface;
-                        border-color: Theme.border;
-                        border-width: 1px;
-                        border-radius: Theme.radius;
-                        HorizontalLayout {
-                            padding: 6px;
-                            Text { text: b.tip; color: Theme.text; font-size: 11px; }
-                        }
-                    }
-                }
-            }
+        for b in root.buttons: ToolButton {
+            y: (parent.height - self.height) / 2;
+            height: 26px;
+            icon: IconName.actions;
+            text: b.name;
+            tip: b.tip;
+            enabled: b.enabled;
+            clicked => { root.run(b.id); }
+            // V4 I : clic droit = menu (Exécuter, Modifier, Dupliquer, Supprimer).
+            context(x, y) => { root.menu(b.id, x, y); }
         }
         IconButton {
             y: (parent.height - self.height) / 2;

@@ -215,6 +215,103 @@ fn v4_ui_state() {
     side_panel_exclusive_non_modal_and_lock(&h);
     tabs_reorder_and_drop_other(&h);
     palette_keyboard_confirmation_and_lock(&h);
+    menus_and_status_bar(&h);
+}
+
+/// V4 I : menus contextuels (raccourcis lus à l'ouverture, fonctions existantes,
+/// fermés au verrouillage, jamais sous un dialogue) et segments de la barre d'état.
+fn menus_and_status_bar(h: &Harness) {
+    use slint::Model;
+    use sshclient_core::shortcuts::{Combo, Command, Owner};
+    let app = &h.app;
+    let ui = &h.ui;
+    let esc = SharedString::from(Key::Escape);
+    let row = (0..i32::try_from(app.st.borrow().rows.len()).unwrap())
+        .find(|i| app.session_at(*i).is_some_and(|s| s.alias == "demo"))
+        .unwrap();
+
+    // Raccourci assigné APRÈS le démarrage : lu à l'ouverture du menu.
+    app.st
+        .borrow_mut()
+        .act
+        .set_combo(Owner::Command(Command::Connect), Some(Combo::parse("Ctrl+F2").unwrap()));
+    app.session_menu(row, 100.0, 200.0);
+    h.pump(60);
+    let entries = ui.get_ctx_menu_entries();
+    assert!(entries.row_count() >= 10);
+    let first = entries.row_data(0).unwrap();
+    assert_eq!((first.label.as_str(), first.shortcut.as_str()), ("Terminal", "Ctrl+F2"));
+    assert!(matches!(
+        app.st.borrow().menu.target,
+        Some(sshclient_app::controller::menu::MenuTarget::Session(ref a)) if a == "demo"
+    ));
+    // Échap : fermé, rien d'exécuté.
+    h.key(esc.clone());
+    assert!(!ui.get_dialog_visible());
+    // Entrée « Détails » : la fonction existante (dialogue de détails).
+    app.session_menu(row, 100.0, 200.0);
+    h.pump(30);
+    app.menu_activated("details");
+    h.pump(60);
+    assert!(ui.get_dialog_visible() && ui.get_dialog_title().contains("demo"));
+    // Sous un dialogue : aucun menu.
+    app.session_menu(row, 100.0, 200.0);
+    assert!(app.st.borrow().menu.target.is_none());
+    h.key(esc.clone());
+    assert!(!ui.get_dialog_visible());
+
+    // Bouton d'action : « Exécuter » passe par la confirmation exigée.
+    let aid = app.st.borrow().act.actions.list.first().map(|a| a.id).unwrap();
+    app.action_menu(i32::try_from(aid).unwrap(), 300.0, 600.0);
+    h.pump(30);
+    assert_eq!(ui.get_ctx_menu_entries().row_data(0).unwrap().label, "Exécuter");
+    app.menu_activated("run");
+    h.pump(60);
+    assert!(ui.get_dialog_visible(), "confirmation de l'action");
+    h.key(esc.clone());
+    assert!(app.st.borrow().act.running.is_empty());
+
+    // Terminal absent : pas de menu (le clic irait au distant).
+    assert!(!app.term_menu(0, false, 10.0, 10.0));
+
+    // Barre d'état : segments sur évènement, masqués à zéro.
+    app.status_segments_refresh();
+    assert_eq!(ui.get_status_transfers(), "");
+    assert_eq!(ui.get_status_actions(), "");
+    assert_eq!(ui.get_status_autolock(), "Verrouillage auto : 10 min");
+    app.st.borrow_mut().act.running.push(tokio_util::sync::CancellationToken::new());
+    app.status_segments_refresh();
+    assert_eq!(ui.get_status_actions(), "1 action en cours");
+    // Segment « actions » : menu « Annuler les actions en cours ».
+    app.status_segment("actions", 500.0, 690.0);
+    h.pump(30);
+    assert_eq!(ui.get_ctx_menu_entries().row_data(0).unwrap().label, "Annuler les actions en cours");
+    app.menu_activated("cancel");
+    assert!(app.st.borrow().act.running.is_empty());
+    assert_eq!(ui.get_status_actions(), "");
+    // Segment « verrouillage » : Réglages ; « tunnels » : panneau.
+    app.status_segment("autolock", 0.0, 0.0);
+    h.pump(30);
+    assert!(ui.get_prefs_visible());
+    app.prefs_cancel();
+    h.pump(30);
+    app.status_segment("tunnels", 0.0, 0.0);
+    assert!(ui.get_tunnels_visible());
+    app.panel_close();
+
+    // Verrouillage : menu fermé et vidé ; verrouillé, aucun menu.
+    app.session_menu(row, 100.0, 200.0);
+    h.pump(30);
+    app.lock_now();
+    h.pump(30);
+    assert!(app.st.borrow().menu.target.is_none());
+    assert_eq!(ui.get_ctx_menu_entries().row_count(), 0);
+    app.session_menu(row, 100.0, 200.0);
+    app.status_segment("tunnels", 0.0, 0.0);
+    assert!(app.st.borrow().menu.target.is_none() && !ui.get_tunnels_visible());
+    app.lock_hello();
+    assert!(h.wait_for(5000, || ui.get_unlocked()));
+    h.pump(60);
 }
 
 /// V4 G : palette : Ctrl+Maj+P, saisie et Entrée au clavier, exécution par les

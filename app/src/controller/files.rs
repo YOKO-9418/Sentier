@@ -442,7 +442,7 @@ fn err_s<E: std::fmt::Display>(e: E) -> String {
 }
 
 impl App {
-    fn with_files<R>(&self, tab_id: u64, f: impl FnOnce(&mut FilesTab) -> R) -> Option<R> {
+    pub(crate) fn with_files<R>(&self, tab_id: u64, f: impl FnOnce(&mut FilesTab) -> R) -> Option<R> {
         let mut st = self.st.borrow_mut();
         let tab = st.tabs.iter_mut().find(|t| t.id == tab_id)?;
         match &mut tab.kind {
@@ -791,6 +791,7 @@ impl App {
             }
             f.snapshot = Some(snap);
         });
+        self.status_segments_refresh();
         for (side, path) in move_deletes {
             self.delete_paths(tab_id, side, vec![path], false);
         }

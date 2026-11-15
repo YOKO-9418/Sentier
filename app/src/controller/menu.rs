@@ -1,0 +1,328 @@
+//! V4 I — menus contextuels de l'application (`MenuPopup`) : sessions,
+//! onglets, boutons d'action, listes de fichiers, terminal (copier/coller),
+//! segment « actions en cours » de la barre d'état.
+//!
+//! - Lignes ET raccourcis affichés construits À L'OUVERTURE (fixes + assignés
+//!   lus à ce moment ; aucune observation permanente) ; menu vidé à la fermeture
+//!   et au verrouillage, jamais ouvert verrouillé ni sous une fenêtre modale.
+//! - Chaque entrée appelle EXACTEMENT la fonction du bouton ou du menu existant
+//!   (confirmations comprises). La cible est mémorisée par identité (alias,
+//!   onglet, action), jamais par un indice qui pourrait avoir changé.
+
+use std::rc::Rc;
+
+use slint::{ModelRc, VecModel};
+use sshclient_core::shortcuts::{Command, Owner};
+
+use super::tabs::NewTab;
+use super::App;
+use crate::term::input::Shortcut;
+use crate::ui::{IconName, MenuEntry};
+
+/// Cible du menu ouvert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuTarget {
+    Session(String),
+    Tab(u64),
+    Action(u64),
+    Files { group: usize, side: i32 },
+    Term { group: usize },
+    RunningActions,
+}
+
+#[derive(Default)]
+pub struct MenuState {
+    pub target: Option<MenuTarget>,
+    /// (activable, séparateur) par ligne : navigation ↑/↓.
+    pub flags: Vec<(bool, bool)>,
+}
+
+/// Ligne suivante activable depuis `from` dans la direction `dir` (±1), en
+/// boucle ; `from` hors bornes = avant le début (↓) ou après la fin (↑).
+/// Aucune ligne activable : -1.
+#[must_use]
+pub fn next_entry(flags: &[(bool, bool)], from: i32, dir: i32) -> i32 {
+    let n = i32::try_from(flags.len()).unwrap_or(i32::MAX);
+    if n == 0 {
+        return -1;
+    }
+    let dir = if dir < 0 { -1 } else { 1 };
+    let mut i = if (0..n).contains(&from) {
+        from
+    } else if dir > 0 {
+        -1
+    } else {
+        n
+    };
+    for _ in 0..n {
+        i = (i + dir).rem_euclid(n);
+        let ok = usize::try_from(i).ok().and_then(|u| flags.get(u)).is_some_and(|(en, sep)| *en && !*sep);
+        if ok {
+            return i;
+        }
+    }
+    -1
+}
+
+fn entry(id: &str, icon: IconName, label: &str, shortcut: String) -> MenuEntry {
+    MenuEntry {
+        id: id.into(),
+        icon,
+        label: label.into(),
+        shortcut: shortcut.into(),
+        enabled: true,
+        separator: false,
+    }
+}
+
+fn separator() -> MenuEntry {
+    MenuEntry { separator: true, ..MenuEntry::default() }
+}
+
+impl App {
+    fn combo_text(&self, o: Owner) -> String {
+        self.st.borrow().act.combo_of(o).map(|c| c.to_string()).unwrap_or_default()
+    }
+
+    fn menu_show(self: &Rc<Self>, target: MenuTarget, entries: Vec<MenuEntry>, x: f32, y: f32) {
+        if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
+            return;
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.menu.flags = entries.iter().map(|e| (e.enabled, e.separator)).collect();
+            st.menu.target = Some(target);
+        }
+        self.ui.set_ctx_menu_entries(ModelRc::new(VecModel::from(entries)));
+        self.ui.set_ctx_menu_x(if x.is_finite() { x.max(0.0) } else { 0.0 });
+        self.ui.set_ctx_menu_y(if y.is_finite() { y.max(0.0) } else { 0.0 });
+        self.ui.invoke_open_ctx_menu();
+    }
+
+    /// Ferme et vide le menu (verrouillage, fermeture).
+    pub fn menu_close(&self) {
+        self.ui.invoke_close_ctx_menu();
+        self.ui.set_ctx_menu_entries(ModelRc::default());
+        self.st.borrow_mut().menu = MenuState::default();
+    }
+
+    pub fn menu_step(&self, from: i32, dir: i32) -> i32 {
+        next_entry(&self.st.borrow().menu.flags, from, dir)
+    }
+
+    // --- Constructeurs (à l'ouverture) ---
+
+    pub fn session_menu(self: &Rc<Self>, row: i32, x: f32, y: f32) {
+        let Some(s) = self.session_at(row) else { return };
+        let fav = self.ctx.meta.lock().map(|m| m.get(&s.alias).favori).unwrap_or(false);
+        let e = vec![
+            entry(
+                "terminal",
+                IconName::Terminal,
+                "Terminal",
+                self.combo_text(Owner::Command(Command::Connect)),
+            ),
+            entry(
+                "files",
+                IconName::Files,
+                "Fichiers (SFTP)",
+                self.combo_text(Owner::Command(Command::OpenSftp)),
+            ),
+            entry("new-conn", IconName::Connect, "Nouvelle connexion", String::new()),
+            entry("wt", IconName::External, "Ouvrir dans Windows Terminal", String::new()),
+            separator(),
+            if fav {
+                entry("fav", IconName::Star, "Retirer des favoris", String::new())
+            } else {
+                entry("fav", IconName::StarFilled, "Ajouter aux favoris", String::new())
+            },
+            entry("install-key", IconName::Key, "Installer une clé publique…", String::new()),
+            entry("details", IconName::Info, "Détails", String::new()),
+            entry("edit", IconName::Edit, "Modifier", String::new()),
+            entry("reset-layout", IconName::Stacked, "Réinitialiser la disposition", String::new()),
+            separator(),
+            entry("delete", IconName::Delete, "Supprimer", String::new()),
+        ];
+        self.menu_show(MenuTarget::Session(s.alias), e, x, y);
+    }
+
+    pub fn tab_menu(self: &Rc<Self>, group: usize, index: usize, x: f32, y: f32) {
+        let Some(id) = self.tab_id_at(group, index) else { return };
+        let e = vec![
+            entry(
+                "new-term",
+                IconName::Terminal,
+                "Nouveau terminal sur cette connexion",
+                "Ctrl+Maj+T".into(),
+            ),
+            entry("files", IconName::Files, "Fichiers (SFTP) sur cette connexion", String::new()),
+            entry("new-conn", IconName::Connect, "Nouvelle connexion", String::new()),
+            entry("move", IconName::MoveGroup, "Déplacer vers l'autre groupe", String::new()),
+            separator(),
+            entry("close", IconName::Close, "Fermer l'onglet", "Ctrl+Maj+W".into()),
+        ];
+        self.menu_show(MenuTarget::Tab(id), e, x, y);
+    }
+
+    pub fn action_menu(self: &Rc<Self>, id: i32, x: f32, y: f32) {
+        let Ok(id) = u64::try_from(id) else { return };
+        if self.st.borrow().act.actions.get(id).is_none() {
+            return;
+        }
+        let e = vec![
+            entry("run", IconName::Actions, "Exécuter", self.combo_text(Owner::Action(id))),
+            entry("edit", IconName::Edit, "Modifier", String::new()),
+            entry("duplicate", IconName::Copy, "Dupliquer", String::new()),
+            separator(),
+            entry("delete", IconName::Delete, "Supprimer", String::new()),
+        ];
+        self.menu_show(MenuTarget::Action(id), e, x, y);
+    }
+
+    /// Clic droit sur une ligne de la vue Fichiers : la ligne devient la
+    /// sélection si elle n'en faisait pas partie, puis menu.
+    pub fn files_menu(self: &Rc<Self>, group: usize, side: i32, row: i32, selected: bool, x: f32, y: f32) {
+        if !selected && row >= 0 {
+            self.files_row(group, side, row, false, false, false);
+        }
+        let e = vec![
+            entry("copy", IconName::Copy, "Copier vers l'autre panneau", "F5".into()),
+            entry("move", IconName::MoveGroup, "Déplacer vers l'autre panneau", "F6".into()),
+            entry("rename", IconName::Rename, "Renommer", "F2".into()),
+            entry("mkdir", IconName::NewFolder, "Nouveau dossier", "F7".into()),
+            entry("props", IconName::Info, "Propriétés", "Alt+Entrée".into()),
+            entry("refresh", IconName::Refresh, "Actualiser", "Ctrl+R".into()),
+            separator(),
+            entry("delete", IconName::Delete, "Supprimer", "F8".into()),
+        ];
+        self.menu_show(MenuTarget::Files { group, side }, e, x, y);
+    }
+
+    /// Clic droit dans un terminal : menu Copier/Coller, sauf si le programme
+    /// distant a demandé la souris (Maj+clic droit force le menu). Renvoie vrai
+    /// si le menu est ouvert (le clic n'est alors PAS envoyé au distant).
+    pub fn term_menu(self: &Rc<Self>, group: usize, shift: bool, x: f32, y: f32) -> bool {
+        let Some(id) = self.active_tab(group) else { return false };
+        let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
+        if crate::term::input::mouse_reporting(mode) && !shift {
+            return false;
+        }
+        let has_sel = self.with_term(id, |t| t.shared.lock().selection_text().is_some()).unwrap_or(false);
+        let mut copy = entry("copy", IconName::Copy, "Copier", "Ctrl+Maj+C".into());
+        copy.enabled = has_sel;
+        let e = vec![copy, entry("paste", IconName::Paste, "Coller", "Ctrl+Maj+V".into())];
+        self.menu_show(MenuTarget::Term { group }, e, x, y);
+        true
+    }
+
+    /// Barre d'état, segment « actions en cours ».
+    pub fn running_actions_menu(self: &Rc<Self>, x: f32, y: f32) {
+        let e = vec![entry("cancel", IconName::Cancel, "Annuler les actions en cours", String::new())];
+        self.menu_show(MenuTarget::RunningActions, e, x, y);
+    }
+
+    // --- Exécution (fonctions existantes) ---
+
+    fn row_of_alias(&self, alias: &str) -> Option<i32> {
+        let n = i32::try_from(self.st.borrow().rows.len()).ok()?;
+        (0..n).find(|i| self.session_at(*i).is_some_and(|s| s.alias == alias))
+    }
+
+    fn tab_pos(&self, id: u64) -> Option<(usize, usize)> {
+        let st = self.st.borrow();
+        st.groups
+            .iter()
+            .enumerate()
+            .find_map(|(g, gr)| gr.order.iter().position(|x| *x == id).map(|i| (g, i)))
+    }
+
+    pub fn menu_activated(self: &Rc<Self>, id: &str) {
+        let target = self.st.borrow_mut().menu.target.take();
+        self.ui.set_ctx_menu_entries(ModelRc::default());
+        self.st.borrow_mut().menu.flags.clear();
+        if !self.ui.get_unlocked() || self.st.borrow().locked_now {
+            return;
+        }
+        let g = self.st.borrow().active_group;
+        match target {
+            Some(MenuTarget::Session(alias)) => {
+                let Some(row) = self.row_of_alias(&alias) else {
+                    self.status("Session introuvable.", true);
+                    return;
+                };
+                match id {
+                    "terminal" => self.open_session(&alias, NewTab::Terminal, false, g),
+                    "files" => self.open_session(&alias, NewTab::Files, false, g),
+                    "new-conn" => self.open_session(&alias, NewTab::Terminal, true, g),
+                    "wt" => self.session_wt(row),
+                    "fav" => self.session_toggle_favorite(row),
+                    "install-key" => self.session_install_key(row),
+                    "details" => self.session_details(row),
+                    "edit" => self.session_edit(row),
+                    "reset-layout" => self.layout_reset(&alias),
+                    "delete" => self.session_delete(row),
+                    _ => {}
+                }
+            }
+            Some(MenuTarget::Tab(tab)) => {
+                let Some((gr, i)) = self.tab_pos(tab) else { return };
+                match id {
+                    "new-term" => self.tab_new_view(gr, i, NewTab::Terminal, false),
+                    "files" => self.tab_new_view(gr, i, NewTab::Files, false),
+                    "new-conn" => self.tab_new_view(gr, i, NewTab::Terminal, true),
+                    "move" => self.tab_move(gr, i),
+                    "close" => self.tab_close(gr, i),
+                    _ => {}
+                }
+            }
+            Some(MenuTarget::Action(aid)) => {
+                let Ok(i) = i32::try_from(aid) else { return };
+                match id {
+                    "run" => self.action_run(i),
+                    "edit" => self.actions_open(Some(aid)),
+                    "duplicate" => self.action_duplicate(i),
+                    "delete" => self.action_remove(i),
+                    _ => {}
+                }
+            }
+            Some(MenuTarget::Files { group, side }) => {
+                if matches!(id, "copy" | "move" | "rename" | "mkdir" | "props" | "refresh" | "delete") {
+                    self.files_action(group, id, side, "");
+                }
+            }
+            Some(MenuTarget::Term { group }) => {
+                self.group_activated(group);
+                match id {
+                    "copy" => self.shortcut(Shortcut::Copy),
+                    "paste" => self.shortcut(Shortcut::Paste),
+                    _ => {}
+                }
+            }
+            Some(MenuTarget::RunningActions) if id == "cancel" => self.actions_cancel_all(),
+            Some(MenuTarget::RunningActions) | None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_entry;
+
+    #[test]
+    fn navigation_skips_separators_and_disabled() {
+        let f = [(true, false), (true, true), (false, false), (true, false)];
+        assert_eq!(next_entry(&f, -1, 1), 0);
+        assert_eq!(next_entry(&f, 0, 1), 3);
+        assert_eq!(next_entry(&f, 3, 1), 0);
+        assert_eq!(next_entry(&f, -1, -1), 3);
+        assert_eq!(next_entry(&f, 0, -1), 3);
+        assert_eq!(next_entry(&f, 3, -1), 0);
+        // Hors bornes, direction hostile.
+        assert_eq!(next_entry(&f, 99, 1), 0);
+        assert_eq!(next_entry(&f, i32::MIN, i32::MIN), 3);
+        assert_eq!(next_entry(&f, 1, i32::MAX), 3);
+        // Rien d'activable / vide.
+        assert_eq!(next_entry(&[(false, false), (true, true)], -1, 1), -1);
+        assert_eq!(next_entry(&[], 0, 1), -1);
+    }
+}

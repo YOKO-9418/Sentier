@@ -19,6 +19,8 @@ export component TermPane inherits Rectangle {
     callback wheel(length, length, length, bool, bool, bool);
     callback reconnect();
     callback activated();
+    // V4 I : menu contextuel (Maj, position dans la fenêtre) ; vrai = ouvert.
+    callback context(bool, length, length) -> bool;
 
     background: Theme.term-bg;
     clip: true;
@@ -51,6 +53,12 @@ export component TermPane inherits Rectangle {
         pointer-event(e) => {
             fs.focus();
             root.activated();
+            // V4 I : clic droit = menu Copier/Coller, sauf si le distant a demandé
+            // la souris (Maj+clic droit force le menu) ; le clic n'est alors pas envoyé.
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down
+                && root.context(e.modifiers.shift, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y) {
+                return;
+            }
             root.mouse(
                 e.kind == PointerEventKind.down ? 0 : e.kind == PointerEventKind.up ? 1 : 2,
                 e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.middle ? 1

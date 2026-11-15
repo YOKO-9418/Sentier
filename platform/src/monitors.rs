@@ -63,7 +63,10 @@ pub fn list() -> Vec<Monitor> {
         if out.len() >= MAX_MONITORS {
             return BOOL(0);
         }
-        let mut mi = MONITORINFO { cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(40), ..Default::default() };
+        let mut mi = MONITORINFO {
+            cbSize: u32::try_from(std::mem::size_of::<MONITORINFO>()).unwrap_or(40),
+            ..Default::default()
+        };
         // SAFETY: `hm` vient de l'énumération en cours ; `mi` est une structure
         // locale valide dont `cbSize` est renseigné.
         if unsafe { GetMonitorInfoW(hm, &raw mut mi) }.as_bool() {

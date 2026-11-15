@@ -189,6 +189,8 @@ impl App {
         self.panel_lock();
         // V4 G : palette fermée et vidée (requête comprise).
         self.palette_close();
+        // V4 I : menu contextuel fermé et vidé.
+        self.menu_close();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -230,6 +232,8 @@ impl App {
 
     /// Nouveau délai d'inactivité (réglages).
     pub fn idle_set_minutes(self: &Rc<Self>, minutes: u32) {
+        self.st.borrow_mut().settings.autolock_min = minutes;
+        self.status_segments_refresh();
         let armed = {
             let mut st = self.st.borrow_mut();
             st.idle_timer.stop();

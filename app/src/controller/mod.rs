@@ -16,10 +16,12 @@ pub mod files;
 pub mod keys;
 pub mod list;
 pub mod lock;
+pub mod menu;
 pub mod palette;
 pub mod panel;
 pub mod prefs;
 pub mod sessions;
+pub mod statusbar;
 pub mod taborder;
 pub mod tabs;
 pub mod tunnels;
@@ -132,6 +134,8 @@ pub struct State {
     pub pal: palette::PaletteState,
     /// V4 H : `meta.json` à réécrire (disposition), par le minuteur des réglages.
     pub meta_dirty: bool,
+    /// V4 I : menu contextuel ouvert (cible, lignes).
+    pub menu: menu::MenuState,
     pub font: Option<Arc<FontFace>>,
     pub dark: bool,
     pub config: Option<Loaded>,

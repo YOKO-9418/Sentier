@@ -5,6 +5,7 @@ import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
+import { MenuPopup, MenuEntry } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
@@ -16,7 +17,41 @@ import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
-export { IconName, FrameButton, PaletteRow, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+
+// V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
+component StatusSegment inherits Rectangle {
+    in property <IconName> icon;
+    in property <string> text;
+    in property <brush> tint: Theme.muted;
+    in property <string> label;
+    callback clicked(length, length);
+    min-width: lay.preferred-width;
+    border-radius: Theme.radius;
+    background: ta.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label + " — " + root.text;
+    accessible-action-default => { root.clicked(self.absolute-position.x, self.absolute-position.y); }
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 14px;
+            tint: root.tint;
+        }
+        Text {
+            text: root.text;
+            color: root.tint;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(self.absolute-position.x + self.mouse-x, self.absolute-position.y); }
+    }
+}
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -56,6 +91,10 @@ component TabGroup inherits Rectangle {
     in property <length> other-h;
     callback reorder(int, int);
     callback drag-ended();
+    // V4 I : menus contextuels.
+    callback tab-menu(int, length, length);
+    callback files-menu(int, int, bool, length, length);
+    callback term-menu(bool, length, length) -> bool;
 
     property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
     property <bool> is-files: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 1;
@@ -83,6 +122,7 @@ component TabGroup inherits Rectangle {
             reorder(f, t) => { root.reorder(f, t); }
             drop-other(f) => { root.move-other(f); }
             drag-ended => { root.drag-ended(); }
+            menu(i, x, y) => { root.tab-menu(i, x, y); }
         }
         Rectangle {
             vertical-stretch: 1;
@@ -94,6 +134,7 @@ component TabGroup inherits Rectangle {
                 refocus-tick: root.refocus-tick;
                 focus-group: root.focus-group;
                 key(t, c, a, s) => { return root.term-key(t, c, a, s); }
+                context(sh, x, y) => { return root.term-menu(sh, x, y); }
                 resized(w, h) => { root.term-resized(w, h); }
                 mouse(k, b, x, y, c, a, s) => { root.term-mouse(k, b, x, y, c, a, s); }
                 wheel(d, x, y, c, a, s) => { root.term-wheel(d, x, y, c, a, s); }
@@ -111,6 +152,7 @@ component TabGroup inherits Rectangle {
                 banner-info: root.banner-info;
                 action(a, side, arg) => { root.files-action(a, side, arg); }
                 key(t, c, a, s) => { return root.files-key(t, c, a, s); }
+                row-menu(s, r, sel, x, y) => { root.files-menu(s, r, sel, x, y); }
                 row-event(side, i, c, s, dbl) => { root.files-row(side, i, c, s, dbl); }
                 sort(side, col) => { root.files-sort(side, col); }
                 reconnect => { root.reconnect(); }
@@ -182,6 +224,18 @@ export component AppWindow inherits Window {
     callback palette-edited(string);
     callback palette-run(int);
     callback palette-close();
+
+    // --- V4 I : menus contextuels (MenuPopup), barre d'état ---
+    in property <[MenuEntry]> ctx-menu-entries;
+    in property <length> ctx-menu-x;
+    in property <length> ctx-menu-y;
+    callback ctx-menu-activated(string);
+    callback ctx-menu-step(int, int) -> int;
+    callback session-menu(int, length, length);
+    callback tab-menu(int, int, length, length);
+    callback action-menu(int, length, length);
+    callback files-menu(int, int, int, bool, length, length);
+    callback term-menu(int, bool, length, length) -> bool;
     changed panel-open => {
         if !self.panel-open {
             root.refocus-tick += 1;
@@ -264,6 +318,11 @@ export component AppWindow inherits Window {
     in property <string> status-left;
     in property <string> status-right;
     in property <string> status-tunnels;
+    // V4 I : segments (vide = masqué).
+    in property <string> status-transfers;
+    in property <string> status-actions;
+    in property <string> status-autolock;
+    callback status-segment(string, length, length);
     in property <bool> status-error;
 
     // --- Dialogues ---
@@ -600,6 +659,7 @@ export component AppWindow inherits Window {
                             toggle-favorite(i) => { root.session-toggle-favorite(i); }
                             install-key(i) => { root.session-install-key(i); }
                             reset-layout(i) => { root.session-reset-layout(i); }
+                            menu(i, x, y) => { root.session-menu(i, x, y); }
                         }
                         HorizontalLayout {
                             spacing: 4px;
@@ -643,6 +703,9 @@ export component AppWindow inherits Window {
                         move-other(i) => { root.tab-move(0, i); }
                         reorder(f, t) => { root.tab-reorder(0, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
+                        tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
+                        files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
+                        term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
                         other-x: area.absolute-position.x + (root.layout == 1 ? ga.width + area.div : 0px);
                         other-y: area.absolute-position.y + (root.layout == 2 ? ga.height + area.div : 0px);
                         other-w: root.layout == 0 ? 0px : root.layout == 1 ? area.width - ga.width - area.div : area.width;
@@ -707,6 +770,9 @@ export component AppWindow inherits Window {
                         move-other(i) => { root.tab-move(1, i); }
                         reorder(f, t) => { root.tab-reorder(1, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
+                        tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
+                        files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
+                        term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }
                         other-x: area.absolute-position.x;
                         other-y: area.absolute-position.y;
                         other-w: ga.width;
@@ -864,6 +930,7 @@ export component AppWindow inherits Window {
                 edit(id) => { root.action-edit(id); }
                 duplicate(id) => { root.action-duplicate(id); }
                 remove(id) => { root.action-remove(id); }
+                menu(id, x, y) => { root.action-menu(id, x, y); }
             }
             // Barre d'état.
             Rectangle {
@@ -883,19 +950,34 @@ export component AppWindow inherits Window {
                         // Clic : détails de la dernière action (sortie nettoyée).
                         TouchArea { clicked => { root.status-clicked(); } }
                     }
-                    if root.status-tunnels != "": HorizontalLayout {
-                        spacing: 4px;
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            name: IconName.tunnel;
-                            size: 14px;
-                            tint: Theme.ok;
-                        }
-                        Text {
-                            text: root.status-tunnels;
-                            color: Theme.ok;
-                            vertical-alignment: center;
-                        }
+                    // V4 I : segments cliquables, masqués à zéro (icône ET texte).
+                    if root.status-transfers != "": StatusSegment {
+                        icon: IconName.download;
+                        text: root.status-transfers;
+                        tint: Theme.accent;
+                        label: @tr("Transferts en cours : afficher la file");
+                        clicked(x, y) => { root.status-segment("transfers", x, y); }
+                    }
+                    if root.status-tunnels != "": StatusSegment {
+                        icon: IconName.tunnel;
+                        text: root.status-tunnels;
+                        tint: Theme.ok;
+                        label: @tr("Tunnels actifs : ouvrir le panneau Tunnels");
+                        clicked(x, y) => { root.status-segment("tunnels", x, y); }
+                    }
+                    if root.status-actions != "": StatusSegment {
+                        icon: IconName.actions;
+                        text: root.status-actions;
+                        tint: Theme.accent;
+                        label: @tr("Actions en cours : menu (annuler)");
+                        clicked(x, y) => { root.status-segment("actions", x, y); }
+                    }
+                    if root.status-autolock != "": StatusSegment {
+                        icon: IconName.lock;
+                        text: root.status-autolock;
+                        tint: Theme.muted;
+                        label: @tr("Verrouillage automatique : ouvrir les réglages");
+                        clicked(x, y) => { root.status-segment("autolock", x, y); }
                     }
                     Text {
                         text: root.status-right;
@@ -991,6 +1073,21 @@ export component AppWindow inherits Window {
         toggle(i) => { root.import-toggle(i); }
         apply => { root.import-apply(); }
         cancel => { root.backup-cancel(); }
+    }
+
+    // V4 I : menu contextuel de l'application (lignes fournies à l'ouverture).
+    ctx-menu := MenuPopup {
+        x: max(0px, min(root.ctx-menu-x, root.width - 294px));
+        y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
+        entries: root.ctx-menu-entries;
+        activated(id) => { root.ctx-menu-activated(id); }
+        step-request(c, d) => { return root.ctx-menu-step(c, d); }
+    }
+    public function open-ctx-menu() {
+        ctx-menu.show();
+    }
+    public function close-ctx-menu() {
+        ctx-menu.close();
     }
 
     // V4 G : palette de commandes (au-dessus de la vue, sous les dialogues de confirmation).

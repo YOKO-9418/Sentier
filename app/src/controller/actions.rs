@@ -267,6 +267,7 @@ impl App {
     fn execute_action(self: &Rc<Self>, a: Action) {
         let cancel = CancellationToken::new();
         self.st.borrow_mut().act.running.push(cancel.clone());
+        self.status_segments_refresh();
         self.status(format!("Action « {} » en cours…", a.nom), false);
         let timeout = Duration::from_secs(u64::from(a.delai_s));
         match a.kind {
@@ -316,6 +317,7 @@ impl App {
 
     fn action_done(self: &Rc<Self>, name: &str, alias: &str, r: Result<(Option<i64>, String, bool), String>) {
         self.st.borrow_mut().act.running.retain(|c| !c.is_cancelled());
+        self.status_segments_refresh();
         match r {
             Ok((code, details, truncated)) => {
                 let s = summary(name, code, &details, truncated);
@@ -353,6 +355,7 @@ impl App {
             c.cancel();
         }
         self.status(format!("{n} action(s) annulée(s)."), false);
+        self.status_segments_refresh();
     }
 
     // ----- Fenêtre « Actions » -----
