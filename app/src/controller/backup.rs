@@ -416,7 +416,9 @@ impl App {
         self.ui.set_bk_pass1(SharedString::default());
         self.ui.set_bk_pass2(SharedString::default());
         let import = self.ui.get_bk_import();
-        if let Err(e) = backup::check_password(&p1) {
+        // Export : mot de passe non trivial ; import : bornes seules (anciens fichiers).
+        let checked = if import { backup::check_password(&p1) } else { backup::check_new_password(&p1) };
+        if let Err(e) = checked {
             self.ui.set_bk_error(e.into());
             return;
         }

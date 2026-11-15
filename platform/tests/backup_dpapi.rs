@@ -83,14 +83,32 @@ fn walk(p: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[test]
 fn argon2_memory_released_after_derivation() {
     let pw = SecretString::from_str_copy("mot-de-passe-de-sauvegarde");
-    let p = KdfParams { mem_kib: 64 * 1024, iterations: 1, parallelism: 1 };
+    // V3 : paramètres par défaut de l'export (64 Mio, 8 itérations, parallélisme 1).
+    let p = KdfParams::default();
+    assert_eq!(p.mem_kib, 64 * 1024);
+    let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
+    let m0 = sshclient_platform::process::memory().unwrap();
     // Première dérivation : chauffe (allocations paresseuses du processus).
+    let t0 = std::time::Instant::now();
     backup::derive(&pw, &[1u8; 16], p).unwrap();
-    let before = sshclient_platform::process::memory().unwrap().private;
+    let first = t0.elapsed();
+    let before = sshclient_platform::process::memory().unwrap();
+    let t1 = std::time::Instant::now();
     for _ in 0..3 {
         backup::derive(&pw, &[2u8; 16], p).unwrap();
     }
-    let after = sshclient_platform::process::memory().unwrap().private;
-    let grew = after.saturating_sub(before);
+    let each = t1.elapsed() / 3;
+    let after = sshclient_platform::process::memory().unwrap();
+    // Mesure (visible avec --nocapture ; la durée n'est vérifiée qu'en release).
+    println!(
+        "ARGON2 64 Mio/8 : 1re {:.0} ms, ensuite {:.0} ms ; privée {:.1} -> {:.1} -> {:.1} Mio ; pic {:.1} Mio",
+        first.as_secs_f64() * 1000.0,
+        each.as_secs_f64() * 1000.0,
+        mib(m0.private),
+        mib(before.private),
+        mib(after.private),
+        mib(after.peak_private)
+    );
+    let grew = after.private.saturating_sub(before.private);
     assert!(grew < 8 * 1024 * 1024, "mémoire privée +{} octets après 3 dérivations de 64 Mio", grew);
 }

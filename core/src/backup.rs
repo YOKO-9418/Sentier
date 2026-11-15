@@ -18,7 +18,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::limits::{
     DEFAULT_ARGON2_ITER, DEFAULT_ARGON2_MEM_KIB, DEFAULT_ARGON2_PAR, MAX_ARGON2_ITER, MAX_ARGON2_MEM_KIB,
     MAX_ARGON2_PAR, MAX_BACKUP_BYTES, MAX_BACKUP_PASSWORD_BYTES, MIN_ARGON2_ITER, MIN_ARGON2_MEM_KIB,
-    MIN_ARGON2_PAR, MIN_BACKUP_PASSWORD_BYTES,
+    MIN_ARGON2_PAR, MIN_BACKUP_PASSWORD_BYTES, MIN_BACKUP_PASSWORD_DISTINCT,
 };
 use crate::secret::{SecretBytes, SecretString};
 
@@ -63,12 +63,33 @@ impl KdfParams {
     }
 }
 
-/// Mot de passe de sauvegarde : 12 à 256 octets.
+/// Mot de passe de sauvegarde (import) : 12 à 256 octets.
 pub fn check_password(p: &SecretString) -> Result<(), String> {
     let n = p.expose().len();
     if !(MIN_BACKUP_PASSWORD_BYTES..=MAX_BACKUP_PASSWORD_BYTES).contains(&n) {
         return Err(format!(
             "mot de passe : {MIN_BACKUP_PASSWORD_BYTES} à {MAX_BACKUP_PASSWORD_BYTES} octets"
+        ));
+    }
+    Ok(())
+}
+
+/// Mot de passe d'un NOUVEL export (V3 B2) : bornes de `check_password`, et
+/// refus des mots de passe triviaux : uniquement des chiffres (suites comprises),
+/// ou moins de `MIN_BACKUP_PASSWORD_DISTINCT` caractères distincts (tout
+/// identique compris). L'import n'applique que `check_password` (anciens fichiers).
+pub fn check_new_password(p: &SecretString) -> Result<(), String> {
+    check_password(p)?;
+    let s = p.expose();
+    if s.chars().all(|c| c.is_ascii_digit()) {
+        return Err("mot de passe trivial : uniquement des chiffres".into());
+    }
+    // ≤ 256 octets (borne vérifiée ci-dessus) : comptage quadratique borné, sans allocation.
+    let distinct =
+        s.char_indices().filter(|&(i, c)| !s.get(..i).is_some_and(|before| before.contains(c))).count();
+    if distinct < MIN_BACKUP_PASSWORD_DISTINCT {
+        return Err(format!(
+            "mot de passe trivial : au moins {MIN_BACKUP_PASSWORD_DISTINCT} caractères différents"
         ));
     }
     Ok(())
@@ -107,6 +128,13 @@ fn random<const N: usize>() -> Result<[u8; N], String> {
 
 /// Chiffre `plain` (sel et nonce aléatoires, uniques à chaque appel).
 pub fn seal(password: &SecretString, p: KdfParams, plain: &[u8]) -> Result<Vec<u8>, String> {
+    check_new_password(password)?;
+    seal_unchecked(password, p, plain)
+}
+
+/// `seal` sans la règle de mot de passe d'un nouvel export (tests : fichiers
+/// « V2 » dont le mot de passe était seulement borné en longueur).
+fn seal_unchecked(password: &SecretString, p: KdfParams, plain: &[u8]) -> Result<Vec<u8>, String> {
     check_password(password)?;
     let salt: [u8; SALT_LEN] = random()?;
     let nonce: [u8; NONCE_LEN] = random()?;
@@ -346,11 +374,53 @@ mod tests {
             .unwrap_err()
             .contains("volumineuse"));
         assert!(seal(&pw("court"), fast(), b"x").unwrap_err().contains("12"));
-        assert!(seal(&pw(&"x".repeat(257)), fast(), b"x").is_err());
-        assert!(seal(&pw(&"x".repeat(256)), fast(), b"x").is_ok());
+        assert!(seal(&pw(&"abcdefgh".repeat(32)), fast(), b"x").is_ok());
+        assert!(seal(&pw(&"abcdefgh".repeat(33)), fast(), b"x").is_err());
         assert!(seal(&pw("mot-de-passe-solide"), KdfParams { mem_kib: 1024, ..fast() }, b"x").is_err());
-        // Paramètres par défaut (19 Mio, 2 itérations) : valides.
-        assert!(KdfParams::default().check().is_ok());
+        // Paramètres par défaut V3 (64 Mio, 8 itérations, parallélisme 1) : valides, au maximum mémoire.
+        let d = KdfParams::default();
+        assert_eq!((d.mem_kib, d.iterations, d.parallelism), (64 * 1024, 8, 1));
+        assert!(d.check().is_ok() && d.mem_kib <= MAX_ARGON2_MEM_KIB);
+    }
+
+    /// V3 B2 : mots de passe triviaux refusés à l'export, acceptés à l'import.
+    #[test]
+    fn trivial_passwords_refused_for_new_exports() {
+        for bad in [
+            "aaaaaaaaaaaa",
+            "123456789012",
+            "000000000000000",
+            "987654321098",
+            "abababababab",
+            "abcdabcdabcd",
+            "éééééééééééé",
+            "aaaa",
+        ] {
+            assert!(check_new_password(&pw(bad)).is_err(), "{bad}");
+            assert!(seal(&pw(bad), fast(), b"x").is_err(), "{bad}");
+        }
+        for good in ["abcdeabcdeab", "mot-de-passe-solide", "1234567890a-b", "Zoé été 2026!"] {
+            assert!(check_new_password(&pw(good)).is_ok(), "{good}");
+        }
+        // Le message ne contient jamais le mot de passe.
+        let e = check_new_password(&pw("aaaaaaaaaaaa")).unwrap_err();
+        assert!(!e.contains("aaaa"), "{e}");
+        // Import : seules les bornes de longueur.
+        assert!(check_password(&pw("aaaaaaaaaaaa")).is_ok());
+    }
+
+    /// V3 B2 : un fichier aux anciens paramètres (V2 : 19 Mio / 2 itérations),
+    /// au mot de passe alors accepté (trivial), s'importe toujours.
+    #[test]
+    fn import_old_v2_parameters() {
+        let old = KdfParams { mem_kib: 19 * 1024, iterations: 2, parallelism: 1 };
+        let json = to_json(&sample()).unwrap();
+        let file = seal_unchecked(&pw("aaaaaaaaaaaa"), old, json.expose()).unwrap();
+        let p = read_params(&file).unwrap();
+        assert_eq!((p.mem_kib, p.iterations, p.parallelism), (19 * 1024, 2, 1));
+        let back = from_json(&open(&pw("aaaaaaaaaaaa"), &file).unwrap()).unwrap();
+        assert_eq!(back.sessions, sample().sessions);
+        assert_eq!(open(&pw("aaaaaaaaaaab"), &file).err().unwrap(), GENERIC_ERROR);
     }
 
     #[test]

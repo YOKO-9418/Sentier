@@ -162,12 +162,17 @@ pub const DEFAULT_AUTOLOCK_MIN: u32 = 10;
 pub const MAX_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
 pub const MIN_BACKUP_PASSWORD_BYTES: usize = 12;
 pub const MAX_BACKUP_PASSWORD_BYTES: usize = 256;
+/// V3 : caractères distincts exigés pour le mot de passe d'un nouvel export.
+pub const MIN_BACKUP_PASSWORD_DISTINCT: usize = 5;
 pub const MIN_ARGON2_MEM_KIB: u32 = 8 * 1024;
 pub const MAX_ARGON2_MEM_KIB: u32 = 64 * 1024;
-pub const DEFAULT_ARGON2_MEM_KIB: u32 = 19 * 1024;
+/// V3 : défauts de l'EXPORT relevés (V2 : 19 Mio / 2) ; l'import lit l'en-tête.
+/// 64 Mio / 3 itérations = ~66 ms mesurés (sous la cible 150–600 ms) : 8
+/// itérations (~175 ms) ; borne max relevée de 6 à 10 (import ≤ ~220 ms).
+pub const DEFAULT_ARGON2_MEM_KIB: u32 = 64 * 1024;
 pub const MIN_ARGON2_ITER: u32 = 1;
-pub const MAX_ARGON2_ITER: u32 = 6;
-pub const DEFAULT_ARGON2_ITER: u32 = 2;
+pub const MAX_ARGON2_ITER: u32 = 10;
+pub const DEFAULT_ARGON2_ITER: u32 = 8;
 pub const MIN_ARGON2_PAR: u32 = 1;
 pub const MAX_ARGON2_PAR: u32 = 4;
 pub const DEFAULT_ARGON2_PAR: u32 = 1;

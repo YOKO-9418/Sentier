@@ -185,7 +185,7 @@ fn measure_v2() {
         c.disconnect().await;
     });
 
-    // 4) Argon2id (paramètres par défaut : 19 Mio, 2 itérations) : pic et retour.
+    // 4) Argon2id (paramètres par défaut V3 : 64 Mio, 8 itérations) : pic et retour.
     let pw = sshclient_core::secret::SecretString::from_str_copy("mot-de-passe-de-mesure");
     let before = memory().unwrap();
     let t0 = Instant::now();

@@ -32,6 +32,14 @@ strip = "symbols"
 panic = "unwind"
 overflow-checks = true
 
+# Tests (profil dev seulement, sans effet sur l'exe livré) : Argon2id 64 Mio
+# non optimisé prendrait plusieurs secondes par dérivation.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 # Build de mesure : release + feature dev-fake-auth (jamais livré).
 [profile.measure]
 inherits = "release"

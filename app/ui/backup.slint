@@ -21,12 +21,16 @@ export component BackupDialog inherits DialogFrame {
             ? @tr("Choisissez ensuite le fichier. Votre identité Windows est vérifiée avant l'import ; un aperçu permet de choisir chaque élément.")
             : @tr("Contenu : sessions, groupes/tags, actions, raccourcis, tunnels, réglages et passphrases enregistrées. Les fichiers de clés privées ne sont PAS inclus : copiez-les à la main.");
     }
-    FieldLabel { text: @tr("Mot de passe de la sauvegarde (12 à 256 octets)"); }
+    FieldLabel {
+        text: root.import
+            ? @tr("Mot de passe de la sauvegarde (12 à 256 octets)")
+            : @tr("Mot de passe de la sauvegarde (12 à 256 octets, au moins 5 caractères différents, pas uniquement des chiffres)");
+    }
     LineEdit { text <=> root.pass1; input-type: password; }
     if !root.import: FieldLabel { text: @tr("Confirmation"); }
     if !root.import: LineEdit { text <=> root.pass2; input-type: password; }
     FieldLabel {
-        text: @tr("Chiffrement : Argon2id (19 Mio, 2 itérations) puis ChaCha20-Poly1305. Un mot de passe perdu rend la sauvegarde illisible.");
+        text: @tr("Chiffrement : Argon2id (64 Mio, 8 itérations) puis ChaCha20-Poly1305. Un mot de passe perdu rend la sauvegarde illisible.");
         font-size: 11px;
     }
     if root.busy: FieldLabel { text: @tr("Traitement en cours…"); }
