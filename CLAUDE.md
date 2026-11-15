@@ -21,11 +21,10 @@ proposer une alternative au lieu de l'exécuter.
 - Avant de coder : plan court.
 - Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
-- Mettre à jour `REPRISE.md` DANS LA MÊME MODIFICATION : sections 2 (état F1–F8),
-  5 (sécurité), 6 (mesures) si concernées, et une entrée au journal (section 13 :
-  date, résumé, fichiers, tests lancés, impact sécurité/RAM/CPU).
-- Commit git ensuite (dépôt local, branche `master`).
-- Une tâche n'est pas terminée tant que `REPRISE.md` n'est pas à jour.
+- Mettre à jour `REPRISE.md` DANS LA MÊME MODIFICATION : sections 2 (état F1–F8 et
+  V2-F1 à V2-F6, V3), 5 (sécurité), 6 (mesures) si concernées, et une entrée au journal
+  (section 13 : date, résumé, fichiers, tests lancés, impact sécurité/RAM/CPU).
+- Commit git ensuite (dépôt local, `master`) ; tâche non terminée sans `REPRISE.md` à jour.
 - Étiqueter tout état dans `REPRISE.md` : `[testé]` (nommer le test), `[lu]` ou `[non vérifié]`.
 
 ## Contraintes permanentes
@@ -49,6 +48,8 @@ proposer une alternative au lieu de l'exécuter.
 - ProxyJump : ≤ 4 sauts, chaque saut vérifié comme la cible ; ProxyCommand refusé.
 - Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ;
   raccourcis jamais globaux.
+- RSA retiré (RUSTSEC-2023-0071) : aucune clé ni algorithme RSA ; SOCKS authentifié
+  (RFC 1929) par défaut ; dépôt depuis l'Explorateur seulement après confirmation.
 
 ## Opérations destructrices ou irréversibles
 Prévenir avant de les exécuter (suppression de fichiers hors `_sandbox`, réécriture

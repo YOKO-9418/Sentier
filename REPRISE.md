@@ -1,7 +1,8 @@
 # REPRISE — SshClient
 
-Rapport d'état réécrit le 2026-11-14 (clôture de la V2) à partir de la lecture du code
-et d'exécutions réelles. Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
+Rapport d'état mis à jour le 2026-11-15 (clôture de la V3, `PROMPT-V3.md`) à partir de
+la lecture du code et d'exécutions réelles (rapport V2 du 2026-11-14 conservé et
+complété étape par étape). Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
 dans le code, non testé), `[non vérifié]`. Quand un ancien document contredisait le
 code, le code a gagné et l'écart est signalé (section 9).
 
@@ -16,38 +17,43 @@ code, le code a gagné et l'écart est signalé (section 9).
   (sessions ssh_config, passphrases DPAPI, Windows Hello / mot de passe Windows).
   V2 : groupes/tags/favoris et pastilles, verrouillage et journal, actions et
   raccourcis, ProxyJump et tunnels, clés SSH et known_hosts, sauvegarde chiffrée.
+  V3 : correction de failles (RSA retiré, Argon2id renforcé, DLL, CFG, SOCKS
+  authentifié, revue indépendante), « Hôtes connus » par session, capture du
+  raccourci dans le formulaire d'action, erreurs par fichier dans un job de
+  dossier, noms distants non UTF-8, glisser-déposer entrant depuis l'Explorateur.
 - **Priorités, ordre strict** : 1. robustesse et sécurité ; 2. RAM et CPU minimaux ;
   3. fonctionnalités ; 4. taille de l'exe.
-- **Date du rapport** : 2026-11-14.
-- **Version du code** : branche `master` (dépôt git local), tag `v1-baseline` = fin de
-  la V1 ; commits « Étape A » à « Étape I » pour la V2 ; version Cargo 0.1.0 ;
-  licence `GPL-3.0-only` (imposée par Slint).
+- **Date du rapport** : 2026-11-15.
+- **Version du code** : branche `master` (dépôt git local), tags `v1-baseline` (fin V1)
+  et `v2-final` (fin V2, `bf51136`) ; commits « Étape A » à « Étape I » pour la V2,
+  « V3 Étape A » à « V3 Étape H » pour la V3 ; version Cargo 0.1.0 ; licence
+  `GPL-3.0-only` (imposée par Slint). Retour arrière : `git revert` ou tag `v2-final`.
 - **Toolchain** : rustc/cargo 1.100.0 stable MSVC (rustup). Une Rust GNU 1.98 autonome
   est en tête du PATH : en Git Bash, `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo.
 
-### Vérifications exécutées pour ce rapport (2026-11-14, clôture V2)
+### Vérifications exécutées pour ce rapport (2026-11-15, clôture V3)
 
 | Commande | Résultat |
 |---|---|
 | `cargo fmt --all` | OK |
-| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi avec `-p sshclient --features dev-fake-auth`) |
-| `cargo test --locked` | OK : **222 réussis, 0 échec, 3 ignorés** (V1 : 161 / 2) |
-| `cargo test -p sshclient-platform --features dev-fake-auth` | OK (dont `fake_auth::tests::modes`) |
-| Banc headless `ui_headless` (`--ignored`) | OK, 37 captures clair/sombre inspectées puis supprimées |
-| Banc `measure_v2` (`--ignored`, release) | OK (section 6) |
+| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi avec `-p sshclient --features dev-fake-auth`, étape B3) |
+| `cargo test --locked` | OK : **251 réussis, 0 échec, 4 ignorés** (V2 : 222 / 3 ; V1 : 161 / 2) |
+| `cargo test -p sshclient-platform --features dev-fake-auth` | OK : 9 (dont `fake_auth::tests::modes`) |
+| Banc headless `ui_headless` (`--ignored`) | OK, 37 captures V2 + 12 V3, clair/sombre, inspectées, corrigées puis supprimées ; repos 10 s : minuteurs 5 → 5 |
+| Bancs `measure_v3` (`--ignored`, release, serveur interne et externe) et application réelle | OK (section 6) |
 | Recherche de `unsafe` hors `platform` | aucune occurrence dans `core`, `app`, `stubs` |
-| `unwrap`/`expect`/`panic!` hors tests | aucun (`testutil` n'est plus compilé hors tests) |
-| Commentaires `SAFETY` dans `platform` | 76 lignes `unsafe`, 77 commentaires ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes |
-| Exe livré (`cargo build --release --locked`) | voir section 5 |
-| `cargo audit` / `cargo deny` | **non exécutés** (installation refusée par l'environnement, section 9) |
+| `unwrap`/`expect`/`panic!` hors tests | aucun (seul `testutil`, compilé pour les tests uniquement) |
+| Commentaires `SAFETY` dans `platform` (src + tests) | 78 `unsafe`, 78 `SAFETY` ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes |
+| Exe livré (`cargo build --release --locked`) | 27 403 776 o ; 0 chaîne de test ; PE `C160` (HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard) — section 5 |
+| `cargo audit` / `cargo deny` | absents de la machine (installation interdite) ; **audit exécuté hors machine le 2026-11-15** sur le `Cargo.lock` V2 (652 paquets) : voir `PROMPT-V3.md` et section 9 |
 
-Répartition des 222 tests : `sshclient-core` unitaires 150, `core/tests/sftp.rs` 13,
-`core/tests/ssh.rs` 11, `core/tests/tunnel.rs` 2, `sshclient` (app) unitaires 33,
+Répartition des 251 tests : `sshclient-core` unitaires 168, `core/tests/sftp.rs` 16,
+`core/tests/ssh.rs` 12, `core/tests/tunnel.rs` 3, `sshclient` (app) unitaires 38,
 `app/tests/flood.rs` 2, `sshclient-platform` unitaires 8, `platform/tests/vault_dpapi.rs` 1,
-`platform/tests/backup_dpapi.rs` 2. Ignorés (bancs manuels) :
-`term::render::tests::capture_term_png`, `ui_headless::headless_screens`,
-`measure_v2::measure_v2`. `platform::fake_auth::tests::modes` n'est compilé qu'avec
-`--features dev-fake-auth`.
+`platform/tests/backup_dpapi.rs` 2, `platform/tests/dll_search.rs` 1. Ignorés (bancs
+manuels) : `term::render::tests::capture_term_png`, `ui_headless::headless_screens`,
+`measure_v2::measure_v2`, `measure_v3::measure_v3`. `platform::fake_auth::tests::modes`
+n'est compilé qu'avec `--features dev-fake-auth`.
 
 ---
 
@@ -76,6 +82,24 @@ Bilan : 8 Fait, 0 Partiel, 0 Non fait, 0 Reporté.
 | V2-F4 ProxyJump et tunnels | **Fait** (étape F) | ProxyJump réel et tunnel vers un vrai service non vérifiés |
 | V2-F5 Clés SSH et known_hosts | **Fait** (étape G) | installation sur un vrai serveur non vérifiée |
 | V2-F6 Sauvegarde chiffrée | **Fait** (étape H) | import d'une vraie sauvegarde d'un autre poste non vérifié |
+
+### Étapes V3 (cahier des charges `PROMPT-V3.md`)
+
+| Étape | État | Résumé (détails : sous-sections citées) |
+|---|---|---|
+| B1 Retrait de RSA | **Fait** `[testé]` | RUSTSEC-2023-0071 éliminé ; clé RSA refusée avec message clair ; aucun algorithme RSA annoncé (F4) |
+| B2 Sauvegarde : Argon2id 64 Mio / 8, mots de passe triviaux | **Fait** `[testé]` | 167 ms ; anciens fichiers 19/2 importables (V2-F6) |
+| B3 DLL depuis System32 seulement | **Fait** `[testé]` | `SetDefaultDllDirectories` en tête de `main` (section 5) |
+| B4 Durcissement PE | **Fait** `[testé]` | CFG activé et gardé, +0,4 Mo au repos (section 5) |
+| B5 SOCKS5 authentifié | **Fait** `[testé]` | RFC 1929 par défaut, identifiants aléatoires ; avertissement Local (V2-F4) |
+| B6 Revue indépendante | **Fait** | 22 points corrigés/conformes, 11 consignés (section 9) ; empreinte de `actions.json` (V2-F3) ; aucune mise à jour de correctif disponible |
+| B7 Clôture B | **Fait** | section 9 réécrite, `deny.toml` |
+| C « Hôtes connus » par session | **Fait** `[testé]` (cœur), interface `[lu]` + capture | V2-F5 |
+| D Capture du raccourci dans le formulaire d'action | **Fait** `[testé]` (logique), interface `[lu]` + capture | V2-F3 |
+| E Erreurs par fichier dans un job de dossier | **Fait** `[testé]` | F6 ; plus correction de l'annulation pendant la préparation |
+| F Noms distants non UTF-8 | **Fait (variante sûre)** `[testé]` | décodeur tolérant non écrit (porte de décision) ; noms marqués, jamais utilisés (section 8) |
+| G Glisser-déposer depuis l'Explorateur | **Fait** `[testé]` (cœur), dépôt réel `[non vérifié]` | F6 ; entrant seulement |
+| H Clôture | **Fait** | rendu, mesures, exe, rapport |
 
 #### V2-F6 — Sauvegarde chiffrée (export / import)
 Fichiers : `core/src/backup.rs`, `app/src/controller/backup.rs`, `app/ui/backup.slint`, `platform/tests/backup_dpapi.rs`.
@@ -262,7 +286,7 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | `pageant` (`stubs/pageant/`) | remplace le client Pageant tiré par russh (`[patch.crates-io]`) : aucun code Pageant, toute tentative → `NotFound` | `#![forbid(unsafe_code)]` |
 
 ### Modules de `core`
-`limits` (toutes les bornes), `ports` (traits `Authenticator`, `SecretStore`, `ThemeSource`, `FileReplacer` + faux), `secret` (`SecretString`/`SecretBytes` : zeroize, `Debug` masqué, pas de `Clone`), `appfile` (écriture atomique, lecture bornée, quarantaine `.corrupt-<date>`), `ssh_config/{lex,doc,pattern,edit,validate,store,resolve}`, `known_hosts`, `keys`, `vault`, `access` (automates F3), `sanitize` (titres, collage, garde OSC), `ssh/{client,budget,shell,exec,pipe}`, `sftp/{names,remote,local,transfer,queue}`, V2 : `meta` (favoris, groupes, tags), `reach` (pastilles), `export` (CSV/JSON), `idle` (verrouillage automatique), `journal`, `actions`, `shortcuts`, `jump` (ProxyJump), `socks`, `tunnel`, `keygen`, `known_hosts_edit`, `backup` ; `testutil` (bac à sable de test, compilé seulement pour les tests).
+`limits` (toutes les bornes), `ports` (traits `Authenticator`, `SecretStore`, `ThemeSource`, `FileReplacer` + faux), `secret` (`SecretString`/`SecretBytes` : zeroize, `Debug` masqué, pas de `Clone`), `appfile` (écriture atomique, lecture bornée, quarantaine `.corrupt-<date>`), `ssh_config/{lex,doc,pattern,edit,validate,store,resolve}`, `known_hosts`, `keys`, `vault`, `access` (automates F3), `sanitize` (titres, collage, garde OSC), `ssh/{client,budget,shell,exec,pipe}`, `sftp/{names,remote,local,transfer,queue}`, V2 : `meta` (favoris, groupes, tags), `reach` (pastilles), `export` (CSV/JSON), `idle` (verrouillage automatique), `journal`, `actions`, `shortcuts`, `jump` (ProxyJump), `socks`, `tunnel`, `keygen`, `known_hosts_edit`, `backup`, V3 : `dropfiles` (glisser-déposer entrant) ; `testutil` (bac à sable de test, compilé seulement pour les tests). Platform V3 : `dll` (restriction du chargement des DLL). Configuration V3 : `.cargo/config.toml` (Control Flow Guard, cible MSVC).
 
 ### Modules de `app`
 `args` (`--ssh-dir`, `--data`), `settings` (+ `Prefs`), `wt` (chemins absolus de Windows Terminal/ssh), `png` (encodeur pour les captures de test), `term/{emu,font,input,palette,render,session,view}`, `controller/{mod,lock,prefs,sessions,list,conns,tabs,files,dialogs,actions,tunnels,keys,backup,wire}`, `ui` (code généré), `ui/*.slint` (theme, frame, term, tabs, dialogs, sessions, prefs, actions, shortcuts, tunnels, keys, backup, journal, files, app). `app/examples/spike.rs` : spike de l'étape B (non livré).
@@ -271,6 +295,7 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 - Thread UI Slint : `App` (thread-local), aucun accès direct depuis les autres threads.
 - Runtime tokio multi-thread : 2 workers (`sshclient-io`), 8 threads bloquants maximum (fichiers, DPAPI, Hello, CredUI, police).
 - Thread dédié de suivi du thème (`RegNotifyChangeKeyValue`).
+- V3 : aucun thread permanent ni minuteur répétitif ajouté (dépôt = un minuteur monocoup par dépôt ; SOCKS authentifié dans les tâches existantes).
 - Aucun thread permanent ajouté par la V2 : tunnels, pastilles, actions, journal = tâches tokio ; actions locales attendues par `tokio::process` ; verrouillage automatique = UN minuteur monocoup Slint (`State::idle_timer`), activité horodatée par le crochet winit (`main.rs`).
 - Retour vers l'UI : `controller::post` → `slint::invoke_from_event_loop`.
 - Ordre des verrous : `Emulator` (Mutex) puis événements en attente ; `Vault` jamais tenu pendant un dialogue ; aucun verrou tenu à travers un `.await` (lint `await_holding_lock` en `deny`).
@@ -329,6 +354,17 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 - **Fenêtres V2 = fenêtres internes** (Réglages, puis Actions, Tunnels, etc.) : panneaux modaux dans la fenêtre principale (comme les dialogues V1, cadre commun `ui/frame.slint`), pas de fenêtres système séparées : une seule fenêtre Slint, moins de RAM, thème clair/sombre automatique, aucune gestion multi-fenêtre.
 - **Menu** : `MenuBar` Slint (Fichier, Outils…) ; ses commandes (sauf Quitter) sont désactivées tant que l'application n'est pas déverrouillée et ignorées par le contrôleur dans ce cas.
 - **Géométrie de la fenêtre** : enregistrée avec tout autre changement de réglage et à la fermeture (Slint n'émet pas d'évènement de déplacement/redimensionnement sans interrogation).
+- **Choix V3 pris sans pouvoir demander (option la plus simple et la plus sûre)** :
+  - B2 : 64 Mio / 3 itérations = 66 ms (sous la cible 150–600 ms) → 8 itérations et borne d'itérations relevée de 6 à 10.
+  - B4 : Control Flow Guard GARDÉ malgré +0,4 Mo de privée au repos (le prompt demandait « ne bouge pas ») : sécurité avant RAM.
+  - B5 : 3 essais d'authentification SOCKS par connexion (demandé), alors que la RFC 1929 ferme dès le premier échec.
+  - B6 : action locale à exécutable relatif refusée À L'EXÉCUTION (pas au chargement : les actions existantes ne sont pas supprimées) ; `actions.json` sans empreinte (passage V2 → V3) traité comme « modifié » (confirmation forcée, une fois).
+  - B6 : après « Annuler », 2 s de grâce puis abandon du transfert (requête de préparation sans réponse).
+  - C : sources de « Hôtes connus » limitées aux fichiers existants et non réseau.
+  - D : la capture du formulaire d'action s'applique à « Enregistrer » (comme le reste du formulaire).
+  - E : « Relancer les échecs » = un travail par fichier.
+  - F : pas de décodeur maison ; tout nom contenant U+FFFD est inutilisable (y compris un vrai U+FFFD).
+  - G : fichiers « à la demande » (points d'analyse OneDrive) refusés au dépôt ; dépôt traité par le groupe actif.
 - **Choix V2 pris sans pouvoir demander (option la plus simple et la plus sûre)** :
   - Exports CSV/JSON : valeurs du bloc Host géré (pas les valeurs résolues par Include/`Host *`).
   - Actualisation périodique des pastilles réglée en minutes (0 = jamais, défaut 0, ≥ 1 min = ≥ 60 s).
@@ -441,8 +477,9 @@ V2 : fichiers `meta.json`, `actions.json`, `raccourcis.json`, `tunnels.json` (bo
 18. V2, journal : injection de lignes (CR/LF/contrôles/`|`), troncature, file pleine, aucun secret `[testé]` `journal::tests::*`.
 
 ### Vérifications de l'exe livré (point 12 du cahier des charges)
-- `target\release\sshclient.exe` reconstruit à la clôture V2 (`cargo build --release --locked`, SANS feature) : **27 062 784 octets** (V1 : 21 038 080).
-- Recherche binaire dans l'exe `[testé]` (clôture V2) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO` (OPEN/CMD/QUIT), `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence**.
+- `target\release\sshclient.exe` reconstruit à la clôture V3 (`cargo build --release --locked`, SANS feature) : **27 403 776 octets** (V2 : 27 062 784 ; V1 : 21 038 080). Le retrait de RSA (`rsa`, `pkcs1`, `crypto-primes`) n'a PAS réduit la taille globale : +341 Kio au total, dont ~134 Kio dus à Control Flow Guard (B4) et le reste au code V3 ; l'effet propre du retrait de RSA n'a pas été isolé `[non vérifié]`.
+- Drapeaux PE de l'exe livré (`dumpbin /headers`) `[testé]` : `C160` = HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard (+ Terminal Server Aware).
+- Recherche binaire dans l'exe `[testé]` (clôture V3, même résultat qu'en V2) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO` (OPEN/CMD/QUIT), `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence**.
 - Feature `dev-fake-auth` absente des features par défaut `[lu]` `app/Cargo.toml`, `platform/Cargo.toml` ; le module `fake_auth` n'est compilé qu'avec elle `[lu]` `platform/src/lib.rs:16`.
 - Aucun `unsafe` hors `platform` `[testé]` (recherche textuelle) ; `core` en `forbid` `[lu]`.
 - Profil release : `opt-level 3`, `lto fat`, `codegen-units 1`, `strip symbols`, `panic unwind`, `overflow-checks` ; `windows_subsystem = "windows"` hors debug `[lu]`.
@@ -489,7 +526,7 @@ Aucune cible RAM/CPU dépassée.
 
 ## 7. Dépendances
 
-Versions réelles de `Cargo.lock` (651 paquets), licences lues dans les `Cargo.toml` du registre. Builds en `--locked`.
+Versions réelles de `Cargo.lock` : **649 paquets** en V3 (`[[package]]` comptés le 2026-11-15 ; V2 : 652, et non 651 comme écrit à la clôture V2 — l'audit du 2026-11-15 en compte 652), licences lues dans les `Cargo.toml` du registre. Builds en `--locked`.
 
 | Crate (directe) | Version | Licence | Justification |
 |---|---|---|---|
@@ -524,7 +561,7 @@ Versions réelles de `Cargo.lock` (651 paquets), licences lues dans les `Cargo.t
 
 Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 0.7.0-rc.11 (pré-version, tirée par russh)**, ml-kem (V3 : `rsa`, `pkcs1`, `crypto-primes` retirés), winit, parley/fontique/skrifa (texte Slint), dashmap (russh-sftp).
 
-**Audit : non exécuté (bloqué, section 9 anomalie 10).** `deny.toml` minimal à la racine (avis RustSec, licences autorisées : GPL-3.0-only, licences Slint, MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, etc. ; `ring` clarifié `Apache-2.0 AND ISC`). Commandes à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories` ; mise à jour ciblée `cargo update -p <crate>` si un avis a une version corrigée. `ssh-key` 0.7.0-rc.11 : pré-version consignée (anomalie 7).
+**Audit (V3)** : `cargo audit` a été exécuté HORS de cette machine le 2026-11-15 sur le `Cargo.lock` V2 (652 paquets) ; résultat (repris de `PROMPT-V3.md`) : RUSTSEC-2023-0071 (`rsa` 0.10.0-rc.18, Marvin, 5,9, aucune version corrigée) → **éliminé en V3** (B1) ; crates « non maintenues » sans correctif : `ttf-parser` 0.25.1 (via `fontdue`), `bincode` 2.0.1 (via `typed-index-collections`), `pin-utils` 0.1.1 (via `spin_on`), `zbus_names`, `zvariant`, `zvariant_derive` (D-Bus, Linux) → consignées et ignorées avec raison dans `deny.toml` (section 9) ; `ssh-key` 0.7.0-rc.11 pré-version tirée par russh. `cargo audit`/`cargo deny` restent absents de la machine (installation interdite). Ancienne mention V2 : non exécuté (section 9 anomalie 10). `deny.toml` à la racine (avis RustSec, licences autorisées : GPL-3.0-only, licences Slint, MIT, Apache-2.0, BSD, ISC, Zlib, Unicode, MPL-2.0, etc. ; `ring` clarifié `Apache-2.0 AND ISC`). Commandes à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories` ; mise à jour ciblée `cargo update -p <crate>` si un avis a une version corrigée. `ssh-key` 0.7.0-rc.11 : pré-version consignée (anomalie 7).
 
 ---
 
@@ -663,9 +700,12 @@ cd SshClient
 
 cargo fmt --all                                     # (vérif : cargo fmt --check)
 cargo clippy --all-targets -- -D warnings
-cargo test --locked                                 # 222 tests, ~1 min (ssh.rs ~30 s)
+cargo test --locked                                 # 251 tests, ~1 min 30 (ssh.rs ~30 s)
 cargo test -p sshclient-platform --features dev-fake-auth   # + fake_auth::tests::modes
-cargo test -p sshclient --test ui_headless -- --ignored    # 37 captures PNG dans _sandbox/captures (à inspecter puis supprimer)
+cargo test -p sshclient --test ui_headless -- --ignored    # 49 captures PNG dans _sandbox/captures (à inspecter puis supprimer)
+# Mesures V3 (serveur interne ; MESURE_PORT/MESURE_DIR = serveur externe, tunnels seulement)
+cargo test --release -p sshclient --test measure_v3 -- --ignored --nocapture
+cargo test --release -p sshclient-platform --test backup_dpapi argon2 -- --nocapture   # durée Argon2id
 cargo test -p sshclient --lib -- --ignored capture_term_png
 # Mesures V2 (client seul : serveur de test dans un autre processus)
 cargo build --release -p sshclient-core --example test_server
@@ -716,25 +756,33 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 | « Ouvrir dans Windows Terminal » (`wt.exe` dans `%LOCALAPPDATA%\Microsoft\WindowsApps`) | non testé (lancement interdit pendant les tests) |
 | Reprise d'un vrai `secrets.json` de `SshSessionManager.ps1` | non testé |
 | Import d'une sauvegarde chiffrée sur un autre poste / profil | non testé |
+| **V3** : import d'une ANCIENNE sauvegarde V2 (Argon2id 19 Mio / 2) ; nouvel export refusé avec un mot de passe trivial | non testé à la main (`[testé]` en automatique) |
+| **V3** : glisser-déposer depuis l'Explorateur (fichiers, dossier, plusieurs éléments, raccourci/jonction refusés, application verrouillée → rien, sans vue Fichiers → message) | non testé (OLE réel) |
+| **V3** : tunnel SOCKS authentifié avec Firefox (identifiants de la fenêtre « Tunnels ») ; Chrome avec « Sans authentification » | non testé |
+| **V3** : démarrage sans DLL dans le PATH ni le dossier courant (lancer depuis un dossier quelconque, PATH réduit) ; boîtes « Ouvrir / Enregistrer sous » (extensions du shell) toujours fonctionnelles malgré la restriction des DLL | non testé |
+| **V3** : clé RSA existante (`id_rsa`) → message « clé RSA non prise en charge… » ; serveur à clé d'hôte RSA seule → échec de négociation | non testé sur un vrai serveur |
+| **V3** : verrouillage avec l'aperçu d'import ouvert → aperçu fermé et détruit | non testé |
+| **V3** : « Hôtes connus » sur un `UserKnownHostsFile` réel ; capture du raccourci dans le formulaire d'action (AZERTY) ; « Terminé avec N erreur(s) » et « Relancer » sur un vrai serveur | non testé |
+| **V3** : premier lancement après la V2 : avertissement « actions.json … n'a pas d'empreinte connue » si des actions locales sans confirmation existent (attendu, une seule fois) | non testé |
 
 ---
 
 ## 12. Prochaines étapes candidates, par priorité
 
-1. **Sécurité/robustesse** : exécuter `cargo audit` et `cargo deny check licenses advisories` (installation à faire par l'utilisateur), traiter les avis (`cargo update -p <crate>` ciblé).
-2. Signaler en amont à russh 0.65 la fuite des canaux fermés d'abord côté client (contournée par `ssh::pipe`) ; revoir le contournement à chaque mise à jour de russh.
-3. Gérer les `UserKnownHostsFile` propres à une session dans « Hôtes connus » ; capture de raccourci directement dans le formulaire d'action.
-4. Reprise par fichier dans un job de dossier ; noms distants non UTF-8 (hors périmètre V2).
-5. Glisser-déposer avec l'Explorateur, tunnels distants (`-R`), ProxyCommand (hors périmètre V2, à arbitrer).
-6. Taille de l'exe (`opt-level = "s"` sur les crates UI, retrait de RSA) : dernière priorité.
+1. **Sécurité/robustesse** : exécuter un vrai `cargo deny check advisories licenses` (outils à installer par l'utilisateur) pour confirmer les identifiants RUSTSEC de `deny.toml` ; traiter les 11 points consignés de la revue (section 9), en premier les chemins UNC (`Include`/`IdentityFile`/sauvegarde) et la suppression récursive par handle.
+2. Signaler en amont à russh 0.65 la fuite des canaux fermés d'abord côté client (contournée par `ssh::pipe`) et la croissance côté serveur observée par le banc V3 ; revoir à chaque mise à jour de russh.
+3. Tunnels distants (`-R`), ProxyCommand, police de repli CJK (hors périmètre V3, à arbitrer).
+4. Interface (traitée dans une autre version) : refonte, icônes, relance des échecs groupée.
+5. Taille de l'exe (`opt-level = "s"` sur les crates UI) : dernière priorité.
 
-Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en chaîne), `core::tunnel`, `core::backup`, `controller::{list,actions,tunnels,keys,backup}`, `ui/*.slint`. Spécification V2 : `PROMPT-V2.md` (racine du dépôt).
+Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en chaîne), `core::tunnel`, `core::socks`, `core::backup`, `core::dropfiles`, `core::sftp::{transfer,queue}`, `controller::{list,actions,tunnels,keys,backup,files}`, `ui/*.slint`. Spécifications : `PROMPT-V2.md`, `PROMPT-V3.md` (racine du dépôt).
 
 ---
 
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-15 — V3 Étape H : clôture de la V3.** Résumé : exe livré reconstruit sans feature (27 403 776 o ; 0 occurrence de `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO`, `fake_auth`, `_sandbox`, `testutil`, `EnvAuthenticator` ; PE `C160` avec Control Flow Guard) ; aucun `unsafe` hors `platform` (78 `unsafe` / 78 `SAFETY`), aucun `unwrap`/`expect`/`panic!` hors tests ; `REPRISE.md` mis à jour (sections 1, 2 — tableau des étapes V3 —, 3, 4 — choix V3 —, 5, 6, 7 — 649 paquets, audit hors machine —, 8, 9, 10, 11 — points V3 à tester à la main —, 12, 13) ; `CLAUDE.md` : contraintes RSA/SOCKS/dépôt, mention des sections corrigée (60 lignes) ; `_sandbox` et PNG supprimés. Fichiers : `REPRISE.md`, `CLAUDE.md`. Tests lancés : `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**251 OK**, 4 ignorés), `cargo test -p sshclient-platform --features dev-fake-auth` (9 OK), `cargo build --release --locked` + recherche binaire + `dumpbin`. Impact sécurité : bilan V3 section 9 ; RAM : repos 19,6 Mo (V2 19,3) ; CPU : 0 % au repos. **Étape H terminée, V3 terminée.**
 - **2026-11-15 — V3 Étape H (partiel 2/3) : mesures.** Résumé : banc `app/tests/measure_v3.rs` (SOCKS authentifié au repos et 2 × 1 000 connexions, témoin Local, job 5 000 fichiers/500 refus, dépôt 10 000 éléments, Argon2id ; mode serveur externe `MESURE_PORT`/`MESURE_DIR`) ; application réelle (build `measure`, serveur externe) : repos 0 % CPU, 19,6 Mo privée. Constat : avec le serveur de test DANS le processus, +4 Mio par 1 000 connexions tunnelisées, Local comme SOCKS ; client seul (serveur externe) stable → croissance du serveur de test russh, pas du client. Fichiers : `app/tests/measure_v3.rs`, `MESURES.md`, `REPRISE.md`. Tests lancés : `cargo clippy --all-targets -- -D warnings` (0), `cargo test --release -p sshclient --test measure_v3 -- --ignored --nocapture` (interne puis externe), build `measure` + 3 mesures PowerShell. Impact : aucun (mesures).
 - **2026-11-15 — V3 Étape H (partiel 1/3) : rendu visuel.** Résumé : banc headless étendu (`v3_screens`, flux réels : job de dossier avec 2 refus serveur → « Terminé avec 2 erreur(s) » + liste des échecs, dépôt de 2 éléments → confirmation, formulaire d'action en capture, Tunnels SOCKS en marche avec identifiants (factices), Hôtes connus sur le `UserKnownHostsFile` de `prod-web`) ; 12 captures V3 + écrans V2 touchés (Tunnels Local, sauvegarde) inspectés en clair et sombre ; corrections : lien « Relancer les échecs » coupé dans un groupe étroit → « Relancer », libellé de la liste « Fichier » commençant par les sessions (chemin long coupé) ; captures supprimées. Piège du banc : « côte à côte » envoie en B l'onglet NON actif du groupe A (sélectionner le terminal d'abord). Fichiers : `app/tests/ui_headless.rs`, `app/ui/files.slint`, `app/src/controller/keys.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**251 OK**, 3 ignorés), `cargo test -p sshclient --test ui_headless -- --ignored` (OK, repos 10 s : minuteurs 5 → 5). Impact : aucun.
 - **2026-11-15 — V3 Étape G : glisser-déposer depuis l'Explorateur (envoi seulement).** Résumé : `core::dropfiles` (regroupement à un seul minuteur monocoup, ≤ 10 000 éléments, porte verrouillage/modale/vue Fichiers, validation sans lien ni point d'analyse ni nom hostile) ; `DroppedFile` du crochet winit → `App::drop_file` ; confirmation obligatoire puis file existante ; `modal_open` rendu `pub(crate)`. Aucun `unsafe`, aucune nouvelle dépendance, aucun minuteur répétitif. Fichiers : `core/src/{lib,limits,dropfiles}.rs`, `app/src/main.rs`, `app/src/controller/{mod,files,actions}.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**251 OK**, 3 ignorés ; +4 : `dropfiles::tests::*`). Impact sécurité : rien en file sans confirmation, liens/jonctions refusés ; RAM : ≤ 10 000 chemins par dépôt ; CPU : un minuteur monocoup par dépôt. **Étape G terminée.**
