@@ -105,3 +105,35 @@ Limite de l'environnement : au-delà de ~4 000 connexions en rafale, Windows
 épuise ses ports éphémères de boucle locale (TIME_WAIT) : « connexion abandonnée ».
 
 Aucune cible RAM/CPU dépassée après correction.
+
+## V3 (étape H) — mesures du 2026-11-15
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement. Exe
+compilé avec Control Flow Guard (V3 B4).
+
+### Application réelle (build `measure` = release + `dev-fake-auth`, jamais livré)
+
+Serveur de test autonome (`core/examples/test_server.rs`, processus séparé),
+session `mesure` ouverte automatiquement, échantillonnage externe PowerShell.
+Preuve : `journal.log` (« deverrouillage | ouverture », « connexion | mesure | ok »).
+
+| Scénario | Mesure | Cible | Verdict |
+|---|---|---|---|
+| Repos, 1 terminal connecté, 2 fenêtres de 30 s après 25 s de stabilisation | CPU 0,002 % (16 ms) puis 0,000 % (0 ms) ; privée 19,8 → 19,6 → 19,6 Mo ; working set 38,5 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK (V2 : 19,3 Mo) |
+| Même scénario, fenêtre de 30 s après 15 s seulement | CPU 0,009 % (63 ms : fin du démarrage) ; privée 19,7 → 19,6 Mo | idem | OK |
+| Minuteurs au repos 10 s (banc headless, terminal connecté) | armés 5 → 5, rendus 5 → 5 | aucun minuteur répétitif | OK |
+| Repos sans connexion, avec / sans CFG (B4) | CPU 0 % ; privée 12,5–12,8 / 12,2–12,3 Mo | — | OK (+0,4 Mo pour CFG) |
+
+### Banc `app/tests/measure_v3.rs` (release, `--ignored`)
+
+| Scénario | Mesure | Cible | Verdict |
+|---|---|---|---|
+| Tunnel SOCKS AUTHENTIFIÉ actif sans trafic, 30 s (serveur externe, client seul) | CPU 0,000 % ; privée 1,8 → 1,7 Mio | CPU ≈ 0 | OK |
+| 2 × 1 000 connexions SOCKS authentifiées (RFC 1929) ouvertes/fermées, client seul | 6,6–6,8 s par série ; privée 1,7 → 1,9 → 1,9 Mio | stable | OK |
+| Témoin : 2 × 1 000 connexions par un tunnel Local, client seul | privée 1,9 → 2,1 → 2,1 Mio | stable | OK |
+| Mêmes séries avec le serveur de test DANS le processus | +3,6 à +4,4 Mio par série, Local comme SOCKS | — | croissance côté SERVEUR de test russh (le client seul est stable) : pas un défaut du client |
+| Job de dossier : 5 000 fichiers dont 500 refusés par le serveur (serveur dans le processus) | 21,2 s ; 500 échecs (500 listés) ; privée 9,8 → pic 12,5 → fin 11,0 Mio, inchangée après retrait du job | mémoire bornée | OK |
+| Dépôt de 10 000 éléments (regroupement + validation sur disque) | 178 ms ; 1 minuteur armé ; 10 000 acceptés ; privée 13,9 → 13,1 Mio, 11,8 après libération | — | OK |
+| Argon2id par défaut V3 (64 Mio, 8 itérations) | 168 ms (B2 : 166–170 ms) ; pic du processus 75,9 Mio (transitoire) ; privée 11,8 → 11,8 Mio | 150–600 ms ; retour au niveau d'avant | OK |
+
+Aucune cible RAM/CPU dépassée : pas de tour d'optimisation nécessaire.
