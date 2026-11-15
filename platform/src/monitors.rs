@@ -58,6 +58,8 @@ pub fn list() -> Vec<Monitor> {
 
     const MONITORINFOF_PRIMARY: u32 = 1;
 
+    // SAFETY (contrat du rappel) : appelé uniquement par `EnumDisplayMonitors`
+    // ci-dessous, de façon synchrone, avec un `LPARAM` qui pointe vers `out`.
     unsafe extern "system" fn each(hm: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: `data` est l'adresse du `Vec<Monitor>` local de `list`, vivant et
         // emprunté exclusivement pendant tout `EnumDisplayMonitors` (appel

@@ -570,6 +570,19 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     bench.pump(200);
     app.apply_theme(true);
     shots("200pc");
+    // V4 K : trois écrans clés à 150 % (vue principale, panneau Journal, palette).
+    bench.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.5 });
+    bench.window.set_size(PhysicalSize::new(1920, 1200));
+    app.apply_theme(false);
+    bench.pump(300);
+    bench.capture("68-150pc-principale");
+    app.panel_open(sshclient_app::controller::panel::Panel::Journal);
+    bench.pump(300);
+    bench.capture("69-150pc-panneau-journal");
+    app.panel_close();
+    app.palette_open();
+    bench.capture("70-150pc-palette");
+    app.palette_close();
     bench.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
     bench.window.set_size(PhysicalSize::new(1280, 800));
     bench.pump(200);

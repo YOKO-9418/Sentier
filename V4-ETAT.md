@@ -3,7 +3,10 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape K (clôture), sous-point 1/6 : rendu (banc headless complet + comparaison avant).
+- Étape K, sous-point 4/6 : rendu (83 captures OK), mesures réelles (12,8 / 19,5 / 22,4 /
+  journal 12,9 Mo, CPU 0 ; palette 0,004–0,007 % = curseur clignotant), exe 30 034 944 o,
+  C160, 0 chaîne ; 83 unsafe / 85 SAFETY. Reste : REPRISE (en-tête, 1, 2, 5, 6, 11, 12,
+  13), MESURES.md V4, CLAUDE.md ≤ 60 l., nettoyage, tag v4-final.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;

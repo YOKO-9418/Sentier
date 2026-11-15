@@ -323,6 +323,23 @@ impl App {
                 }
             });
         }
+        // V4 K : mesures panneau / palette ouverts (`journal`, `tunnels`, `actions`, `hotes`, `palette`).
+        if let Ok(what) = std::env::var("SSHCLIENT_AUTOUI") {
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(6), move || {
+                use super::panel::Panel;
+                if let Some(app) = weak.upgrade() {
+                    match what.as_str() {
+                        "journal" => app.panel_open(Panel::Journal),
+                        "tunnels" => app.panel_open(Panel::Tunnels),
+                        "actions" => app.panel_open(Panel::Actions),
+                        "hotes" => app.panel_open(Panel::KnownHosts),
+                        "palette" => app.palette_open(),
+                        _ => {}
+                    }
+                }
+            });
+        }
         if let Some(s) = std::env::var("SSHCLIENT_AUTOQUIT").ok().and_then(|s| s.parse::<u64>().ok()) {
             slint::Timer::single_shot(Duration::from_secs(s), || {
                 let _ = slint::quit_event_loop();
