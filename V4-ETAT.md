@@ -3,18 +3,17 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape A, sous-point 5/6 (base de mesure). A.1–A.4 faits : tag `v3-final` = c2feb38 ;
-  base verte 251 OK / 4 ignorés ; inventaire fait (à résumer au journal, voir ci-dessous).
+- Étape B, sous-point 1/5 (spike : `app/tests/icons_spike.rs` écrit, non lancé).
 
 ## Étapes terminées
-- (aucune)
+- A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
+  49 captures « avant » dans `_sandbox\avant`.
 
 ## Prochaine action exacte
-- A.5 : `cargo build --profile measure -p sshclient --features dev-fake-auth --locked` et
-  `cargo build --release -p sshclient-core --example test_server` ; serveur dans
-  `_sandbox\srv`, appli `target\measure\sshclient.exe --ssh-dir _sandbox\srv\.ssh --data
-  _sandbox\data`, `SSHCLIENT_FAKE_AUTH=ok`, mesures PowerShell 2×30 s sans connexion puis
-  avec `SSHCLIENT_AUTOOPEN=mesure`. Puis A.6 : banc ui_headless → `_sandbox\avant`.
+- B : `cargo test --release -p sshclient --test icons_spike -- --ignored --nocapture`,
+  inspecter `_sandbox\spike\*.png`, noter chiffres, décider GO/NO-GO.
+- Script de mesure réutilisable : scratchpad `mesure.ps1` (peut disparaître ; recopie :
+  test_server dans `_sandbox\srv`, measure + FAKE_AUTH=ok, 25 s puis 2×30 s).
 
 ## Inventaire (A.4, résumé)
 - ui/*.slint : actions, app, backup, dialogs, files, frame, journal, keys, prefs, sessions,
@@ -38,7 +37,9 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
 - Tests : non relancés dans cette session.
 
 ## Base de mesure (étape A)
-- (à remplir : repos sans connexion, avec 1 terminal, minuteurs armés, CPU)
+- Sans connexion : CPU 0,000 % (0 ms/30 s), privée 13,5–13,6 Mo, WS 32,9 Mo.
+- 1 terminal : CPU 0,000 %, privée 19,4 Mo, WS 38,2 Mo. Headless : minuteurs (5,5)→(5,5).
+- Cible V4 : privée ≤ 13,6 + 1,5 = 15,1 Mo (sans connexion), ≤ 20,9 Mo (1 terminal).
 
 ## Décisions (à ne pas rediscuter)
 - `cargo-deny.txt` (UTF-16, sortie de `cargo deny` de l'utilisateur) : non commité,
