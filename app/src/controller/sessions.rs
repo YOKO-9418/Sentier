@@ -174,6 +174,7 @@ impl App {
                 favori: ui.get_form_favorite(),
                 groupe: ui.get_form_group().to_string(),
                 tags,
+                ..SessionMeta::default()
             })
         }) {
             Ok(m) => m,
@@ -436,7 +437,10 @@ pub(crate) fn save_session(
         if let Some(o) = &original {
             m.rename(o, &input.alias);
         }
-        m.set(&input.alias, meta)
+        // V4 H : le formulaire ne porte pas la disposition mémorisée : conservée.
+        let prev = m.get(&input.alias);
+        let meta = SessionMeta { disposition: prev.disposition, ratio: prev.ratio, ..meta.clone() };
+        m.set(&input.alias, &meta)
     });
     if let Err(e) = r {
         note.push_str(&format!(" Attention : {e}"));
@@ -546,7 +550,12 @@ mod tests {
         let d = TempDir::new("sess-meta");
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let c = ctx(&d, &rt);
-        let m = SessionMeta { favori: true, groupe: "=Prod".into(), tags: vec!["@a".into(), "-x".into()] };
+        let m = SessionMeta {
+            favori: true,
+            groupe: "=Prod".into(),
+            tags: vec!["@a".into(), "-x".into()],
+            ..SessionMeta::default()
+        };
         let none = || SecretString::new(String::new());
         save_session(&c, None, None, input("web"), none(), false, false, &m).unwrap();
         save_session(&c, None, None, input("db"), none(), false, false, &SessionMeta::default()).unwrap();

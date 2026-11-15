@@ -592,12 +592,22 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         let mut m = app.ctx.meta.lock().unwrap();
         m.set(
             "demo",
-            &SessionMeta { favori: true, groupe: "Labo".into(), tags: vec!["linux".into(), "test".into()] },
+            &SessionMeta {
+                favori: true,
+                groupe: "Labo".into(),
+                tags: vec!["linux".into(), "test".into()],
+                ..SessionMeta::default()
+            },
         )
         .unwrap();
         m.set(
             "prod-web",
-            &SessionMeta { favori: false, groupe: "Production".into(), tags: vec!["web".into()] },
+            &SessionMeta {
+                favori: false,
+                groupe: "Production".into(),
+                tags: vec!["web".into()],
+                ..SessionMeta::default()
+            },
         )
         .unwrap();
     }

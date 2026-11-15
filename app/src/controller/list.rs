@@ -484,6 +484,7 @@ mod tests {
                     favori: *f,
                     groupe: (*g).into(),
                     tags: t.iter().map(|x| x.to_string()).collect(),
+                    ..SessionMeta::default()
                 },
             )
             .unwrap();
