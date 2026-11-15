@@ -2,16 +2,56 @@ import { Theme, TabRow } from "theme.slint";
 import { Icon, IconName, IconButton } from "icons.slint";
 
 // Barre d'onglets d'un groupe. Le groupe actif est souligné en couleur d'accent.
+// V4 F : largeur uniforme (positions absolues, aucune boucle de mise en page) ;
+// au-delà de la largeur minimale, défilement avec chevrons (jamais de rognage
+// silencieux) ; glisser pour réordonner (capture du pointeur, seuil de 5 px,
+// repère d'insertion, Échap annule) ; déposer sur la barre de l'autre groupe =
+// « Déplacer vers l'autre groupe » ; clic milieu = fermer.
 export component TabBar inherits Rectangle {
     in property <[TabRow]> tabs;
     in property <int> active;
     in property <bool> group-active;
+    // Barre de l'autre groupe, en coordonnées de la fenêtre (largeur 0 : aucun).
+    in property <length> other-x;
+    in property <length> other-y;
+    in property <length> other-w;
+    in property <length> other-h;
     callback select(int);
     callback close(int);
     callback move-other(int);
     callback new-terminal(int);
     callback open-files(int);
     callback new-connection(int);
+    // (onglet, position d'insertion 0..=n) ; (onglet) déposé sur l'autre groupe.
+    callback reorder(int, int);
+    callback drop-other(int);
+    // Fin d'un glisser (le focus revient à la vue active).
+    callback drag-ended();
+
+    property <length> min-tab: 140px;
+    property <length> max-tab: 240px;
+    property <bool> overflow: root.tabs.length * root.min-tab > root.width;
+    property <length> chev: root.overflow ? 26px : 0px;
+    property <length> view-w: root.width - 2 * root.chev;
+    property <length> tab-w: root.tabs.length == 0 ? root.max-tab
+        : max(root.min-tab, min(root.max-tab, root.view-w / root.tabs.length));
+
+    // État du glisser.
+    property <int> drag-from: -1;
+    property <bool> dragging;
+    property <length> press-x;
+    property <length> drag-dx;
+    property <int> insert-at: -1;
+    property <bool> over-other;
+
+    function end-drag() {
+        root.drag-from = -1;
+        root.dragging = false;
+        root.drag-dx = 0;
+        root.insert-at = -1;
+        root.over-other = false;
+        root.drag-ended();
+    }
 
     height: 34px;
     background: Theme.surface-alt;
@@ -21,75 +61,192 @@ export component TabBar inherits Rectangle {
         height: 1px;
         background: Theme.border;
     }
-    Flickable {
-        content-width: max(self.width, row.preferred-width);
-        row := HorizontalLayout {
-            alignment: start;
-            for t[i] in root.tabs: ContextMenuArea {
-                // Largeur portée par l'élément du layout (sinon l'onglet suivant recouvre
-                // le bouton de fermeture).
-                width: tab.width;
-                Menu {
-                    MenuItem { title: @tr("Nouveau terminal sur cette connexion"); activated => { root.new-terminal(i); } }
-                    MenuItem { title: @tr("Fichiers (SFTP) sur cette connexion"); activated => { root.open-files(i); } }
-                    MenuItem { title: @tr("Nouvelle connexion"); activated => { root.new-connection(i); } }
-                    MenuItem { title: @tr("Déplacer vers l'autre groupe"); activated => { root.move-other(i); } }
-                    MenuItem { title: @tr("Fermer l'onglet"); activated => { root.close(i); } }
+
+    // Échap pendant un glisser : annulation ; toute touche est retenue ici
+    // (rien ne part au terminal pendant le glisser).
+    drag-fs := FocusScope {
+        width: 0;
+        height: 0;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if root.dragging {
+                if e.text == Key.Escape {
+                    root.end-drag();
                 }
-                tab := Rectangle {
-                    width: max(130px, min(260px, lbl.preferred-width + 92px));
-                    background: i == root.active ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
-                    ta := TouchArea {
-                        clicked => { root.select(i); }
-                        pointer-event(e) => {
-                            if e.button == PointerEventButton.middle && e.kind == PointerEventKind.up {
-                                root.close(i);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    if root.overflow: IconButton {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        icon: IconName.chevron-left;
+        label: @tr("Onglets précédents");
+        clicked => { flick.content-x = min(0px, flick.content-x + root.tab-w); }
+    }
+    if root.overflow: IconButton {
+        x: parent.width - 25px;
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        icon: IconName.chevron-right;
+        label: @tr("Onglets suivants");
+        clicked => {
+            flick.content-x = max(flick.width - flick.content-width, flick.content-x - root.tab-w);
+        }
+    }
+
+    flick := Flickable {
+        x: root.chev;
+        width: root.view-w;
+        height: root.height;
+        content-width: max(root.view-w, root.tabs.length * root.tab-w);
+        content-height: root.height;
+
+        for t[i] in root.tabs: ContextMenuArea {
+            x: i * root.tab-w + (root.dragging && i == root.drag-from ? root.drag-dx : 0px);
+            y: 0;
+            width: root.tab-w;
+            height: root.height;
+            Menu {
+                MenuItem { title: @tr("Nouveau terminal sur cette connexion"); activated => { root.new-terminal(i); } }
+                MenuItem { title: @tr("Fichiers (SFTP) sur cette connexion"); activated => { root.open-files(i); } }
+                MenuItem { title: @tr("Nouvelle connexion"); activated => { root.new-connection(i); } }
+                MenuItem { title: @tr("Déplacer vers l'autre groupe"); activated => { root.move-other(i); } }
+                MenuItem { title: @tr("Fermer l'onglet"); activated => { root.close(i); } }
+            }
+            Rectangle {
+                background: i == root.active ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
+                opacity: root.dragging && i == root.drag-from ? 0.75 : 1.0;
+                border-width: root.dragging && i == root.drag-from ? 1px : 0px;
+                border-color: Theme.accent;
+                ta := TouchArea {
+                    clicked => {
+                        if !root.dragging {
+                            root.select(i);
+                        }
+                    }
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.middle && e.kind == PointerEventKind.up {
+                            root.close(i);
+                        }
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                            root.drag-from = i;
+                            root.press-x = self.absolute-position.x + self.mouse-x;
+                            root.dragging = false;
+                        }
+                        if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.drag-from == i {
+                            if root.dragging {
+                                if root.over-other {
+                                    root.drop-other(i);
+                                } else if root.insert-at >= 0 {
+                                    root.reorder(i, root.insert-at);
+                                }
+                                root.end-drag();
+                            } else {
+                                root.drag-from = -1;
                             }
                         }
                     }
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 4px;
-                        spacing: 6px;
-                        // Pastille d'état : forme ET couleur (disque connecté, points en
-                        // cours, croix déconnecté/erreur).
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            size: 12px;
-                            name: t.state == 1 ? IconName.status-ok : t.state == 0 ? IconName.status-busy : IconName.status-down;
-                            tint: t.state == 1 ? Theme.ok : t.state == 0 ? Theme.accent : Theme.danger;
-                            accessible-role: text;
-                            accessible-label: t.state == 1 ? @tr("Connecté") : t.state == 0 ? @tr("Connexion en cours") : @tr("Déconnecté");
+                    moved => {
+                        if self.pressed && root.drag-from == i {
+                            root.drag-dx = self.absolute-position.x + self.mouse-x - root.press-x;
+                            if !root.dragging && abs(root.drag-dx) > 5px {
+                                root.dragging = true;
+                                drag-fs.focus();
+                            }
+                            if root.dragging {
+                                // Pointeur en coordonnées de la fenêtre puis du contenu défilé.
+                                root.over-other = root.other-w > 0px
+                                    && self.absolute-position.x + self.mouse-x >= root.other-x
+                                    && self.absolute-position.x + self.mouse-x <= root.other-x + root.other-w
+                                    && self.absolute-position.y + self.mouse-y >= root.other-y
+                                    && self.absolute-position.y + self.mouse-y <= root.other-y + root.other-h;
+                                root.insert-at = max(0, min(root.tabs.length,
+                                    round((self.absolute-position.x + self.mouse-x - flick.absolute-position.x
+                                        - flick.content-x) / root.tab-w)));
+                            }
                         }
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            size: 16px;
-                            name: t.kind == 0 ? IconName.terminal : IconName.files;
-                            tint: i == root.active ? Theme.text : Theme.muted;
-                        }
-                        lbl := Text {
-                            text: t.title;
-                            color: i == root.active ? Theme.text : Theme.muted;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                        IconButton {
-                            y: (parent.height - self.height) / 2;
-                            width: 22px;
-                            height: 22px;
-                            icon: IconName.close;
-                            icon-size: 12px;
-                            label: @tr("Fermer l'onglet");
-                            clicked => { root.close(i); }
-                        }
-                    }
-                    if i == root.active: Rectangle {
-                        y: parent.height - 2px;
-                        height: 2px;
-                        background: root.group-active ? Theme.accent : Theme.border;
                     }
                 }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 4px;
+                    spacing: 6px;
+                    // Pastille d'état : forme ET couleur (disque connecté, points en
+                    // cours, croix déconnecté/erreur).
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        size: 12px;
+                        name: t.state == 1 ? IconName.status-ok : t.state == 0 ? IconName.status-busy : IconName.status-down;
+                        tint: t.state == 1 ? Theme.ok : t.state == 0 ? Theme.accent : Theme.danger;
+                        accessible-role: text;
+                        accessible-label: t.state == 1 ? @tr("Connecté") : t.state == 0 ? @tr("Connexion en cours") : @tr("Déconnecté");
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        size: 16px;
+                        name: t.kind == 0 ? IconName.terminal : IconName.files;
+                        tint: i == root.active ? Theme.text : Theme.muted;
+                    }
+                    Text {
+                        text: t.title;
+                        color: i == root.active ? Theme.text : Theme.muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        width: 22px;
+                        height: 22px;
+                        icon: IconName.close;
+                        icon-size: 12px;
+                        label: @tr("Fermer l'onglet (clic milieu)");
+                        clicked => { root.close(i); }
+                    }
+                }
+                if i == root.active: Rectangle {
+                    y: parent.height - 2px;
+                    height: 2px;
+                    background: root.group-active ? Theme.accent : Theme.border;
+                }
+            }
+        }
+
+        // Repère d'insertion pendant le glisser (barre épaisse de 3 px).
+        if root.dragging && !root.over-other && root.insert-at >= 0: Rectangle {
+            x: root.insert-at * root.tab-w - 1px;
+            y: 0;
+            width: 3px;
+            height: root.height;
+            background: Theme.accent;
+        }
+    }
+
+    // Glisser au-dessus de l'autre groupe : indication explicite.
+    if root.dragging && root.over-other: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        background: Theme.selection;
+        opacity: 0.85;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                name: IconName.move-group;
+                tint: Theme.selection-text;
+            }
+            Text {
+                text: @tr("Relâcher : déplacer vers l'autre groupe");
+                color: Theme.selection-text;
+                vertical-alignment: center;
             }
         }
     }

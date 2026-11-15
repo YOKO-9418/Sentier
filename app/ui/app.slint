@@ -48,6 +48,13 @@ component TabGroup inherits Rectangle {
     callback files-key(string, bool, bool, bool) -> bool;
     callback files-row(int, int, bool, bool, bool);
     callback files-sort(int, int);
+    // V4 F : glisser des onglets.
+    in property <length> other-x;
+    in property <length> other-y;
+    in property <length> other-w;
+    in property <length> other-h;
+    callback reorder(int, int);
+    callback drag-ended();
 
     property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
     property <bool> is-files: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 1;
@@ -68,6 +75,13 @@ component TabGroup inherits Rectangle {
             new-terminal(i) => { root.new-terminal(i); }
             open-files(i) => { root.open-files(i); }
             new-connection(i) => { root.new-connection(i); }
+            other-x: root.other-x;
+            other-y: root.other-y;
+            other-w: root.other-w;
+            other-h: root.other-h;
+            reorder(f, t) => { root.reorder(f, t); }
+            drop-other(f) => { root.move-other(f); }
+            drag-ended => { root.drag-ended(); }
         }
         Rectangle {
             vertical-stretch: 1;
@@ -215,6 +229,8 @@ export component AppWindow inherits Window {
     callback tab-select(int, int);
     callback tab-close(int, int);
     callback tab-move(int, int);
+    // V4 F : (groupe, onglet, position d'insertion).
+    callback tab-reorder(int, int, int);
     callback tab-new-terminal(int, int);
     callback tab-files(int, int);
     callback tab-new-connection(int, int);
@@ -612,6 +628,12 @@ export component AppWindow inherits Window {
                         select(i) => { root.tab-select(0, i); }
                         close(i) => { root.tab-close(0, i); }
                         move-other(i) => { root.tab-move(0, i); }
+                        reorder(f, t) => { root.tab-reorder(0, f, t); }
+                        drag-ended => { root.refocus-tick += 1; }
+                        other-x: area.absolute-position.x + (root.layout == 1 ? ga.width + area.div : 0px);
+                        other-y: area.absolute-position.y + (root.layout == 2 ? ga.height + area.div : 0px);
+                        other-w: root.layout == 0 ? 0px : root.layout == 1 ? area.width - ga.width - area.div : area.width;
+                        other-h: 36px;
                         new-terminal(i) => { root.tab-new-terminal(0, i); }
                         open-files(i) => { root.tab-files(0, i); }
                         new-connection(i) => { root.tab-new-connection(0, i); }
@@ -670,6 +692,12 @@ export component AppWindow inherits Window {
                         select(i) => { root.tab-select(1, i); }
                         close(i) => { root.tab-close(1, i); }
                         move-other(i) => { root.tab-move(1, i); }
+                        reorder(f, t) => { root.tab-reorder(1, f, t); }
+                        drag-ended => { root.refocus-tick += 1; }
+                        other-x: area.absolute-position.x;
+                        other-y: area.absolute-position.y;
+                        other-w: ga.width;
+                        other-h: 36px;
                         new-terminal(i) => { root.tab-new-terminal(1, i); }
                         open-files(i) => { root.tab-files(1, i); }
                         new-connection(i) => { root.tab-new-connection(1, i); }

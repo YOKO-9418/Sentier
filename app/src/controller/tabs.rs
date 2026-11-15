@@ -518,23 +518,41 @@ impl App {
 
     pub fn tab_move(self: &Rc<Self>, group: usize, index: usize) {
         let Some(id) = self.tab_id_at(group, index) else { return };
-        self.move_to_group(id, 1 - group.min(1));
+        self.move_to_group_at(id, 1 - group.min(1), None);
+    }
+
+    /// V4 F : glisser-déposer dans la barre d'un groupe : l'onglet `from` passe
+    /// avant l'onglet `to` (`to` = nombre d'onglets : à la fin). Hors bornes : rien.
+    pub fn tab_reorder(self: &Rc<Self>, group: usize, from: usize, to: usize) {
+        let changed = {
+            let mut st = self.st.borrow_mut();
+            let Some(g) = st.groups.get_mut(group) else { return };
+            super::taborder::reorder(&mut g.order, from, to)
+        };
+        if changed {
+            self.refresh_tabs();
+        }
+    }
+
+    /// V4 F : onglet `from` déposé sur la barre de l'AUTRE groupe, en position
+    /// `at` : même effet que « Déplacer vers l'autre groupe », à cet endroit.
+    pub fn tab_drop_other(self: &Rc<Self>, group: usize, from: usize, at: usize) {
+        let Some(id) = self.tab_id_at(group, from) else { return };
+        self.move_to_group_at(id, 1 - group.min(1), Some(at));
     }
 
     fn move_to_group(self: &Rc<Self>, id: u64, to: usize) {
+        self.move_to_group_at(id, to, None);
+    }
+
+    fn move_to_group_at(self: &Rc<Self>, id: u64, to: usize, at: Option<usize>) {
         {
             let mut st = self.st.borrow_mut();
             for g in st.groups.iter_mut() {
-                if let Some(i) = g.order.iter().position(|x| *x == id) {
-                    g.order.remove(i);
-                    if g.active == Some(id) {
-                        g.active = g.order.get(i.min(g.order.len().saturating_sub(1))).copied();
-                    }
-                }
+                super::taborder::remove_id(&mut g.order, &mut g.active, id);
             }
             if let Some(g) = st.groups.get_mut(to) {
-                g.order.push(id);
-                g.active = Some(id);
+                super::taborder::insert_id(&mut g.order, &mut g.active, id, at);
             }
             st.active_group = to;
         }

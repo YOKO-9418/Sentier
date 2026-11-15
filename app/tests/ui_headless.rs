@@ -342,6 +342,7 @@ fn headless_screens() {
 
     v2_screens(&bench, &app, &ui);
     v3_screens(&bench, &app, &ui, &local);
+    v4_tab_drag(&bench, &app, &ui);
     v4_frames(&bench, &app, &ui);
 
     // Fermeture propre.
@@ -355,6 +356,62 @@ fn headless_screens() {
     App::uninstall();
     drop(srv);
     rt.shutdown_timeout(Duration::from_secs(2));
+}
+
+/// V4 F : glisser un onglet à la souris (évènements pointeur réels) : capture
+/// pendant le glisser (repère d'insertion), puis ordre vérifié après le relâchement.
+fn v4_tab_drag(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::LogicalPosition;
+    app.layout_changed(0);
+    app.apply_theme(false);
+    bench.pump(300);
+    let before = app.st.borrow().groups[0].order.clone();
+    assert!(before.len() >= 2, "deux onglets attendus : {before:?}");
+    // Barre du groupe A : x ≈ 262 (panneau des sessions de 260 px), y ≈ 98.
+    let (x0, y) = (300.0_f32, 98.0_f32);
+    let w = &bench.window;
+    w.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x0, y) });
+    w.dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(x0, y),
+        button: PointerEventButton::Left,
+    });
+    bench.pump(50);
+    for step in 1..=12 {
+        #[allow(clippy::cast_precision_loss)]
+        let x = x0 + 40.0 * step as f32;
+        w.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x, y) });
+        bench.pump(20);
+    }
+    bench.capture("61-onglet-glisser-clair");
+    let end = x0 + 480.0;
+    w.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(end, y),
+        button: PointerEventButton::Left,
+    });
+    bench.pump(200);
+    let after = app.st.borrow().groups[0].order.clone();
+    assert_eq!(after.first(), before.get(1), "le premier onglet doit être passé après le second : {after:?}");
+    assert_eq!(after.len(), before.len());
+    // Échap pendant un glisser : annulation, ordre inchangé.
+    let before = after;
+    w.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x0, y) });
+    w.dispatch_event(WindowEvent::PointerPressed {
+        position: LogicalPosition::new(x0, y),
+        button: PointerEventButton::Left,
+    });
+    bench.pump(30);
+    w.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x0 + 300.0, y) });
+    bench.pump(30);
+    ui.window().dispatch_event(WindowEvent::KeyPressed { text: slint::platform::Key::Escape.into() });
+    ui.window().dispatch_event(WindowEvent::KeyReleased { text: slint::platform::Key::Escape.into() });
+    bench.pump(30);
+    w.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(x0 + 300.0, y),
+        button: PointerEventButton::Left,
+    });
+    bench.pump(100);
+    assert_eq!(app.st.borrow().groups[0].order, before, "Échap doit annuler le glisser");
 }
 
 /// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %

@@ -213,6 +213,46 @@ fn v4_ui_state() {
     dialog_enter_escape_safe_defaults(&h);
     keys_blocked_under_modal_and_escape_closes_frames(&h);
     side_panel_exclusive_non_modal_and_lock(&h);
+    tabs_reorder_and_drop_other(&h);
+}
+
+/// V4 F : réordonner et déposer sur l'autre groupe passent par la logique pure
+/// (`taborder`) ; indices hors bornes sans effet ; groupe vidé → un seul groupe.
+fn tabs_reorder_and_drop_other(h: &Harness) {
+    let app = &h.app;
+    {
+        let mut st = app.st.borrow_mut();
+        st.groups[0].order = vec![10, 11, 12];
+        st.groups[0].active = Some(10);
+    }
+    app.tab_reorder(0, 0, 3);
+    assert_eq!(app.st.borrow().groups[0].order, [11, 12, 10]);
+    app.tab_reorder(0, 2, 0);
+    assert_eq!(app.st.borrow().groups[0].order, [10, 11, 12]);
+    for (f, t) in [(3, 0), (0, 4), (usize::MAX, 0), (1, usize::MAX)] {
+        app.tab_reorder(0, f, t);
+        assert_eq!(app.st.borrow().groups[0].order, [10, 11, 12], "hors bornes ({f}, {t})");
+    }
+    app.tab_reorder(5, 0, 1);
+    // Dépôt sur l'autre groupe : « Déplacer vers l'autre groupe », côte à côte.
+    app.tab_drop_other(0, 1, 0);
+    {
+        let st = app.st.borrow();
+        assert_eq!(st.groups[0].order, [10, 12]);
+        assert_eq!(st.groups[1].order, [11]);
+        assert_eq!(st.groups[1].active, Some(11));
+        assert_eq!(st.active_group, 1);
+    }
+    assert_eq!(h.ui.get_layout(), 1);
+    app.tab_drop_other(0, 9, 0);
+    assert_eq!(app.st.borrow().groups[1].order, [11]);
+    // Retour : groupe B vidé → un seul groupe.
+    app.tab_drop_other(1, 0, 0);
+    assert!(app.st.borrow().groups[1].order.is_empty());
+    assert_eq!(h.ui.get_layout(), 0);
+    let mut st = app.st.borrow_mut();
+    st.groups[0].order.clear();
+    st.groups[0].active = None;
 }
 
 /// V4 E : panneau latéral : un seul à la fois, non modal (clavier du terminal

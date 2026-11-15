@@ -18,6 +18,7 @@ pub mod lock;
 pub mod panel;
 pub mod prefs;
 pub mod sessions;
+pub mod taborder;
 pub mod tabs;
 pub mod tunnels;
 pub mod wire;

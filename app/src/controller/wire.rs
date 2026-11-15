@@ -112,6 +112,12 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tab_select(|g, i| with_app(|a| a.tab_select(idx(g), idx(i))));
     ui.on_tab_close(|g, i| with_app(|a| a.tab_close(idx(g), idx(i))));
     ui.on_tab_move(|g, i| with_app(|a| a.tab_move(idx(g), idx(i))));
+    // V4 F : indices négatifs refusés (jamais ramenés à 0).
+    ui.on_tab_reorder(|g, f, t| {
+        if let (Ok(g), Ok(f), Ok(t)) = (usize::try_from(g), usize::try_from(f), usize::try_from(t)) {
+            with_app(|a| a.tab_reorder(g, f, t));
+        }
+    });
     ui.on_tab_new_terminal(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Terminal, false)));
     ui.on_tab_files(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Files, false)));
     ui.on_tab_new_connection(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Terminal, true)));
