@@ -207,6 +207,27 @@ mod tests {
         assert!(rank(&long, &["a".repeat(127).as_str()], 5).is_empty());
     }
 
+    /// Microbanc (release, ignoré) : classement de 4 096 sessions × 3 libellés.
+    /// `cargo test --release -p sshclient-core --lib palette::tests::bench_4096 -- --ignored --nocapture`
+    #[test]
+    #[ignore = "microbanc manuel"]
+    fn bench_4096_sessions() {
+        let mut items = Vec::new();
+        for i in 0..4096 {
+            items.push(format!("Connecter : serveur-{i:04}.exemple.fr"));
+        }
+        for q in ["", "serv", "4095", "srvxmpl", "zzz", "é"] {
+            let t = std::time::Instant::now();
+            let mut n = 0;
+            for _ in 0..20 {
+                n = rank(q, &items, 50).len();
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0 / 20.0;
+            eprintln!("requête {q:?} : {ms:.2} ms, {n} résultat(s)");
+            assert!(ms < 50.0);
+        }
+    }
+
     #[test]
     fn hostile_queries() {
         let items = ["Verrouiller", "Réglages", "Journal"];

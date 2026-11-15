@@ -214,6 +214,106 @@ fn v4_ui_state() {
     keys_blocked_under_modal_and_escape_closes_frames(&h);
     side_panel_exclusive_non_modal_and_lock(&h);
     tabs_reorder_and_drop_other(&h);
+    palette_keyboard_confirmation_and_lock(&h);
+}
+
+/// V4 G : palette : Ctrl+Maj+P, saisie et Entrée au clavier, exécution par les
+/// fonctions existantes (une action confirmée affiche sa confirmation), fermée et
+/// vidée au verrouillage, inutilisable verrouillée.
+fn palette_keyboard_confirmation_and_lock(h: &Harness) {
+    use slint::Model;
+    let app = &h.app;
+    let ui = &h.ui;
+    let enter = SharedString::from(Key::Return);
+    let esc = SharedString::from(Key::Escape);
+
+    // Ctrl+Maj+P (raccourci fixe global) ouvre la palette.
+    assert!(app.global_key("\u{10}", true, false, true, false));
+    h.pump(60);
+    assert!(ui.get_palette_visible());
+    assert!(ui.get_palette_rows().row_count() > 0);
+    // Sous la palette, aucune touche ne part au terminal.
+    assert!(app.keys_blocked());
+    // Saisie au clavier (champ focalisé) puis Entrée : « Réglages » s'ouvre.
+    for c in "reglages".chars() {
+        h.key(c.to_string());
+    }
+    assert_eq!(ui.get_palette_query(), "reglages");
+    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, "Réglages");
+    h.key(enter.clone());
+    assert!(!ui.get_palette_visible());
+    assert!(ui.get_prefs_visible(), "Réglages ouverts par la palette");
+    h.key(esc.clone());
+    assert!(!ui.get_prefs_visible());
+    // Pas d'ouverture par-dessus une fenêtre modale.
+    app.prefs_open();
+    h.pump(30);
+    app.palette_open();
+    assert!(!ui.get_palette_visible());
+    app.prefs_cancel();
+    h.pump(30);
+
+    // Action confirmée : la palette affiche la confirmation, rien n'est exécuté.
+    {
+        let mut st = app.st.borrow_mut();
+        let a = sshclient_core::actions::Action {
+            nom: "Redémarrer nginx".into(),
+            session: "demo".into(),
+            commande: "sudo systemctl restart nginx".into(),
+            confirmer: true,
+            ..sshclient_core::actions::Action::default()
+        };
+        st.act.actions.upsert(&a).unwrap();
+    }
+    app.palette_open();
+    h.pump(30);
+    app.palette_query("executer nginx");
+    assert_eq!(ui.get_palette_rows().row_count(), 1);
+    app.palette_run(0);
+    h.pump(60);
+    assert!(!ui.get_palette_visible());
+    assert!(ui.get_dialog_visible(), "confirmation de l'action attendue");
+    assert!(ui.get_dialog_title().contains("nginx"));
+    h.key(esc.clone());
+    assert!(!ui.get_dialog_visible());
+    assert!(app.st.borrow().act.running.is_empty(), "aucune action lancée");
+
+    // Échap ferme ; ↓/↑ bornés.
+    app.palette_open();
+    h.pump(60);
+    for _ in 0..200 {
+        h.ui.window().dispatch_event(WindowEvent::KeyPressed { text: Key::DownArrow.into() });
+    }
+    h.pump(30);
+    let n = i32::try_from(ui.get_palette_rows().row_count()).unwrap();
+    assert_eq!(ui.get_palette_selected(), n - 1);
+    h.key(esc.clone());
+    assert!(!ui.get_palette_visible());
+
+    // Verrouillage : palette fermée, requête et éléments vidés.
+    app.palette_open();
+    h.pump(60);
+    h.key("s");
+    h.key("e");
+    assert_eq!(ui.get_palette_query(), "se");
+    app.lock_now();
+    h.pump(30);
+    assert!(!ui.get_palette_visible());
+    assert_eq!(ui.get_palette_query(), "");
+    assert_eq!(ui.get_palette_rows().row_count(), 0);
+    assert!(app.st.borrow().pal.items.is_empty());
+    // Verrouillée : ni ouverture (raccourci, menu), ni exécution par Entrée.
+    assert!(app.global_key("\u{10}", true, false, true, false));
+    app.palette_open();
+    app.menu("palette");
+    assert!(!ui.get_palette_visible());
+    app.palette_run(0);
+    h.key(enter);
+    assert!(!ui.get_prefs_visible() && !ui.get_dialog_visible());
+    app.lock_hello();
+    assert!(h.wait_for(5000, || ui.get_unlocked()));
+    h.pump(60);
+    app.panel_close();
 }
 
 /// V4 F : réordonner et déposer sur l'autre groupe passent par la logique pure

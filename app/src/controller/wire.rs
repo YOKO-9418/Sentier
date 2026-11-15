@@ -139,6 +139,10 @@ pub fn wire(ui: &AppWindow) {
         })
     });
     ui.on_panel_close(|| with_app(|a| a.panel_close()));
+    // V4 G : palette de commandes.
+    ui.on_palette_edited(|q| with_app(|a| a.palette_query(&q)));
+    ui.on_palette_run(|i| with_app(|a| a.palette_run(i)));
+    ui.on_palette_close(|| with_app(|a| a.palette_close()));
     ui.on_panel_ratio_committed(|r| with_app(|a| a.panel_ratio_committed(r)));
 
     ui.on_term_key(|g, t, c, al, s| with_app_ret(false, |a| a.term_key(idx(g), t.as_str(), c, al, s)));

@@ -412,6 +412,19 @@ fn v4_tab_drag(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     });
     bench.pump(100);
     assert_eq!(app.st.borrow().groups[0].order, before, "Échap doit annuler le glisser");
+
+    // V4 G : palette ouverte (requête vide puis filtrée), clair et sombre.
+    for dark in [false, true] {
+        let s = if dark { "sombre" } else { "clair" };
+        app.apply_theme(dark);
+        app.palette_open();
+        bench.capture(&format!("62-palette-{s}"));
+        ui.set_palette_query("fich".into());
+        app.palette_query("fich");
+        bench.capture(&format!("63-palette-filtre-{s}"));
+        app.palette_close();
+    }
+    app.apply_theme(false);
 }
 
 /// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %

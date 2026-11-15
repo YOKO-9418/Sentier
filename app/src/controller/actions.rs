@@ -798,6 +798,7 @@ impl App {
             || ui.get_keygen_visible()
             || ui.get_backup_visible()
             || ui.get_import_visible()
+            || ui.get_palette_visible()
     }
 
     /// V4 D : clavier de l'interface principale bloqué (fenêtre modale ouverte ou

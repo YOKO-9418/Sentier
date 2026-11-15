@@ -15,6 +15,7 @@ pub mod files;
 pub mod keys;
 pub mod list;
 pub mod lock;
+pub mod palette;
 pub mod panel;
 pub mod prefs;
 pub mod sessions;
@@ -126,6 +127,8 @@ pub struct State {
     pub last_panel: Option<panel::Panel>,
     /// V4 E : tunnel sélectionné dans le panneau au verrouillage (-1 : aucun).
     pub last_tunnel_sel: i32,
+    /// V4 G : palette de commandes ouverte (vide sinon).
+    pub pal: palette::PaletteState,
     pub font: Option<Arc<FontFace>>,
     pub dark: bool,
     pub config: Option<Loaded>,

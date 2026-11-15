@@ -138,6 +138,7 @@ impl App {
             "export-csv" => self.export_list(true),
             "export-json" => self.export_list(false),
             "refresh-statuses" => self.refresh_statuses(),
+            "palette" => self.palette_open(),
             _ => {}
         }
     }

@@ -187,6 +187,8 @@ impl App {
         self.keygen_cancel();
         // V4 E : panneau latéral fermé et vidé (rouvert au déverrouillage).
         self.panel_lock();
+        // V4 G : palette fermée et vidée (requête comprise).
+        self.palette_close();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);

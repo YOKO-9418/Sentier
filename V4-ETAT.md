@@ -3,7 +3,7 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape G, sous-point 1/6 (palette de commandes) : rien de commencé.
+- Étape H, sous-point 1/5 (disposition mémorisée par session) : rien de commencé.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
@@ -17,13 +17,16 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
 - E : panneau latéral non modal (panel.rs, PanelFrame), lock/unlock, panel_ratio borné ;
   258 OK / 6 ignorés ; Journal ouvert +0,32 Mio, plateau sans fuite.
 - F : taborder.rs pur + barre réécrite (glisser, chevrons) ; 262 OK / 6 ignorés.
+- G : core::palette + controller/palette.rs + palette.slint, Ctrl+Maj+P ; 265 OK / 7 ign. ;
+  4 096 sessions ≤ 0,71 ms.
 
 ## Prochaine action exacte
-- G.1 : `core/src/palette.rs` : `rank(query, items, limit)` (repli d'accents à la main,
-  sous-chaîne puis sous-séquence, score stable), bornes `limits.rs` (requête ≤ 128 car.,
-  ≤ 50 résultats, ≤ 5 000 examinés, contrôles retirés), tests `ranking_and_accents`,
-  `bounds`, `hostile_queries`. Puis Ctrl+Maj+P (input.rs Shortcut + shortcuts.rs fixes),
-  UI (`if palette-visible`), exécution via fonctions existantes, verrouillage.
+- H.1 : `core/src/meta.rs` : champs facultatifs `disposition` ("un"|"cote"|"superpose")
+  et `ratio` (bornes MIN/MAX_SPLIT_RATIO) par alias, valeurs invalides ignorées et
+  comptées ; test `meta::tests::layout_fields_validation` ; étendre
+  `roundtrip_rename_delete_purge` ; sauvegarde/import revalide. Puis application à la
+  1re connexion (conns.rs), mise à jour sur côte à côte/ratio (minuteur existant),
+  menu contextuel « Réinitialiser la disposition ».
 
 ## Dépôt
 - Dernier commit : voir `git log -1` (V4 Étape D). `cargo-deny.txt` non suivi (utilisateur).

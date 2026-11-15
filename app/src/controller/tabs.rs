@@ -696,6 +696,7 @@ impl App {
         let g = self.st.borrow().active_group;
         match s {
             Shortcut::SideBySide => self.side_by_side(),
+            Shortcut::Palette => self.palette_open(),
             Shortcut::NewTerminal => {
                 if let Some(id) = self.active_tab(g) {
                     let idx =
@@ -845,7 +846,8 @@ impl App {
                 | Shortcut::CloseTab
                 | Shortcut::SideBySide
                 | Shortcut::NextTab
-                | Shortcut::PrevTab),
+                | Shortcut::PrevTab
+                | Shortcut::Palette),
             ) => {
                 self.shortcut(s);
                 true

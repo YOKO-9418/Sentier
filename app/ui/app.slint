@@ -4,6 +4,7 @@ import { TermPane } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
+import { CommandPalette, PaletteRow } from "palette.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
@@ -15,7 +16,7 @@ import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
-export { IconName, FrameButton, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { IconName, FrameButton, PaletteRow, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -156,7 +157,7 @@ export component AppWindow inherits Window {
     // vue active (terminal ou Fichiers) du groupe actif.
     out property <bool> modal-open: root.dialog-visible || root.form-visible || root.prefs-visible
         || root.perms-visible || root.shortcuts-visible || root.keygen-visible || root.backup-visible
-        || root.import-visible;
+        || root.import-visible || root.palette-visible;
     property <int> refocus-tick;
     changed modal-open => {
         if !self.modal-open {
@@ -172,6 +173,15 @@ export component AppWindow inherits Window {
     callback panel-toggle(int);
     callback panel-close();
     callback panel-ratio-committed(float);
+
+    // --- V4 G : palette de commandes (Ctrl+Maj+P) ---
+    in property <bool> palette-visible;
+    in property <[PaletteRow]> palette-rows;
+    in-out property <string> palette-query;
+    in-out property <int> palette-selected;
+    callback palette-edited(string);
+    callback palette-run(int);
+    callback palette-close();
     changed panel-open => {
         if !self.panel-open {
             root.refocus-tick += 1;
@@ -451,6 +461,7 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("Affichage");
             MenuItem { title: @tr("Actualiser les statuts"); enabled: root.unlocked; activated => { root.refresh-statuses(); } }
+            MenuItem { title: @tr("Palette de commandes… (Ctrl+Maj+P)"); enabled: root.unlocked; activated => { root.menu("palette"); } }
         }
         Menu {
             title: @tr("Outils");
@@ -978,6 +989,16 @@ export component AppWindow inherits Window {
         toggle(i) => { root.import-toggle(i); }
         apply => { root.import-apply(); }
         cancel => { root.backup-cancel(); }
+    }
+
+    // V4 G : palette de commandes (au-dessus de la vue, sous les dialogues de confirmation).
+    if root.unlocked && root.palette-visible: CommandPalette {
+        rows: root.palette-rows;
+        query <=> root.palette-query;
+        selected <=> root.palette-selected;
+        edited(q) => { root.palette-edited(q); }
+        run(i) => { root.palette-run(i); }
+        close => { root.palette-close(); }
     }
 
     if root.unlocked && root.dialog-visible: GenericDialog {

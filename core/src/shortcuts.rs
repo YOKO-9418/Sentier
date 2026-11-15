@@ -297,6 +297,7 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
         (Combo::new(true, false, false, Tab), "onglet suivant", Global),
         (Combo::new(true, false, true, Tab), "onglet précédent", Global),
         (Combo::new(true, false, true, Char('D')), "côte à côte", Global),
+        (Combo::new(true, false, true, Char('P')), "palette de commandes", Global),
         (Combo::new(true, false, true, Char('C')), "copier (terminal)", Terminal),
         (Combo::new(true, false, true, Char('V')), "coller (terminal)", Terminal),
         (Combo::new(false, false, true, Insert), "coller (terminal)", Terminal),
@@ -555,6 +556,9 @@ mod tests {
         assert!(classify(&p("Ctrl+F9"), &assigned, a1, None).is_empty());
         // (2) fixe global / terminal bloquant ; Fichiers : avertissement.
         let c = classify(&p("Ctrl+Maj+T"), &[], a1, None);
+        assert!(matches!(c[0], Conflict::Fixed { scope: FixedScope::Global, .. }) && c[0].is_blocking());
+        // V4 G : Ctrl+Maj+P (palette) est un fixe global : assignation refusée.
+        let c = classify(&p("Ctrl+Maj+P"), &[], a1, None);
         assert!(matches!(c[0], Conflict::Fixed { scope: FixedScope::Global, .. }) && c[0].is_blocking());
         let c = classify(&p("Ctrl+Maj+C"), &[], a1, None);
         assert!(c.iter().any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. })));

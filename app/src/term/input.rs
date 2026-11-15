@@ -34,6 +34,8 @@ pub enum Shortcut {
     SideBySide,
     NextTab,
     PrevTab,
+    /// V4 G : palette de commandes (Ctrl+Maj+P ; Ctrl+K reste au shell).
+    Palette,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +85,7 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
                 't' | '\u{14}' => return KeyAction::Shortcut(Shortcut::NewTerminal),
                 'w' | '\u{17}' => return KeyAction::Shortcut(Shortcut::CloseTab),
                 'd' | '\u{4}' => return KeyAction::Shortcut(Shortcut::SideBySide),
+                'p' | '\u{10}' => return KeyAction::Shortcut(Shortcut::Palette),
                 _ => {}
             }
             if c == K_TAB || c == K_BACKTAB {
@@ -374,6 +377,11 @@ mod tests {
         assert_eq!(map_key("T", CS, n), KeyAction::Shortcut(Shortcut::NewTerminal));
         assert_eq!(map_key("W", CS, n), KeyAction::Shortcut(Shortcut::CloseTab));
         assert_eq!(map_key("D", CS, n), KeyAction::Shortcut(Shortcut::SideBySide));
+        assert_eq!(map_key("P", CS, n), KeyAction::Shortcut(Shortcut::Palette));
+        assert_eq!(map_key("\u{10}", CS, n), KeyAction::Shortcut(Shortcut::Palette));
+        // Ctrl+P et Ctrl+K (sans Maj) restent au distant (readline, shell).
+        assert_eq!(map_key("p", C, n), KeyAction::Send(vec![0x10]));
+        assert_eq!(map_key("k", C, n), KeyAction::Send(vec![0x0b]));
         assert_eq!(map_key("\t", C, n), KeyAction::Shortcut(Shortcut::NextTab));
         assert_eq!(map_key("\t", CS, n), KeyAction::Shortcut(Shortcut::PrevTab));
         assert_eq!(map_key("\u{0019}", CS, n), KeyAction::Shortcut(Shortcut::PrevTab));

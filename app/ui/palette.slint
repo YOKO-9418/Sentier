@@ -1,0 +1,144 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon, IconName } from "icons.slint";
+
+export struct PaletteRow {
+    icon: IconName,
+    label: string,
+    shortcut: string,
+}
+
+// V4 G : palette de commandes (Ctrl+Maj+P). Instanciée seulement ouverte (`if`
+// dans `app.slint`). ↑/↓ choisissent, Entrée exécute la ligne choisie (par les
+// fonctions existantes, confirmations comprises), Échap ou clic hors de la
+// palette ferme. Aucune touche ne traverse vers le terminal.
+export component CommandPalette inherits Rectangle {
+    in property <[PaletteRow]> rows;
+    in-out property <string> query;
+    in-out property <int> selected: 0;
+    callback edited(string);
+    callback run(int);
+    callback close();
+
+    background: Theme.overlay;
+    accessible-role: none;
+    // Clic hors de la carte : fermer (aucune action exécutée).
+    TouchArea { clicked => { root.close(); } }
+
+    fs := FocusScope {
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.selected = min(root.rows.length - 1, root.selected + 1);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.selected = max(0, root.selected - 1);
+                return accept;
+            }
+            if e.text == Key.Return {
+                if root.rows.length > 0 {
+                    root.run(root.selected);
+                }
+                return accept;
+            }
+            reject
+        }
+        // Touches non consommées par le champ : retenues ici.
+        key-pressed(e) => { accept }
+
+        card := Rectangle {
+            width: min(640px, root.width * 0.9);
+            height: box.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: min(60px, root.height * 0.1);
+            background: Theme.surface;
+            border-color: Theme.border;
+            border-width: 1px;
+            border-radius: 8px;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000050;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-left: 4px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: IconName.palette;
+                        size: 18px;
+                        tint: Theme.muted;
+                    }
+                    LineEdit {
+                        placeholder-text: @tr("Commande, session, action, onglet…");
+                        text <=> root.query;
+                        accessible-label: @tr("Palette de commandes");
+                        edited(t) => {
+                            root.selected = 0;
+                            root.edited(t);
+                        }
+                        init => { self.focus(); }
+                    }
+                }
+                if root.rows.length == 0: Text {
+                    text: @tr("Aucun résultat");
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    height: 30px;
+                    vertical-alignment: center;
+                }
+                list := ListView {
+                    height: min(root.rows.length, 12) * 30px;
+                    for r[i] in root.rows: Rectangle {
+                        height: 30px;
+                        border-radius: Theme.radius;
+                        background: i == root.selected ? Theme.selection : rta.has-hover ? Theme.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: r.label;
+                        accessible-item-selected: i == root.selected;
+                        rta := TouchArea { clicked => { root.run(i); } }
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            Icon {
+                                y: (parent.height - self.height) / 2;
+                                name: r.icon;
+                                size: 16px;
+                                tint: i == root.selected ? Theme.selection-text : Theme.muted;
+                            }
+                            Text {
+                                text: r.label;
+                                color: i == root.selected ? Theme.selection-text : Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if r.shortcut != "": Text {
+                                text: r.shortcut;
+                                color: i == root.selected ? Theme.selection-text : Theme.muted;
+                                font-family: "Consolas";
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // La ligne choisie reste visible dans la liste.
+    changed selected => {
+        if root.selected * 30px < -list.content-y {
+            list.content-y = -root.selected * 30px;
+        } else if (root.selected + 1) * 30px > -list.content-y + list.visible-height {
+            list.content-y = -((root.selected + 1) * 30px - list.visible-height);
+        }
+    }
+}
