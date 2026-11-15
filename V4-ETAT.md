@@ -3,15 +3,18 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape B, sous-point 1/5 (spike : `app/tests/icons_spike.rs` écrit, non lancé).
+- Étape C, sous-point 1/7 (icons.slint à écrire).
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
   49 captures « avant » dans `_sandbox\avant`.
+- B : porte **GO** : net ≥ 14 px à 100–200 % ; 60 icônes +0,37 ms (vs vide), +0,14 Mio.
+  `commands:` accepte une expression → un seul Path par icône. Spike supprimé.
 
 ## Prochaine action exacte
-- B : `cargo test --release -p sshclient --test icons_spike -- --ignored --nocapture`,
-  inspecter `_sandbox\spike\*.png`, noter chiffres, décider GO/NO-GO.
+- C.1 : `app/ui/icons.slint` : `enum IconName`, `component Icon` (name, size, tint ;
+  UN Path, `commands` = expression sur name, `fill` pour les pleins) ; puis remplacer
+  les symboles (inventaire ci-dessous), galerie headless, test d'usage des noms.
 - Script de mesure réutilisable : scratchpad `mesure.ps1` (peut disparaître ; recopie :
   test_server dans `_sandbox\srv`, measure + FAKE_AUTH=ok, 25 s puis 2×30 s).
 
