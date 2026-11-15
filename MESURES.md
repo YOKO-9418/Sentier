@@ -137,3 +137,37 @@ Preuve : `journal.log` (« deverrouillage | ouverture », « connexion | mesure 
 | Argon2id par défaut V3 (64 Mio, 8 itérations) | 168 ms (B2 : 166–170 ms) ; pic du processus 75,9 Mio (transitoire) ; privée 11,8 → 11,8 Mio | 150–600 ms ; retour au niveau d'avant | OK |
 
 Aucune cible RAM/CPU dépassée : pas de tour d'optimisation nécessaire.
+
+## V4 (étapes A à K) — mesures du 2026-11-15
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement. Base = exe V3
+mesuré à l'étape A avec les mêmes méthodes.
+
+### Application réelle (build `measure` = release + `dev-fake-auth`, jamais livré)
+
+Serveur de test autonome (`core/examples/test_server.rs`), session `mesure` ouverte
+par `SSHCLIENT_AUTOOPEN`, panneau ou palette ouverts par `SSHCLIENT_AUTOUI`
+(automatisation compilée seulement avec la feature), 25 s de stabilisation puis
+2 fenêtres de 30 s, échantillonnage PowerShell (`TotalProcessorTime`, `PrivateMemorySize64`).
+
+| Scénario | Base A (V3) | Clôture V4 | Cible | Verdict |
+|---|---|---|---|---|
+| Repos sans connexion | CPU 0 % ; privée 13,5–13,6 Mo | CPU 0,000 % (0 ms) ; privée 12,8 Mo ; WS 32,0 Mo | CPU 0 % ; ≤ base + 1,5 Mo | OK |
+| Repos, 1 terminal connecté | CPU 0 % ; privée 19,4 Mo | CPU 0,000 % (0 ms) ; privée 19,4–19,5 Mo ; WS 38,2 Mo | idem | OK |
+| Vue Fichiers 20 000 entrées (icônes par ligne) | CPU 0 % ; privée 22,3 Mo | CPU 0,000 % ; privée 22,4 Mo ; WS 43,3 Mo | idem | OK |
+| Panneau Journal ouvert 30 s | — | CPU 0,000 % ; privée 12,9 Mo | CPU 0 % | OK |
+| Palette ouverte 30 s | — | CPU 0,004–0,007 % (31–47 ms) ; privée 12,9 Mo | CPU 0 % | **Écart** : curseur clignotant du champ (Windows `GetCaretBlinkTime`) |
+
+### Bancs
+
+| Scénario | Mesure | Verdict |
+|---|---|---|
+| Spike B : rendu complet 1280×800 avec 60 icônes `Path` (release) | +0,37 ms vs vide (+0,27 ms vs 60 symboles texte) ; +0,14 Mio | OK (porte GO) |
+| `ui_headless` : repos 10 s, terminal connecté | minuteurs (5, 5) → (5, 5) | OK |
+| `measure_v4` : minuteurs Slint en attente sur 10 s de repos — rien / panneau Journal / palette sans clignotement | 0 / 0 / 0 (palette avec clignotement : 98 relevés sur 100) | OK |
+| `measure_v4` : panneau Journal 500 lignes ouvert ; palette ; 2 × 30 cycles | +0,23 à +0,33 Mio ; +0,00 Mio ; 8,77 → 8,80 Mio (plateau) | OK |
+| Classement de la palette, 4 096 sessions (release) | 0,52–0,71 ms selon la requête | OK (≤ 5 ms) |
+| Exe livré | 30 034 944 o (V3 : 27 403 776) | écart de taille (dernière priorité) |
+
+Aucune cible RAM dépassée. Seul écart CPU : palette ouverte (curseur de texte
+clignotant, état de saisie), consigné dans `REPRISE.md` (sections 6 et 8).

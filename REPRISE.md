@@ -1,8 +1,8 @@
 # REPRISE — SshClient
 
-Rapport d'état mis à jour le 2026-11-15 (clôture de la V3, `PROMPT-V3.md`) à partir de
-la lecture du code et d'exécutions réelles (rapport V2 du 2026-11-14 conservé et
-complété étape par étape). Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
+Rapport d'état mis à jour le 2026-11-15 (clôture de la V4, `PROMPT-V4.md` ; V3 close
+le même jour) à partir de la lecture du code et d'exécutions réelles (rapports V2 et V3
+conservés et complétés étape par étape). Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
 dans le code, non testé), `[non vérifié]`. Quand un ancien document contredisait le
 code, le code a gagné et l'écart est signalé (section 9).
 
@@ -21,39 +21,46 @@ code, le code a gagné et l'écart est signalé (section 9).
   authentifié, revue indépendante), « Hôtes connus » par session, capture du
   raccourci dans le formulaire d'action, erreurs par fichier dans un job de
   dossier, noms distants non UTF-8, glisser-déposer entrant depuis l'Explorateur.
+  V4 : interface — icônes vectorielles dessinées (`Path`), cadre commun des fenêtres
+  et défauts sûrs, panneau latéral non modal, palette de commandes (Ctrl+Maj+P),
+  onglets glissables, disposition mémorisée par session, barre d'état cliquable,
+  menus contextuels avec icônes et raccourcis, fenêtre hors écran recentrée.
 - **Priorités, ordre strict** : 1. robustesse et sécurité ; 2. RAM et CPU minimaux ;
   3. fonctionnalités ; 4. taille de l'exe.
 - **Date du rapport** : 2026-11-15.
-- **Version du code** : branche `master` (dépôt git local), tags `v1-baseline` (fin V1)
-  et `v2-final` (fin V2, `bf51136`) ; commits « Étape A » à « Étape I » pour la V2,
-  « V3 Étape A » à « V3 Étape H » pour la V3 ; version Cargo 0.1.0 ; licence
-  `GPL-3.0-only` (imposée par Slint). Retour arrière : `git revert` ou tag `v2-final`.
+- **Version du code** : branche `master` (dépôt git local), tags `v1-baseline` (fin V1),
+  `v2-final` (fin V2, `bf51136`), `v3-final` (fin V3, `c2feb38`) et `v4-final` (fin V4) ;
+  commits « Étape A » à « Étape I » pour la V2, « V3 Étape A » à « V3 Étape H » pour la
+  V3, « V4 Étape A » à « V4 Étape K » pour la V4 ; version Cargo 0.1.0 ; licence
+  `GPL-3.0-only` (imposée par Slint). Retour arrière : `git revert` ou tag `v3-final`.
 - **Toolchain** : rustc/cargo 1.100.0 stable MSVC (rustup). Une Rust GNU 1.98 autonome
   est en tête du PATH : en Git Bash, `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo.
 
-### Vérifications exécutées pour ce rapport (2026-11-15, clôture V3)
+### Vérifications exécutées pour ce rapport (2026-11-15, clôture V4)
 
 | Commande | Résultat |
 |---|---|
 | `cargo fmt --all` | OK |
-| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi avec `-p sshclient --features dev-fake-auth`, étape B3) |
-| `cargo test --locked` | OK : **251 réussis, 0 échec, 4 ignorés** (V2 : 222 / 3 ; V1 : 161 / 2) |
-| `cargo test -p sshclient-platform --features dev-fake-auth` | OK : 9 (dont `fake_auth::tests::modes`) |
-| Banc headless `ui_headless` (`--ignored`) | OK, 37 captures V2 + 12 V3, clair/sombre, inspectées, corrigées puis supprimées ; repos 10 s : minuteurs 5 → 5 |
-| Bancs `measure_v3` (`--ignored`, release, serveur interne et externe) et application réelle | OK (section 6) |
+| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi `-p sshclient --features dev-fake-auth`) |
+| `cargo test --locked` | OK : **274 réussis, 0 échec, 7 ignorés** (V3 : 251 / 4 ; V2 : 222 / 3 ; V1 : 161 / 2) |
+| `cargo test -p sshclient-platform --features dev-fake-auth` | OK : 10 (dont `fake_auth::tests::modes`) |
+| Banc headless `ui_headless` (`--ignored`) | OK : 83 captures (V2, V3, V4 : panneaux, palette, menus, glisser d'onglet, chaque fenêtre à 800×500 et 200 %, 3 écrans à 150 %, clair/sombre), inspectées puis supprimées ; repos 10 s : minuteurs 5 → 5 |
+| Bancs `icons_gallery`, `measure_v4` (`--ignored`, release) et application réelle (build `measure`, serveur externe) | OK (section 6) |
 | Recherche de `unsafe` hors `platform` | aucune occurrence dans `core`, `app`, `stubs` |
-| `unwrap`/`expect`/`panic!` hors tests | aucun (seul `testutil`, compilé pour les tests uniquement) |
-| Commentaires `SAFETY` dans `platform` (src + tests) | 78 `unsafe`, 78 `SAFETY` ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes |
-| Exe livré (`cargo build --release --locked`) | 27 403 776 o ; 0 chaîne de test ; PE `C160` (HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard) — section 5 |
+| `unwrap`/`expect`/`panic!` hors tests | aucun (lints `deny`, clippy 0) |
+| Commentaires `SAFETY` dans `platform` (src + tests) | 83 `unsafe` (blocs, fonctions et rappels), 85 `SAFETY` ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes (script) |
+| Exe livré (`cargo build --release --locked`) | **30 034 944 o** ; 0 chaîne de test ; PE `C160` (HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard) — section 5 |
 | `cargo audit` / `cargo deny` | audit `cargo audit` 0.23.0 exécuté hors machine le 2026-11-15 : 0 vulnérabilité sur le `Cargo.lock` V3 (649 paquets), 6 avis « non maintenu », 6 identifiants de `deny.toml` confirmés ; `cargo deny check licenses advisories` exécuté par l'utilisateur le 2026-11-15 : « advisories ok, licenses ok » (sections 7 et 9) |
 
-Répartition des 251 tests : `sshclient-core` unitaires 168, `core/tests/sftp.rs` 16,
-`core/tests/ssh.rs` 12, `core/tests/tunnel.rs` 3, `sshclient` (app) unitaires 38,
-`app/tests/flood.rs` 2, `sshclient-platform` unitaires 8, `platform/tests/vault_dpapi.rs` 1,
+Répartition des 274 tests : `sshclient-core` unitaires 174, `core/tests/sftp.rs` 16,
+`core/tests/ssh.rs` 12, `core/tests/tunnel.rs` 3, `sshclient` (app) unitaires 51,
+`app/tests/flood.rs` 2, `app/tests/icons_gallery.rs` 1, `app/tests/ui_state.rs` 2,
+`sshclient-platform` unitaires 9, `platform/tests/vault_dpapi.rs` 1,
 `platform/tests/backup_dpapi.rs` 2, `platform/tests/dll_search.rs` 1. Ignorés (bancs
 manuels) : `term::render::tests::capture_term_png`, `ui_headless::headless_screens`,
-`measure_v2::measure_v2`, `measure_v3::measure_v3`. `platform::fake_auth::tests::modes`
-n'est compilé qu'avec `--features dev-fake-auth`.
+`icons_gallery::icon_gallery`, `palette::tests::bench_4096_sessions`, `measure_v2`,
+`measure_v3`, `measure_v4`. `platform::fake_auth::tests::modes` n'est compilé qu'avec
+`--features dev-fake-auth`.
 
 ---
 
@@ -114,6 +121,8 @@ Bilan : 8 Fait, 0 Partiel, 0 Non fait, 0 Reporté.
 | G Palette de commandes (chantier 3) | **Fait** `[testé]` (classement, clavier réel, verrouillage, confirmation) | Ctrl+Maj+P ; sessions, actions, onglets, commandes ; aucune trace ; 4 096 sessions < 1 ms |
 | H Disposition mémorisée par session (chantier 5) | **Fait** `[testé]` (validation hostile, sauvegarde, vrai serveur) | `meta.json` : disposition + ratio ; appliquée à la 1re connexion ; « Réinitialiser la disposition » |
 | I Barre d'état, menus contextuels, fenêtre hors écran (chantiers 7, 8) | **Fait** `[testé]` (état de contrôleur, fonctions pures, moniteur principal), multi-écrans réel `[non vérifié]` | segments cliquables ; `MenuPopup` avec icônes et raccourcis ; géométrie recentrée |
+| J Revue indépendante de l'interface | **Fait** | 2 sous-agents ; 14 corrigés (1 élevé, 6 moyens), 9 consignés (section 9) |
+| K Clôture | **Fait** | rendu (83 captures), mesures, exe livré vérifié, documentation, tag `v4-final` |
 
 #### V4 I — Barre d'état cliquable, menus contextuels, fenêtre hors écran (chantiers 7 et 8)
 Fichiers : `app/src/controller/{statusbar,menu,mod,lock,actions,files,tabs,wire}.rs`, `app/src/{window_geometry,main,lib}.rs`, `platform/src/{monitors,lib}.rs`, `app/ui/{menu,app,sessions,tabs,actions,files,term,icons}.slint`, `app/tests/{ui_state,ui_headless,icons_gallery}.rs`.
@@ -568,7 +577,7 @@ V2 : fichiers `meta.json`, `actions.json`, `raccourcis.json`, `tunnels.json` (bo
 18. V2, journal : injection de lignes (CR/LF/contrôles/`|`), troncature, file pleine, aucun secret `[testé]` `journal::tests::*`.
 
 ### Vérifications de l'exe livré (point 12 du cahier des charges)
-- `target\release\sshclient.exe` reconstruit à la clôture V3 (`cargo build --release --locked`, SANS feature) : **27 403 776 octets** (V2 : 27 062 784 ; V1 : 21 038 080). Le retrait de RSA (`rsa`, `pkcs1`, `crypto-primes`) n'a PAS réduit la taille globale : +341 ko (340 992 octets, soit 333 Kio) au total, dont ~134 Kio dus à Control Flow Guard (B4) et le reste au code V3 ; l'effet propre du retrait de RSA n'a pas été isolé `[non vérifié]`.
+- `target\release\sshclient.exe` reconstruit à la clôture V4 (`cargo build --release --locked`, SANS feature) : **30 034 944 octets** (V3 : 27 403 776 ; V2 : 27 062 784 ; V1 : 21 038 080) ; +2,6 Mo dus à l'interface V4 (code Slint généré des nouveaux composants, 55 tracés d'icônes, palette, menus, panneaux) ; aucune optimisation de taille (dernière priorité, hors périmètre V4).
 - Drapeaux PE de l'exe livré (`dumpbin /headers`) `[testé]` : `C160` = HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard (+ Terminal Server Aware).
 - Recherche binaire dans l'exe `[testé]` (clôture V3, même résultat qu'en V2) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO` (OPEN/CMD/QUIT), `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence**.
 - Feature `dev-fake-auth` absente des features par défaut `[lu]` `app/Cargo.toml`, `platform/Cargo.toml` ; le module `fake_auth` n'est compilé qu'avec elle `[lu]` `platform/src/lib.rs:16`.
@@ -612,17 +621,23 @@ Source : `MESURES.md` (V1 et V2, mesures du 2026-11-14, build `measure` = releas
 | Argon2id 64 Mio / 8 | 168 ms ; pic transitoire ; privée inchangée après | 150–600 ms | OK |
 
 Aucune cible RAM/CPU dépassée.
+**V4 (2026-11-15 ; base de l'étape A, mesures finales de l'étape K)** `[testé]` — cible V4 : CPU 0,000 % au repos, privée ≤ base A + 1,5 Mo, minuteurs N → N. Application réelle : build `measure` (= release + `dev-fake-auth`, jamais livré), serveur de test externe, bac à sable, 2 fenêtres de 30 s après 25 s ; panneau/palette ouverts par `SSHCLIENT_AUTOUI` (compilé seulement avec la feature).
 
-**V4 (2026-11-15, en cours ; base de l'étape A et mesures par étape)** `[testé]` — cible V4 : CPU 0,000 % au repos, privée ≤ base A + 1,5 Mo, minuteurs N → N :
-
-| Mesure | Base A (exe V3) | Après C (icônes) | Verdict |
+| Mesure | Base A (exe V3) | Clôture V4 (K) | Verdict |
 |---|---|---|---|
-| Repos sans connexion, 2 × 30 s | CPU 0 % ; privée 13,5–13,6 Mo | CPU 0 % ; privée 12,6 Mo | OK |
-| Repos 1 terminal, 2 × 30 s | CPU 0 % ; privée 19,4 Mo | CPU 0 % ; privée 19,5 Mo | OK |
-| Vue Fichiers 20 000 entrées, repos | CPU 0 % ; privée 22,3 Mo | CPU 0 % ; privée 22,5 Mo | OK (+0,2 Mo) |
-| Banc headless, repos 10 s | minuteurs 5 → 5 | 5 → 5 | OK |
+| Repos sans connexion, 2 × 30 s | CPU 0 % ; privée 13,5–13,6 Mo | CPU 0,000 % (0 ms) ; privée 12,8 Mo | OK |
+| Repos 1 terminal connecté, 2 × 30 s | CPU 0 % ; privée 19,4 Mo | CPU 0,000 % (0 ms) ; privée 19,4–19,5 Mo | OK (+0,1 Mo) |
+| Vue Fichiers 20 000 entrées (icônes), repos | CPU 0 % ; privée 22,3 Mo | CPU 0,000 % ; privée 22,4 Mo | OK (+0,1 Mo) |
+| Panneau Journal ouvert 30 s (application réelle) | — | CPU 0,000 % ; privée 12,9 Mo | OK |
+| Palette ouverte 30 s (application réelle) | — | CPU **0,004–0,007 %** (31–47 ms / 30 s) ; privée 12,9 Mo | **Écart consigné** : curseur clignotant du champ de saisie (minuteur du moteur Slint réglé par Windows, `GetCaretBlinkTime`) ; 0 minuteur avec « clignotement : aucun » (banc) ; état de saisie, pas de repos |
+| Banc headless, repos 10 s (terminal connecté) | minuteurs 5 → 5 | 5 → 5 | OK |
+| `measure_v4` (release) : minuteurs en attente sur 10 s de repos, rien / panneau Journal / palette (curseur sans clignotement) | — | 0 / 0 / 0 (palette avec clignotement : 98 sur 100 relevés, témoin) | OK |
+| `measure_v4` : mémoire panneau Journal 500 lignes ; palette ; 60 cycles | — | +0,23 à +0,33 Mio ; +0,00 Mio ; 8,77 → 8,80 Mio (plateau) | OK |
 | Rendu complet 1280×800, 60 icônes (spike B) | — | +0,37 ms ; +0,14 Mio | OK (≤ 1 ms, ≤ 0,5 Mo) |
-| Panneau Journal 500 lignes ouvert / 60 cycles (banc `ui_state::measure_panel_memory`) | — | +0,32 Mio ouvert ; plateau 8,65 → 8,67 Mio | OK (aucune fuite) |
+| Palette : classement de 4 096 sessions (release) | — | 0,52–0,71 ms | OK (≤ 5 ms) |
+| Taille de l'exe livré | 27 403 776 o | 30 034 944 o (+2,6 Mo : interface V4, 55 tracés, composants) | Écart (dernière priorité, aucune optimisation demandée) |
+
+Aucune cible RAM dépassée ; une cible CPU dépassée de façon négligeable (palette ouverte : curseur clignotant), consignée.
 | Palette : classement de 4 096 sessions (release, `palette::tests::bench_4096_sessions`) | — | 0,52–0,71 ms | OK (≤ 5 ms) |
 
 ---
@@ -695,6 +710,10 @@ Wake-on-LAN, tunnels distants (`-R`), raccourcis globaux hors fenêtre, ProxyCom
 ### Limites V4
 - **Icônes** : `MenuBar` de la fenêtre (Fichier, Affichage, Outils) en texte seul : le `MenuBar` Slint 1.18 (menu natif) n'accepte pas d'élément `Path` ; ses entrées n'ont donc ni icône ni raccourci aligné.
 - Icônes vectorielles dessinées pour l'application (aucun jeu tiers) : la lisibilité réelle aux échelles 125/150/200 % d'un vrai écran reste à vérifier à la main (section 11).
+- **Curseur clignotant** : un champ de saisie focalisé (palette, formulaires, recherche) fait clignoter son curseur par un minuteur du moteur Slint réglé par Windows (`GetCaretBlinkTime`) : ~0,005 % de CPU palette ouverte ; 0 avec « Clignotement du curseur : aucun » (Paramètres Windows, Accessibilité). Le terminal (curseur dessiné par l'application) n'est pas concerné.
+- Menus contextuels : souris seulement (pas de touche Menu / Maj+F10) ; la palette Ctrl+Maj+P couvre le clavier.
+- Multi-écrans et échelles mixtes : recentrage testé en fonction pure ; moniteurs réels `[non vérifié]`.
+- Icônes réservées (définies, non utilisées) : `disconnect`, `unlock`, `search`, `error`, `success`, `more` (test d'usage `icons_gallery`).
 
 ### Limites V3
 - **Glisser-déposer : entrant seulement** (Explorateur → vue Fichiers = envoi). Aucun glisser-déposer SORTANT vers l'Explorateur : il exigerait d'écrire des fichiers temporaires en clair sur le disque (limite volontaire). Fichiers OneDrive non présents localement (« à la demande », points d'analyse) refusés.
@@ -844,6 +863,11 @@ cargo test -p sshclient-platform --features dev-fake-auth   # + fake_auth::tests
 cargo test -p sshclient --test ui_headless -- --ignored    # 49 captures PNG dans _sandbox/captures (à inspecter puis supprimer)
 # Mesures V3 (serveur interne ; MESURE_PORT/MESURE_DIR = serveur externe, tunnels seulement)
 cargo test --release -p sshclient --test measure_v3 -- --ignored --nocapture
+# V4 : mémoire panneau/palette, zéro minuteur au repos ; galerie d'icônes ; classement de la palette
+cargo test --release -p sshclient --test measure_v4 -- --ignored --nocapture
+cargo test -p sshclient --test icons_gallery -- --ignored        # _sandbox/galerie (à inspecter puis supprimer)
+cargo test --release -p sshclient-core --lib palette::tests::bench_4096 -- --ignored --nocapture
+#   build measure : SSHCLIENT_AUTOUI=journal|tunnels|actions|hotes|palette (ouverture après 6 s)
 cargo test --release -p sshclient-platform --test backup_dpapi argon2 -- --nocapture   # durée Argon2id
 cargo test -p sshclient --lib -- --ignored capture_term_png
 # Mesures V2 (client seul : serveur de test dans un autre processus)
@@ -917,7 +941,7 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 1. **Sécurité/robustesse** : (fait le 2026-11-15 : `cargo deny check licenses advisories` réel « advisories ok, licenses ok », identifiants RUSTSEC confirmés ; à relancer à chaque mise à jour de `Cargo.lock`) ; traiter les 11 points consignés de la revue (section 9), en premier les chemins UNC (`Include`/`IdentityFile`/sauvegarde) et la suppression récursive par handle.
 2. Signaler en amont à russh 0.65 la fuite des canaux fermés d'abord côté client (contournée par `ssh::pipe`) et la croissance côté serveur observée par le banc V3 ; revoir à chaque mise à jour de russh.
 3. Tunnels distants (`-R`), ProxyCommand, police de repli CJK (hors périmètre V3, à arbitrer).
-4. Interface (traitée dans une autre version) : refonte, icônes, relance des échecs groupée.
+4. Interface (V4 faite) : traiter les 9 points consignés de la revue V4 (section 9 : fermeture du menu par clic extérieur, capture du raccourci hors focus, sentinelle de Tab, champs du panneau non modal, Entrée maintenue…), relance des échecs groupée, menus au clavier (touche Menu / Maj+F10), icônes encore réservées (`disconnect`, `unlock`, `search`, `error`, `success`, `more`).
 5. Taille de l'exe (`opt-level = "s"` sur les crates UI) : dernière priorité.
 
 Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en chaîne), `core::tunnel`, `core::socks`, `core::backup`, `core::dropfiles`, `core::sftp::{transfer,queue}`, `controller::{list,actions,tunnels,keys,backup,files}`, `ui/*.slint`. Spécifications : `PROMPT-V2.md`, `PROMPT-V3.md` (racine du dépôt).
@@ -927,6 +951,7 @@ Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en c
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-15 — V4 Étape K : clôture de la V4.** Résumé : rendu (banc `ui_headless` : 83 captures dont chaque fenêtre à 800×500 et 200 %, trois écrans à 150 %, panneaux, palette, menus, glisser d'onglet ; galerie d'icônes ; comparées aux 49 captures « avant », inspectées puis supprimées) ; mesures (section 6 et `MESURES.md` V4 : repos 12,8 / 19,5 Mo, Fichiers 20 000 entrées 22,4 Mo, panneau Journal 12,9 Mo, CPU 0 % ; palette ouverte 0,004–0,007 % dû au curseur clignotant, écart consigné) ; automatisation de mesure `SSHCLIENT_AUTOUI` (panneau/palette, compilée seulement avec `dev-fake-auth`) ; exe livré `cargo build --release --locked` sans feature : 30 034 944 o, 0 occurrence de `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO`, `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil`, PE `C160` (dumpbin), aucun `unsafe` hors `platform`, 83 `unsafe` / 85 `SAFETY` (commentaire de contrat ajouté au rappel `monitors::each`) ; `REPRISE.md` (en-tête, sections 1, 2, 5, 6, 8, 9, 11, 12, 13), `MESURES.md` (section V4), `CLAUDE.md` (contraintes V4, ≤ 60 lignes) ; `_sandbox`, captures et `V4-ETAT.md` supprimés (décisions et pièges reportés ici : sections 4, 9 et journal) ; tag `v4-final`. Fichiers : `app/src/controller/lock.rs`, `platform/src/monitors.rs`, `app/tests/ui_headless.rs`, `REPRISE.md`, `MESURES.md`, `CLAUDE.md`, `V4-ETAT.md` (supprimé). Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0, aussi avec `dev-fake-auth`), `cargo test --locked` (**274 OK**, 7 ignorés), `cargo test -p sshclient-platform --features dev-fake-auth` (10 OK), bancs `ui_headless`, `icons_gallery`, `measure_v4` (`--ignored`), build `measure` + mesures PowerShell, `cargo build --release --locked` + recherche binaire + `dumpbin /headers`. Pièges de la V4 (reportés de `V4-ETAT.md`) : `color` est réservé dans un composant Slint ; un `Rectangle` sans `y` est centré ; les rappels `changed` sont différés (`update_timers_and_animations` avant capture) ; `set_platform` est global au processus (un seul banc headless par binaire de test, harnais partagé `app/tests/harness`) ; un élément de `HorizontalLayout` doit porter sa largeur ; la récursion est interdite en Slint ; `accessible-role` doit être constant ; `sed` altère `\r` et les apostrophes : outil d'édition ; la vue Fichiers ouverte automatiquement liste le vrai profil (banc : `cd` vers le bac à sable avant capture). **Étape K terminée, V4 terminée.**
 - **2026-11-15 — V4 Étape J : revue indépendante de l'interface.** Résumé : deux sous-agents en lecture seule (verrouillage/secrets/clavier ; robustesse) ; 14 points corrigés (dont 1 élevé : `meta.json` vidable par une écriture automatique ; 6 moyens : nouvel essai d'écriture, glisser d'onglet bloquant, échelle des moniteurs, identifiants SOCKS réécrits panneau fermé, menu Fichiers sur le mauvais panneau, invite de saisie captant la frappe du terminal), 9 consignés (section 9, tableau « V4 — revue de l'interface »). Banc `app/tests/measure_v4.rs` et harnais partagé `app/tests/harness/mod.rs`. Dépendances : aucune crate ; feature `Win32_UI_HiDpi` de `windows` ajoutée (section 7). Fichiers : `core/src/meta.rs`, `platform/{Cargo.toml,src/monitors.rs}`, `app/src/{main,settings,window_geometry}.rs`, `app/src/controller/{prefs,tunnels,menu,palette,files,dialogs,disposition,statusbar,tabs,wire,mod}.rs`, `app/ui/{tabs,menu,dialogs,app}.slint`, `app/tests/{ui_state,ui_headless,measure_v4,harness/mod}.rs`, `REPRISE.md`, `V4-ETAT.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**274 OK**, 7 ignorés ; +1 : `meta::tests::save_never_purges_all_nor_overwrites_unreadable` ; étendus : `window_geometry::tests::*`, `monitors::tests::primary_monitor_is_visible`, `settings::tests::panel_ratio_bounded_on_load`, `meta::tests::hostile_corrupt_and_huge_files`, sections de `ui_state::v4_ui_state` ; `measure_panel_memory` déplacé dans `measure_v4`), bancs `ui_headless` (minuteurs (5, 5) → (5, 5)) et `measure_v4` (release). Impact sécurité : ++ ; RAM/CPU : aucun ajout. **Étape J terminée.**
 - **2026-11-15 — V4 Étape I : barre d'état cliquable, menus contextuels, fenêtre hors écran (chantiers 7 et 8).** Résumé : `controller/statusbar.rs` (segments sur évènement, clics) ; `ui/menu.slint` `MenuPopup` + `controller/menu.rs` (cibles par identité, lignes et raccourcis à l'ouverture, navigation pure `next_entry`) remplaçant tous les `ContextMenuArea` et ajoutant les menus des fichiers, du terminal et du segment d'actions ; `platform/src/monitors.rs` (`rect_is_visible`, `list`) et `app/src/window_geometry.rs` (`fix`, pur) appliqués au démarrage. Aucune dépendance ni feature ajoutée (`Win32_Graphics_Gdi` déjà présente). Fichiers : `platform/src/{monitors,lib}.rs`, `app/src/{window_geometry,main,lib}.rs`, `app/src/controller/{statusbar,menu,mod,lock,actions,files,tabs,wire}.rs`, `app/ui/{menu,app,sessions,tabs,actions,files,term,icons}.slint`, `app/tests/{ui_state,ui_headless,icons_gallery}.rs`, `REPRISE.md`, `V4-ETAT.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**273 OK**, 7 ignorés ; +6 : `monitors::tests::primary_monitor_is_visible`, `window_geometry::tests::{visible, offscreen_recentered, absurd_sizes}`, `controller::menu::tests::navigation_skips_separators_and_disabled`, `controller::statusbar::tests::segments_hidden_at_zero` ; section `menus_and_status_bar` dans `ui_state::v4_ui_state`), banc `ui_headless` (menus et segments inspectés ; minuteurs (5, 5) → (5, 5)). Impact sécurité : menus fermés et vidés au verrouillage, aucune exécution sans la confirmation existante, aucune frappe vers le distant pendant un menu ; 3 blocs `unsafe` ajoutés dans `platform` (commentés `SAFETY`) ; RAM : menu instancié à l'ouverture seulement ; CPU : aucun minuteur. **Étape I terminée.**
 - **2026-11-15 — V4 Étape H : disposition mémorisée par session (chantier 5).** Résumé : `core::meta` : `Disposition`, champs `disposition`/`ratio` tolérants, `set_layout`, lecture entrée par entrée avec comptage (`from_raw`, `from_json_counted`) ; `controller/disposition.rs` (`plan` pur, `layout_apply_on_connect`, `layout_remember`, `layout_reset`) ; écriture de `meta.json` par le minuteur existant des réglages (`meta_dirty`) ; menu « Réinitialiser la disposition » ; le formulaire de session conserve la disposition. Fichiers : `core/src/meta.rs`, `app/src/controller/{disposition,mod,prefs,conns,sessions,tabs,wire,backup,list}.rs`, `app/ui/{sessions,app}.slint`, `app/tests/ui_headless.rs`, `REPRISE.md`, `V4-ETAT.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**267 OK**, 7 ignorés ; +2 : `meta::tests::layout_fields_validation`, `controller::disposition::tests::plan_rules` ; étendus : `meta::tests::roundtrip_rename_delete_purge`, `meta::tests::hostile_corrupt_and_huge_files`, `controller::backup::tests::export_import_with_conflicts_invalid_items_and_reprotection`), banc `ui_headless` (`v4_layout_memory`, vrai serveur ; le panneau local de la vue Fichiers ouverte automatiquement est ramené dans le bac à sable avant capture). Impact sécurité : entrées hostiles bornées et revalidées (fichier, sauvegarde) ; RAM : deux champs par session ; CPU : aucun minuteur ajouté. **Étape H terminée.**
