@@ -251,6 +251,14 @@ export component FilesPane inherits Rectangle {
 
     background: Theme.bg;
     forward-focus: fs;
+    // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).
+    in property <int> refocus-tick;
+    in property <bool> focus-group;
+    changed refocus-tick => {
+        if root.focus-group {
+            fs.focus();
+        }
+    }
 
     fs := FocusScope {
         key-pressed(e) => {

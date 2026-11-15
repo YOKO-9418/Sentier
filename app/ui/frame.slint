@@ -1,46 +1,190 @@
+import { Button, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, IconName, IconButton } from "icons.slint";
 
-// Cadre commun des fenêtres internes (V2) : voile modal, carte centrée,
-// titre, contenu (@children), Échap = fermer.
+// Bouton du pied d'un cadre. `id` est rendu au rappel `button(id)`.
+export struct FrameButton {
+    id: string,
+    label: string,
+    primary: bool,
+    enabled: bool,
+}
+
+// Bouton de fermeture d'en-tête, focalisable (Tab y revient depuis le dernier
+// bouton du pied) ; Entrée/Espace = fermer.
+component CloseButton inherits FocusScope {
+    in property <string> label;
+    callback activated();
+    width: 30px;
+    height: 30px;
+    focus-on-click: false;
+    key-pressed(e) => {
+        if e.text == Key.Return || e.text == " " {
+            root.activated();
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: root.has-focus ? 2px : 0px;
+        border-color: Theme.accent;
+        IconButton {
+            icon: IconName.close;
+            icon-size: 14px;
+            label: root.label;
+            clicked => { root.activated(); }
+        }
+    }
+}
+
+// Cadre commun des fenêtres internes (V4 D) : voile modal (un clic sur le fond
+// ne ferme pas), carte de largeur min(nominale, 90 % de la fenêtre) et de hauteur
+// bornée ; en-tête (icône, titre, fermer), corps défilant (@children), pied de
+// boutons. Clavier : Échap = `close()` (annuler) ; Entrée = `default-button`
+// (TOUJOURS le choix sûr ; "" = aucun) ; Tab circule dans le cadre seulement ;
+// aucune touche ne traverse vers l'interface du dessous ni le terminal.
 export component DialogFrame inherits Rectangle {
     in property <string> title;
+    in property <IconName> icon: IconName.none;
     in property <length> card-width: 560px;
+    // 0 = hauteur naturelle (bornée par la fenêtre).
     in property <length> card-height: 0px;
+    in property <[FrameButton]> buttons;
+    // Bouton activé par Entrée et focalisé à l'ouverture si `focus-default` ; "" = aucun.
+    in property <string> default-button;
+    in property <bool> focus-default: false;
+    in property <bool> danger: false;
     callback close();
+    callback button(string);
+
+    // Demande de focus du dernier bouton du pied (Maj+Tab depuis le début).
+    property <int> focus-last-req;
 
     background: Theme.overlay;
+    // Le fond capte la souris (rien n'atteint l'interface du dessous) sans fermer.
     TouchArea { }
-    FocusScope {
+
+    fs := FocusScope {
+        init => { self.focus(); }
         key-pressed(e) => {
             if e.text == Key.Escape {
                 root.close();
                 return accept;
             }
-            reject
+            if e.text == Key.Return {
+                if root.default-button != "" {
+                    root.button(root.default-button);
+                }
+                return accept;
+            }
+            // Tab / Maj+Tab : navigation laissée à la fenêtre (bornée par les sentinelles).
+            if e.text == Key.Tab || e.text == Key.Backtab {
+                return reject;
+            }
+            // Toute autre touche non consommée par un champ s'arrête ici.
+            accept
         }
-        Rectangle {
-            width: min(root.card-width, root.width - 32px);
-            height: root.card-height > 0 ? min(root.card-height, root.height - 32px) : min(box.preferred-height, root.height - 32px);
+
+        card := Rectangle {
+            width: min(root.card-width, root.width * 0.9);
+            height: min(root.card-height > 0 ? root.card-height
+                : hdr.preferred-height + body.preferred-height + ftr.preferred-height + 2px,
+                root.height - 32px);
             x: (root.width - self.width) / 2;
             y: max(16px, (root.height - self.height) / 4);
             background: Theme.surface;
-            border-color: Theme.border;
-            border-width: 1px;
+            border-color: root.danger ? Theme.danger : Theme.border;
+            border-width: root.danger ? 2px : 1px;
             border-radius: 8px;
             drop-shadow-blur: 16px;
             drop-shadow-color: #00000050;
             clip: true;
-            box := VerticalLayout {
-                padding: 20px;
-                spacing: 10px;
-                Text {
-                    text: root.title;
-                    font-size: 17px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    wrap: word-wrap;
+
+            // Sentinelle de début : atteinte par Maj+Tab depuis le premier élément → dernier bouton.
+            FocusScope {
+                width: 0;
+                height: 0;
+                focus-on-click: false;
+                focus-gained => { root.focus-last-req += 1; }
+            }
+
+            VerticalLayout {
+                hdr := HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 10px;
+                    padding-top: 12px;
+                    padding-bottom: 4px;
+                    spacing: 10px;
+                    if root.icon != IconName.none: Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: root.icon;
+                        size: 20px;
+                        tint: root.danger ? Theme.danger : Theme.text;
+                    }
+                    Text {
+                        text: root.title;
+                        font-size: 17px;
+                        font-weight: 600;
+                        color: root.danger ? Theme.danger : Theme.text;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    closebtn := CloseButton {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Fermer (Échap)");
+                        activated => { root.close(); }
+                    }
                 }
-                @children
+                sv := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, body.min-height);
+                    body := VerticalLayout {
+                        width: sv.visible-width;
+                        height: sv.content-height;
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 10px;
+                        @children
+                    }
+                }
+                ftr := HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 6px;
+                    padding-bottom: 16px;
+                    spacing: 8px;
+                    alignment: end;
+                    for b[i] in root.buttons: Button {
+                        text: b.label;
+                        primary: b.primary;
+                        enabled: b.enabled;
+                        clicked => { root.button(b.id); }
+                        init => {
+                            if root.focus-default && b.id == root.default-button {
+                                self.focus();
+                            }
+                        }
+                        property <int> req: root.focus-last-req;
+                        changed req => {
+                            if i == root.buttons.length - 1 {
+                                self.focus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sentinelle de fin : atteinte par Tab depuis le dernier bouton → bouton fermer.
+            FocusScope {
+                width: 0;
+                height: 0;
+                focus-on-click: false;
+                focus-gained => { closebtn.focus(); }
             }
         }
     }

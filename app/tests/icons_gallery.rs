@@ -22,22 +22,14 @@ use slint::platform::{Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
 use sshclient_core::testutil::sandbox_root;
 
-/// Noms volontairement réservés (pas encore utilisés par l'interface) : `none`
-/// (aucune icône) et, pendant l'étape C, les icônes des cadres, panneaux, palette
-/// et menus des étapes D à I (retirées de la liste dès leur premier usage).
+/// Noms volontairement réservés (pas encore utilisés par l'interface) :
+/// les icônes des panneaux, de la palette et des menus des étapes E à I
+/// (retirées de la liste dès leur premier usage).
 const RESERVED: &[&str] = &[
-    "none",
     "disconnect",
     "unlock",
-    "settings",
-    "actions",
-    "journal",
-    "key",
-    "shield",
-    "backup",
     "search",
     "paste",
-    "edit",
     "error",
     "success",
     "stacked",

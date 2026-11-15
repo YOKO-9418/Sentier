@@ -41,6 +41,28 @@ export component TunnelsDialog inherits DialogFrame {
     card-width: 900px;
     card-height: 600px;
     close => { root.cancel(); }
+    icon: IconName.tunnel;
+    buttons: root.running ? [
+        { id: "stop", label: @tr("Arrêter"), primary: false, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: true, enabled: true },
+    ] : root.editing ? [
+        { id: "delete", label: @tr("Supprimer"), primary: false, enabled: true },
+        { id: "start", label: @tr("Démarrer"), primary: false, enabled: true },
+        { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
+    ] : [
+        { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
+    ];
+    // Formulaire : Entrée hors d'un champ ne fait rien (ni démarrer ni supprimer).
+    default-button: "";
+    button(id) => {
+        if id == "stop" { root.stop(); }
+        else if id == "delete" { root.delete(); }
+        else if id == "start" { root.start(); }
+        else if id == "save" { root.save(); }
+        else { root.cancel(); }
+    }
 
     HorizontalLayout {
         vertical-stretch: 1;
@@ -50,6 +72,7 @@ export component TunnelsDialog inherits DialogFrame {
             spacing: 6px;
             Rectangle {
                 vertical-stretch: 1;
+                min-height: 120px;
                 background: Theme.surface-alt;
                 border-color: Theme.border;
                 border-width: 1px;
@@ -166,16 +189,6 @@ export component TunnelsDialog inherits DialogFrame {
                 font-size: 11px;
             }
             if root.f-error != "": FieldError { text: root.f-error; }
-            Rectangle { vertical-stretch: 1; }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                if root.editing && !root.running: Button { text: @tr("Supprimer"); clicked => { root.delete(); } }
-                if root.editing && !root.running: Button { text: @tr("Démarrer"); clicked => { root.start(); } }
-                if root.running: Button { text: @tr("Arrêter"); clicked => { root.stop(); } }
-                if !root.running: Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
-                Button { text: @tr("Fermer"); clicked => { root.cancel(); } }
-            }
         }
     }
 }

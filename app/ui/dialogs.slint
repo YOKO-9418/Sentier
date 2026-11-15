@@ -1,107 +1,67 @@
 import { Button, LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Icon, IconName } from "icons.slint";
+import { DialogFrame, FrameButton, FieldLabel, FieldError } from "frame.slint";
 
-// Dialogue générique modal : titre, texte, détail (police à chasse fixe),
-// saisie facultative (masquée ou non), case à cocher facultative et
-// jusqu'à 4 boutons. Le bouton 0 est le bouton par défaut (Entrée),
-// le dernier est l'annulation (Échap).
-export component GenericDialog inherits Rectangle {
-    in property <string> title;
+// Dialogue générique modal (V4 D : sur le cadre commun) : titre, texte, détail
+// (police à chasse fixe), saisie facultative (masquée ou non), case à cocher
+// facultative, boutons d'identifiants "0", "1"… fournis par le contrôleur.
+// Entrée hors saisie = `default-id` (le choix SÛR, choisi par le contrôleur, focalisé
+// à l'ouverture) ; Entrée dans la saisie = bouton "0" (valider la saisie) ;
+// Échap = dernier bouton (annuler/refuser).
+export component GenericDialog inherits DialogFrame {
     in property <string> text;
     in property <string> detail;
-    in property <bool> danger;
     in property <bool> has-input;
     in property <bool> input-masked;
     in property <string> input-label;
     in-out property <string> input-value;
     in property <string> check-text;
     in-out property <bool> check-value;
-    in property <[string]> buttons;
-    callback button(int);
+    in property <string> default-id;
+    callback choose(int);
 
-    background: Theme.overlay;
-    TouchArea { }
+    card-width: 560px;
+    icon: root.danger ? IconName.warning : IconName.info;
+    default-button: root.default-id;
+    // Pas de saisie : focus initial sur le bouton sûr.
+    focus-default: !root.has-input;
+    close => { root.choose(root.buttons.length - 1); }
+    button(id) => { root.choose(id.to-float()); }
 
-    FocusScope {
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.button(root.buttons.length - 1);
-                return accept;
-            }
-            if e.text == Key.Return {
-                root.button(0);
-                return accept;
-            }
-            reject
-        }
-        Rectangle {
-            width: min(560px, root.width - 32px);
-            height: box.preferred-height;
-            x: (root.width - self.width) / 2;
-            y: max(16px, (root.height - self.height) / 3);
-            background: Theme.surface;
-            border-color: root.danger ? Theme.danger : Theme.border;
-            border-width: root.danger ? 2px : 1px;
-            border-radius: 8px;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000050;
-
-            box := VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
-                Text {
-                    text: root.title;
-                    font-size: 17px;
-                    font-weight: 600;
-                    color: root.danger ? Theme.danger : Theme.text;
-                    wrap: word-wrap;
-                }
-                if root.text != "": Text {
-                    text: root.text;
-                    color: Theme.text;
-                    wrap: word-wrap;
-                }
-                if root.detail != "": Rectangle {
-                    background: Theme.surface-alt;
-                    border-color: Theme.border;
-                    border-width: 1px;
-                    border-radius: Theme.radius;
-                    VerticalLayout {
-                        padding: 8px;
-                        Text {
-                            text: root.detail;
-                            color: Theme.text;
-                            font-family: "Consolas";
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-                if root.has-input: VerticalLayout {
-                    spacing: 4px;
-                    Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
-                    input := LineEdit {
-                        input-type: root.input-masked ? InputType.password : InputType.text;
-                        text <=> root.input-value;
-                        accepted => { root.button(0); }
-                        init => { self.focus(); }
-                    }
-                }
-                if root.check-text != "": CheckBox {
-                    text: root.check-text;
-                    checked <=> root.check-value;
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    for b[i] in root.buttons: Button {
-                        text: b;
-                        primary: i == 0;
-                        clicked => { root.button(i); }
-                    }
-                }
+    if root.text != "": Text {
+        text: root.text;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    if root.detail != "": Rectangle {
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        VerticalLayout {
+            padding: 8px;
+            Text {
+                text: root.detail;
+                color: Theme.text;
+                font-family: "Consolas";
+                wrap: word-wrap;
             }
         }
+    }
+    if root.has-input: VerticalLayout {
+        spacing: 4px;
+        Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
+        LineEdit {
+            input-type: root.input-masked ? InputType.password : InputType.text;
+            text <=> root.input-value;
+            accepted => { root.choose(0); }
+            init => { self.focus(); }
+        }
+    }
+    if root.check-text != "": CheckBox {
+        text: root.check-text;
+        checked <=> root.check-value;
     }
 }
 
@@ -116,7 +76,7 @@ export struct FormErrors {
 }
 
 // Formulaire d'ajout / modification d'une session (bloc Host).
-export component SessionForm inherits Rectangle {
+export component SessionForm inherits DialogFrame {
     in property <bool> editing;
     in-out property <string> alias;
     in-out property <string> host;
@@ -135,111 +95,83 @@ export component SessionForm inherits Rectangle {
     callback save();
     callback cancel();
 
-    background: Theme.overlay;
-    TouchArea { }
+    title: root.editing ? @tr("Modifier la session") : @tr("Nouvelle session");
+    icon: root.editing ? IconName.edit : IconName.plus;
+    card-width: 600px;
+    close => { root.cancel(); }
+    buttons: [
+        { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ];
+    // Formulaire : Entrée dans un champ ne valide pas ; hors champ, rien.
+    default-button: "";
+    button(id) => {
+        if id == "save" { root.save(); } else { root.cancel(); }
+    }
 
-    FocusScope {
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.cancel();
-                return accept;
-            }
-            reject
+    Text { text: @tr("Alias (nom du bloc Host)"); color: Theme.muted; }
+    LineEdit { text <=> root.alias; placeholder-text: "mon-serveur"; init => { self.focus(); } }
+    if root.errors.alias != "": Text { text: root.errors.alias; color: Theme.danger; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 3;
+            Text { text: @tr("HostName"); color: Theme.muted; }
+            LineEdit { text <=> root.host; placeholder-text: "serveur.exemple.fr"; }
         }
-        Rectangle {
-            width: min(600px, root.width - 32px);
-            height: box.preferred-height;
-            x: (root.width - self.width) / 2;
-            y: max(16px, (root.height - self.height) / 4);
-            background: Theme.surface;
-            border-color: Theme.border;
-            border-width: 1px;
-            border-radius: 8px;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: #00000050;
-
-            box := VerticalLayout {
-                padding: 20px;
-                spacing: 6px;
-                Text {
-                    text: root.editing ? @tr("Modifier la session") : @tr("Nouvelle session");
-                    font-size: 17px;
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                Text { text: @tr("Alias (nom du bloc Host)"); color: Theme.muted; }
-                LineEdit { text <=> root.alias; placeholder-text: "mon-serveur"; init => { self.focus(); } }
-                if root.errors.alias != "": Text { text: root.errors.alias; color: Theme.danger; wrap: word-wrap; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    VerticalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 3;
-                        Text { text: @tr("HostName"); color: Theme.muted; }
-                        LineEdit { text <=> root.host; placeholder-text: "serveur.exemple.fr"; }
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 1;
-                        Text { text: @tr("Port"); color: Theme.muted; }
-                        LineEdit { text <=> root.port; input-type: number; }
-                    }
-                }
-                if root.errors.host != "": Text { text: root.errors.host; color: Theme.danger; wrap: word-wrap; }
-                if root.errors.port != "": Text { text: root.errors.port; color: Theme.danger; wrap: word-wrap; }
-                Text { text: @tr("Utilisateur (User)"); color: Theme.muted; }
-                LineEdit { text <=> root.user; }
-                if root.errors.user != "": Text { text: root.errors.user; color: Theme.danger; wrap: word-wrap; }
-                Text { text: @tr("Clé privée (IdentityFile), format OpenSSH"); color: Theme.muted; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { text <=> root.identity; }
-                    Button { text: @tr("Parcourir…"); clicked => { root.browse(); } }
-                }
-                if root.errors.identity != "": Text { text: root.errors.identity; color: Theme.danger; wrap: word-wrap; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    VerticalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 1;
-                        Text { text: @tr("Groupe (facultatif)"); color: Theme.muted; }
-                        LineEdit { text <=> root.group; placeholder-text: @tr("Production"); }
-                    }
-                    VerticalLayout {
-                        spacing: 6px;
-                        horizontal-stretch: 2;
-                        Text { text: @tr("Tags (séparés par des virgules)"); color: Theme.muted; }
-                        LineEdit { text <=> root.tags; placeholder-text: @tr("linux, web"); }
-                    }
-                }
-                CheckBox { text: @tr("Favori (affiché en tête de liste)"); checked <=> root.favorite; }
-                if root.errors.meta != "": Text { text: root.errors.meta; color: Theme.danger; wrap: word-wrap; }
-                Text {
-                    text: root.vault-locked ? @tr("Passphrase (indisponible en mode verrouillé)")
-                        : root.has-stored ? @tr("Passphrase (vide = conserver celle enregistrée)")
-                        : @tr("Passphrase (facultative, chiffrée par Windows)");
-                    color: Theme.muted;
-                }
-                LineEdit {
-                    text <=> root.passphrase;
-                    input-type: password;
-                    enabled: !root.vault-locked && !root.forget;
-                }
-                if root.has-stored && !root.vault-locked: CheckBox {
-                    text: @tr("Oublier la passphrase enregistrée");
-                    checked <=> root.forget;
-                }
-                if root.errors.general != "": Text { text: root.errors.general; color: Theme.danger; wrap: word-wrap; }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    padding-top: 8px;
-                    Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
-                    Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
-                }
-            }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text { text: @tr("Port"); color: Theme.muted; }
+            LineEdit { text <=> root.port; input-type: number; }
         }
     }
+    if root.errors.host != "": Text { text: root.errors.host; color: Theme.danger; wrap: word-wrap; }
+    if root.errors.port != "": Text { text: root.errors.port; color: Theme.danger; wrap: word-wrap; }
+    Text { text: @tr("Utilisateur (User)"); color: Theme.muted; }
+    LineEdit { text <=> root.user; }
+    if root.errors.user != "": Text { text: root.errors.user; color: Theme.danger; wrap: word-wrap; }
+    Text { text: @tr("Clé privée (IdentityFile), format OpenSSH"); color: Theme.muted; }
+    HorizontalLayout {
+        spacing: 8px;
+        LineEdit { text <=> root.identity; }
+        Button { text: @tr("Parcourir…"); clicked => { root.browse(); } }
+    }
+    if root.errors.identity != "": Text { text: root.errors.identity; color: Theme.danger; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 1;
+            Text { text: @tr("Groupe (facultatif)"); color: Theme.muted; }
+            LineEdit { text <=> root.group; placeholder-text: @tr("Production"); }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            horizontal-stretch: 2;
+            Text { text: @tr("Tags (séparés par des virgules)"); color: Theme.muted; }
+            LineEdit { text <=> root.tags; placeholder-text: @tr("linux, web"); }
+        }
+    }
+    CheckBox { text: @tr("Favori (affiché en tête de liste)"); checked <=> root.favorite; }
+    if root.errors.meta != "": Text { text: root.errors.meta; color: Theme.danger; wrap: word-wrap; }
+    Text {
+        text: root.vault-locked ? @tr("Passphrase (indisponible en mode verrouillé)")
+            : root.has-stored ? @tr("Passphrase (vide = conserver celle enregistrée)")
+            : @tr("Passphrase (facultative, chiffrée par Windows)");
+        color: Theme.muted;
+    }
+    LineEdit {
+        text <=> root.passphrase;
+        input-type: password;
+        enabled: !root.vault-locked && !root.forget;
+    }
+    if root.has-stored && !root.vault-locked: CheckBox {
+        text: @tr("Oublier la passphrase enregistrée");
+        checked <=> root.forget;
+    }
+    if root.errors.general != "": Text { text: root.errors.general; color: Theme.danger; wrap: word-wrap; }
 }
 
 // Écran de verrouillage affiché avant toute donnée.
@@ -321,8 +253,7 @@ export component LockScreen inherits Rectangle {
 }
 
 // Propriétés / droits : cases rwx (9 bits), saisie octale, option récursive.
-export component PermsDialog inherits Rectangle {
-    in property <string> title;
+export component PermsDialog inherits DialogFrame {
     in property <string> info;
     in property <bool> editable;
     in property <bool> can-recurse;
@@ -331,71 +262,56 @@ export component PermsDialog inherits Rectangle {
     callback apply();
     callback cancel();
 
-    background: Theme.overlay;
-    TouchArea { }
-    FocusScope {
-        key-pressed(e) => {
-            if e.text == Key.Escape { root.cancel(); return accept; }
-            reject
+    icon: IconName.info;
+    card-width: 480px;
+    close => { root.cancel(); }
+    buttons: root.editable ? [
+        { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ] : [{ id: "cancel", label: @tr("Fermer"), primary: true, enabled: true }];
+    // Changement de droits (récursif possible) : Entrée = Annuler/Fermer.
+    default-button: "cancel";
+    focus-default: true;
+    button(id) => {
+        if id == "apply" { root.apply(); } else { root.cancel(); }
+    }
+
+    Text { text: root.info; color: Theme.muted; font-family: "Consolas"; wrap: word-wrap; }
+    GridLayout {
+        spacing: 6px;
+        Row {
+            Text { text: ""; }
+            Text { text: @tr("Lecture"); color: Theme.muted; }
+            Text { text: @tr("Écriture"); color: Theme.muted; }
+            Text { text: @tr("Exécution"); color: Theme.muted; }
         }
-        Rectangle {
-            width: min(480px, root.width - 32px);
-            height: box.preferred-height;
-            x: (root.width - self.width) / 2;
-            y: max(16px, (root.height - self.height) / 3);
-            background: Theme.surface;
-            border-color: Theme.border;
-            border-width: 1px;
-            border-radius: 8px;
-            box := VerticalLayout {
-                padding: 20px;
-                spacing: 10px;
-                Text { text: root.title; font-size: 17px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
-                Text { text: root.info; color: Theme.muted; font-family: "Consolas"; wrap: word-wrap; }
-                GridLayout {
-                    spacing: 6px;
-                    Row {
-                        Text { text: ""; }
-                        Text { text: @tr("Lecture"); color: Theme.muted; }
-                        Text { text: @tr("Écriture"); color: Theme.muted; }
-                        Text { text: @tr("Exécution"); color: Theme.muted; }
-                    }
-                    for who[w] in [@tr("Propriétaire"), @tr("Groupe"), @tr("Autres")]: Row {
-                        Text { text: who; color: Theme.text; vertical-alignment: center; }
-                        for b in [4, 2, 1]: CheckBox {
-                            enabled: root.editable;
-                            property <int> bit: b * (w == 0 ? 64 : w == 1 ? 8 : 1);
-                            checked: Math.mod(floor(root.mode / self.bit), 2) == 1;
-                            toggled => {
-                                root.mode = self.checked ? root.mode + self.bit : root.mode - self.bit;
-                            }
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: @tr("Octal :"); color: Theme.muted; vertical-alignment: center; }
-                    LineEdit {
-                        enabled: root.editable;
-                        text: Math.mod(floor(root.mode / 64), 8) + "" + Math.mod(floor(root.mode / 8), 8) + "" + Math.mod(root.mode, 8);
-                        accepted(t) => {
-                            if t.is-float() && t.to-float() >= 0 && t.to-float() <= 777 {
-                                root.mode = Math.mod(floor(t.to-float() / 100), 10) * 64 + Math.mod(floor(t.to-float() / 10), 10) * 8 + Math.mod(t.to-float(), 10);
-                            }
-                        }
-                    }
-                }
-                if root.can-recurse && root.editable: CheckBox {
-                    text: @tr("Appliquer récursivement au contenu des dossiers");
-                    checked <=> root.recursive;
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    if root.editable: Button { text: @tr("Appliquer"); primary: true; clicked => { root.apply(); } }
-                    Button { text: root.editable ? @tr("Annuler") : @tr("Fermer"); clicked => { root.cancel(); } }
+        for who[w] in [@tr("Propriétaire"), @tr("Groupe"), @tr("Autres")]: Row {
+            Text { text: who; color: Theme.text; vertical-alignment: center; }
+            for b in [4, 2, 1]: CheckBox {
+                enabled: root.editable;
+                property <int> bit: b * (w == 0 ? 64 : w == 1 ? 8 : 1);
+                checked: Math.mod(floor(root.mode / self.bit), 2) == 1;
+                toggled => {
+                    root.mode = self.checked ? root.mode + self.bit : root.mode - self.bit;
                 }
             }
         }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: @tr("Octal :"); color: Theme.muted; vertical-alignment: center; }
+        LineEdit {
+            enabled: root.editable;
+            text: Math.mod(floor(root.mode / 64), 8) + "" + Math.mod(floor(root.mode / 8), 8) + "" + Math.mod(root.mode, 8);
+            accepted(t) => {
+                if t.is-float() && t.to-float() >= 0 && t.to-float() <= 777 {
+                    root.mode = Math.mod(floor(t.to-float() / 100), 10) * 64 + Math.mod(floor(t.to-float() / 10), 10) * 8 + Math.mod(t.to-float(), 10);
+                }
+            }
+        }
+    }
+    if root.can-recurse && root.editable: CheckBox {
+        text: @tr("Appliquer récursivement au contenu des dossiers");
+        checked <=> root.recursive;
     }
 }

@@ -1,6 +1,7 @@
 import { Button, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame } from "frame.slint";
+import { IconName } from "icons.slint";
 
 // Fenêtre « Journal » : lecture seule, 500 dernières lignes au plus.
 export component JournalDialog inherits DialogFrame {
@@ -10,13 +11,23 @@ export component JournalDialog inherits DialogFrame {
     callback cancel();
 
     title: @tr("Journal");
+    icon: IconName.journal;
     card-width: 860px;
     card-height: 560px;
     close => { root.cancel(); }
+    buttons: [
+        { id: "refresh", label: @tr("Actualiser"), primary: false, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: true, enabled: true },
+    ];
+    default-button: "close";
+    button(id) => {
+        if id == "refresh" { root.refresh(); } else { root.cancel(); }
+    }
 
     Text { text: root.info; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
     Rectangle {
         vertical-stretch: 1;
+        min-height: 120px;
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
@@ -34,11 +45,5 @@ export component JournalDialog inherits DialogFrame {
                 width: parent.width - 12px;
             }
         }
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
-        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
     }
 }

@@ -3,6 +3,7 @@ import { Theme, SessionRow, TabRow } from "theme.slint";
 import { TermPane } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
+import { FrameButton } from "frame.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
@@ -14,7 +15,7 @@ import { KeygenDialog, KnownHostsDialog, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
-export { IconName, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { IconName, FrameButton, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
@@ -28,6 +29,9 @@ component TabGroup inherits Rectangle {
     in property <[FileRow]> local-rows;
     in property <[FileRow]> remote-rows;
     in property <[TransferRow]> transfers;
+    // V4 D : retour du focus après une fenêtre modale.
+    in property <int> refocus-tick;
+    in property <bool> focus-group;
     callback select(int);
     callback close(int);
     callback move-other(int);
@@ -72,6 +76,8 @@ component TabGroup inherits Rectangle {
                 banner: root.banner;
                 banner-info: root.banner-info;
                 has-focus-group: root.group-active;
+                refocus-tick: root.refocus-tick;
+                focus-group: root.focus-group;
                 key(t, c, a, s) => { return root.term-key(t, c, a, s); }
                 resized(w, h) => { root.term-resized(w, h); }
                 mouse(k, b, x, y, c, a, s) => { root.term-mouse(k, b, x, y, c, a, s); }
@@ -84,6 +90,8 @@ component TabGroup inherits Rectangle {
                 local-rows: root.local-rows;
                 remote-rows: root.remote-rows;
                 transfers: root.transfers;
+                refocus-tick: root.refocus-tick;
+                focus-group: root.focus-group;
                 banner: root.banner;
                 banner-info: root.banner-info;
                 action(a, side, arg) => { root.files-action(a, side, arg); }
@@ -129,6 +137,19 @@ export component AppWindow inherits Window {
     in property <bool> lock-password-allowed: true;
     in property <bool> lock-busy;
     in property <bool> lock-relock;
+
+    // V4 D : une fenêtre modale est ouverte ; à sa fermeture, le focus revient à la
+    // vue active (terminal ou Fichiers) du groupe actif.
+    out property <bool> modal-open: root.dialog-visible || root.form-visible || root.prefs-visible
+        || root.perms-visible || root.journal-visible || root.actions-visible || root.shortcuts-visible
+        || root.tunnels-visible || root.keygen-visible || root.kh-visible || root.backup-visible
+        || root.import-visible;
+    property <int> refocus-tick;
+    changed modal-open => {
+        if !self.modal-open {
+            root.refocus-tick += 1;
+        }
+    }
     callback lock-now();
     callback lock-retry-hello();
     callback lock-use-password();
@@ -218,7 +239,9 @@ export component AppWindow inherits Window {
     in-out property <string> dialog-input;
     in property <string> dialog-check-text;
     in-out property <bool> dialog-check;
-    in property <[string]> dialog-buttons;
+    in property <[FrameButton]> dialog-buttons;
+    // V4 D : bouton activé par Entrée et focalisé à l'ouverture (choix SÛR).
+    in property <string> dialog-default;
     callback dialog-button(int);
 
     in property <bool> form-visible;
@@ -571,6 +594,8 @@ export component AppWindow inherits Window {
                         local-rows: root.local-a;
                         remote-rows: root.remote-a;
                         transfers: root.transfers-a;
+                        refocus-tick: root.refocus-tick;
+                        focus-group: root.layout == 0 || root.active-group == 0;
                         select(i) => { root.tab-select(0, i); }
                         close(i) => { root.tab-close(0, i); }
                         move-other(i) => { root.tab-move(0, i); }
@@ -627,6 +652,8 @@ export component AppWindow inherits Window {
                         local-rows: root.local-b;
                         remote-rows: root.remote-b;
                         transfers: root.transfers-b;
+                        refocus-tick: root.refocus-tick;
+                        focus-group: root.active-group == 1;
                         select(i) => { root.tab-select(1, i); }
                         close(i) => { root.tab-close(1, i); }
                         move-other(i) => { root.tab-move(1, i); }
@@ -867,6 +894,7 @@ export component AppWindow inherits Window {
         check-text: root.dialog-check-text;
         check-value <=> root.dialog-check;
         buttons: root.dialog-buttons;
-        button(i) => { root.dialog-button(i); }
+        default-id: root.dialog-default;
+        choose(i) => { root.dialog-button(i); }
     }
 }

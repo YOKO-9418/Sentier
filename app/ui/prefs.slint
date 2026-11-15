@@ -1,6 +1,7 @@
 import { Button, SpinBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
+import { IconName } from "icons.slint";
 
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
 export component PrefsDialog inherits DialogFrame {
@@ -13,8 +14,18 @@ export component PrefsDialog inherits DialogFrame {
     callback cancel();
 
     title: @tr("Réglages");
+    icon: IconName.settings;
     card-width: 520px;
     close => { root.cancel(); }
+    buttons: [
+        { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ];
+    // Entrée = Appliquer (réglages bornés, rien de destructif).
+    default-button: "apply";
+    button(id) => {
+        if id == "apply" { root.apply(); } else { root.cancel(); }
+    }
 
     GridLayout {
         spacing: 8px;
@@ -44,11 +55,5 @@ export component PrefsDialog inherits DialogFrame {
         color: Theme.muted;
         font-size: 11px;
         wrap: word-wrap;
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button { text: @tr("Appliquer"); primary: true; clicked => { root.apply(); } }
-        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
     }
 }

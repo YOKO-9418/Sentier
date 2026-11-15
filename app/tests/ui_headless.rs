@@ -342,6 +342,7 @@ fn headless_screens() {
 
     v2_screens(&bench, &app, &ui);
     v3_screens(&bench, &app, &ui, &local);
+    v4_frames(&bench, &app, &ui);
 
     // Fermeture propre.
     let tabs: Vec<u64> = app.st.borrow().tabs.iter().map(|t| t.id).collect();
@@ -354,6 +355,74 @@ fn headless_screens() {
     App::uninstall();
     drop(srv);
     rt.shutdown_timeout(Duration::from_secs(2));
+}
+
+/// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %
+/// (1600×1000 physiques) : contrôle « aucun contenu rogné ».
+fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
+    use slint::platform::WindowEvent;
+    let shots = |tag: &str| {
+        app.prefs_open();
+        bench.capture(&format!("50-{tag}-reglages"));
+        app.prefs_cancel();
+        let first = app.st.borrow().act.actions.list.first().map(|a| a.id);
+        app.actions_open(first);
+        bench.capture(&format!("51-{tag}-actions"));
+        app.actions_close();
+        app.shortcuts_open();
+        bench.capture(&format!("52-{tag}-raccourcis"));
+        app.shortcuts_close();
+        app.tunnels_open();
+        app.tunnels_select(1);
+        bench.capture(&format!("53-{tag}-tunnels"));
+        app.tunnels_close();
+        app.kh_open();
+        bench.pump(300);
+        bench.capture(&format!("54-{tag}-hotes-connus"));
+        app.kh_close();
+        app.journal_open();
+        bench.pump(300);
+        bench.capture(&format!("55-{tag}-journal"));
+        app.journal_close();
+        app.keygen_open();
+        bench.capture(&format!("56-{tag}-generer-cle"));
+        app.keygen_cancel();
+        app.backup_export_open();
+        bench.capture(&format!("57-{tag}-sauvegarde"));
+        app.backup_cancel();
+        app.session_new();
+        bench.capture(&format!("58-{tag}-formulaire"));
+        app.form_cancel();
+        app.dialog(
+            sshclient_app::controller::dialogs::DialogSpec {
+                title: "Supprimer 3 élément(s) ?".into(),
+                text: "Les éléments seront supprimés définitivement du serveur.".into(),
+                detail: "/srv/a\n/srv/b\n/srv/c".into(),
+                danger: true,
+                buttons: vec!["Supprimer".into(), "Annuler".into()],
+                ..Default::default()
+            },
+            |_, _| {},
+        );
+        bench.capture(&format!("59-{tag}-confirmation"));
+        app.dialog_button(1);
+        ui.set_import_visible(true);
+        bench.capture(&format!("60-{tag}-import"));
+        ui.set_import_visible(false);
+        bench.pump(100);
+    };
+    app.apply_theme(false);
+    bench.window.set_size(PhysicalSize::new(800, 500));
+    bench.pump(200);
+    shots("800x500");
+    bench.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    bench.window.set_size(PhysicalSize::new(1600, 1000));
+    bench.pump(200);
+    app.apply_theme(true);
+    shots("200pc");
+    bench.window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+    bench.window.set_size(PhysicalSize::new(1280, 800));
+    bench.pump(200);
 }
 
 /// Écrans modifiés par la V3, en sombre puis en clair.

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use slint::{ModelRc, SharedString, VecModel};
 
 use super::App;
+use crate::ui::FrameButton;
 
 /// Résultat d'un dialogue.
 pub struct DialogResult {
@@ -29,10 +30,22 @@ pub struct DialogSpec {
     pub input: Option<(String, bool, String)>,
     /// (texte, valeur initiale)
     pub check: Option<(String, bool)>,
-    /// Le premier est le bouton par défaut, le dernier l'annulation.
+    /// Boutons ; le dernier est l'annulation (Échap).
     pub buttons: Vec<String>,
+    /// V4 D : bouton activé par Entrée et focalisé à l'ouverture. `None` = le
+    /// DERNIER (annuler/refuser) : défaut sûr ; un choix sans risque (copier)
+    /// peut le désigner explicitement. Entrée dans une saisie valide la saisie
+    /// (bouton 0), comme avant.
+    pub default: Option<usize>,
     /// Connexion propriétaire : le dialogue est retiré si la tentative se termine.
     pub owner: Option<u64>,
+}
+
+/// Index du bouton par défaut (Entrée, focus initial) : celui que la spécification
+/// désigne s'il existe, sinon le DERNIER (annuler/refuser) ; 0 si aucun bouton.
+pub fn safe_default(spec: &DialogSpec) -> usize {
+    let last = spec.buttons.len().saturating_sub(1);
+    spec.default.filter(|d| *d <= last).unwrap_or(last)
 }
 
 pub struct Pending {
@@ -97,8 +110,20 @@ impl App {
                 ui.set_dialog_check(false);
             }
         }
-        let buttons: Vec<SharedString> = next.buttons.iter().map(|b| b.as_str().into()).collect();
+        let default = safe_default(&next);
+        let buttons: Vec<FrameButton> = next
+            .buttons
+            .iter()
+            .enumerate()
+            .map(|(i, b)| FrameButton {
+                id: i.to_string().into(),
+                label: b.as_str().into(),
+                primary: i == default,
+                enabled: true,
+            })
+            .collect();
         ui.set_dialog_buttons(ModelRc::new(VecModel::from(buttons)));
+        ui.set_dialog_default(default.to_string().into());
         ui.set_dialog_visible(true);
     }
 

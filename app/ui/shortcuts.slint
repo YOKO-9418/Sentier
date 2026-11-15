@@ -1,6 +1,7 @@
 import { Button, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
+import { IconName } from "icons.slint";
 
 export struct ShortcutRow {
     label: string,
@@ -63,9 +64,13 @@ export component ShortcutsDialog inherits DialogFrame {
     callback cancel();
 
     title: @tr("Raccourcis clavier");
+    icon: IconName.actions;
     card-width: 720px;
     card-height: 560px;
     close => { if root.capturing { root.cancel-capture(); } else { root.cancel(); } }
+    buttons: [{ id: "close", label: @tr("Fermer"), primary: true, enabled: true }];
+    default-button: "close";
+    button(id) => { root.cancel(); }
 
     FieldLabel {
         text: @tr("Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité.");
@@ -73,6 +78,7 @@ export component ShortcutsDialog inherits DialogFrame {
     }
     Rectangle {
         vertical-stretch: 1;
+        min-height: 120px;
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
@@ -104,8 +110,4 @@ export component ShortcutsDialog inherits DialogFrame {
         Button { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
     }
     if root.message != "": FieldLabel { text: root.message; }
-    HorizontalLayout {
-        alignment: end;
-        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
-    }
 }

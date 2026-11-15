@@ -1105,6 +1105,11 @@ impl App {
 
     /// Clavier de la vue Fichiers. Renvoie `true` si la touche est consommée.
     pub fn files_key(self: &Rc<Self>, group: usize, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        // V4 D : fenêtre modale ouverte (ou application verrouillée) : la touche est
+        // consommée sans effet (jamais d'opération de fichier sous un dialogue).
+        if self.keys_blocked() {
+            return true;
+        }
         if self.fixed_global_key(text, ctrl, alt, shift) {
             return true;
         }
@@ -1231,6 +1236,9 @@ impl App {
             text,
             detail,
             buttons: vec![verb.into(), "Annuler".into()],
+            // V4 D : Copier (non destructif, conflits demandés ensuite) garde F5 puis
+            // Entrée ; Déplacer (sources supprimées) : Entrée = Annuler.
+            default: if mv { None } else { Some(0) },
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {

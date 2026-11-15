@@ -110,6 +110,25 @@ export component ActionsDialog inherits DialogFrame {
     card-width: 900px;
     card-height: 620px;
     close => { if root.f-capturing { root.cancel-capture(); } else { root.cancel(); } }
+    icon: IconName.actions;
+    buttons: root.editing ? [
+        { id: "delete", label: @tr("Supprimer"), primary: false, enabled: true },
+        { id: "test", label: @tr("Tester"), primary: false, enabled: true },
+        { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
+    ] : [
+        { id: "test", label: @tr("Tester"), primary: false, enabled: true },
+        { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
+        { id: "close", label: @tr("Fermer"), primary: false, enabled: true },
+    ];
+    // Formulaire : Entrée hors d'un champ ne fait rien (ni tester ni supprimer).
+    default-button: "";
+    button(id) => {
+        if id == "delete" { root.delete(); }
+        else if id == "test" { root.test(); }
+        else if id == "save" { root.save(); }
+        else { root.cancel(); }
+    }
 
     HorizontalLayout {
         vertical-stretch: 1;
@@ -119,6 +138,7 @@ export component ActionsDialog inherits DialogFrame {
             spacing: 6px;
             Rectangle {
                 vertical-stretch: 1;
+                min-height: 120px;
                 background: Theme.surface-alt;
                 border-color: Theme.border;
                 border-width: 1px;
@@ -190,15 +210,6 @@ export component ActionsDialog inherits DialogFrame {
                 Button { text: @tr("Annuler la capture"); enabled: root.f-capturing; clicked => { root.cancel-capture(); } }
             }
             if root.f-error != "": FieldError { text: root.f-error; }
-            Rectangle { vertical-stretch: 1; }
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                if root.editing: Button { text: @tr("Supprimer"); clicked => { root.delete(); } }
-                Button { text: @tr("Tester"); clicked => { root.test(); } }
-                Button { text: @tr("Enregistrer"); primary: true; clicked => { root.save(); } }
-                Button { text: @tr("Fermer"); clicked => { root.cancel(); } }
-            }
         }
     }
 }

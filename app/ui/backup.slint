@@ -1,6 +1,7 @@
 import { Button, LineEdit, CheckBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { IconName } from "icons.slint";
 
 // Sauvegarde chiffrée : mot de passe (export : deux fois ; import : une fois).
 export component BackupDialog inherits DialogFrame {
@@ -15,6 +16,15 @@ export component BackupDialog inherits DialogFrame {
     title: root.import ? @tr("Importer une sauvegarde chiffrée") : @tr("Exporter une sauvegarde chiffrée");
     card-width: 560px;
     close => { root.cancel(); }
+    icon: IconName.backup;
+    buttons: [
+        { id: "go", label: root.import ? @tr("Choisir le fichier…") : @tr("Exporter…"), primary: true, enabled: !root.busy },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ];
+    default-button: root.busy ? "" : "go";
+    button(id) => {
+        if id == "go" { root.go(); } else { root.cancel(); }
+    }
 
     FieldLabel {
         text: root.import
@@ -26,7 +36,7 @@ export component BackupDialog inherits DialogFrame {
             ? @tr("Mot de passe de la sauvegarde (12 à 256 octets)")
             : @tr("Mot de passe de la sauvegarde (12 à 256 octets, au moins 5 caractères différents, pas uniquement des chiffres)");
     }
-    LineEdit { text <=> root.pass1; input-type: password; }
+    LineEdit { text <=> root.pass1; input-type: password; init => { self.focus(); } }
     if !root.import: FieldLabel { text: @tr("Confirmation"); }
     if !root.import: LineEdit { text <=> root.pass2; input-type: password; }
     FieldLabel {
@@ -35,17 +45,6 @@ export component BackupDialog inherits DialogFrame {
     }
     if root.busy: FieldLabel { text: @tr("Traitement en cours…"); }
     if root.error != "": FieldError { text: root.error; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button {
-            text: root.import ? @tr("Choisir le fichier…") : @tr("Exporter…");
-            primary: true;
-            enabled: !root.busy;
-            clicked => { root.go(); }
-        }
-        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
-    }
 }
 
 export struct ImportRow {
@@ -66,12 +65,24 @@ export component ImportDialog inherits DialogFrame {
     card-width: 760px;
     card-height: 580px;
     close => { root.cancel(); }
+    icon: IconName.backup;
+    buttons: [
+        { id: "apply", label: @tr("Importer la sélection"), primary: true, enabled: true },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ];
+    // Remplacement à l'import : Entrée = Annuler (choix sûr), focus initial sur Annuler.
+    default-button: "cancel";
+    focus-default: true;
+    button(id) => {
+        if id == "apply" { root.apply(); } else { root.cancel(); }
+    }
 
     FieldLabel {
         text: @tr("Cochez les éléments à importer. Un élément existant n'est remplacé que s'il est coché. Les éléments rejetés par les contrôles ne peuvent pas être importés.");
     }
     Rectangle {
         vertical-stretch: 1;
+        min-height: 120px;
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
@@ -91,11 +102,5 @@ export component ImportDialog inherits DialogFrame {
                 Text { text: r.status; color: r.enabled ? Theme.muted : Theme.danger; font-size: 11px; vertical-alignment: center; }
             }
         }
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button { text: @tr("Importer la sélection"); primary: true; clicked => { root.apply(); } }
-        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
     }
 }

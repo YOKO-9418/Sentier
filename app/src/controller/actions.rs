@@ -802,6 +802,13 @@ impl App {
             || ui.get_import_visible()
     }
 
+    /// V4 D : clavier de l'interface principale bloqué (fenêtre modale ouverte ou
+    /// application verrouillée) : la touche est consommée sans effet, jamais
+    /// transmise au terminal distant ni à une commande.
+    pub(crate) fn keys_blocked(&self) -> bool {
+        !self.ui.get_unlocked() || self.modal_open()
+    }
+
     /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de
     /// déclenchement). Appelé APRÈS les raccourcis fixes. Renvoie vrai si traité.
     pub fn user_shortcut(

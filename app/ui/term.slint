@@ -23,6 +23,14 @@ export component TermPane inherits Rectangle {
     background: Theme.term-bg;
     clip: true;
     forward-focus: fs;
+    // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).
+    in property <int> refocus-tick;
+    in property <bool> focus-group;
+    changed refocus-tick => {
+        if root.focus-group {
+            fs.focus();
+        }
+    }
 
     changed width => { root.resized(self.width - 8px, self.height - 4px); }
     changed height => { root.resized(self.width - 8px, self.height - 4px); }

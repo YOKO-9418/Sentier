@@ -1,6 +1,7 @@
 import { Button, LineEdit, CheckBox, ListView, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { IconName } from "icons.slint";
 
 // Génération d'une clé ed25519 (format OpenSSH).
 export component KeygenDialog inherits DialogFrame {
@@ -19,9 +20,19 @@ export component KeygenDialog inherits DialogFrame {
     title: @tr("Générer une clé SSH (ed25519)");
     card-width: 560px;
     close => { root.cancel(); }
+    icon: IconName.key;
+    buttons: [
+        { id: "generate", label: @tr("Générer"), primary: true, enabled: !root.busy },
+        { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
+    ];
+    // Générer n'écrase jamais rien : Entrée hors d'un champ = Générer.
+    default-button: root.busy ? "" : "generate";
+    button(id) => {
+        if id == "generate" { root.generate(); } else { root.cancel(); }
+    }
 
     FieldLabel { text: @tr("Nom du fichier (dans le dossier ssh, jamais écrasé)"); }
-    LineEdit { text <=> root.name; }
+    LineEdit { text <=> root.name; init => { self.focus(); } }
     FieldLabel { text: @tr("Commentaire (lettres, chiffres, . _ @ + -)"); }
     LineEdit { text <=> root.comment; }
     FieldLabel { text: @tr("Passphrase (facultative, chiffrement OpenSSH bcrypt)"); }
@@ -42,12 +53,6 @@ export component KeygenDialog inherits DialogFrame {
         font-size: 11px;
     }
     if root.error != "": FieldError { text: root.error; }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button { text: @tr("Générer"); primary: true; enabled: !root.busy; clicked => { root.generate(); } }
-        Button { text: @tr("Annuler"); clicked => { root.cancel(); } }
-    }
 }
 
 export struct KnownHostRow {
@@ -77,6 +82,16 @@ export component KnownHostsDialog inherits DialogFrame {
     card-width: 900px;
     card-height: 600px;
     close => { root.cancel(); }
+    icon: IconName.shield;
+    buttons: [
+        { id: "delete", label: @tr("Supprimer l'entrée…"), primary: false, enabled: root.selected >= 0 },
+        { id: "close", label: @tr("Fermer"), primary: true, enabled: true },
+    ];
+    // Entrée = Fermer (jamais Supprimer).
+    default-button: "close";
+    button(id) => {
+        if id == "delete" { root.delete(); } else { root.cancel(); }
+    }
 
     HorizontalLayout {
         spacing: 8px;
@@ -101,6 +116,7 @@ export component KnownHostsDialog inherits DialogFrame {
     FieldLabel { text: root.info; font-size: 11px; }
     Rectangle {
         vertical-stretch: 1;
+        min-height: 120px;
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
@@ -134,11 +150,5 @@ export component KnownHostsDialog inherits DialogFrame {
                 }
             }
         }
-    }
-    HorizontalLayout {
-        alignment: end;
-        spacing: 8px;
-        Button { text: @tr("Supprimer l'entrée…"); enabled: root.selected >= 0; clicked => { root.delete(); } }
-        Button { text: @tr("Fermer"); primary: true; clicked => { root.cancel(); } }
     }
 }

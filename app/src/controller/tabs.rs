@@ -784,6 +784,12 @@ impl App {
 
     /// Clavier du terminal. Renvoie `true` si la touche est consommée.
     pub fn term_key(self: &Rc<Self>, group: usize, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
+        // V4 D : fenêtre modale ouverte (ou application verrouillée) : la touche est
+        // consommée et JAMAIS envoyée au distant (un dialogue sans champ laissait le
+        // focus au terminal).
+        if self.keys_blocked() {
+            return true;
+        }
         self.group_activated(group);
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
@@ -806,6 +812,9 @@ impl App {
 
     /// Raccourcis hors terminal : fixes (prioritaires) puis assignés.
     pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> bool {
+        if self.keys_blocked() {
+            return true;
+        }
         self.fixed_global_key(text, ctrl, alt, shift)
             || self.user_shortcut(text, ctrl, alt, shift, win, false)
     }
