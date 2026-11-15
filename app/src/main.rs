@@ -73,11 +73,24 @@ fn main() {
     ui.set_ratio(settings.ratio);
     ui.set_panel_ratio(settings.panel_ratio);
     ui.set_sidebar_visible(settings.sidebar_visible);
-    ui.window().set_size(slint::LogicalSize::new(
-        f32::from(u16::try_from(settings.window_width).unwrap_or(1200)),
-        f32::from(u16::try_from(settings.window_height).unwrap_or(760)),
-    ));
-    if let (Some(x), Some(y)) = (settings.window_x, settings.window_y) {
+    let mut size = (
+        u16::try_from(settings.window_width).unwrap_or(1200),
+        u16::try_from(settings.window_height).unwrap_or(760),
+    );
+    let mut pos = settings.window_x.zip(settings.window_y);
+    // V4 I : géométrie enregistrée hors de tout moniteur (écran débranché,
+    // résolution changée) ou plus grande que l'écran : ramenée sur le moniteur
+    // principal, centrée, au moins 800×500 (taille logique ≈ physique ici).
+    if let Some((x, y)) = pos {
+        use sshclient_platform::monitors::{list, rect_is_visible, Rect};
+        let saved = Rect { x, y, w: i32::from(size.0), h: i32::from(size.1) };
+        if let Some(r) = sshclient_app::window_geometry::fix(saved, &list(), rect_is_visible(saved)) {
+            size = (u16::try_from(r.w).unwrap_or(1200), u16::try_from(r.h).unwrap_or(760));
+            pos = Some((r.x, r.y));
+        }
+    }
+    ui.window().set_size(slint::LogicalSize::new(f32::from(size.0), f32::from(size.1)));
+    if let Some((x, y)) = pos {
         ui.window().set_position(slint::PhysicalPosition::new(x, y));
     }
     if settings.maximized {

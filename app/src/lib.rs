@@ -8,4 +8,5 @@ pub mod png;
 pub mod settings;
 pub mod term;
 pub mod ui;
+pub mod window_geometry;
 pub mod wt;
