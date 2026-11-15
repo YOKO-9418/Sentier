@@ -391,6 +391,69 @@ async fn conflicts_overwrite_skip_rename_resume_for_all() {
     assert!(j.warnings.iter().any(|w| w.contains("conflit")));
 }
 
+/// V3 B6 : fichier ignoré dans un dossier = avertissement (« Déplacer » garde la
+/// source) ; `.part` jonction jamais suivi ; collision de casse en parallèle
+/// jamais fusionnée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v3_skip_in_folder_part_junction_and_case_collision() {
+    let env = setup("sftp-v3-local", false, Hooks::default()).await;
+    let l = &env.local;
+    // 1) Dossier avec un fichier en conflit « Ignorer pour tous ».
+    std::fs::create_dir_all(env.root.join("d")).unwrap();
+    std::fs::write(env.root.join("d").join("a.txt"), "distant a").unwrap();
+    std::fs::write(env.root.join("d").join("b.txt"), "distant b").unwrap();
+    std::fs::create_dir_all(l.join("d")).unwrap();
+    std::fs::write(l.join("d").join("a.txt"), "local a").unwrap();
+    let (tx, _) = responder(vec![choice(ConflictAction::Skip, true)]);
+    let q = TransferQueue::new(env.sftp().await, Some(tx), TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/d", l)]).await;
+    let j = s.job(ids[0]).unwrap();
+    assert_eq!(j.state, JobState::Done);
+    assert!(j.warnings.iter().any(|w| w.contains("a.txt") && w.contains("ignoré")), "{:?}", j.warnings);
+    assert_eq!(std::fs::read_to_string(l.join("d").join("a.txt")).unwrap(), "local a");
+    assert_eq!(std::fs::read_to_string(l.join("d").join("b.txt")).unwrap(), "distant b");
+
+    // 2) `.part` = jonction vers un autre dossier : refusé, cible intacte.
+    std::fs::write(env.root.join("p.txt"), "contenu").unwrap();
+    let target = env.d.path().join("cible-jonction");
+    std::fs::create_dir_all(&target).unwrap();
+    let st = std::process::Command::new(r"C:\Windows\System32\cmd.exe")
+        .args(["/c", "mklink", "/J"])
+        .arg(l.join("p.txt.part"))
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(st.status.success(), "mklink /J");
+    let (tx, _) = responder(vec![choice(ConflictAction::Overwrite, false)]);
+    let q = TransferQueue::new(env.sftp().await, Some(tx), TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/p.txt", l)]).await;
+    assert!(
+        matches!(s.job(ids[0]).unwrap().state, JobState::Failed(_)),
+        "{:?}",
+        s.job(ids[0]).unwrap().state
+    );
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0, "rien écrit à travers la jonction");
+    assert!(!l.join("p.txt").exists());
+    std::fs::remove_dir(l.join("p.txt.part")).unwrap();
+
+    // 3) `A.bin` et `a.bin` (casse) en parallèle vers NTFS : jamais de mélange.
+    let l2 = env.d.path().join("casse");
+    std::fs::create_dir_all(&l2).unwrap();
+    std::fs::write(env.root.join("A.bin"), vec![0x41u8; MB]).unwrap();
+    std::fs::write(env.root.join("a.bin"), vec![0x61u8; MB]).unwrap();
+    for _ in 0..3 {
+        let _ = std::fs::remove_file(l2.join("a.bin"));
+        let q = TransferQueue::new(env.sftp().await, None, TransferOptions::default());
+        q.set_parallelism(2).unwrap();
+        let (ids, s, _) = run(&q, vec![down("/A.bin", &l2), down("/a.bin", &l2)]).await;
+        let done = ids.iter().filter(|i| s.job(**i).unwrap().state == JobState::Done).count();
+        assert_eq!(done, 1, "un seul des deux écrit le fichier");
+        let got = std::fs::read(l2.join("a.bin")).unwrap();
+        assert!(got == vec![0x41u8; MB] || got == vec![0x61u8; MB], "fichier fusionné");
+        assert_eq!(std::fs::read_dir(&l2).unwrap().count(), 1, "aucun .part résiduel");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn remote_ops_rename_mkdir_delete_chmod() {
     let env = setup("sftp-ops", false, Hooks::default()).await;

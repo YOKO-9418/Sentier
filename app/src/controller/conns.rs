@@ -444,11 +444,13 @@ impl App {
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
+            // Saisie prise en charge (effacée à la destruction) même sur « Annuler ».
+            let input = SecretString::new(r.input);
             if r.button != 0 {
                 let _ = reply.send(None);
                 return;
             }
-            answers.push(SecretString::new(r.input));
+            answers.push(input);
             app.kbd_prompts(conn_id, name, instructions, prompts, answers, reply);
         });
     }

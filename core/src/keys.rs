@@ -39,7 +39,8 @@ fn pem_body(text: &str, label: &str) -> Option<Zeroizing<String>> {
     let begin = format!("-----BEGIN {label}-----");
     let mut lines = text.lines().skip_while(|l| l.trim() != begin);
     lines.next()?;
-    let mut body = Zeroizing::new(String::new());
+    // Capacité fixée d'avance : aucune réallocation (copie non effacée).
+    let mut body = Zeroizing::new(String::with_capacity(text.len()));
     for l in lines {
         let l = l.trim();
         if l.starts_with("-----END ") {

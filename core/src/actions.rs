@@ -334,7 +334,8 @@ pub fn clean_output(raw: &[u8]) -> String {
                     chars.next();
                 }
             }
-        } else if c == '\n' || c == '\t' || !c.is_control() {
+        } else if (c == '\n' || c == '\t' || !c.is_control()) && !crate::sanitize::is_format_char(c) {
+            // V3 B6 : caractères bidi/format retirés (texte maquillé).
             out.push(c);
         }
     }
@@ -371,6 +372,16 @@ pub async fn run_local(
     timeout: Duration,
     cancel: &CancellationToken,
 ) -> Result<Option<i64>, String> {
+    // V3 B6 : chemin absolu exigé. Un nom nu (« cmd.exe ») serait cherché
+    // d'abord dans le dossier de l'exe de SshClient (Téléchargements…), où un
+    // programme homonyme pourrait avoir été déposé.
+    if !Path::new(exe).is_absolute() {
+        return Err(format!(
+            "chemin absolu de l'exécutable requis (ex. C:\\Windows\\System32\\{}) : « {} »",
+            Path::new(exe).file_name().and_then(|n| n.to_str()).unwrap_or("programme.exe"),
+            crate::sftp::names::display_name(exe)
+        ));
+    }
     let mut cmd = tokio::process::Command::new(exe);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
@@ -569,23 +580,28 @@ mod tests {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let c = CancellationToken::new();
         // Exécutable inoffensif, shell explicitement choisi par l'utilisateur.
-        let r = run_local("cmd.exe", &args(&["/c", "exit 3"]), Duration::from_secs(20), &c).await;
+        let r = run_local(CMD, &args(&["/c", "exit 3"]), Duration::from_secs(20), &c).await;
         assert_eq!(r, Ok(Some(3)));
         // Délai : processus tué.
         let t0 = std::time::Instant::now();
         let r =
-            run_local("cmd.exe", &args(&["/c", "ping -n 30 127.0.0.1 >nul"]), Duration::from_millis(500), &c)
-                .await;
+            run_local(CMD, &args(&["/c", "ping -n 30 127.0.0.1 >nul"]), Duration::from_millis(500), &c).await;
         assert!(r.unwrap_err().contains("délai"));
         assert!(t0.elapsed() < Duration::from_secs(10));
         // Annulation.
         let c2 = CancellationToken::new();
         c2.cancel();
         let r =
-            run_local("cmd.exe", &args(&["/c", "ping -n 30 127.0.0.1 >nul"]), Duration::from_secs(20), &c2)
-                .await;
+            run_local(CMD, &args(&["/c", "ping -n 30 127.0.0.1 >nul"]), Duration::from_secs(20), &c2).await;
         assert_eq!(r, Err("annulée".into()));
         // Introuvable : erreur propre.
-        assert!(run_local("introuvable-xyz.exe", &[], Duration::from_secs(5), &c).await.is_err());
+        assert!(run_local(r"C:\introuvable-xyz.exe", &[], Duration::from_secs(5), &c).await.is_err());
+        // V3 B6 : nom nu ou chemin relatif refusé AVANT tout lancement.
+        for rel in ["cmd.exe", r".\cmd.exe", r"sous\x.exe", "C:cmd.exe"] {
+            let e = run_local(rel, &args(&["/c", "exit 3"]), Duration::from_secs(5), &c).await.unwrap_err();
+            assert!(e.contains("chemin absolu"), "{rel} : {e}");
+        }
     }
+
+    const CMD: &str = r"C:\Windows\System32\cmd.exe";
 }

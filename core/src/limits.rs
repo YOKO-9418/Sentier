@@ -41,10 +41,15 @@ pub const MAX_PATH_BYTES: usize = 4096;
 pub const MAX_FILE_NAME_BYTES: usize = 1024;
 /// Nombre maximal d'entrées listées dans un dossier distant ou local.
 pub const MAX_DIR_ENTRIES: usize = 1_000_000;
+/// V3 : octets de noms d'un listing, ou d'un parcours récursif (chemins et
+/// composants compris), au plus.
+pub const MAX_LISTING_BYTES: usize = 64 * 1024 * 1024;
 /// Profondeur maximale d'une opération récursive (copie, suppression, chmod).
 pub const MAX_RECURSION_DEPTH: usize = 128;
 /// Nombre maximal d'éléments dans la file de transferts.
 pub const MAX_TRANSFER_QUEUE: usize = 10_000;
+/// V3 : avertissements conservés par travail (au-delà : « omis »).
+pub const MAX_JOB_WARNINGS: usize = 100;
 /// Transferts simultanés : bornes et défaut.
 pub const MIN_PARALLEL_TRANSFERS: u8 = 1;
 pub const MAX_PARALLEL_TRANSFERS: u8 = 4;
@@ -52,6 +57,10 @@ pub const DEFAULT_PARALLEL_TRANSFERS: u8 = 2;
 
 /// Titre de terminal ou séquence OSC acceptés (octets).
 pub const MAX_OSC_BYTES: usize = 1024;
+/// V3 : garde du terminal : CSI mise en tampon (au-delà : annulée) et
+/// caractères de largeur nulle consécutifs transmis au plus.
+pub const MAX_GUARD_CSI_BYTES: usize = 128;
+pub const MAX_ZERO_WIDTH_RUN: usize = 16;
 /// Titre d'onglet affiché (caractères).
 pub const MAX_TITLE_CHARS: usize = 128;
 /// Saisie d'une invite (mot de passe, passphrase, réponse keyboard-interactive).

@@ -362,10 +362,14 @@ Fichiers : `platform/src/theme.rs`, `app/ui/theme.slint`, `app/src/term/palette.
 | `DEFAULT_SFTP_IN_FLIGHT` / `MAX_SFTP_IN_FLIGHT` | 16 / 64 |
 | `MAX_PATH_BYTES` / `MAX_FILE_NAME_BYTES` | 4096 / 1024 |
 | `MAX_DIR_ENTRIES` | 1 000 000 |
+| V3 : `MAX_LISTING_BYTES` (noms d'un listing ; chemins + composants d'un parcours récursif) | 64 Mio |
 | `MAX_RECURSION_DEPTH` | 128 |
 | `MAX_TRANSFER_QUEUE` | 10 000 |
+| V3 : `MAX_JOB_WARNINGS` (avertissements par travail, puis « omis ») | 100 |
 | `MIN/DEFAULT/MAX_PARALLEL_TRANSFERS` | 1 / 2 / 4 |
 | `MAX_OSC_BYTES` | 1024 |
+| V3 : `MAX_GUARD_CSI_BYTES` / `MAX_ZERO_WIDTH_RUN` (garde du terminal) ; REP borné à `MAX_COLS` | 128 o / 16 |
+| V3 : jetons `%x` de ssh_config : résultat ≤ `MAX_PATH_BYTES` | 4096 o |
 | `MAX_TITLE_CHARS` | 128 |
 | `MAX_PROMPT_INPUT_BYTES` | 1024 |
 | `MAX_KBD_INTERACTIVE_PROMPTS` | 16 |
@@ -497,6 +501,8 @@ Versions réelles de `Cargo.lock` (651 paquets), licences lues dans les `Cargo.t
 | tokio, feature `process` (V2) | 1.54.1 | MIT | actions locales : attente du processus sans interrogation, `kill_on_drop` ; aucune nouvelle crate |
 | windows, feature `Win32_UI_Input_KeyboardAndMouse` (V2) | 0.62.2 | MIT OR Apache-2.0 | sonde `RegisterHotKey` (conflit 4 des raccourcis) |
 | slint, feature `unstable-winit-030` (V2) | 1.18.1 | idem slint | crochet `on_winit_window_event` pour horodater l'activité (verrouillage auto) sans interrogation ; aucune nouvelle crate (`i-slint-backend-winit` déjà compilée), API marquée instable : figée par `Cargo.lock` |
+| sha2 (directe, V3) | 0.11.1 | MIT OR Apache-2.0 | empreinte SHA-256 de `actions.json` ; déjà tiré par ssh-key (aucune nouvelle crate, `default-features = false`) |
+| unicode-width (directe, V3) | 0.2.3 | MIT OR Apache-2.0 | garde du terminal : MÊME classification « largeur nulle » qu'alacritty_terminal (même version) ; déjà tiré (aucune nouvelle crate) |
 | subtle (directe, V3) | 2.6.1 | BSD-3-Clause | comparaison en temps constant des identifiants SOCKS5 ; déjà tiré par russh (aucune nouvelle crate, `default-features = false`) |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | pipeline SFTP ordonné, isolation des paniques ; déjà tiré |
 | dev : rand / sha2 | 0.10.3 / 0.11.1 | MIT OR Apache-2.0 | clés et empreintes de test |
@@ -542,6 +548,47 @@ Wake-on-LAN, tunnels distants (`-R`), raccourcis globaux hors fenêtre, ProxyCom
 ---
 
 ## 9. Anomalies et pièges
+
+### V3 — failles (étape B) : état
+Revue indépendante (B6) faite par 3 sous-agents en lecture seule, qui n'ont pas écrit le code (fichiers locaux Windows ; terminal et secrets ; parseurs), puis corrections par l'agent principal. Gravités données par les réviseurs.
+
+| # | Faille | Gravité | État |
+|---|---|---|---|
+| 1 | RUSTSEC-2023-0071 `rsa` (Marvin), sans correctif | moyenne | **corrigée** : RSA retiré du graphe (B1) `[testé]` `keys::tests::rsa_keys_refused_with_clear_message`, `ssh::rsa_identity_refused_ed25519_unchanged`, `ssh::client::tests::host_key_preference_never_announces_rsa` |
+| 2 | Argon2id de la sauvegarde trop rapide (12 ms), mots de passe triviaux | moyenne | **corrigée** (B2) `[testé]` `backup::tests::{trivial_passwords_refused_for_new_exports, import_old_v2_parameters}`, `backup_dpapi::argon2_memory_released_after_derivation` |
+| 3 | DLL cherchées dans le répertoire courant / le PATH | moyenne | **corrigée** (B3) `[testé]` `dll_search::dll_search_restricted_to_system32` |
+| 4 | Binaire sans Control Flow Guard | faible | **corrigée** (B4, dumpbin) `[testé]` |
+| 5 | Proxy SOCKS local utilisable par tout compte/processus | moyenne | **corrigée** (B5 : RFC 1929 par défaut) `[testé]` `tunnel::socks_authenticated_end_to_end` ; tunnels Local : avertissement seulement (limite) |
+| 6 | Terminal : REP (`CSI 65535 b`) après un caractère de largeur nulle et diacritiques sans limite → mémoire sans borne, interface figée | **élevée** | **corrigée** : garde `sanitize::OscGuard` (REP ≤ 1 000, jeté après largeur nulle, ≤ 16 largeurs nulles consécutives, CSI ≤ 128 o sinon annulée) `[testé]` `emu::tests::rep_and_zero_width_are_bounded` |
+| 7 | Terminal : OSC 8 stocké par cellule (Arc d'URI ≤ 1 Kio) → mémoire ∝ trafic | moyenne | **corrigée** : OSC 8 jetée par le garde `[testé]` `emu::tests::osc8_hyperlinks_dropped` |
+| 8 | Terminal : réinjection de contenu distant (titre `CSI 21 t`, DECRQSS, ENQ, XTGETTCAP, OSC 52…) | — | **conforme** (aucune réponse ne renvoie de contenu distant) `[testé]` `emu::tests::no_reply_echoes_remote_content` |
+| 9 | ssh_config : `%h%h…` amplifié (HostName puis IdentityFile) → > 20 Go, arrêt au démarrage (pastilles) | **élevée** | **corrigée** : résultat des jetons ≤ 4096 o `[testé]` `resolve::tests::token_amplification_is_bounded` |
+| 10 | known_hosts : ligne non UTF-8 (commentaire Latin-1) ou > 16 Kio ignorée → `@revoked` perdu / clé changée vue « inconnue » (échec ouvert) | moyenne | **corrigée** : décodage tolérant, ligne longue analysée sur sa tête `[testé]` `known_hosts::tests::{non_utf8_comment_never_fails_open, long_line_skipped}` |
+| 11 | Bannière SSH : `truncate` au milieu d'un caractère → panique de la tâche | moyenne | **corrigée** : `sanitize::clean_display` (borne en octets sur frontière, bidi retiré ; aussi invites keyboard-interactive) `[testé]` `sanitize::tests::clean_display_bounds_and_bidi` |
+| 12 | SFTP : mémoire non bornée en octets (listing 1 M × 1 Kio, parcours récursif, avertissements par entrée) | moyenne | **corrigée** : `MAX_LISTING_BYTES` 64 Mio, `MAX_JOB_WARNINGS` 100 `[testé]` `remote::budget_tests::listing_budget_is_enforced` ; avertissements `[lu]` `transfer.rs::push_bounded` |
+| 13 | « Déplacer » un dossier : fichiers « Ignorés » (conflit) puis source supprimée (perte de données) | moyenne | **corrigée** : fichier ignoré dans un dossier = avertissement → source gardée `[testé]` `sftp::v3_skip_in_folder_part_junction_and_case_collision` |
+| 14 | `.part` ouvert sans `create_new` ; renommage final testé puis écrasant (TOCTOU) ; `A`/`a` en parallèle fusionnés | moyenne | **corrigée** : `.part` neuf en `create_new`, renommage final sans écrasement par lien dur (atomique ; repli test + renommage sur FAT/réseau) `[testé]` (même test, 3 répétitions parallèles) |
+| 15 | `.part` lien/jonction suivi à l'écriture | faible-moyenne | **corrigée** : `.part` non ordinaire refusé, ouverture `FILE_FLAG_OPEN_REPARSE_POINT` puis vérification `[testé]` (même test : jonction, cible intacte) |
+| 16 | Noms locaux : formes 8.3 (`LONGFI~1.TXT`), bidi (`\u{202E}gpj.exe`), `COM0`/`LPT0` | faible | **corrigée** `[testé]` `names::tests::v3_reserved_bidi_and_short_names` |
+| 17 | Action locale à exécutable relatif (`cmd.exe` cherché d'abord à côté de l'exe) | faible | **corrigée** : chemin absolu exigé à l'exécution (message clair ; l'action n'est pas supprimée) `[testé]` `actions::tests::local_exit_code_timeout_and_cancel` |
+| 18 | `backup::relativize` : longueur de `to_lowercase` (İ, signe Kelvin) → passphrase rattachée au mauvais chemin | faible | **corrigée** `[testé]` `backup::tests::home_paths` |
+| 19 | Sortie d'action : caractères bidi affichés | faible | **corrigée** (`is_format_char`) `[lu]` `actions::clean_output` |
+| 20 | Verrouillage : mots de passe de sauvegarde/génération et aperçu d'import (passphrases déchiffrées) conservés | faible | **corrigée** : `backup_cancel` + `keygen_cancel` au verrouillage `[lu]` `lock.rs::lock_with_reason` ; à vérifier à la main |
+| 21 | Réponse keyboard-interactive non effacée sur « Annuler » ; réallocations `String` (UTF-16 → UTF-8, corps PEM) laissant des copies | faible | **corrigée** `[lu]` `conns.rs::kbd_prompts`, `secret.rs`, `keys.rs::pem_body` |
+| 22 | `actions.json` modifié hors de l'application | faible | **corrigée** (empreinte SHA-256, confirmation forcée) `[testé]` ; limite : un programme du même compte peut réécrire fichier ET empreinte |
+
+**Consignés (non corrigés, gravité faible, raison)** :
+- Suppression récursive locale : course par échange de jonction pendant la suppression (`local.rs`), exploitation locale seulement ; piste : `std::fs::remove_dir_all` (suppression par handle).
+- Envoi : un lien symbolique vers un FICHIER est suivi (choix V1 : la cible est envoyée) ; piste : avertissement si la cible sort de la racine envoyée.
+- `local_rename` : test puis renommage (TOCTOU local) et renommage limité à la casse refusé.
+- `resolve_links` : un STAT parallèle par lien d'un paquet READDIR (`join_all`), borné seulement par la taille du paquet (256 Kio).
+- Réception : lecture jusqu'à EOF sans plafond par rapport à la taille annoncée (un serveur hostile peut remplir le disque ; un fichier qui grossit est légitime).
+- ssh_config : chaque `resolve()` relit la configuration et ses Include (≤ 256 × 5 Mio) ; coût CPU élevé possible avec une configuration hostile et 500 pastilles.
+- Chemins UNC (`\\hôte\partage`) acceptés dans `Include`/`IdentityFile`/`UserKnownHostsFile` (et dans une sauvegarde importée) : authentification SMB possible vers un hôte choisi par l'auteur du fichier `[non vérifié]`.
+- serde_json : une passphrase avec `"`, `\` ou contrôle passe par un tampon interne non effacé lors de l'import `[non vérifié]`.
+- Collage d'UNE ligne terminée par une fin de ligne hors bracketed paste : envoyé sans confirmation (choix V1).
+- `TermCmd::Input` (frappes, dont un éventuel mot de passe sudo) : `Vec<u8>` non effacé (jamais journalisé ni affiché).
+- Canal SFTP ouvert par `into_stream()` (la règle « jamais `into_stream` » vise `direct-tcpip`, un canal par tunnel ; SFTP : un canal par connexion, fermé avec elle).
 
 ### Anomalies du rapport V1 : état après l'étape B de la V2
 1. **Écart de documentation** (« ≈ 170 tests ») — **corrigé** : décompte réel tenu à jour (section 1 et journal).
@@ -663,6 +710,7 @@ Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en c
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-15 — V3 Étape B6 (2/2) : revue de sécurité indépendante et corrections.** Résumé : 3 sous-agents en lecture seule (fichiers locaux, terminal + secrets, parseurs) ; 17 défauts corrigés (dont 2 élevés : REP/largeur nulle du terminal, amplification `%h` de ssh_config), 11 consignés (section 9, tableau « V3 — failles »). Dépendance : `unicode-width` 0.2.3 directe (déjà dans le graphe, même version qu'alacritty). Fichiers : `core/Cargo.toml`, `Cargo.lock`, `core/src/{limits,sanitize,known_hosts,keys,secret,backup,actions}.rs`, `core/src/ssh_config/resolve.rs`, `core/src/ssh/client.rs`, `core/src/sftp/{names,remote,transfer}.rs`, `core/tests/sftp.rs`, `app/src/term/emu.rs`, `app/src/controller/{lock,conns}.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**243 OK**, 3 ignorés ; +9 : `emu::tests::{no_reply_echoes_remote_content, rep_and_zero_width_are_bounded, osc8_hyperlinks_dropped}`, `resolve::tests::token_amplification_is_bounded`, `known_hosts::tests::non_utf8_comment_never_fails_open`, `sanitize::tests::clean_display_bounds_and_bidi`, `names::tests::v3_reserved_bidi_and_short_names`, `remote::budget_tests::listing_budget_is_enforced`, `sftp::v3_skip_in_folder_part_junction_and_case_collision` ; `known_hosts::tests::long_line_skipped`, `actions::tests::local_exit_code_timeout_and_cancel`, `backup::tests::home_paths` modifiés). Impact sécurité : ++ ; RAM : bornes nouvelles (listings, avertissements, terminal) ; CPU : décodage UTF-8 du flux terminal dans le garde (négligeable devant VTE).
 - **2026-11-15 — V3 Étape B6 (partiel 1/2) : intégrité de actions.json, mises à jour.** Résumé : empreinte SHA-256 de la dernière écriture de `actions.json` par l'application conservée dans `settings.json` (`actions_sha256`, jamais exportée/importée par la sauvegarde) ; au démarrage `Actions::load_verified` : fichier différent (ou empreinte absente/mal formée, cas du passage V2 → V3) → avertissement listant les actions locales dont `confirmer` est forcé à vrai, fichier réécrit et nouvelle référence ; `appfile::load_json_tolerant_raw` (une seule lecture). `cargo update --dry-run` : `tokio` 1.54.1, `ring` 0.17.14, `russh` 0.65.1, `russh-sftp` 3.0.1, `slint` 1.18.1 déjà aux dernières versions compatibles, aucune mise à jour de correctif appliquée (seuls `ssh-key` rc.12, figé par russh `=rc.11`, et `windows-future` 0.100, majeure, sont en retard). Revue indépendante lancée (3 sous-agents) ; corrections dans la partie 2. Dépendance : `sha2` 0.11 directe (déjà dans le graphe). Fichiers : `core/Cargo.toml`, `Cargo.lock`, `core/src/{appfile,actions}.rs`, `app/src/{main,settings}.rs`, `app/src/controller/{actions,backup}.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**234 OK**, 3 ignorés ; +2 : `actions::tests::integrity_fingerprint_forces_confirmation_when_modified`, `settings::tests::actions_fingerprint_kept_or_cleared`). Impact sécurité : + (modification externe d'une action locale détectée) ; RAM/CPU : un SHA-256 de ≤ 1 Mio à chaque écriture/démarrage.
 - **2026-11-15 — V3 Étape B5 : SOCKS5 authentifié par défaut.** Résumé : RFC 1929 dans `core::socks` (`SocksAuth` aléatoire 16/24 caractères, temps constant via `subtle`, 3 échecs puis fermeture, méthode sans authentification refusée si `auth`), identifiants générés à chaque démarrage et portés par `RunningTunnel::credentials`, champ `auth` de `tunnels.json` (défaut vrai), fenêtre « Tunnels » (case « Sans authentification », avertissements Chrome/Firefox et Local, identifiants affichés non copiables, vidés à l'arrêt/fermeture/verrouillage). Dépendance : `subtle` 2.6.1 directe (déjà dans le graphe, 649 paquets). Fichiers : `core/Cargo.toml`, `Cargo.lock`, `core/src/{limits,socks,tunnel}.rs`, `core/tests/tunnel.rs`, `app/src/controller/{tunnels,lock}.rs`, `app/ui/{app,tunnels}.slint`, `app/tests/measure_v2.rs`, `REPRISE.md`. Tests lancés : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**232 OK**, 3 ignorés ; +4 : `socks::tests::{generated_credentials, rfc1929_good_bad_and_no_auth_refused, rfc1929_hostile_bytes}`, `tunnel::socks_authenticated_end_to_end` ; `tunnel::tests::validation_and_file` étendu). Impact sécurité : + (proxy local inutilisable sans identifiants par un autre compte/processus). RAM : ~100 o par tunnel SOCKS en marche ; CPU : aucun au repos.
 - **2026-11-15 — V3 Étape B4 : durcissement du binaire.** Résumé : drapeaux PE relevés par `dumpbin` (`DYNAMICBASE`, `HIGHENTROPYVA`, `NXCOMPAT` déjà présents) ; Control Flow Guard activé par `.cargo/config.toml` (cible MSVC seulement) et gardé : tests verts, CPU au repos inchangé (0 %), mémoire privée +0,3 à +0,5 Mo (écart consigné, section 5). Fichiers : `.cargo/config.toml`, `REPRISE.md`. Tests lancés : `cargo clippy --all-targets -- -D warnings` (0), `cargo test --locked` (**228 OK**, 3 ignorés, avec CFG), build `measure` avec et sans CFG + `dumpbin /headers /loadconfig`, 2 × 4 mesures de repos. Impact sécurité : + (appels indirects vérifiés). RAM : +0,4 Mo de privée au repos ; CPU : aucun ; taille de l'exe : +134 Kio.

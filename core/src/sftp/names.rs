@@ -30,6 +30,24 @@ pub enum NameError {
     Trailing(String),
     #[error("chemin hors du dossier de destination refusé")]
     Escapes,
+    #[error("nom contenant un caractère invisible de mise en forme (bidi…) refusé : {0}")]
+    Format(String),
+    #[error("nom de la forme courte 8.3 (« NOM~1.EXT ») refusé : {0}")]
+    ShortName(String),
+}
+
+/// V3 B6 : forme courte 8.3 (`PROGRA~1`, `LONGFI~1.TXT`) : sous NTFS, elle peut
+/// désigner un AUTRE fichier existant au nom long. Nom de 12 caractères au
+/// plus contenant `~` suivi d'un chiffre.
+fn is_short_alias(name: &str) -> bool {
+    name.chars().count() <= 12
+        && name.char_indices().any(|(i, c)| {
+            c == '~'
+                && name
+                    .get(i.saturating_add(1)..)
+                    .and_then(|r| r.chars().next())
+                    .is_some_and(|d| d.is_ascii_digit())
+        })
 }
 
 /// Caractères interdits dans un nom de fichier Windows (hors contrôles et séparateurs).
@@ -37,9 +55,9 @@ const FORBIDDEN: &[char] = &['<', '>', ':', '"', '|', '?', '*'];
 
 /// Noms de périphériques Windows (avec ou sans extension, casse indifférente).
 const RESERVED: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
-    "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
-    "LPT9", "LPT¹", "LPT²", "LPT³",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM0", "LPT0", "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+    "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
 ];
 
 /// Affichage sûr d'un nom hostile dans un message (contrôles masqués, tronqué).
@@ -89,6 +107,13 @@ pub fn safe_local_name(remote: &str) -> Result<String, NameError> {
     if is_reserved(remote) {
         return Err(NameError::Reserved(shown));
     }
+    // V3 B6 : « \u{202E}gpj.exe » s'afficherait « exe.jpg » dans l'Explorateur.
+    if remote.chars().any(crate::sanitize::is_format_char) {
+        return Err(NameError::Format(shown));
+    }
+    if is_short_alias(remote) {
+        return Err(NameError::ShortName(shown));
+    }
     Ok(remote.to_owned())
 }
 
@@ -99,8 +124,19 @@ pub fn sanitize_local_name(remote: &str) -> Option<String> {
     if remote.is_empty() || remote == "." || remote == ".." || remote.contains(['/', '\\']) {
         return None;
     }
-    let mut s: String =
-        remote.chars().map(|c| if is_control(c) || FORBIDDEN.contains(&c) { '_' } else { c }).collect();
+    let mut s: String = remote
+        .chars()
+        .map(|c| {
+            if is_control(c) || FORBIDDEN.contains(&c) || crate::sanitize::is_format_char(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if is_short_alias(&s) {
+        s = s.replace('~', "_");
+    }
     // Longueur bornée, coupée sur une frontière de caractère.
     if s.len() > MAX_FILE_NAME_BYTES {
         let mut cut = MAX_FILE_NAME_BYTES;
@@ -301,6 +337,30 @@ mod tests {
             assert!(join_local(dest, n).is_err(), "join accepté : {n:?}");
         }
         assert!(safe_local_name(&"a".repeat(MAX_FILE_NAME_BYTES + 1)).is_err());
+    }
+
+    /// V3 B6 : COM0/LPT0, caractères bidi/format, formes courtes 8.3.
+    #[test]
+    fn v3_reserved_bidi_and_short_names() {
+        for n in [
+            "COM0",
+            "lpt0.txt",
+            "\u{202E}gpj.exe",
+            "a\u{200B}b",
+            "x\u{2066}y",
+            "PROGRA~1",
+            "longfi~1.txt",
+            "A~9",
+        ] {
+            assert!(safe_local_name(n).is_err(), "accepté à tort : {n:?}");
+            let s = sanitize_local_name(n).unwrap();
+            assert!(safe_local_name(&s).is_ok(), "{n:?} → {s:?}");
+        }
+        assert!(matches!(safe_local_name("\u{202E}gpj.exe"), Err(NameError::Format(_))));
+        assert!(matches!(safe_local_name("PROGRA~1"), Err(NameError::ShortName(_))));
+        for ok in ["a~b", "x~", "~", "nom-long-de-plus-de-12~1.txt", "~1-mais-long-nom.txt"] {
+            assert_eq!(safe_local_name(ok).as_deref(), Ok(ok), "refusé à tort : {ok:?}");
+        }
     }
 
     #[test]

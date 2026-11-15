@@ -359,6 +359,74 @@ mod tests {
         assert_eq!(cell(&e, 0, 2).c, '本');
     }
 
+    /// V3 B6 (revue) : aucune réponse ne renvoie au distant un contenu qu'il contrôle.
+    #[test]
+    fn no_reply_echoes_remote_content() {
+        let mut e = emu();
+        e.feed(b"\x1b]2;PWNED\x07\x1b[21t\x1b[20t\x1bP$qm\x1b\\\x1bP+q544e\x1b\\\x05\x1b]52;c;?\x07\x1b[?u");
+        assert!(e.take_pending().0.is_empty());
+        // Réponses autorisées : numériques/constantes seulement.
+        e.feed(b"\x1b]2;PWNED\x07\x1b[18t\x1b[14t\x1b[?2004$p\x1b[4$p\x1b]4;1;?\x07\x1b]11;?\x1b\\");
+        let reply = e.take_pending().0;
+        assert!(reply.starts_with(b"\x1b[8;24;80t\x1b[4;0;0t\x1b[?2004;2$y\x1b[4;2$y"), "{reply:?}");
+        assert!(!reply.windows(5).any(|w| w == b"PWNED"));
+        assert!(reply.iter().all(|b| b"\x1b[]?;:$/\\\x070123456789abcdefrgbty".contains(b)), "{reply:?}");
+    }
+
+    /// V3 B6 (revue) : REP et caractères de largeur nulle : mémoire bornée.
+    #[test]
+    fn rep_and_zero_width_are_bounded() {
+        let zw = |e: &Emulator, l: i32, c: usize| cell(e, l, c).zerowidth().map_or(0, <[char]>::len);
+        let mut e = emu();
+        e.feed("a\u{301}".as_bytes());
+        for _ in 0..10 {
+            e.feed(b"\x1b[65535b");
+        }
+        assert!(zw(&e, 0, 0) <= 16, "{}", zw(&e, 0, 0));
+        // Flot de diacritiques sans caractère de base : au plus 16 par cellule.
+        let mut e = emu();
+        e.feed("x".as_bytes());
+        e.feed("\u{301}".repeat(10_000).as_bytes());
+        assert!(zw(&e, 0, 0) <= 16);
+        // REP d'un caractère normal : borné à 1 000 (≤ 13 lignes d'historique en 80 colonnes).
+        let mut e = emu();
+        e.feed(b"x\x1b[65535b");
+        assert!(e.term.grid().history_size() <= 13, "{}", e.term.grid().history_size());
+        // Usage légitime (ncurses) intact : « x » + REP 4 = 5 « x ».
+        let mut e = emu();
+        e.feed(b"x\x1b[4bY");
+        assert_eq!(row_text(&e, 0), "xxxxxY");
+        // CSI trop longue (zéros de tête) : annulée, pas de répétition géante.
+        let mut e = emu();
+        let mut long = b"x\x1b[".to_vec();
+        long.extend(std::iter::repeat_n(b'0', 300));
+        long.extend_from_slice(b"65535bZ");
+        e.feed(&long);
+        assert!(e.term.grid().history_size() <= 13);
+        // Contrôle au milieu de la CSI : la borne s'applique quand même.
+        let mut e = emu();
+        e.feed(b"x\x1b[655\x0735b");
+        assert!(e.term.grid().history_size() <= 13);
+        // Séquences longues légitimes (SGR truecolor fond + texte) intactes.
+        let mut e = emu();
+        e.feed(b"\x1b[0;1;4;38;2;255;255;255;48;2;10;20;30mT");
+        assert_eq!(cell(&e, 0, 0).bg, Color::Spec(Rgb { r: 10, g: 20, b: 30 }));
+    }
+
+    /// V3 B6 (revue) : OSC 8 sans effet (aucun hyperlien stocké).
+    #[test]
+    fn osc8_hyperlinks_dropped() {
+        let mut e = emu();
+        e.feed(b"\x1b]8;;https://x\x1b\\X\x1b]8;;\x07Y");
+        assert_eq!(cell(&e, 0, 0).c, 'X');
+        assert!(cell(&e, 0, 0).hyperlink().is_none());
+        assert_eq!(cell(&e, 0, 1).c, 'Y');
+        assert!(e.take_pending().0.is_empty());
+        // Un titre reste accepté après.
+        e.feed(b"\x1b]2;ok\x07");
+        assert_eq!(e.take_pending().1, Some(Some("ok".into())));
+    }
+
     #[test]
     fn titles_and_osc52() {
         let mut e = emu();

@@ -133,15 +133,14 @@ impl KnownHosts {
         let mut kh = Self::default();
         for (idx, raw) in bytes.split(|&b| b == b'\n').enumerate() {
             let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-            if raw.len() > MAX_LINE_BYTES {
-                kh.skipped += 1;
-                continue;
-            }
-            let Ok(text) = std::str::from_utf8(raw) else {
-                kh.skipped += 1;
-                continue;
-            };
-            match parse_line(text, idx.saturating_add(1)) {
+            // V3 B6 : ne jamais échouer « ouvert ». Une ligne trop longue est
+            // analysée sur ses `MAX_LINE_BYTES` premiers octets (hôtes, type et
+            // clé sont en tête ; une clé tronquée échoue à l'analyse), et un
+            // commentaire non UTF-8 (Latin-1…) n'efface plus un `@revoked` ou
+            // une clé connue (OpenSSH n'exige pas l'UTF-8).
+            let raw = raw.get(..MAX_LINE_BYTES).unwrap_or(raw);
+            let text = String::from_utf8_lossy(raw);
+            match parse_line(&text, idx.saturating_add(1)) {
                 ParsedLine::Ignored => {}
                 ParsedLine::Invalid => kh.skipped += 1,
                 ParsedLine::CertAuthority => kh.cert_authority_ignored += 1,
@@ -779,12 +778,35 @@ mod tests {
 
     #[test]
     fn long_line_skipped() {
-        let k = ed();
+        // V3 B6 : une ligne trop longue est analysée sur sa tête (jamais
+        // d'échec ouvert) ; une clé tronquée reste invalide.
+        let (k, k2) = (ed(), ed());
         let long = format!("{} {}", line("srv", &k), "c".repeat(MAX_LINE_BYTES));
         let h = kh(&[long, line("srv2", &k)]);
-        assert_eq!(h.skipped, 1);
-        assert_eq!(h.check("srv", 22, &k), HostKeyStatus::Unknown);
+        assert_eq!(h.skipped, 0);
+        assert_eq!(h.check("srv", 22, &k), HostKeyStatus::Known);
+        assert!(matches!(h.check("srv", 22, &k2), HostKeyStatus::Changed { .. }));
         assert_eq!(h.check("srv2", 22, &k), HostKeyStatus::Known);
+        let cut = format!("{}{}", "h,".repeat(MAX_LINE_BYTES / 2), line("srv3", &k));
+        let h = kh(&[cut]);
+        assert_eq!(h.skipped, 1);
+        assert_eq!(h.check("srv3", 22, &k), HostKeyStatus::Unknown);
+    }
+
+    /// V3 B6 : commentaire non UTF-8 (Latin-1) : `@revoked` et clé connue respectés.
+    #[test]
+    fn non_utf8_comment_never_fails_open() {
+        let (k, k2) = (ed(), ed());
+        let mut bytes = format!("@revoked * {} {} r", k.algorithm().as_str(), b64(&k)).into_bytes();
+        bytes.extend_from_slice(b"\xE9voqu\xE9e\n");
+        bytes.extend_from_slice(format!("{}\n", line("srv", &k)).as_bytes());
+        let h = KnownHosts::parse(&bytes);
+        assert_eq!(h.check("srv", 22, &k), HostKeyStatus::Revoked);
+        let mut bytes = format!("{} r", line("srv", &k)).into_bytes();
+        bytes.extend_from_slice(b"\xE9seau\n");
+        let h = KnownHosts::parse(&bytes);
+        assert!(matches!(h.check("srv", 22, &k2), HostKeyStatus::Changed { .. }));
+        assert_eq!(h.check("srv", 22, &k), HostKeyStatus::Known);
     }
 
     #[test]

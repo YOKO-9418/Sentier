@@ -7,7 +7,39 @@ use tokio_util::sync::CancellationToken;
 
 use super::names::{self, check_remote_path, remote_join, valid_remote_name};
 use super::{cancellable, close_nowait, Count, Entry, EntryKind, ListSummary, Sftp, SftpError};
-use crate::limits::{MAX_DIR_ENTRIES, MAX_RECURSION_DEPTH};
+use crate::limits::{MAX_DIR_ENTRIES, MAX_LISTING_BYTES, MAX_RECURSION_DEPTH};
+
+/// V3 B6 : décompte des octets de noms d'un listing ou d'un parcours ;
+/// au-delà de `MAX_LISTING_BYTES`, erreur propre (`Limit`).
+fn charge_listing(total: &mut usize, add: usize, path: &str) -> Result<(), SftpError> {
+    *total = total.saturating_add(add);
+    if *total > MAX_LISTING_BYTES {
+        return Err(SftpError::Limit(format!(
+            "plus de {} Mio de noms sous {}",
+            MAX_LISTING_BYTES / (1024 * 1024),
+            names::display_name(path)
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn listing_budget_is_enforced() {
+        let mut t = 0usize;
+        assert!(charge_listing(&mut t, MAX_LISTING_BYTES, "/d").is_ok());
+        assert!(matches!(charge_listing(&mut t, 1, "/d"), Err(SftpError::Limit(_))));
+        let mut t = usize::MAX - 1;
+        assert!(charge_listing(&mut t, 10, "/d").is_err(), "saturation sans débordement");
+        // 70 000 noms de 1 Kio (serveur hostile) : refusés avant la fin.
+        let mut t = 0usize;
+        let n = (0..70_000).take_while(|_| charge_listing(&mut t, 1024, "/d").is_ok()).count();
+        assert_eq!(n, MAX_LISTING_BYTES / 1024);
+    }
+}
 
 /// Liste un dossier distant paquet par paquet : chaque réponse READDIR
 /// donne un lot transmis à `batch` (affichage progressif). `.`/`..` sont
@@ -23,6 +55,7 @@ pub async fn list_remote(
     let err = sftp.err(path);
     let handle = cancellable(cancel, async { sftp.raw().opendir(path).await.map_err(&err) }).await?.handle;
     let mut sum = ListSummary::default();
+    let mut bytes = 0usize;
     let res = async {
         loop {
             let name =
@@ -40,6 +73,8 @@ pub async fn list_remote(
                     sum.rejected = sum.rejected.saturating_add(1);
                     continue;
                 }
+                // V3 B6 : borne en octets (1 M noms de 1 Kio = 1 Gio sinon).
+                charge_listing(&mut bytes, f.filename.len(), path)?;
                 out.push(Entry::from_attrs(f.filename, &f.attrs));
             }
             sum.entries = sum.entries.saturating_add(out.len());
@@ -215,6 +250,7 @@ pub(crate) async fn walk_remote(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<WalkItem>, SftpError> {
     let mut out: Vec<WalkItem> = Vec::new();
+    let mut bytes = 0usize;
     // Pile : (chemin, composants relatifs). Préordre : on insère les
     // enfants d'un dossier juste après lui.
     let mut stack: Vec<(String, Vec<String>)> = vec![(root.to_owned(), Vec::new())];
@@ -228,11 +264,10 @@ pub(crate) async fn walk_remote(
         let mut entries = Vec::new();
         let sum = list_remote(sftp, &dir, |b| entries.extend(b), cancel).await?;
         if sum.rejected > 0 {
-            warnings.push(format!(
-                "{} : {} nom(s) invalide(s) ignoré(s)",
-                names::display_name(&dir),
-                sum.rejected
-            ));
+            super::transfer::push_bounded(
+                warnings,
+                format!("{} : {} nom(s) invalide(s) ignoré(s)", names::display_name(&dir), sum.rejected),
+            );
         }
         if out.len().saturating_add(entries.len()) > MAX_DIR_ENTRIES {
             return Err(SftpError::Limit(format!("plus de {MAX_DIR_ENTRIES} entrées")));
@@ -244,6 +279,15 @@ pub(crate) async fn walk_remote(
             let path = remote_join(&dir, &e.name)?;
             let mut r = rel.clone();
             r.push(e.name.clone());
+            // V3 B6 : mémoire du parcours bornée en octets (chemin + composants
+            // relatifs + nom), pas seulement en nombre d'entrées.
+            let cost = r
+                .iter()
+                .map(String::len)
+                .sum::<usize>()
+                .saturating_add(path.len())
+                .saturating_add(e.name.len());
+            charge_listing(&mut bytes, cost, root)?;
             if e.is_dir() {
                 subdirs.push((path.clone(), r.clone()));
             }

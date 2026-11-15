@@ -31,6 +31,9 @@ getrandom = { version = "0.4", default-features = false, features = ["sys_rng"] 
 rand_core = { version = "0.10", default-features = false }
 # V3 : comparaison en temps constant des identifiants SOCKS5 ; déjà tiré par russh.
 subtle = { version = "2.6", default-features = false }
+# V3 : garde du terminal, même classification « largeur nulle » qu'alacritty_terminal
+# (même version 0.2.x, déjà dans le graphe).
+unicode-width = { version = "0.2", default-features = false }
 # V3 : empreinte SHA-256 de actions.json ; déjà tiré par ssh-key/russh.
 sha2 = { version = "0.11", default-features = false }
 # Clés OpenSSH (génération, chiffrement bcrypt-pbkdf) : la version tirée par russh.

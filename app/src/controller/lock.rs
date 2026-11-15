@@ -181,6 +181,10 @@ impl App {
         self.ui.set_dialog_input(slint::SharedString::default());
         // V3 : identifiants SOCKS affichés effacés (réaffichés au déverrouillage).
         self.clear_tunnel_credentials();
+        // V3 B6 (revue) : mots de passe de sauvegarde et de génération de clé
+        // vidés ; aperçu d'import (passphrases déchiffrées) détruit et fermé.
+        self.backup_cancel();
+        self.keygen_cancel();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);

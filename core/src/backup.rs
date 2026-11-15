@@ -270,10 +270,15 @@ pub fn from_json(b: &SecretBytes) -> Result<BackupData, String> {
 
 /// `C:\Users\x\…` → `~/…` (séparateurs `/`) si sous `home`, sinon inchangé.
 pub fn relativize(path: &str, home: &std::path::Path) -> String {
-    let h = home.to_string_lossy().replace('\\', "/").to_lowercase();
+    // V3 B6 : préfixe comparé sur la chaîne D'ORIGINE (longueur d'origine) :
+    // `to_lowercase` peut changer la longueur (« İ », signe Kelvin) et faire
+    // couper au mauvais endroit.
+    let h = home.to_string_lossy().replace('\\', "/");
     let p = path.replace('\\', "/");
-    if !h.is_empty() && p.to_lowercase().starts_with(&format!("{h}/")) {
-        format!("~/{}", p.get(h.len().saturating_add(1)..).unwrap_or(""))
+    let n = h.len();
+    let same_prefix = p.get(..n).is_some_and(|pre| pre.to_lowercase() == h.to_lowercase());
+    if n > 0 && same_prefix && p.get(n..).is_some_and(|rest| rest.starts_with('/')) {
+        format!("~/{}", p.get(n.saturating_add(1)..).unwrap_or(""))
     } else {
         p
     }
@@ -429,6 +434,13 @@ mod tests {
         assert_eq!(relativize(r"C:\Users\Zoé\.ssh\id", home), "~/.ssh/id");
         assert_eq!(relativize("c:/users/zoé/.ssh/id", home), "~/.ssh/id");
         assert_eq!(relativize(r"D:\cles\id", home), "D:/cles/id");
+        // V3 B6 : minuscules de longueur différente (İ → i̇, K Kelvin → k).
+        let tr = std::path::Path::new("C:\\Users\\İrem");
+        assert_eq!(relativize("C:/Users/İrem/.ssh/id", tr), "~/.ssh/id");
+        assert_eq!(relativize("C:/Users/İremX/.ssh/id", tr), "C:/Users/İremX/.ssh/id");
+        let kelvin = std::path::Path::new("C:\\Users\\\u{212A}im");
+        assert_eq!(relativize("C:/Users/\u{212A}im/k", kelvin), "~/k");
+        assert_eq!(relativize("c:/users/zoé", home), "c:/users/zoé");
         let other = std::path::Path::new(r"C:\Users\Bob");
         assert_eq!(expand("~/.ssh/id", other), "C:/Users/Bob/.ssh/id");
         assert_eq!(expand("D:/cles/id", other), "D:/cles/id");

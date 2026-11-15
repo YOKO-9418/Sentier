@@ -1,7 +1,11 @@
 //! Nettoyage des textes venant du distant (titres) ou envoyés au distant
 //! (collage), et filtre de longueur des séquences OSC.
 
-use crate::limits::{MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS};
+use unicode_width::UnicodeWidthChar;
+
+use crate::limits::{
+    MAX_COLS, MAX_GUARD_CSI_BYTES, MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS, MAX_ZERO_WIDTH_RUN,
+};
 
 /// Nettoie un titre OSC 0/2 : refusé au-delà de `MAX_OSC_BYTES`, caractères de
 /// contrôle et de mise en forme retirés, `MAX_TITLE_CHARS` caractères au plus.
@@ -19,9 +23,26 @@ pub fn clean_title(raw: &str) -> Option<String> {
     }
 }
 
+/// V3 B6 : texte distant affiché (bannière, invites, sortie d'action) :
+/// contrôles retirés sauf `\n`/`\t`, caractères bidi/format retirés, au plus
+/// `max_bytes` octets coupés sur une frontière de caractère (jamais de panique).
+pub fn clean_display(raw: &str, max_bytes: usize) -> String {
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
+    for c in raw.chars() {
+        if (c.is_control() && c != '\n' && c != '\t') || is_format_char(c) {
+            continue;
+        }
+        if out.len().saturating_add(c.len_utf8()) > max_bytes {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Caractères de mise en forme Unicode (bidi, zéro-largeur) qui permettent
 /// de maquiller un texte affiché.
-fn is_format_char(c: char) -> bool {
+pub fn is_format_char(c: char) -> bool {
     matches!(c,
         '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
         | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
@@ -91,10 +112,30 @@ pub fn bracket(text: &str) -> String {
 /// contenu de l'OSC en tampon (au plus `MAX_OSC_BYTES`) et ne le transmet
 /// qu'une fois la séquence terminée. Une OSC trop longue est jetée en entier
 /// (le parseur reçoit CAN, qui annule l'échappement en cours).
+///
+/// V3 B6 (revue indépendante), toujours en amont du parseur :
+/// - OSC 8 (hyperliens) jetée : alacritty attache un `Arc` d'URI à chaque
+///   cellule, sans usage ici (mémoire proportionnelle au trafic) ;
+/// - REP (`CSI n b`) borné à `MAX_COLS` répétitions, et jeté si le dernier
+///   caractère affiché est de largeur nulle (sinon 65 535 diacritiques empilés
+///   dans UNE cellule par séquence de 8 octets) ;
+/// - au plus `MAX_ZERO_WIDTH_RUN` caractères de largeur nulle consécutifs
+///   (alacritty les empile sans limite dans la cellule précédente) ;
+/// - CSI en tampon ≤ `MAX_GUARD_CSI_BYTES` (au-delà : annulée par CAN).
 #[derive(Debug, Default)]
 pub struct OscGuard {
     state: OscState,
     buf: Vec<u8>,
+    /// Paramètres d'une CSI en cours (après `ESC [`).
+    csi: Vec<u8>,
+    /// Caractère UTF-8 en cours de décodage (Ground).
+    utf8: [u8; 4],
+    utf8_len: usize,
+    utf8_need: usize,
+    /// Caractères de largeur nulle transmis depuis le dernier caractère de base.
+    zero_width_run: usize,
+    /// Le dernier caractère transmis est de largeur nulle.
+    last_zero_width: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +151,10 @@ enum OscState {
     /// OSC trop longue : on jette jusqu'au terminateur.
     Discard,
     DiscardEsc,
+    /// Dans une CSI (`ESC` transmis, `[` et paramètres en tampon).
+    Csi,
+    /// CSI trop longue (annulée par CAN) : on jette jusqu'à l'octet final.
+    CsiDiscard,
 }
 
 impl OscGuard {
@@ -121,29 +166,173 @@ impl OscGuard {
         }
     }
 
-    fn step(&mut self, b: u8, out: &mut Vec<u8>) {
-        match self.state {
-            OscState::Ground => {
-                if b == 0x1b {
-                    self.state = OscState::Esc;
+    /// Fin d'une OSC : OSC 8 jetée (CAN), sinon transmise. Vrai si jetée.
+    fn finish_osc(&mut self, out: &mut Vec<u8>) -> bool {
+        if self.buf.starts_with(b"]8;") {
+            self.buf.clear();
+            out.push(0x18);
+            true
+        } else {
+            out.append(&mut self.buf);
+            false
+        }
+    }
+
+    /// Caractère complet en mode Ground : bornes des caractères de largeur nulle.
+    fn char_done(&mut self, out: &mut Vec<u8>) {
+        let bytes = self.utf8.get(..self.utf8_len).unwrap_or(&[]);
+        let width =
+            std::str::from_utf8(bytes).ok().and_then(|s| s.chars().next()).map(UnicodeWidthChar::width);
+        match width {
+            Some(Some(0)) => {
+                if self.zero_width_run < MAX_ZERO_WIDTH_RUN {
+                    self.zero_width_run = self.zero_width_run.saturating_add(1);
+                    out.extend_from_slice(bytes);
                 }
+                self.last_zero_width = true;
+            }
+            Some(Some(_)) => {
+                self.zero_width_run = 0;
+                self.last_zero_width = false;
+                out.extend_from_slice(bytes);
+            }
+            // Contrôle C1 décodé ou séquence invalide : transmis tel quel.
+            _ => out.extend_from_slice(bytes),
+        }
+        self.utf8_len = 0;
+        self.utf8_need = 0;
+    }
+
+    fn ground(&mut self, b: u8, out: &mut Vec<u8>) {
+        if self.utf8_need > 0 {
+            if (0x80..=0xbf).contains(&b) {
+                if let Some(slot) = self.utf8.get_mut(self.utf8_len) {
+                    *slot = b;
+                }
+                self.utf8_len = self.utf8_len.saturating_add(1);
+                if self.utf8_len >= self.utf8_need {
+                    self.char_done(out);
+                }
+                return;
+            }
+            // Séquence interrompue : transmise telle quelle (le parseur la remplace).
+            out.extend_from_slice(self.utf8.get(..self.utf8_len).unwrap_or(&[]));
+            self.utf8_len = 0;
+            self.utf8_need = 0;
+            self.zero_width_run = 0;
+            self.last_zero_width = false;
+        }
+        match b {
+            0x1b => {
+                self.state = OscState::Esc;
                 out.push(b);
             }
+            0x20..=0x7e => {
+                self.zero_width_run = 0;
+                self.last_zero_width = false;
+                out.push(b);
+            }
+            0xc2..=0xf4 => {
+                self.utf8 = [b, 0, 0, 0];
+                self.utf8_len = 1;
+                self.utf8_need = match b {
+                    0xc2..=0xdf => 2,
+                    0xe0..=0xef => 3,
+                    _ => 4,
+                };
+            }
+            0x80..=0xc1 | 0xf5..=0xff => {
+                // Octet invalide : caractère de remplacement (largeur 1) côté parseur.
+                self.zero_width_run = 0;
+                self.last_zero_width = false;
+                out.push(b);
+            }
+            _ => out.push(b),
+        }
+    }
+
+    /// Octet final d'une CSI : REP borné ou jeté, le reste transmis tel quel.
+    fn csi_final(&mut self, b: u8, out: &mut Vec<u8>) {
+        let only_params = self.csi.iter().all(|c| c.is_ascii_digit() || *c == b';' || *c == b':');
+        if b == b'b' && only_params {
+            if self.last_zero_width {
+                // Répétition d'un caractère de largeur nulle : annulée.
+                out.push(0x18);
+            } else {
+                let first = self.csi.split(|c| *c == b';' || *c == b':').next().unwrap_or(&[]);
+                let n = first.iter().fold(0usize, |acc, d| {
+                    acc.saturating_mul(10).saturating_add(usize::from(d.saturating_sub(b'0')))
+                });
+                let n = n.clamp(1, usize::from(MAX_COLS));
+                out.extend_from_slice(format!("[{n}b").as_bytes());
+            }
+        } else {
+            out.push(b'[');
+            out.append(&mut self.csi);
+            out.push(b);
+        }
+        self.csi.clear();
+        self.state = OscState::Ground;
+    }
+
+    fn step(&mut self, b: u8, out: &mut Vec<u8>) {
+        match self.state {
+            OscState::Ground => self.ground(b, out),
             OscState::Esc => {
                 if b == b']' {
                     // `ESC` est déjà transmis ; `]` et le contenu attendent la fin.
                     self.buf.clear();
                     self.buf.push(b']');
                     self.state = OscState::Osc;
+                } else if b == b'[' {
+                    self.csi.clear();
+                    self.state = OscState::Csi;
                 } else {
                     self.state = if b == 0x1b { OscState::Esc } else { OscState::Ground };
                     out.push(b);
                 }
             }
+            OscState::Csi => match b {
+                0x1b => {
+                    // CSI interrompue par un nouvel échappement.
+                    out.push(b'[');
+                    out.append(&mut self.csi);
+                    out.push(b);
+                    self.state = OscState::Esc;
+                }
+                0x18 | 0x1a => {
+                    out.push(b'[');
+                    out.append(&mut self.csi);
+                    out.push(b);
+                    self.state = OscState::Ground;
+                }
+                // Contrôle C0 au milieu d'une CSI : exécuté tout de suite par le
+                // parseur (même effet transmis avant la séquence).
+                0x00..=0x1f => out.push(b),
+                0x40..=0x7e => self.csi_final(b, out),
+                _ => {
+                    if self.csi.len() >= MAX_GUARD_CSI_BYTES {
+                        self.csi = Vec::new();
+                        out.push(0x18);
+                        self.state = OscState::CsiDiscard;
+                    } else {
+                        self.csi.push(b);
+                    }
+                }
+            },
+            OscState::CsiDiscard => match b {
+                0x1b => {
+                    out.push(b);
+                    self.state = OscState::Esc;
+                }
+                0x18 | 0x1a | 0x40..=0x7e => self.state = OscState::Ground,
+                _ => {}
+            },
             OscState::Osc => match b {
                 0x07 | 0x18 | 0x1a => {
-                    out.append(&mut self.buf);
-                    out.push(b);
+                    if !self.finish_osc(out) {
+                        out.push(b);
+                    }
                     self.state = OscState::Ground;
                 }
                 0x1b => self.state = OscState::OscEsc,
@@ -158,13 +347,16 @@ impl OscGuard {
                 }
             },
             OscState::OscEsc => {
-                out.append(&mut self.buf);
-                out.push(0x1b);
+                let dropped = self.finish_osc(out);
                 if b == b'\\' {
-                    out.push(b);
+                    if !dropped {
+                        out.push(0x1b);
+                        out.push(b);
+                    }
                     self.state = OscState::Ground;
                 } else {
                     // ESC suivi d'autre chose : fin de l'OSC, nouvel échappement.
+                    out.push(0x1b);
                     self.state = OscState::Esc;
                     self.step(b, out);
                 }
@@ -191,6 +383,23 @@ impl OscGuard {
 mod tests {
     use super::*;
     use crate::testutil::Rng;
+
+    /// V3 B6 : bannière/invites : borne en octets sans panique, bidi retiré.
+    #[test]
+    fn clean_display_bounds_and_bidi() {
+        // 3 000 × « € » (3 octets) : 8192 n'est pas une frontière de caractère.
+        let s = clean_display(&"€".repeat(3000), 8192);
+        assert!(s.len() <= 8192 && s.len() == 8190);
+        assert_eq!(clean_display("a\u{202E}gpj.exe\u{1b}[31m\nb\tc\u{7}", 100), "agpj.exe[31m\nb\tc");
+        assert_eq!(clean_display("abc", 0), "");
+        let mut rng = Rng::new(5);
+        for _ in 0..200 {
+            let len = usize::try_from(rng.below(64)).unwrap();
+            let raw = String::from_utf8_lossy(&rng.bytes(len)).into_owned();
+            let max = usize::try_from(rng.below(40)).unwrap();
+            assert!(clean_display(&raw, max).len() <= max);
+        }
+    }
 
     #[test]
     fn titles() {

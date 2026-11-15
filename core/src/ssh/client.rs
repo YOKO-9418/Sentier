@@ -122,12 +122,9 @@ impl client::Handler for ClientHandler {
     }
 
     async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
-        let mut b: String = banner
-            .chars()
-            .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-            .take(MAX_BANNER_BYTES)
-            .collect();
-        b.truncate(MAX_BANNER_BYTES);
+        // V3 B6 : borne en octets sur une frontière de caractère (l'ancien
+        // `truncate` paniquait au milieu d'un caractère multioctet).
+        let b = crate::sanitize::clean_display(banner, MAX_BANNER_BYTES);
         if !b.trim().is_empty() {
             self.interactor.banner(b);
         }
@@ -417,8 +414,7 @@ async fn authenticate(
                         tried.push("keyboard-interactive : trop de questions".into());
                         break;
                     }
-                    let clean =
-                        |s: &str| s.chars().filter(|c| !c.is_control() || *c == '\n').take(512).collect();
+                    let clean = |s: &str| crate::sanitize::clean_display(s, 2048);
                     let answers = if prompts.is_empty() {
                         Vec::new()
                     } else {

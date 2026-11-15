@@ -83,7 +83,9 @@ impl SecretBytes {
                 units.push(u16::from_le_bytes([*lo, *hi]));
             }
         }
-        let mut out = Zeroizing::new(String::with_capacity(units.len()));
+        // Capacité maximale d'avance (≤ 3 octets UTF-8 par unité UTF-16) :
+        // aucune réallocation, donc aucune copie non effacée.
+        let mut out = Zeroizing::new(String::with_capacity(units.len().saturating_mul(3)));
         for c in char::decode_utf16(units.iter().copied()) {
             out.push(c.ok()?);
         }

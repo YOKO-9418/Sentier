@@ -24,7 +24,9 @@ use super::lex::Parsed;
 use super::pattern::{has_wildcard, host_matches, wildcard_match};
 use super::ConfigError;
 use crate::appfile::read_bounded;
-use crate::limits::{MAX_IDENTITY_FILES, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, MAX_SSH_CONFIG_BYTES};
+use crate::limits::{
+    MAX_IDENTITY_FILES, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, MAX_PATH_BYTES, MAX_SSH_CONFIG_BYTES,
+};
 
 /// Avertissements conservés au plus (un fichier hostile peut en produire des
 /// millions).
@@ -495,23 +497,31 @@ fn shorten(v: &str) -> String {
 }
 
 /// Remplace les jetons `%x` autorisés ; `%%` → `%`. Tout autre jeton, ou un
-/// `%` final isolé, est une erreur.
+/// `%` final isolé, est une erreur. V3 : le résultat est borné à
+/// `MAX_PATH_BYTES` (sinon `%h%h…` amplifierait la valeur jusqu'à épuiser la mémoire).
 fn expand_tokens(v: &str, tokens: &[(char, &str)], directive: &str) -> Result<String, String> {
-    let mut out = String::with_capacity(v.len());
+    let too_long =
+        || format!("{directive} trop long après développement des jetons ({MAX_PATH_BYTES} octets au plus)");
+    let mut out = String::with_capacity(v.len().min(MAX_PATH_BYTES));
     let mut chars = v.chars();
     while let Some(c) = chars.next() {
-        if c != '%' {
+        let piece: &str = if c != '%' {
             out.push(c);
-            continue;
+            ""
+        } else {
+            match chars.next() {
+                Some('%') => "%",
+                Some(t) => match tokens.iter().find(|(k, _)| *k == t) {
+                    Some((_, r)) => r,
+                    None => return Err(format!("jeton « %{t} » non pris en charge dans {directive}")),
+                },
+                None => return Err(format!("« % » isolé en fin de valeur dans {directive}")),
+            }
+        };
+        if out.len().saturating_add(piece.len()) > MAX_PATH_BYTES {
+            return Err(too_long());
         }
-        match chars.next() {
-            Some('%') => out.push('%'),
-            Some(t) => match tokens.iter().find(|(k, _)| *k == t) {
-                Some((_, r)) => out.push_str(r),
-                None => return Err(format!("jeton « %{t} » non pris en charge dans {directive}")),
-            },
-            None => return Err(format!("« % » isolé en fin de valeur dans {directive}")),
-        }
+        out.push_str(piece);
     }
     Ok(out)
 }
@@ -940,6 +950,25 @@ mod tests {
         let p = e.ctx.ssh_dir.join("config");
         fs::write(&p, vec![b'#'; usize::try_from(MAX_SSH_CONFIG_BYTES).unwrap() + 1]).unwrap();
         assert!(e.err("a").to_string().contains("trop volumineux"));
+    }
+
+    /// V3 B6 : `%h%h…` ne peut plus amplifier une valeur jusqu'à épuiser la mémoire.
+    #[test]
+    fn token_amplification_is_bounded() {
+        let e = Env::new("res-amplif");
+        let many = "%h".repeat(8000);
+        let mut cfg = format!("Host *\n  HostName {many}\n");
+        for _ in 0..32 {
+            cfg.push_str(&format!("  IdentityFile {many}\n"));
+        }
+        e.config(&cfg);
+        let t0 = std::time::Instant::now();
+        let err = e.err("alias-de-10");
+        assert!(err.to_string().contains("trop long"), "{err}");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(1));
+        // Juste sous la borne : accepté.
+        e.config(&format!("Host *\n  IdentityFile ~/{}%h\n", "a".repeat(MAX_PATH_BYTES - 40)));
+        assert!(e.r("x").identity_files.len() == 1);
     }
 
     /// Générateur de lignes plausibles (mots-clés, jokers, guillemets…),
