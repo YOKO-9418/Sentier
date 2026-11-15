@@ -2,6 +2,7 @@ import { Button, LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } fro
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
 import { CaptureField } from "shortcuts.slint";
+import { Icon, IconName, IconButton } from "icons.slint";
 
 // Bouton de la barre d'actions rapides.
 export struct ActionButton {
@@ -67,9 +68,10 @@ export component ActionBar inherits Rectangle {
                 }
             }
         }
-        Button {
-            text: "＋";
-            accessible-label: @tr("Nouvelle action");
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: IconName.plus;
+            label: @tr("Nouvelle action");
             clicked => { root.add(); }
         }
     }

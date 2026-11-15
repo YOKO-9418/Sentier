@@ -118,7 +118,7 @@ pub fn build_list(
             out.extend(items.into_iter().map(RowRef::Session));
         }
     };
-    section(FAV_KEY, "★ Favoris".into(), fav, &mut out);
+    section(FAV_KEY, "Favoris".into(), fav, &mut out);
     for (g, items) in groups {
         let title = g.clone();
         section(&g, title, items, &mut out);
@@ -162,11 +162,12 @@ impl App {
     fn row_for(&self, r: &RowRef) -> Option<SessionRow> {
         let st = self.st.borrow();
         match r {
-            RowRef::Header { title, count, collapsed, .. } => Some(SessionRow {
+            RowRef::Header { key, title, count, collapsed } => Some(SessionRow {
                 kind: 1,
                 alias: title.as_str().into(),
                 detail: count.to_string().into(),
                 collapsed: *collapsed,
+                fav_header: key == FAV_KEY,
                 ..SessionRow::default()
             }),
             RowRef::Session(i) => {
@@ -183,6 +184,7 @@ impl App {
                     reach: reach.code(),
                     reach_label: format!("Statut : {}", reach.label()).into(),
                     collapsed: false,
+                    fav_header: false,
                 })
             }
         }
@@ -517,7 +519,7 @@ mod tests {
             .collect();
         assert_eq!(
             titles,
-            ["[★ Favoris:1]", "web", "[Dev:1]", "a", "[Prod:1]", "db", "[Sans groupe:2]", "z", "misc"]
+            ["[Favoris:1]", "web", "[Dev:1]", "a", "[Prod:1]", "db", "[Sans groupe:2]", "z", "misc"]
         );
         // Repli d'un groupe : en-tête conservé, sessions masquées.
         let mut c = HashSet::new();

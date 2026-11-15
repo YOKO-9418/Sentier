@@ -1,7 +1,10 @@
 import { Button, LineEdit, ListView, CheckBox, SpinBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
 export struct FileRow {
+    // V4 : icône par type (dossier, fichier, lien, catégorie, nom inutilisable).
+    icon: IconName,
     name: string,
     size: string,
     modified: string,
@@ -16,7 +19,8 @@ export struct FileRow {
 export struct TransferRow {
     id: int,
     name: string,
-    direction: string,
+    // V4 : sens du transfert (icône envoyer/recevoir).
+    upload: bool,
     progress: float,
     speed: string,
     eta: string,
@@ -94,8 +98,18 @@ component Panel inherits Rectangle {
                 text: root.path;
                 accepted(t) => { root.action("cd", root.side, t); }
             }
-            Button { text: "↑"; clicked => { root.action("up", root.side, ""); } }
-            Button { text: "🔄"; clicked => { root.action("refresh", root.side, ""); } }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: IconName.up;
+                label: @tr("Dossier parent (Retour arrière)");
+                clicked => { root.action("up", root.side, ""); }
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: IconName.refresh;
+                label: @tr("Actualiser (Ctrl+R)");
+                clicked => { root.action("refresh", root.side, ""); }
+            }
         }
         // En-têtes de colonnes (clic = tri). Positions absolues : aucune
         // contrainte de largeur ne remonte vers la mise en page.
@@ -108,15 +122,26 @@ component Panel inherits Rectangle {
                     : 6px + hdr.name-w + root.c-size + root.c-date;
                 width: i == 0 ? hdr.name-w : i == 1 ? root.c-size : i == 2 ? root.c-date : root.c-perm;
                 visible: self.width > 0;
-                Text {
+                // Libellé + icône de tri (colonne triée seulement).
+                property <length> arrow: root.sort-col == i ? 14px : 0px;
+                hlbl := Text {
                     x: 2px;
-                    width: parent.width - 6px;
-                    text: h + (root.sort-col == i ? (root.desc ? " ▼" : " ▲") : "");
+                    width: parent.width - 6px - parent.arrow;
+                    text: h;
                     color: Theme.muted;
                     font-size: 12px;
                     vertical-alignment: center;
                     horizontal-alignment: i == 0 ? left : right;
                     overflow: elide;
+                }
+                if root.sort-col == i: Icon {
+                    x: i == 0 ? min(parent.width - 14px, 6px + hlbl.preferred-width) : parent.width - 16px;
+                    y: (parent.height - self.height) / 2;
+                    size: 12px;
+                    name: root.desc ? IconName.sort-desc : IconName.sort-asc;
+                    tint: Theme.muted;
+                    accessible-role: text;
+                    accessible-label: root.desc ? @tr("Tri décroissant") : @tr("Tri croissant");
                 }
                 TouchArea { clicked => { root.sort(root.side, i); } }
             }
@@ -147,10 +172,19 @@ component Panel inherits Rectangle {
                     }
                     double-clicked => { root.row-event(root.side, i, false, false, true); }
                 }
-                Text {
+                // Icône calculée côté Rust (`files.rs::file_icon`) : une seule par ligne
+                // visible (liste virtualisée).
+                Icon {
                     x: 6px;
-                    width: parent.name-w;
-                    text: (r.is-dir ? "📁 " : r.is-link ? "🔗 " : "📄 ") + r.name;
+                    y: (parent.height - self.height) / 2;
+                    size: 16px;
+                    name: r.icon;
+                    tint: r.selected ? Theme.selection-text : r.unusable ? Theme.danger : r.is-dir ? Theme.accent : Theme.muted;
+                }
+                Text {
+                    x: 26px;
+                    width: parent.name-w - 20px;
+                    text: r.name;
                     color: r.selected ? Theme.selection-text : r.unusable ? Theme.muted : Theme.text;
                     font-italic: r.unusable;
                     vertical-alignment: center;
@@ -234,7 +268,7 @@ export component FilesPane inherits Rectangle {
                     spacing: 12px;
                     alignment: start;
                     Text { text: root.banner; color: root.banner-info ? Theme.warning-text : Theme.danger; vertical-alignment: center; font-weight: 600; }
-                    if !root.banner-info: Button { text: @tr("Reconnecter"); clicked => { root.reconnect(); } }
+                    if !root.banner-info: ToolButton { y: (parent.height - self.height) / 2; icon: IconName.connect; text: @tr("Reconnecter"); clicked => { root.reconnect(); } }
                 }
             }
             // Barre d'outils (défilable : n'impose pas de largeur minimale à la vue).
@@ -245,12 +279,12 @@ export component FilesPane inherits Rectangle {
                 padding: 4px;
                 spacing: 4px;
                 alignment: start;
-                Button { text: @tr("Copier (F5)"); clicked => { root.action("copy", root.state.active-side, ""); } }
-                Button { text: @tr("Déplacer (F6)"); clicked => { root.action("move", root.state.active-side, ""); } }
-                Button { text: @tr("Dossier (F7)"); clicked => { root.action("mkdir", root.state.active-side, ""); } }
-                Button { text: @tr("Renommer (F2)"); clicked => { root.action("rename", root.state.active-side, ""); } }
-                Button { text: @tr("Supprimer (F8)"); clicked => { root.action("delete", root.state.active-side, ""); } }
-                Button { text: @tr("Propriétés"); clicked => { root.action("props", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.info; text: @tr("Propriétés"); tip: "Alt+Entrée"; clicked => { root.action("props", root.state.active-side, ""); } }
                 CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
@@ -322,11 +356,26 @@ export component FilesPane inherits Rectangle {
                         padding-left: 6px;
                         padding-right: 6px;
                         spacing: 6px;
-                        Text {
-                            text: (root.state.queue-visible ? "▼ " : "▶ ") + @tr("Transferts") + " — " + root.state.queue-summary;
-                            color: Theme.text;
-                            vertical-alignment: center;
+                        Rectangle {
                             horizontal-stretch: 1;
+                            min-width: qlbl.preferred-width + 22px;
+                            accessible-role: button;
+                            accessible-label: root.state.queue-visible ? @tr("Replier la file de transferts") : @tr("Déplier la file de transferts");
+                            accessible-action-default => { root.action("toggle-queue", 0, ""); }
+                            Icon {
+                                x: 0;
+                                size: 14px;
+                                name: root.state.queue-visible ? IconName.chevron-down : IconName.chevron-right;
+                                tint: Theme.text;
+                            }
+                            qlbl := Text {
+                                x: 20px;
+                                width: parent.width - 20px;
+                                text: @tr("Transferts") + " — " + root.state.queue-summary;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                             TouchArea { clicked => { root.action("toggle-queue", 0, ""); } }
                         }
                         Text { text: @tr("Simultanés :"); color: Theme.muted; vertical-alignment: center; }
@@ -336,8 +385,8 @@ export component FilesPane inherits Rectangle {
                             value: root.state.parallel;
                             edited(v) => { root.action("parallel", 0, "\{v}"); }
                         }
-                        Button { text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
-                        Button { text: @tr("Relancer les erreurs"); clicked => { root.action("retry", 0, ""); } }
+                        ToolButton { y: (parent.height - self.height) / 2; height: 24px; icon: IconName.cancel; text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
+                        ToolButton { y: (parent.height - self.height) / 2; height: 24px; icon: IconName.retry; text: @tr("Relancer les erreurs"); clicked => { root.action("retry", 0, ""); } }
                     }
                     }
                     if root.state.queue-visible: ListView {
@@ -348,7 +397,14 @@ export component FilesPane inherits Rectangle {
                                 padding-left: 8px;
                                 padding-right: 8px;
                                 spacing: 8px;
-                                Text { text: t.direction; color: Theme.muted; vertical-alignment: center; width: 20px; }
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    size: 16px;
+                                    name: t.upload ? IconName.upload : IconName.download;
+                                    tint: Theme.muted;
+                                    accessible-role: text;
+                                    accessible-label: t.upload ? @tr("Envoi") : @tr("Réception");
+                                }
                                 Text { text: t.name; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 Rectangle {
                                     width: 90px;
@@ -380,11 +436,14 @@ export component FilesPane inherits Rectangle {
                                     vertical-alignment: center;
                                     TouchArea { clicked => { root.action("retry-failures", 0, "\{t.id}"); } }
                                 }
-                                Text {
-                                    text: "✕";
-                                    color: Theme.muted;
-                                    vertical-alignment: center;
-                                    TouchArea { clicked => { root.action("cancel", 0, "\{t.id}"); } }
+                                IconButton {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 22px;
+                                    height: 22px;
+                                    icon: IconName.close;
+                                    icon-size: 12px;
+                                    label: @tr("Annuler ce transfert");
+                                    clicked => { root.action("cancel", 0, "\{t.id}"); }
                                 }
                             }
                         }

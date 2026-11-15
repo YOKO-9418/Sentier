@@ -35,6 +35,8 @@ export struct SessionRow {
     reach: int,
     reach-label: string,
     collapsed: bool,
+    // V4 : en-tête de la section des favoris (icône étoile).
+    fav-header: bool,
 }
 
 export struct TabRow {
@@ -43,4 +45,6 @@ export struct TabRow {
     // 0 = terminal, 1 = fichiers
     kind: int,
     connected: bool,
+    // V4 : 0 connexion en cours, 1 connecté, 2 déconnecté/erreur (pastille : forme ET couleur).
+    state: int,
 }

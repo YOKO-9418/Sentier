@@ -1,20 +1,22 @@
 import { ListView } from "std-widgets.slint";
 import { Theme, SessionRow } from "theme.slint";
+import { Icon, IconName } from "icons.slint";
 
-// Pastille de statut : forme ET couleur différentes par état, libellé accessible.
+// Pastille de statut : forme ET couleur différentes par état (disque plein
+// joignable, croix injoignable, anneau non testé, points en cours), libellé accessible.
 // reach : 0 non testé, 1 en cours, 2 joignable, 3 injoignable.
-export component Pastille inherits Text {
+export component Pastille inherits Rectangle {
     in property <int> reach;
     in property <string> label;
-    text: root.reach == 2 ? "●" : root.reach == 3 ? "×" : root.reach == 1 ? "…" : "○";
-    color: root.reach == 2 ? Theme.ok : root.reach == 3 ? Theme.danger : root.reach == 1 ? Theme.accent : Theme.muted;
-    font-size: 13px;
-    font-weight: 700;
     width: 14px;
-    horizontal-alignment: center;
-    vertical-alignment: center;
     accessible-role: text;
     accessible-label: root.label;
+    Icon {
+        size: 14px;
+        name: root.reach == 2 ? IconName.status-ok : root.reach == 3 ? IconName.status-down
+            : root.reach == 1 ? IconName.status-busy : IconName.status-unknown;
+        tint: root.reach == 2 ? Theme.ok : root.reach == 3 ? Theme.danger : root.reach == 1 ? Theme.accent : Theme.muted;
+    }
 }
 
 // Liste des sessions : favoris en tête, sections par groupe repliables.
@@ -60,11 +62,19 @@ export component SessionList inherits Rectangle {
                     padding-left: 4px;
                     padding-right: 8px;
                     spacing: 6px;
-                    Text {
-                        text: s.collapsed ? "+" : "−";
-                        color: Theme.muted;
-                        vertical-alignment: center;
-                        width: 12px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        size: 12px;
+                        name: s.collapsed ? IconName.chevron-right : IconName.chevron-down;
+                        tint: Theme.muted;
+                        accessible-role: text;
+                        accessible-label: s.collapsed ? @tr("Section repliée") : @tr("Section dépliée");
+                    }
+                    if s.fav-header: Icon {
+                        y: (parent.height - self.height) / 2;
+                        size: 12px;
+                        name: IconName.star-filled;
+                        tint: Theme.warning-text;
                     }
                     Text {
                         text: s.alias;
@@ -128,17 +138,28 @@ export component SessionList inherits Rectangle {
                     }
                     star := Rectangle {
                         width: 22px;
-                        Text {
-                            text: s.favorite ? "★" : "☆";
-                            color: s.favorite ? Theme.warning-text : (fta.has-hover ? Theme.text : Theme.border);
-                            font-size: 15px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            accessible-role: button;
-                            accessible-label: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                        accessible-role: button;
+                        accessible-label: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                        accessible-action-default => { root.toggle-favorite(i); }
+                        Icon {
+                            size: 16px;
+                            name: s.favorite ? IconName.star-filled : IconName.star;
+                            tint: s.favorite ? Theme.warning-text : (fta.has-hover ? Theme.text : Theme.border);
                         }
                         fta := TouchArea {
                             clicked => { root.toggle-favorite(i); }
+                        }
+                        Tooltip {
+                            Rectangle {
+                                background: Theme.surface;
+                                border-color: Theme.border;
+                                border-width: 1px;
+                                border-radius: Theme.radius;
+                                HorizontalLayout {
+                                    padding: 6px;
+                                    Text { text: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris"); color: Theme.text; font-size: 11px; }
+                                }
+                            }
                         }
                     }
                 }

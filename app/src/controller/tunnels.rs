@@ -72,7 +72,7 @@ impl App {
                 let (state, running) = match st.tun.running.get(&t.id) {
                     Some((_, r)) if !r.is_stopped() => (
                         format!(
-                            "● actif sur 127.0.0.1:{} — {} connexion(s), {} au total, {} refusée(s)",
+                            "actif sur 127.0.0.1:{} — {} connexion(s), {} au total, {} refusée(s)",
                             r.port,
                             r.stats.active.load(Ordering::Relaxed),
                             r.stats.total.load(Ordering::Relaxed),
@@ -81,7 +81,7 @@ impl App {
                         true,
                     ),
                     _ if st.tun.starting.contains(&t.id) => ("démarrage…".to_owned(), false),
-                    _ => ("○ arrêté".to_owned(), false),
+                    _ => ("arrêté".to_owned(), false),
                 };
                 TunnelRow {
                     name: t.nom.as_str().into(),

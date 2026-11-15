@@ -1,5 +1,6 @@
 import { Button, LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Icon, IconName } from "icons.slint";
 
 // Dialogue générique modal : titre, texte, détail (police à chasse fixe),
 // saisie facultative (masquée ou non), case à cocher facultative et
@@ -211,7 +212,7 @@ export component SessionForm inherits Rectangle {
                         LineEdit { text <=> root.tags; placeholder-text: @tr("linux, web"); }
                     }
                 }
-                CheckBox { text: @tr("★ Favori (affiché en tête de liste)"); checked <=> root.favorite; }
+                CheckBox { text: @tr("Favori (affiché en tête de liste)"); checked <=> root.favorite; }
                 if root.errors.meta != "": Text { text: root.errors.meta; color: Theme.danger; wrap: word-wrap; }
                 Text {
                     text: root.vault-locked ? @tr("Passphrase (indisponible en mode verrouillé)")
@@ -263,12 +264,22 @@ export component LockScreen inherits Rectangle {
             VerticalLayout {
                 spacing: 14px;
                 width: min(460px, root.width - 32px);
-                Text {
-                    text: "🔒 SshClient";
-                    font-size: 26px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    horizontal-alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: IconName.lock;
+                        size: 28px;
+                        tint: Theme.text;
+                    }
+                    Text {
+                        text: "SshClient";
+                        font-size: 26px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
                 }
                 Text {
                     text: root.mode == 0 ? @tr("Vérification de votre identité Windows…") : root.message;

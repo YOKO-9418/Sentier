@@ -28,7 +28,7 @@ use super::dialogs::DialogSpec;
 use super::tabs::TabKind;
 use super::{post, App};
 use crate::settings::Settings;
-use crate::ui::{FileRow, FilesState, TransferRow};
+use crate::ui::{FileRow, FilesState, IconName, TransferRow};
 
 const LOCAL: usize = 0;
 const REMOTE: usize = 1;
@@ -303,8 +303,47 @@ fn local_join(dir: &str, name: &str) -> PathBuf {
     }
 }
 
+/// Catégorie d'icône d'un nom de fichier ordinaire, par extension (comparaison
+/// ASCII sans casse, dernière extension seulement, aucune allocation).
+fn file_category(name: &str) -> IconName {
+    const TEXT: &[&str] = &[
+        "txt", "md", "log", "conf", "cfg", "ini", "json", "yaml", "yml", "toml", "xml", "csv", "sh", "py",
+        "rs", "c", "h", "js", "ts", "html", "css", "sql", "env",
+    ];
+    const ARCHIVE: &[&str] = &["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "deb", "rpm"];
+    const IMAGE: &[&str] = &["png", "jpg", "jpeg", "gif", "bmp", "svg", "webp", "ico", "tif", "tiff"];
+    let Some((stem, ext)) = name.rsplit_once('.') else { return IconName::File };
+    if stem.is_empty() || ext.is_empty() || ext.len() > 8 {
+        return IconName::File;
+    }
+    let is = |list: &[&str]| list.iter().any(|x| x.eq_ignore_ascii_case(ext));
+    if is(TEXT) {
+        IconName::FileText
+    } else if is(ARCHIVE) {
+        IconName::FileArchive
+    } else if is(IMAGE) {
+        IconName::FileImage
+    } else {
+        IconName::File
+    }
+}
+
+/// Icône d'une entrée de listing : nom inutilisable, lien, dossier, puis catégorie.
+fn file_icon(e: &Entry) -> IconName {
+    if e.non_utf8 {
+        IconName::Warning
+    } else if matches!(e.kind, EntryKind::Symlink { .. }) {
+        IconName::Link
+    } else if is_dir_like(e) {
+        IconName::Folder
+    } else {
+        file_category(&e.name)
+    }
+}
+
 fn file_row(e: &Entry, selected: bool) -> FileRow {
     FileRow {
+        icon: file_icon(e),
         unusable: e.non_utf8,
         name: if e.non_utf8 {
             format!(
@@ -351,7 +390,7 @@ fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
     TransferRow {
         id: i32::try_from(j.id).unwrap_or(0),
         name: j.name.as_ref().into(),
-        direction: if j.direction == Direction::Upload { "↑" } else { "↓" }.into(),
+        upload: j.direction == Direction::Upload,
         progress,
         speed: if j.state == JobState::Running { fmt_speed(j.speed_bps) } else { String::new() }.into(),
         eta: j.eta.map(|d| format!("{} s", d.as_secs())).unwrap_or_default().into(),
@@ -611,6 +650,7 @@ impl App {
                 .iter()
                 .filter_map(|r| match r {
                     RowRef::Parent => Some(FileRow {
+                        icon: IconName::Up,
                         name: "..".into(),
                         size: SharedString::default(),
                         modified: SharedString::default(),
@@ -1658,5 +1698,37 @@ mod tests {
         assert_eq!(local_parent(r"C:\"), Some(String::new()));
         assert_eq!(local_parent(r"C:\a\b"), Some(r"C:\a".into()));
         assert_eq!(local_parent(""), None);
+    }
+
+    /// V4 : icône par type et par extension (table bornée, sans casse).
+    #[test]
+    fn file_icons_by_kind_and_extension() {
+        assert_eq!(file_icon(&e("d", EntryKind::Dir, 0)), IconName::Folder);
+        assert_eq!(file_icon(&e("l", EntryKind::Symlink { target_dir: Some(true) }, 0)), IconName::Link);
+        assert_eq!(file_icon(&e("l", EntryKind::Symlink { target_dir: None }, 0)), IconName::Link);
+        let mut bad = e("a\u{FFFD}.txt", EntryKind::File, 0);
+        bad.non_utf8 = true;
+        assert_eq!(file_icon(&bad), IconName::Warning);
+        for (name, want) in [
+            ("notes.TXT", IconName::FileText),
+            ("config.yml", IconName::FileText),
+            ("archive.tar.gz", IconName::FileArchive),
+            ("x.7Z", IconName::FileArchive),
+            ("photo.JPEG", IconName::FileImage),
+            ("logo.svg", IconName::FileImage),
+            ("binaire", IconName::File),
+            (".bashrc", IconName::File),
+            ("fin.", IconName::File),
+            ("a.extensiontroplongue", IconName::File),
+            ("a.exe", IconName::File),
+            ("", IconName::File),
+            ("é.ü", IconName::File),
+        ] {
+            assert_eq!(file_icon(&e(name, EntryKind::File, 1)), want, "{name}");
+        }
+        // Noms hostiles ou énormes : aucune panique, icône générique ou catégorie.
+        let huge = format!("{}.txt", "a".repeat(100_000));
+        assert_eq!(file_category(&huge), IconName::FileText);
+        assert_eq!(file_category(&"\u{202E}.\u{0}".repeat(1000)), IconName::File);
     }
 }

@@ -288,6 +288,15 @@ impl App {
                             title: t.title.as_str().into(),
                             kind: if t.is_term() { 0 } else { 1 },
                             connected: live && t.banner.is_empty(),
+                            // Pastille : connecté (1), en cours (bandeau d'information, 0),
+                            // déconnecté ou erreur (2).
+                            state: if live && t.banner.is_empty() {
+                                1
+                            } else if t.banner_info {
+                                0
+                            } else {
+                                2
+                            },
                         });
                     }
                     if g.active == Some(*id) {

@@ -1,6 +1,7 @@
 import { Button, LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { Icon, IconName } from "icons.slint";
 
 export struct TunnelRow {
     name: string,
@@ -63,11 +64,21 @@ export component TunnelsDialog inherits DialogFrame {
                             alignment: center;
                             Text { text: r.name; color: i == root.selected ? Theme.selection-text : Theme.text; font-weight: 600; overflow: elide; }
                             Text { text: r.detail; color: i == root.selected ? Theme.selection-text : Theme.muted; font-size: 11px; overflow: elide; }
-                            Text {
-                                text: r.state;
-                                color: i == root.selected ? Theme.selection-text : (r.running ? Theme.ok : Theme.muted);
-                                font-size: 11px;
-                                overflow: elide;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    size: 12px;
+                                    name: r.running ? IconName.status-ok : IconName.status-unknown;
+                                    tint: i == root.selected ? Theme.selection-text : (r.running ? Theme.ok : Theme.muted);
+                                }
+                                Text {
+                                    text: r.state;
+                                    color: i == root.selected ? Theme.selection-text : (r.running ? Theme.ok : Theme.muted);
+                                    font-size: 11px;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
                             }
                         }
                     }

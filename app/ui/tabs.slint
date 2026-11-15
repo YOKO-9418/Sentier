@@ -1,4 +1,5 @@
 import { Theme, TabRow } from "theme.slint";
+import { Icon, IconName, IconButton } from "icons.slint";
 
 // Barre d'onglets d'un groupe. Le groupe actif est souligné en couleur d'accent.
 export component TabBar inherits Rectangle {
@@ -33,7 +34,7 @@ export component TabBar inherits Rectangle {
                     MenuItem { title: @tr("Fermer l'onglet"); activated => { root.close(i); } }
                 }
                 tab := Rectangle {
-                    width: max(120px, min(240px, lbl.preferred-width + 64px));
+                    width: max(130px, min(260px, lbl.preferred-width + 92px));
                     background: i == root.active ? Theme.surface : ta.has-hover ? Theme.hover : transparent;
                     ta := TouchArea {
                         clicked => { root.select(i); }
@@ -47,28 +48,37 @@ export component TabBar inherits Rectangle {
                         padding-left: 10px;
                         padding-right: 4px;
                         spacing: 6px;
-                        Rectangle {
-                            width: 8px;
-                            height: 8px;
-                            y: (parent.height - 8px) / 2;
-                            border-radius: 4px;
-                            background: t.connected ? Theme.ok : Theme.danger;
+                        // Pastille d'état : forme ET couleur (disque connecté, points en
+                        // cours, croix déconnecté/erreur).
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            size: 12px;
+                            name: t.state == 1 ? IconName.status-ok : t.state == 0 ? IconName.status-busy : IconName.status-down;
+                            tint: t.state == 1 ? Theme.ok : t.state == 0 ? Theme.accent : Theme.danger;
+                            accessible-role: text;
+                            accessible-label: t.state == 1 ? @tr("Connecté") : t.state == 0 ? @tr("Connexion en cours") : @tr("Déconnecté");
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            size: 16px;
+                            name: t.kind == 0 ? IconName.terminal : IconName.files;
+                            tint: i == root.active ? Theme.text : Theme.muted;
                         }
                         lbl := Text {
-                            text: (t.kind == 0 ? "⌨ " : "🗂 ") + t.title;
+                            text: t.title;
                             color: i == root.active ? Theme.text : Theme.muted;
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
                         }
-                        close := Rectangle {
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
                             width: 22px;
                             height: 22px;
-                            y: (parent.height - 22px) / 2;
-                            border-radius: 4px;
-                            background: cta.has-hover ? Theme.hover : transparent;
-                            Text { text: "✕"; color: Theme.muted; font-size: 11px; }
-                            cta := TouchArea { clicked => { root.close(i); } }
+                            icon: IconName.close;
+                            icon-size: 12px;
+                            label: @tr("Fermer l'onglet");
+                            clicked => { root.close(i); }
                         }
                     }
                     if i == root.active: Rectangle {

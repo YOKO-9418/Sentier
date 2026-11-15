@@ -3,7 +3,12 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape C, sous-point 1/7 (icons.slint à écrire).
+- Étape C, sous-point 6/7 : icons.slint (55 noms, Icon/IconButton/ToolButton), symboles
+  remplacés (tabs, sessions, files, app, actions, dialogs, term, tunnels), Rust
+  (file_icon, TabRow.state, fav_header, TransferRow.upload), tests icons_gallery
+  (galerie inspectée OK) + files::tests::file_icons_by_kind_and_extension ; 253 OK/5 ign.
+  Reste : mesure measure vue Fichiers 20k (V3 : 22,3 Mo, CPU 0) avec icônes, captures
+  headless des écrans principaux, REPRISE (2,3,4,8,13), commit.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;

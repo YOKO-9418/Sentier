@@ -1,5 +1,6 @@
 import { Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { IconName, ToolButton } from "icons.slint";
 
 // Vue d'un terminal : image RGBA produite côté Rust (pixels physiques),
 // clavier et souris transmis au Rust. Aucun minuteur ici.
@@ -81,7 +82,9 @@ export component TermPane inherits Rectangle {
                 vertical-alignment: center;
                 font-weight: 600;
             }
-            if !root.banner-info: Button {
+            if !root.banner-info: ToolButton {
+                y: (parent.height - self.height) / 2;
+                icon: IconName.connect;
                 text: @tr("Reconnecter");
                 clicked => { root.reconnect(); }
             }
