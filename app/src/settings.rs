@@ -77,6 +77,7 @@ pub struct Settings {
     /// l'application (vide = inconnue ; voir `actions::Actions::load_verified`).
     pub actions_sha256: String,
     /// V4 E : part de la largeur de la fenêtre occupée par le panneau latéral.
+    #[serde(deserialize_with = "lenient_panel_ratio")]
     pub panel_ratio: f32,
 }
 
@@ -102,6 +103,15 @@ impl Default for Settings {
             panel_ratio: DEFAULT_PANEL_RATIO,
         }
     }
+}
+
+/// V4 J : lecture TOLÉRANTE de `panel_ratio` : valeur non numérique ou non
+/// finie → défaut (le champ seul ; jamais la quarantaine de tout le fichier).
+fn lenient_panel_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    #[allow(clippy::cast_possible_truncation)]
+    let r = v.as_ref().and_then(serde_json::Value::as_f64).map_or(DEFAULT_PANEL_RATIO, |f| f as f32);
+    Ok(bounded_ratio(r, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO))
 }
 
 impl Settings {
@@ -265,6 +275,11 @@ mod tests {
             let s = Settings::load(&p).0;
             assert!((s.panel_ratio - want).abs() < 1e-6, "{json} → {}", s.panel_ratio);
         }
+        // V4 J : mauvais type → champ seul ignoré, le reste du fichier conservé.
+        std::fs::write(&p, "{\"panel_ratio\": \"large\", \"font_px\": 20}").unwrap();
+        let (s, w) = Settings::load(&p);
+        assert!(w.is_none(), "aucune quarantaine");
+        assert_eq!(s.font_px, 20);
         let s = Settings { panel_ratio: f32::NAN, ..Settings::default() }.sanitized();
         assert!((s.panel_ratio - 0.3).abs() < f32::EPSILON);
     }

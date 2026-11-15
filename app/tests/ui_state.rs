@@ -197,6 +197,22 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     assert!(!ui.get_dialog_visible());
     assert!(app.st.borrow().act.running.is_empty(), "aucune action lancée");
 
+    // V4 J (revue) : 6 000 sessions : commandes et actions restent trouvables
+    // (placées avant les sessions, construction bornée à 5 000 éléments).
+    let saved = std::mem::take(&mut app.st.borrow_mut().sessions);
+    app.st.borrow_mut().sessions = (0..6000)
+        .map(|i| sshclient_core::ssh_config::Session { alias: format!("s{i:04}"), ..Default::default() })
+        .collect();
+    app.palette_open();
+    h.pump(30);
+    assert!(app.st.borrow().pal.items.len() <= sshclient_core::limits::MAX_PALETTE_ITEMS);
+    app.palette_query("generer une cle");
+    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, "Générer une clé SSH");
+    app.palette_query("executer nginx");
+    assert_eq!(ui.get_palette_rows().row_count(), 1);
+    app.palette_close();
+    app.st.borrow_mut().sessions = saved;
+
     // Échap ferme ; ↓/↑ bornés.
     app.palette_open();
     h.pump(60);
@@ -312,6 +328,23 @@ fn side_panel_exclusive_non_modal_and_lock(h: &Harness) {
     assert_eq!(ui.get_tf_cred_pass(), "");
     assert_eq!(ui.get_af_command(), "");
     assert_eq!(ui.get_tunnels_rows().row_count(), 0);
+    // V4 J (revue) : un évènement de tunnel en arrière-plan pendant le
+    // verrouillage ne réécrit ni la liste ni des identifiants.
+    app.st
+        .borrow_mut()
+        .tun
+        .list
+        .upsert(&sshclient_core::tunnel::TunnelSpec {
+            nom: "Proxy".into(),
+            session: "demo".into(),
+            kind: sshclient_core::tunnel::TunnelKind::Socks,
+            port_local: 1080,
+            ..Default::default()
+        })
+        .unwrap();
+    app.refresh_tunnels_window();
+    assert_eq!(ui.get_tunnels_rows().row_count(), 0);
+    assert_eq!(ui.get_tf_cred_user(), "");
     // Verrouillé : aucune ouverture possible (menu, bande, palette).
     app.panel_toggle(Panel::Journal);
     app.panel_open(Panel::Actions);
@@ -393,6 +426,19 @@ fn dialog_enter_escape_safe_defaults(h: &Harness) {
     h.key(esc.clone());
     assert_eq!(got.get(), Some(1));
     assert_eq!(h.ui.get_dialog_input(), "");
+
+    // V4 J (revue) : invite surgissant pendant une frappe de terminal : le champ ne
+    // prend pas le focus ; la suite de la frappe n'y entre pas, Entrée = Annuler.
+    h.app.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
+    let got = h.open_dialog(mk());
+    assert!(!h.ui.get_dialog_focus_input());
+    h.key("m");
+    h.key("d");
+    h.key("p");
+    assert_eq!(h.ui.get_dialog_input(), "", "frappe non captée par l'invite");
+    h.key(enter.clone());
+    assert_eq!(got.get(), Some(1), "Entrée = Annuler");
+    h.app.st.borrow_mut().last_term_key = None;
 
     // Message à un bouton : Entrée = OK.
     let got = h.open_dialog(DialogSpec { buttons: vec!["OK".into()], ..DialogSpec::default() });

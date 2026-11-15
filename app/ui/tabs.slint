@@ -45,6 +45,13 @@ export component TabBar inherits Rectangle {
     property <length> drag-dx;
     property <int> insert-at: -1;
     property <bool> over-other;
+    // Modèle changé pendant un glisser (onglet fermé, déplacé) : glisser annulé.
+    property <int> count: root.tabs.length;
+    changed count => {
+        if root.dragging || root.drag-from >= 0 {
+            root.end-drag();
+        }
+    }
 
     function end-drag() {
         root.drag-from = -1;
@@ -102,6 +109,9 @@ export component TabBar inherits Rectangle {
     }
 
     flick := Flickable {
+        // V4 J (revue) : défilement par les chevrons seulement (le Flickable ne
+        // reprend jamais le pointeur d'un onglet glissé).
+        interactive: false;
         x: root.chev;
         width: root.view-w;
         height: root.height;
@@ -128,6 +138,10 @@ export component TabBar inherits Rectangle {
                         // V4 I : clic droit = menu de l'application.
                         if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                             root.menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
+                        // V4 J (revue) : pointeur repris ou annulé : fin du glisser, rien ne bouge.
+                        if e.kind == PointerEventKind.cancel && root.dragging {
+                            root.end-drag();
                         }
                         if e.button == PointerEventButton.middle && e.kind == PointerEventKind.up {
                             root.close(i);

@@ -84,24 +84,32 @@ impl App {
         let meta_live = self.meta_to_save();
         self.blocking(
             move || {
+                let mut meta_ok = true;
                 if let Some(live) = meta_live {
                     let mut m = ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Err(e) =
                         m.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(String::as_str))
                     {
                         report_save_error(&ctx, &e);
+                        meta_ok = false;
                     }
                 }
                 let r = s.save(&ctx.settings_path(), ctx.replacer.as_ref());
                 if let Err(e) = &r {
                     report_save_error(&ctx, e);
                 }
-                r.is_ok()
+                (r.is_ok(), meta_ok)
             },
-            |app, _ok| {
+            |app, (_settings_ok, meta_ok)| {
                 let again = {
                     let mut st = app.st.borrow_mut();
                     st.save.in_flight = false;
+                    // V4 J (revue) : écriture échouée : retentée au prochain changement
+                    // et à la fermeture (pas de boucle de nouveaux essais ; les réglages,
+                    // eux, sont toujours réécrits à la fermeture).
+                    if !meta_ok {
+                        st.meta_dirty = true;
+                    }
                     st.save.dirty
                 };
                 if again {
@@ -147,7 +155,7 @@ impl App {
             return;
         }
         // Toutes les autres commandes exigent l'application déverrouillée.
-        if !self.st.borrow().unlocked {
+        if !self.can_run_background() {
             return;
         }
         match cmd {
@@ -172,7 +180,7 @@ impl App {
 
     /// Ouvre la fenêtre « Réglages ».
     pub fn prefs_open(self: &Rc<Self>) {
-        if !self.st.borrow().unlocked {
+        if !self.can_run_background() {
             return;
         }
         let s = self.st.borrow().settings.clone();

@@ -815,6 +815,7 @@ impl App {
             return true;
         }
         self.group_activated(group);
+        self.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
         match map_key(text, Mods { ctrl, alt, shift }, mode) {

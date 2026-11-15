@@ -13,7 +13,7 @@
 use std::rc::Rc;
 
 use slint::{ModelRc, SharedString, VecModel};
-use sshclient_core::limits::MAX_PALETTE_RESULTS;
+use sshclient_core::limits::{MAX_PALETTE_ITEMS, MAX_PALETTE_RESULTS};
 use sshclient_core::shortcuts::{Command, Owner};
 
 use super::panel::Panel;
@@ -67,8 +67,9 @@ pub struct PaletteState {
 }
 
 impl App {
-    /// Éléments de la palette, dans l'ordre de la requête vide : favoris, puis
-    /// commandes courantes, onglets ouverts, sessions, actions, autres commandes.
+    /// Éléments de la palette, dans l'ordre de la requête vide : favoris, commandes,
+    /// actions, onglets ouverts, puis sessions (V4 J : commandes et actions toujours
+    /// dans les `MAX_PALETTE_ITEMS` examinés, même avec des milliers de sessions).
     fn palette_items(&self) -> Vec<PItem> {
         let st = self.st.borrow();
         let combo = |o: Owner| st.act.combo_of(o).map(|c| c.to_string()).unwrap_or_default();
@@ -111,44 +112,6 @@ impl App {
         out.push(app("Tunnels", IconName::Tunnel, String::new(), AppCmd::Panel(Panel::Tunnels)));
         out.push(app("Actions", IconName::Actions, String::new(), AppCmd::Panel(Panel::Actions)));
         out.push(app("Hôtes connus", IconName::Shield, String::new(), AppCmd::Panel(Panel::KnownHosts)));
-        // Onglets ouverts.
-        for g in &st.groups {
-            for id in &g.order {
-                if let Some(t) = st.tabs.iter().find(|t| t.id == *id) {
-                    out.push(PItem {
-                        label: format!("Aller à : {}", t.title),
-                        icon: if t.is_term() { IconName::Terminal } else { IconName::Files },
-                        shortcut: String::new(),
-                        cmd: PCmd::Tab(t.id),
-                    });
-                }
-            }
-        }
-        // Sessions (non favorites), puis leurs autres vues.
-        for s in st.sessions.iter().filter(|s| !fav(&s.alias)) {
-            out.push(PItem {
-                label: format!("Connecter : {}", s.alias),
-                icon: IconName::Connect,
-                shortcut: String::new(),
-                cmd: PCmd::Connect(s.alias.clone()),
-            });
-        }
-        for s in &st.sessions {
-            out.push(PItem {
-                label: format!("Fichiers (SFTP) : {}", s.alias),
-                icon: IconName::Files,
-                shortcut: String::new(),
-                cmd: PCmd::Files(s.alias.clone()),
-            });
-        }
-        for s in &st.sessions {
-            out.push(PItem {
-                label: format!("Ouvrir dans Windows Terminal : {}", s.alias),
-                icon: IconName::External,
-                shortcut: String::new(),
-                cmd: PCmd::Wt(s.alias.clone()),
-            });
-        }
         for a in &st.act.actions.list {
             out.push(PItem {
                 label: format!("Exécuter : {}", a.nom),
@@ -179,6 +142,46 @@ impl App {
         ));
         out.push(app("Raccourcis clavier", IconName::Actions, String::new(), AppCmd::Shortcuts));
         out.push(app("Annuler les actions en cours", IconName::Cancel, String::new(), AppCmd::CancelActions));
+        // Onglets ouverts.
+        for g in &st.groups {
+            for id in &g.order {
+                if let Some(t) = st.tabs.iter().find(|t| t.id == *id) {
+                    out.push(PItem {
+                        label: format!("Aller à : {}", t.title),
+                        icon: if t.is_term() { IconName::Terminal } else { IconName::Files },
+                        shortcut: String::new(),
+                        cmd: PCmd::Tab(t.id),
+                    });
+                }
+            }
+        }
+        // Sessions (non favorites), puis leurs autres vues.
+        for s in st.sessions.iter().filter(|s| !fav(&s.alias)).take(MAX_PALETTE_ITEMS) {
+            out.push(PItem {
+                label: format!("Connecter : {}", s.alias),
+                icon: IconName::Connect,
+                shortcut: String::new(),
+                cmd: PCmd::Connect(s.alias.clone()),
+            });
+        }
+        for s in st.sessions.iter().take(MAX_PALETTE_ITEMS) {
+            out.push(PItem {
+                label: format!("Fichiers (SFTP) : {}", s.alias),
+                icon: IconName::Files,
+                shortcut: String::new(),
+                cmd: PCmd::Files(s.alias.clone()),
+            });
+        }
+        for s in st.sessions.iter().take(MAX_PALETTE_ITEMS) {
+            out.push(PItem {
+                label: format!("Ouvrir dans Windows Terminal : {}", s.alias),
+                icon: IconName::External,
+                shortcut: String::new(),
+                cmd: PCmd::Wt(s.alias.clone()),
+            });
+        }
+        // V4 J (revue) : jamais plus que ce que le classement examine.
+        out.truncate(MAX_PALETTE_ITEMS);
         out
     }
 
@@ -239,7 +242,7 @@ impl App {
         };
         self.palette_close();
         let Some(cmd) = cmd else { return };
-        if !self.ui.get_unlocked() || self.st.borrow().locked_now {
+        if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
             return;
         }
         self.palette_exec(cmd);

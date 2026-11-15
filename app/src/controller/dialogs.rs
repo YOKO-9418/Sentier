@@ -18,6 +18,10 @@ pub struct DialogResult {
     pub check: bool,
 }
 
+/// V4 J : délai après la dernière frappe de terminal pendant lequel une invite ne
+/// prend pas le focus.
+pub const TYPING_GRACE: std::time::Duration = std::time::Duration::from_millis(1500);
+
 pub type DialogDone = Box<dyn FnOnce(&Rc<App>, DialogResult)>;
 
 #[derive(Default, Clone)]
@@ -124,6 +128,14 @@ impl App {
             .collect();
         ui.set_dialog_buttons(ModelRc::new(VecModel::from(buttons)));
         ui.set_dialog_default(default.to_string().into());
+        // V4 J (revue) : invite surgissant pendant une frappe dans un terminal (ex.
+        // mot de passe d'une connexion en arrière-plan) : le champ ne prend PAS le
+        // focus, sinon la suite de la frappe et Entrée y partiraient ; le focus va
+        // au bouton sûr (Entrée = Annuler), un clic dans le champ suffit.
+        let typing = self.st.borrow().last_term_key.is_some_and(|t| t.elapsed() < TYPING_GRACE);
+        ui.set_dialog_focus_input(!typing);
+        // V4 J (revue) : un menu contextuel ne reste jamais au-dessus d'un dialogue.
+        self.menu_close();
         ui.set_dialog_visible(true);
     }
 

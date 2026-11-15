@@ -25,8 +25,8 @@ pub enum MenuTarget {
     Session(String),
     Tab(u64),
     Action(u64),
-    Files { group: usize, side: i32 },
-    Term { group: usize },
+    Files { group: usize, tab: u64, side: i32 },
+    Term { group: usize, tab: u64 },
     RunningActions,
 }
 
@@ -182,8 +182,13 @@ impl App {
     /// Clic droit sur une ligne de la vue Fichiers : la ligne devient la
     /// sélection si elle n'en faisait pas partie, puis menu.
     pub fn files_menu(self: &Rc<Self>, group: usize, side: i32, row: i32, selected: bool, x: f32, y: f32) {
+        // Le panneau cliqué devient TOUJOURS le panneau actif (les opérations
+        // portent sur le panneau actif) ; la ligne devient la sélection si elle
+        // n'en faisait pas partie.
         if !selected && row >= 0 {
             self.files_row(group, side, row, false, false, false);
+        } else {
+            self.files_activate_side(group, side, row);
         }
         let e = vec![
             entry("copy", IconName::Copy, "Copier vers l'autre panneau", "F5".into()),
@@ -195,7 +200,8 @@ impl App {
             separator(),
             entry("delete", IconName::Delete, "Supprimer", "F8".into()),
         ];
-        self.menu_show(MenuTarget::Files { group, side }, e, x, y);
+        let Some(tab) = self.files_tab_of(group) else { return };
+        self.menu_show(MenuTarget::Files { group, tab, side }, e, x, y);
     }
 
     /// Clic droit dans un terminal : menu Copier/Coller, sauf si le programme
@@ -211,7 +217,7 @@ impl App {
         let mut copy = entry("copy", IconName::Copy, "Copier", "Ctrl+Maj+C".into());
         copy.enabled = has_sel;
         let e = vec![copy, entry("paste", IconName::Paste, "Coller", "Ctrl+Maj+V".into())];
-        self.menu_show(MenuTarget::Term { group }, e, x, y);
+        self.menu_show(MenuTarget::Term { group, tab: id }, e, x, y);
         true
     }
 
@@ -240,7 +246,8 @@ impl App {
         let target = self.st.borrow_mut().menu.target.take();
         self.ui.set_ctx_menu_entries(ModelRc::default());
         self.st.borrow_mut().menu.flags.clear();
-        if !self.ui.get_unlocked() || self.st.borrow().locked_now {
+        // V4 J (revue) : rien sous un dialogue apparu entre-temps, rien verrouillé.
+        if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
             return;
         }
         let g = self.st.borrow().active_group;
@@ -285,12 +292,20 @@ impl App {
                     _ => {}
                 }
             }
-            Some(MenuTarget::Files { group, side }) => {
+            Some(MenuTarget::Files { group, tab, side }) => {
+                // L'onglet visé doit toujours être la vue Fichiers de ce groupe.
+                if self.files_tab_of(group) != Some(tab) {
+                    return;
+                }
                 if matches!(id, "copy" | "move" | "rename" | "mkdir" | "props" | "refresh" | "delete") {
                     self.files_action(group, id, side, "");
                 }
             }
-            Some(MenuTarget::Term { group }) => {
+            Some(MenuTarget::Term { group, tab }) => {
+                // L'onglet visé doit toujours être l'onglet actif de ce groupe.
+                if self.active_tab(group) != Some(tab) {
+                    return;
+                }
                 self.group_activated(group);
                 match id {
                     "copy" => self.shortcut(Shortcut::Copy),

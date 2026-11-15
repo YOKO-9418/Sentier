@@ -58,8 +58,8 @@ export component MenuPopup inherits PopupWindow {
                     return accept;
                 }
                 if e.text == Key.Return && root.ok(root.current) {
-                    root.close();
                     root.activated(root.entries[root.current].id);
+                    root.close();
                     return accept;
                 }
                 // Rien ne traverse vers le terminal ou la fenêtre.
@@ -82,8 +82,9 @@ export component MenuPopup inherits PopupWindow {
                     ta := TouchArea {
                         enabled: e.enabled && !e.separator;
                         clicked => {
-                            root.close();
+                            // Identifiant lu avant la fermeture du menu.
                             root.activated(e.id);
+                            root.close();
                         }
                         moved => { root.current = i; }
                     }

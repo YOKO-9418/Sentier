@@ -19,13 +19,15 @@ export component GenericDialog inherits DialogFrame {
     in property <string> check-text;
     in-out property <bool> check-value;
     in property <string> default-id;
+    // V4 J : faux si l'utilisateur tapait dans un terminal (le champ ne prend pas le focus).
+    in property <bool> focus-input: true;
     callback choose(int);
 
     card-width: 560px;
     icon: root.danger ? IconName.warning : IconName.info;
     default-button: root.default-id;
     // Pas de saisie : focus initial sur le bouton sûr.
-    focus-default: !root.has-input;
+    focus-default: !root.has-input || !root.focus-input;
     close => { root.choose(root.buttons.length - 1); }
     button(id) => { root.choose(id.to-float()); }
 
@@ -56,7 +58,11 @@ export component GenericDialog inherits DialogFrame {
             input-type: root.input-masked ? InputType.password : InputType.text;
             text <=> root.input-value;
             accepted => { root.choose(0); }
-            init => { self.focus(); }
+            init => {
+                if root.focus-input {
+                    self.focus();
+                }
+            }
         }
     }
     if root.check-text != "": CheckBox {

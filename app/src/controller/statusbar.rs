@@ -75,7 +75,7 @@ impl App {
             st.tabs
                 .iter()
                 .find(|t| match &t.kind {
-                    TabKind::Files(f) => f.snapshot.as_ref().is_some_and(|s| s.running + s.queued > 0),
+                    TabKind::Files(f) => f.snapshot.as_ref().is_some_and(|s| s.running > 0 || s.queued > 0),
                     TabKind::Term(_) => false,
                 })
                 .map(|t| t.id)

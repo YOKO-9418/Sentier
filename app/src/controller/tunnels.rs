@@ -62,6 +62,14 @@ impl App {
 
     /// Libellés d'état (ports écoutés, connexions) : lus à l'ouverture et sur « Actualiser ».
     pub fn refresh_tunnels_window(&self) {
+        // V4 J (revue) : panneau fermé ou application verrouillée (évènement de
+        // tunnel en arrière-plan) : seul le compteur de la barre d'état est mis à
+        // jour ; aucune liste ni aucun identifiant SOCKS n'est réécrit.
+        if !self.ui.get_tunnels_visible() || !self.ui.get_unlocked() || self.st.borrow().locked_now {
+            self.clear_tunnel_credentials();
+            self.update_tunnel_status();
+            return;
+        }
         let st = self.st.borrow();
         let rows: Vec<TunnelRow> = st
             .tun
@@ -157,8 +165,8 @@ impl App {
         }
         self.load_tunnel_form(Some(&fresh));
         self.st.borrow_mut().tun.editing = None;
-        self.refresh_tunnels_window();
         self.ui.set_tunnels_visible(true);
+        self.refresh_tunnels_window();
     }
 
     pub fn tunnels_select(self: &Rc<Self>, i: i32) {
@@ -329,6 +337,9 @@ impl App {
 
     pub fn tunnels_close(self: &Rc<Self>) {
         self.ui.set_tunnels_visible(false);
+        // V4 J (revue) : plus de tunnel « sélectionné » : rien ne peut réafficher
+        // ses identifiants tant que le panneau est fermé.
+        self.st.borrow_mut().tun.editing = None;
         self.clear_tunnel_credentials();
     }
 }

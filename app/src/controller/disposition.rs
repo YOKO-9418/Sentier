@@ -85,6 +85,10 @@ impl App {
 
     /// Connexion interactive établie : application de la disposition mémorisée.
     pub fn layout_apply_on_connect(self: &Rc<Self>, alias: &str, conn_id: u64) {
+        // V4 J (revue) : jamais pendant le verrouillage (aucune vue ouverte sans geste).
+        if !self.can_run_background() {
+            return;
+        }
         let first =
             !self.st.borrow().conns.iter().any(|c| c.alias == alias && c.id != conn_id && c.is_live());
         let m = self.ctx.meta.lock().map(|m| m.get(alias)).unwrap_or_default();

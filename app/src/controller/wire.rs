@@ -168,10 +168,16 @@ pub fn wire(ui: &AppWindow) {
         }
     });
     ui.on_action_menu(|id, x, y| with_app(|a| a.action_menu(id, x, y)));
-    ui.on_files_menu(|g, side, row, sel, x, y| with_app(|a| a.files_menu(idx(g), side, row, sel, x, y)));
+    ui.on_files_menu(|g, side, row, sel, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.files_menu(g, side, row, sel, x, y));
+        }
+    });
     ui.on_term_menu(|g, shift, x, y| {
         let mut r = false;
-        with_app(|a| r = a.term_menu(idx(g), shift, x, y));
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| r = a.term_menu(g, shift, x, y));
+        }
         r
     });
     // V4 G : palette de commandes.

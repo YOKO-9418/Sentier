@@ -3,7 +3,7 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape J (revue indépendante) : 2 sous-agents à lancer (lecture seule).
+- Étape K (clôture), sous-point 1/6 : rendu (banc headless complet + comparaison avant).
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
@@ -21,13 +21,15 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
   4 096 sessions ≤ 0,71 ms.
 - H : meta.json disposition/ratio tolérants, disposition.rs, minuteur existant ; 267 OK / 7.
 - I : statusbar.rs, menu.rs + MenuPopup, monitors.rs + window_geometry.rs ; 273 OK / 7.
+- J : revue 2 sous-agents, 14 corrigés (1 élevé, 6 moyens), 9 consignés ; 274 OK / 7.
 
 ## Prochaine action exacte
-- J.1 : lancer 2 sous-agents en parallèle (verrouillage/secrets/clavier ; robustesse),
-  diff `git diff v3-final..HEAD`, puis corriger élevé/moyen avec test nommé,
-  consigner le reste (section 9, tableau « V4 — revue de l'interface »).
-- Icônes encore réservées : disconnect, unlock, search, error, success, more (à
-  utiliser ou justifier en K).
+- K.1 rendu : banc ui_headless (déjà : galerie, panneaux, palette, menus, glisser,
+  800×500, 200 %), comparer à `_sandboxvant`. K.2 mesures : build measure +
+  mesure2.ps1 (aucune, mesure, mesure:fichiers) ; measure_v4 release (fait : panneau
+  +0,33, palette +0 ; minuteurs 0 hors curseur clignotant). K.3 exe livré. K.4 docs +
+  CLAUDE.md ≤ 60 lignes. K.5 nettoyage (supprimer _sandbox, V4-ETAT.md), tag v4-final.
+- Icônes réservées restantes : disconnect, unlock, search, error, success, more.
 
 ## Dépôt
 - Dernier commit : voir `git log -1` (V4 Étape D). `cargo-deny.txt` non suivi (utilisateur).

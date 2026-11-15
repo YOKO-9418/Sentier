@@ -123,7 +123,8 @@ struct RawFile<'a> {
 #[serde(default)]
 struct RawFileIn {
     #[allow(dead_code)]
-    version: u32,
+    // V4 J : type quelconque toléré (« "1" », -1…) : jamais une quarantaine.
+    version: serde_json::Value,
     sessions: BTreeMap<String, serde_json::Value>,
 }
 
@@ -233,6 +234,8 @@ impl LoadCounts {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Meta {
     map: BTreeMap<String, SessionMeta>,
+    /// V4 J : fichier illisible au chargement : jamais réécrit (`save` refuse).
+    read_only: bool,
 }
 
 impl Meta {
@@ -240,7 +243,10 @@ impl Meta {
     /// invalides ou en surnombre → écartées, avertissement).
     pub fn load(path: &Path) -> (Meta, Option<String>) {
         let l = appfile::load_json_tolerant::<RawFileIn>(path, MAX_APP_FILE_BYTES);
-        let (meta, counts) = Meta::from_raw(l.value.sessions);
+        let (mut meta, counts) = Meta::from_raw(l.value.sessions);
+        // Avertissement de lecture ET fichier toujours en place : illisible (et non
+        // corrompu, qui aurait été mis en quarantaine) : protégé en écriture.
+        meta.read_only = l.warning.is_some() && path.exists();
         let mut warning = l.warning;
         if warning.is_none() {
             warning = counts.warning();
@@ -268,7 +274,7 @@ impl Meta {
                 _ => c.rejected = c.rejected.saturating_add(1),
             }
         }
-        (Meta { map }, c)
+        (Meta { map, read_only: false }, c)
     }
 
     /// V4 H : nombre de champs de disposition ignorés au dernier chargement d'un
@@ -364,7 +370,17 @@ impl Meta {
         replacer: &dyn FileReplacer,
         live: impl IntoIterator<Item = &'a str>,
     ) -> io::Result<()> {
-        self.purge(live);
+        // V4 J : un fichier illisible au chargement (verrou, droits) n'est jamais
+        // écrasé par une carte vide ou partielle.
+        if self.read_only {
+            return Err(io::Error::other("meta.json était illisible au démarrage : non réécrit"));
+        }
+        // V4 J : aucune session vivante connue (configuration illisible ou vide) :
+        // pas de purge (sinon toutes les métadonnées seraient effacées).
+        let live: Vec<&str> = live.into_iter().collect();
+        if !live.is_empty() {
+            self.purge(live);
+        }
         appfile::write_atomic(path, &self.to_json(), replacer)
     }
 }
@@ -428,6 +444,35 @@ mod tests {
         l.set_layout("f", Some(Disposition::Cote), Some(0.5)).unwrap();
         l.set_layout("f", None, None).unwrap();
         assert_eq!(l.get("f"), m(true, "G", &[]));
+    }
+
+    /// V4 J (revue) : une écriture automatique ne vide jamais `meta.json` :
+    /// aucune purge sans session vivante connue ; fichier illisible au
+    /// chargement (verrou) jamais réécrit.
+    #[test]
+    fn save_never_purges_all_nor_overwrites_unreadable() {
+        let d = TempDir::new("meta-protect");
+        let p = d.path().join("meta.json");
+        let mut meta = Meta::default();
+        meta.set("a", &m(true, "G", &[])).unwrap();
+        meta.set("b", &m(false, "H", &[])).unwrap();
+        // Configuration illisible : liste des sessions vide → pas de purge.
+        meta.save(&p, &RenameReplacer, std::iter::empty()).unwrap();
+        assert_eq!(Meta::load(&p).0.len(), 2);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let before = std::fs::read(&p).unwrap();
+            // Fichier verrouillé (aucun partage) pendant le chargement.
+            let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+            let (mut l, w) = Meta::load(&p);
+            assert!(w.unwrap().contains("illisible"));
+            assert!(l.is_empty());
+            drop(lock);
+            l.set_layout("a", Some(Disposition::Cote), None).unwrap();
+            assert!(l.save(&p, &RenameReplacer, ["a"]).is_err(), "jamais réécrit");
+            assert_eq!(std::fs::read(&p).unwrap(), before);
+        }
     }
 
     /// V4 H : champs `disposition` / `ratio` : valides, inconnus, hors bornes,
@@ -531,6 +576,9 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert!(l.get("b").favori);
         assert!(w.unwrap().contains("1 entrée"));
+        // V4 J : `version` d'un type inattendu : toléré.
+        std::fs::write(&p, br#"{"version":"1","sessions":{"b":{"favori":true}}}"#).unwrap();
+        assert!(Meta::load(&p).0.get("b").favori);
         // Structure illisible → quarantaine (inchangé).
         std::fs::write(&p, br#"{"sessions":["a"]}"#).unwrap();
         let (l, w) = Meta::load(&p);

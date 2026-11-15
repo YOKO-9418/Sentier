@@ -12,11 +12,13 @@ pub struct Rect {
     pub h: i32,
 }
 
-/// Moniteur : zone de travail (hors barre des tâches) et moniteur principal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Moniteur : zone de travail (hors barre des tâches), moniteur principal et
+/// facteur d'échelle (PPP effectifs / 96, borné 0,5–8 ; 1 si inconnu).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Monitor {
     pub work: Rect,
     pub primary: bool,
+    pub scale: f32,
 }
 
 /// Nombre de moniteurs retenus au plus (le reste est ignoré).
@@ -52,6 +54,7 @@ pub fn list() -> Vec<Monitor> {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 
     const MONITORINFOF_PRIMARY: u32 = 1;
 
@@ -71,6 +74,12 @@ pub fn list() -> Vec<Monitor> {
         // locale valide dont `cbSize` est renseigné.
         if unsafe { GetMonitorInfoW(hm, &raw mut mi) }.as_bool() {
             let w = mi.rcWork;
+            let (mut dx, mut dy) = (0u32, 0u32);
+            // SAFETY: `hm` vient de l'énumération en cours ; `dx`/`dy` sont des
+            // entiers locaux valides pendant l'appel.
+            let dpi = unsafe { GetDpiForMonitor(hm, MDT_EFFECTIVE_DPI, &raw mut dx, &raw mut dy) };
+            #[allow(clippy::cast_precision_loss)]
+            let scale = if dpi.is_ok() && dx > 0 { (dx as f32 / 96.0).clamp(0.5, 8.0) } else { 1.0 };
             out.push(Monitor {
                 work: Rect {
                     x: w.left,
@@ -79,6 +88,7 @@ pub fn list() -> Vec<Monitor> {
                     h: w.bottom.saturating_sub(w.top),
                 },
                 primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
+                scale,
             });
         }
         BOOL(1)
@@ -109,6 +119,7 @@ mod tests {
         assert!(!mons.is_empty(), "au moins un moniteur");
         let p = mons.iter().find(|m| m.primary).copied().unwrap_or(mons[0]);
         assert!(p.work.w > 0 && p.work.h > 0);
+        assert!((0.5..=8.0).contains(&p.scale));
         assert!(rect_is_visible(Rect { x: p.work.x + 10, y: p.work.y + 10, w: 200, h: 100 }));
         assert!(!rect_is_visible(Rect { x: 1_000_000, y: 1_000_000, w: 200, h: 100 }));
         assert!(!rect_is_visible(Rect { x: 0, y: 0, w: 0, h: 100 }));

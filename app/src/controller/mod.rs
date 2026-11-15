@@ -136,6 +136,9 @@ pub struct State {
     pub meta_dirty: bool,
     /// V4 I : menu contextuel ouvert (cible, lignes).
     pub menu: menu::MenuState,
+    /// V4 J (revue) : dernière frappe envoyée à un terminal (une invite de saisie
+    /// surgissant pendant la frappe ne prend pas le focus).
+    pub last_term_key: Option<std::time::Instant>,
     pub font: Option<Arc<FontFace>>,
     pub dark: bool,
     pub config: Option<Loaded>,

@@ -487,6 +487,17 @@ fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.files_menu(g, 1, 1, false, 900.0, 300.0);
         bench.capture("66-menu-fichiers-sombre");
         app.menu_close();
+        // V4 J (revue) : ligne déjà sélectionnée du panneau INACTIF, clic droit :
+        // ce panneau devient actif (les opérations du menu le visent).
+        let active = || if g == 0 { ui.get_files_a().active_side } else { ui.get_files_b().active_side };
+        app.files_row(g, 0, 0, false, false, false);
+        app.files_row(g, 1, 1, false, false, false);
+        bench.pump(50);
+        assert_eq!(active(), 1);
+        app.files_menu(g, 0, 0, true, 300.0, 300.0);
+        bench.pump(50);
+        assert_eq!(active(), 0, "le menu vise le panneau cliqué");
+        app.menu_close();
     }
     app.status_segment("actions", 400.0, 770.0);
     bench.capture("67-menu-barre-etat-sombre");

@@ -73,25 +73,30 @@ fn main() {
     ui.set_ratio(settings.ratio);
     ui.set_panel_ratio(settings.panel_ratio);
     ui.set_sidebar_visible(settings.sidebar_visible);
-    let mut size = (
+    let size = (
         u16::try_from(settings.window_width).unwrap_or(1200),
         u16::try_from(settings.window_height).unwrap_or(760),
     );
-    let mut pos = settings.window_x.zip(settings.window_y);
-    // V4 I : géométrie enregistrée hors de tout moniteur (écran débranché,
-    // résolution changée) ou plus grande que l'écran : ramenée sur le moniteur
-    // principal, centrée, au moins 800×500 (taille logique ≈ physique ici).
-    if let Some((x, y)) = pos {
-        use sshclient_platform::monitors::{list, rect_is_visible, Rect};
-        let saved = Rect { x, y, w: i32::from(size.0), h: i32::from(size.1) };
-        if let Some(r) = sshclient_app::window_geometry::fix(saved, &list(), rect_is_visible(saved)) {
-            size = (u16::try_from(r.w).unwrap_or(1200), u16::try_from(r.h).unwrap_or(760));
-            pos = Some((r.x, r.y));
-        }
-    }
+    let pos = settings.window_x.zip(settings.window_y);
     ui.window().set_size(slint::LogicalSize::new(f32::from(size.0), f32::from(size.1)));
     if let Some((x, y)) = pos {
         ui.window().set_position(slint::PhysicalPosition::new(x, y));
+        // V4 I/J : géométrie enregistrée hors de tout moniteur (écran débranché,
+        // résolution changée) ou plus grande que les écrans : ramenée sur le
+        // moniteur principal, centrée, au moins 800×500 logiques (échelle du
+        // moniteur prise en compte) ; rectangle corrigé en pixels physiques.
+        use sshclient_app::window_geometry::{fix, physical_rect};
+        use sshclient_platform::monitors::{list, rect_is_visible};
+        let mons = list();
+        let logical = (i32::from(size.0), i32::from(size.1));
+        let os_visible = rect_is_visible(physical_rect((x, y), logical, &mons));
+        if let Some(r) = fix((x, y), logical, &mons, os_visible) {
+            ui.window().set_size(slint::PhysicalSize::new(
+                u32::try_from(r.w).unwrap_or(1200),
+                u32::try_from(r.h).unwrap_or(760),
+            ));
+            ui.window().set_position(slint::PhysicalPosition::new(r.x, r.y));
+        }
     }
     if settings.maximized {
         ui.window().set_maximized(true);

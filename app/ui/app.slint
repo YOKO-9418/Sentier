@@ -340,6 +340,7 @@ export component AppWindow inherits Window {
     in property <[FrameButton]> dialog-buttons;
     // V4 D : bouton activé par Entrée et focalisé à l'ouverture (choix SÛR).
     in property <string> dialog-default;
+    in property <bool> dialog-focus-input: true;
     callback dialog-button(int);
 
     in property <bool> form-visible;
@@ -1113,6 +1114,7 @@ export component AppWindow inherits Window {
         check-value <=> root.dialog-check;
         buttons: root.dialog-buttons;
         default-id: root.dialog-default;
+        focus-input: root.dialog-focus-input;
         choose(i) => { root.dialog-button(i); }
     }
 }

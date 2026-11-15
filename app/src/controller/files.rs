@@ -452,7 +452,7 @@ impl App {
     }
 
     /// Onglet Fichiers actif du groupe (s'il y en a un).
-    fn files_tab_of(&self, group: usize) -> Option<u64> {
+    pub(crate) fn files_tab_of(&self, group: usize) -> Option<u64> {
         let id = self.active_tab(group)?;
         let is_files = self.st.borrow().tabs.iter().any(|t| t.id == id && !t.is_term());
         is_files.then_some(id)
@@ -1018,6 +1018,23 @@ impl App {
                 self.refresh_files_views();
             }
         }
+    }
+
+    /// V4 J (revue) : rend `side` actif (menu contextuel sur une ligne déjà
+    /// sélectionnée de l'AUTRE panneau) sans changer sa sélection ; curseur sur
+    /// la ligne cliquée. Les opérations du menu visent alors ce panneau.
+    pub fn files_activate_side(self: &Rc<Self>, group: usize, side: i32, index: i32) {
+        self.group_activated(group);
+        let Some(tab) = self.files_tab_of(group) else { return };
+        let side = if side == 0 { LOCAL } else { REMOTE };
+        self.with_files(tab, |f| {
+            f.active = side;
+            if let Ok(row) = usize::try_from(index) {
+                f.side_mut(side).cursor = row;
+            }
+        });
+        self.refresh_selection(tab, side);
+        self.refresh_files_views();
     }
 
     pub fn files_row(
