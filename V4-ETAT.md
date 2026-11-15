@@ -3,8 +3,7 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape E, sous-point 4/6 : PanelFrame, panel.rs, app.slint (poignée, bande), lock/unlock,
-  settings.panel_ratio, ui_state section panneau verts. Reste : captures, mesures, REPRISE, commit.
+- Étape F, sous-point 1/5 (onglets manipulables) : rien de commencé.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
@@ -15,16 +14,15 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
 - D : DialogFrame commun (12 fenêtres), défaut sûr = dernier bouton, keys_blocked ;
   `app/tests/ui_state.rs` (Harness headless réutilisable, UN test `v4_ui_state` à
   sections : la plateforme Slint est globale au processus) ; 255 OK / 5 ignorés.
+- E : panneau latéral non modal (panel.rs, PanelFrame), lock/unlock, panel_ratio borné ;
+  258 OK / 6 ignorés ; Journal ouvert +0,32 Mio, plateau sans fuite.
 
 ## Prochaine action exacte
-- E.1 : `SidePanel` (frame.slint ou panel.slint) : en-tête icône+titre+fermer, corps,
-  pied `[FrameButton]` ; bande d'icônes (Journal, Tunnels, Actions, Hôtes connus) ;
-  convertir JournalDialog/TunnelsDialog/ActionsDialog/KnownHostsDialog `inherits
-  DialogFrame` → panneau (Actions : liste au-dessus du formulaire) ; AppWindow :
-  `panel: int` (0 aucun, 1 journal, 2 tunnels, 3 actions, 4 hôtes), largeur =
-  `panel-ratio` borné 0,2–0,5 (min 320 px), poignée (capture pointeur), `settings.json`
-  `panel_ratio` borné à la lecture ; retirer ces 4 de `modal_open` ; verrouillage :
-  fermer/vider, rouvrir le dernier au déverrouillage ; test dans ui_state.
+- F.1 : `app/src/controller/taborder.rs` pur (`TabOrder {order, active}`, `reorder`,
+  `move_to_group`, invariants + aléatoire + hors bornes) ; puis tabs.rs (`tab_reorder`,
+  `tab_drop_other` via la logique de `tab_move`) ; TabBar : largeur uniforme, positions
+  absolues, seuil 5 px, repère, Échap (FocusScope focalisé pendant le glisser), dépôt
+  sur la barre de l'autre groupe (géométrie passée par AppWindow), chevrons de défilement.
 
 ## Dépôt
 - Dernier commit : voir `git log -1` (V4 Étape D). `cargo-deny.txt` non suivi (utilisateur).

@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use sshclient_core::appfile;
 use sshclient_core::limits::{
     bounded_ratio, DEFAULT_AUTOLOCK_MIN, DEFAULT_FONT_PX, DEFAULT_PANEL_RATIO, DEFAULT_PARALLEL_TRANSFERS,
-    DEFAULT_SCROLLBACK, DEFAULT_SPLIT_RATIO, MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX, MAX_PANEL_RATIO,
-    MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MAX_SPLIT_RATIO, MIN_FONT_PX, MIN_PANEL_RATIO, MIN_PARALLEL_TRANSFERS,
-    MIN_SCROLLBACK, MIN_SPLIT_RATIO,
+    DEFAULT_SCROLLBACK, DEFAULT_SPLIT_RATIO, MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX,
+    MAX_PANEL_RATIO, MAX_PARALLEL_TRANSFERS, MAX_SCROLLBACK, MAX_SPLIT_RATIO, MIN_FONT_PX, MIN_PANEL_RATIO,
+    MIN_PARALLEL_TRANSFERS, MIN_SCROLLBACK, MIN_SPLIT_RATIO,
 };
 
 /// Valeurs saisies dans la fenêtre « Réglages » (entiers bruts de l'UI).
@@ -117,7 +117,8 @@ impl Settings {
             self.layout = d.layout;
         }
         self.ratio = bounded_ratio(self.ratio, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO, DEFAULT_SPLIT_RATIO);
-        self.panel_ratio = bounded_ratio(self.panel_ratio, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO);
+        self.panel_ratio =
+            bounded_ratio(self.panel_ratio, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO);
         self.font_px = self.font_px.clamp(MIN_FONT_PX, MAX_FONT_PX);
         self.scrollback = self.scrollback.clamp(MIN_SCROLLBACK, MAX_SCROLLBACK);
         self.parallel_transfers =

@@ -387,6 +387,51 @@ fn keys_blocked_under_modal_and_escape_closes_frames(h: &Harness) {
     assert!(!h.ui.get_form_visible());
 }
 
+/// V4 E (banc manuel) : mémoire privée panneau Journal (500 lignes) fermé /
+/// ouvert / refermé, 20 cycles (aucune accumulation attendue).
+/// `cargo test --release -p sshclient --test ui_state -- --ignored --nocapture`
+#[test]
+#[ignore = "banc de mesure manuel"]
+fn measure_panel_memory() {
+    use sshclient_app::controller::panel::Panel;
+    let h = Harness::new("ui-state-mesure");
+    let mut log = String::new();
+    for i in 0..600 {
+        log.push_str(&format!("2026-11-15 12:00:{:02} | connexion | serveur-{i} | ok\n", i % 60));
+    }
+    std::fs::create_dir_all(&h.app.ctx.data_dir).unwrap();
+    std::fs::write(h.app.ctx.data_dir.join("journal.log"), log).unwrap();
+    let mib = || sshclient_platform::process::memory().unwrap().private as f64 / 1024.0 / 1024.0;
+    h.pump(500);
+    let closed = mib();
+    h.app.panel_open(Panel::Journal);
+    assert!(h.wait_for(3000, || h.ui.get_journal_visible()));
+    h.pump(300);
+    let open = mib();
+    h.app.panel_close();
+    h.pump(300);
+    let reclosed = mib();
+    // Deux séries de 30 cycles : une fuite ferait croître la seconde autant que la première.
+    let mut series = Vec::new();
+    for _ in 0..2 {
+        for _ in 0..30 {
+            h.app.panel_open(Panel::Journal);
+            assert!(h.wait_for(3000, || h.ui.get_journal_visible()));
+            h.pump(30);
+            h.app.panel_close();
+            h.pump(30);
+        }
+        h.pump(300);
+        series.push(mib());
+    }
+    let after = series[1];
+    eprintln!(
+        "panneau Journal 500 lignes : fermé {closed:.2} Mio ; ouvert {open:.2} Mio ({:+.2}) ; refermé {reclosed:.2} Mio ; après 30 cycles {:.2} Mio ; après 60 cycles {after:.2} Mio",
+        open - closed,
+        series[0]
+    );
+}
+
 /// Défaut sûr : règle pure.
 #[test]
 fn safe_default_rule() {
