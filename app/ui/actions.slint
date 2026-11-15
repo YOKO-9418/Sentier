@@ -1,6 +1,7 @@
 import { Button, LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
+import { CaptureField } from "shortcuts.slint";
 
 // Bouton de la barre d'actions rapides.
 export struct ActionButton {
@@ -87,6 +88,13 @@ export component ActionsDialog inherits DialogFrame {
     in-out property <int> f-delay: 60;
     in-out property <bool> f-confirm: true;
     in property <string> f-shortcut;
+    // V3 D : capture du raccourci dans le formulaire (même composant et mêmes
+    // règles que la fenêtre « Raccourcis clavier »).
+    in property <bool> f-capturing;
+    callback start-capture();
+    callback capture-key(string, bool, bool, bool, bool);
+    callback clear-shortcut();
+    callback cancel-capture();
     in property <string> f-error;
     in property <bool> editing;
     callback select(int);
@@ -99,7 +107,7 @@ export component ActionsDialog inherits DialogFrame {
     title: @tr("Actions");
     card-width: 900px;
     card-height: 620px;
-    close => { root.cancel(); }
+    close => { if root.f-capturing { root.cancel-capture(); } else { root.cancel(); } }
 
     HorizontalLayout {
         vertical-stretch: 1;
@@ -152,7 +160,7 @@ export component ActionsDialog inherits DialogFrame {
                     if root.f-kind == 1: SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
                 }
             }
-            FieldLabel { text: root.f-kind == 0 ? @tr("Commande distante") : @tr("Exécutable (chemin complet ou nom)"); }
+            FieldLabel { text: root.f-kind == 0 ? @tr("Commande distante") : @tr("Exécutable (chemin complet, ex. C:\\Windows\\System32\\…)"); }
             LineEdit { text <=> root.f-command; }
             if root.f-kind == 0: FieldLabel {
                 text: @tr("sudo doit être autorisé sans mot de passe via sudoers pour cette seule commande : aucun mot de passe sudo n'est stocké ni demandé.");
@@ -166,8 +174,18 @@ export component ActionsDialog inherits DialogFrame {
                 SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
             }
             CheckBox { text: @tr("Demander confirmation avant exécution"); checked <=> root.f-confirm; }
-            FieldLabel {
-                text: root.f-shortcut == "" ? @tr("Raccourci : aucun (Outils > Raccourcis clavier…)") : @tr("Raccourci : {}", root.f-shortcut);
+            HorizontalLayout {
+                spacing: 8px;
+                FieldLabel { text: @tr("Raccourci"); vertical-alignment: center; }
+                CaptureField {
+                    horizontal-stretch: 1;
+                    combo: root.f-shortcut;
+                    capturing: root.f-capturing;
+                    start => { root.start-capture(); }
+                    key(t, c, a, s, m) => { root.capture-key(t, c, a, s, m); }
+                }
+                Button { text: @tr("Effacer"); enabled: root.f-shortcut != "" || root.f-capturing; clicked => { root.clear-shortcut(); } }
+                Button { text: @tr("Annuler la capture"); enabled: root.f-capturing; clicked => { root.cancel-capture(); } }
             }
             if root.f-error != "": FieldError { text: root.f-error; }
             Rectangle { vertical-stretch: 1; }

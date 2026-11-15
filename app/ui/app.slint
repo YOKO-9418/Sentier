@@ -264,6 +264,11 @@ export component AppWindow inherits Window {
     in-out property <int> af-delay: 60;
     in-out property <bool> af-confirm: true;
     in property <string> af-shortcut;
+    in property <bool> af-capturing;
+    callback af-start-capture();
+    callback af-key(string, bool, bool, bool, bool);
+    callback af-clear-shortcut();
+    callback af-cancel-capture();
     in property <string> af-error;
     in property <bool> af-editing;
     callback actions-select(int);
@@ -725,6 +730,11 @@ export component AppWindow inherits Window {
         f-delay <=> root.af-delay;
         f-confirm <=> root.af-confirm;
         f-shortcut: root.af-shortcut;
+        f-capturing: root.af-capturing;
+        start-capture => { root.af-start-capture(); }
+        capture-key(t, c, a, s, m) => { root.af-key(t, c, a, s, m); }
+        clear-shortcut => { root.af-clear-shortcut(); }
+        cancel-capture => { root.af-cancel-capture(); }
         f-error: root.af-error;
         editing: root.af-editing;
         select(i) => { root.actions-select(i); }

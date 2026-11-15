@@ -38,6 +38,12 @@ pub struct ActionsState {
     /// Lignes de la fenêtre « Raccourcis » et ligne en capture.
     pub rows: Vec<Owner>,
     pub capturing: Option<usize>,
+    /// V3 D : raccourci du formulaire d'action (appliqué à l'enregistrement).
+    pub form_combo: Option<Combo>,
+    /// V3 D : propriétaires dont le raccourci sera retiré à l'enregistrement
+    /// (« Réaffecter » choisi pendant la capture dans le formulaire).
+    pub form_reassign: Vec<Owner>,
+    pub form_capturing: bool,
 }
 
 impl ActionsState {
@@ -97,6 +103,33 @@ impl ActionsState {
 
     pub fn combo_of(&self, o: Owner) -> Option<Combo> {
         self.assigned().into_iter().find(|(x, _)| *x == o).map(|(_, c)| c)
+    }
+
+    /// V3 D : propriétaire du formulaire (action éditée, ou nouvelle : id 0,
+    /// jamais attribué).
+    pub fn form_owner(&self) -> Owner {
+        Owner::Action(self.editing.unwrap_or(0))
+    }
+
+    /// V3 D : conflits d'une combinaison capturée dans le formulaire d'action
+    /// (mêmes règles 1 à 4 que la fenêtre « Raccourcis »), en tenant compte
+    /// des réaffectations déjà acceptées dans ce formulaire.
+    pub fn form_conflicts(&self, combo: &Combo, os_free: Option<bool>) -> Vec<Conflict> {
+        let assigned: Vec<(Owner, Combo)> =
+            self.assigned().into_iter().filter(|(o, _)| !self.form_reassign.contains(o)).collect();
+        classify(combo, &assigned, self.form_owner(), os_free)
+    }
+
+    /// V3 D : enregistrement du formulaire : raccourci de l'action `id` et
+    /// retrait des réaffectations acceptées.
+    pub fn apply_form_shortcut(&mut self, id: u64) {
+        let me = Owner::Action(id);
+        for o in std::mem::take(&mut self.form_reassign) {
+            if o != me {
+                self.set_combo(o, None);
+            }
+        }
+        self.set_combo(me, self.form_combo);
     }
 }
 
@@ -357,6 +390,99 @@ impl App {
         ui.set_af_shortcut(a.raccourci.as_str().into());
         ui.set_af_error(SharedString::default());
         ui.set_af_editing(a.id != 0);
+        ui.set_af_capturing(false);
+        let mut st = self.st.borrow_mut();
+        st.act.form_combo = Combo::parse(&a.raccourci).ok();
+        st.act.form_reassign.clear();
+        st.act.form_capturing = false;
+    }
+
+    fn show_form_combo(&self) {
+        let c = self.st.borrow().act.form_combo.map(|c| c.to_string()).unwrap_or_default();
+        self.ui.set_af_shortcut(c.into());
+    }
+
+    /// V3 D : capture dans le formulaire d'action.
+    pub fn action_form_start_capture(self: &Rc<Self>) {
+        self.st.borrow_mut().act.form_capturing = true;
+        self.ui.set_af_capturing(true);
+        self.ui.set_af_error(SharedString::default());
+    }
+
+    pub fn action_form_cancel_capture(self: &Rc<Self>) {
+        self.st.borrow_mut().act.form_capturing = false;
+        self.ui.set_af_capturing(false);
+    }
+
+    pub fn action_form_clear_shortcut(self: &Rc<Self>) {
+        self.action_form_cancel_capture();
+        self.st.borrow_mut().act.form_combo = None;
+        self.show_form_combo();
+        self.ui.set_af_error("Raccourci effacé (appliqué à l'enregistrement).".into());
+    }
+
+    /// Touche pressée pendant la capture du formulaire : règles 1 à 4.
+    pub fn action_form_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) {
+        if !self.st.borrow().act.form_capturing {
+            return;
+        }
+        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return };
+        self.action_form_cancel_capture();
+        let probe = sshclient_platform::hotkey::probe(&combo);
+        let conflicts = self.st.borrow().act.form_conflicts(&combo, probe);
+        self.form_assign_with_conflicts(combo, conflicts);
+    }
+
+    fn form_assign_with_conflicts(self: &Rc<Self>, combo: Combo, conflicts: Vec<Conflict>) {
+        let explain = |c: &Conflict| {
+            let st = self.st.borrow();
+            c.explain(|o| st.act.owner_name(o))
+        };
+        if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
+            self.ui.set_af_error(format!("{combo} refusé : {}", explain(c)).into());
+            return;
+        }
+        if let Some(Conflict::Assigned(other)) =
+            conflicts.iter().find(|c| matches!(c, Conflict::Assigned(_))).cloned()
+        {
+            let rest: Vec<Conflict> =
+                conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
+            let spec = DialogSpec {
+                title: format!("{combo} est déjà utilisé"),
+                text: format!(
+                    "{} (retiré à l'enregistrement de cette action)",
+                    explain(&Conflict::Assigned(other))
+                ),
+                buttons: vec!["Réaffecter".into(), "Annuler".into()],
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |app, r| {
+                if r.button == 0 {
+                    app.st.borrow_mut().act.form_reassign.push(other);
+                    app.form_assign_with_conflicts(combo, rest);
+                }
+            });
+            return;
+        }
+        if !conflicts.is_empty() {
+            let text: Vec<String> = conflicts.iter().map(&explain).collect();
+            let spec = DialogSpec {
+                title: format!("Avertissement pour {combo}"),
+                text: text.join("\n"),
+                buttons: vec!["Utiliser quand même".into(), "Annuler".into()],
+                ..DialogSpec::default()
+            };
+            self.dialog(spec, move |app, r| {
+                if r.button == 0 {
+                    app.st.borrow_mut().act.form_combo = Some(combo);
+                    app.show_form_combo();
+                }
+            });
+            return;
+        }
+        self.st.borrow_mut().act.form_combo = Some(combo);
+        self.show_form_combo();
+        self.ui.set_af_error(SharedString::default());
     }
 
     pub fn actions_open(self: &Rc<Self>, edit: Option<u64>) {
@@ -397,8 +523,8 @@ impl App {
         let ui = &self.ui;
         let kind = if ui.get_af_kind() == 1 { ActionKind::Local } else { ActionKind::Remote };
         let editing = self.st.borrow().act.editing;
-        let raccourci =
-            editing.and_then(|id| self.st.borrow().act.actions.get(id).map(|a| a.raccourci.clone()));
+        // V3 D : raccourci capturé dans le formulaire.
+        let raccourci = self.st.borrow().act.form_combo.map(|c| c.to_string());
         Action {
             id: editing.unwrap_or(0),
             nom: ui.get_af_name().to_string(),
@@ -421,7 +547,11 @@ impl App {
         let r = self.st.borrow_mut().act.actions.upsert(&a);
         match r {
             Ok(id) => {
-                self.st.borrow_mut().act.editing = Some(id);
+                {
+                    let mut st = self.st.borrow_mut();
+                    st.act.editing = Some(id);
+                    st.act.apply_form_shortcut(id);
+                }
                 self.save_actions_and_bindings();
                 self.refresh_actions_window();
                 self.refresh_action_bar();
@@ -489,6 +619,7 @@ impl App {
     }
 
     pub fn actions_close(self: &Rc<Self>) {
+        self.action_form_cancel_capture();
         self.ui.set_actions_visible(false);
     }
 
@@ -722,6 +853,69 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V3 D : capture dans le formulaire d'action : assigne, efface, conflit
+    /// détecté puis réaffecté, nouvelle action, duplication sans raccourci.
+    #[test]
+    fn form_capture_assign_clear_conflict_and_duplicate() {
+        let mut s = ActionsState::default();
+        let act = |nom: &str| Action {
+            nom: nom.into(),
+            session: "web".into(),
+            commande: "uptime".into(),
+            ..Action::default()
+        };
+        let a = s.actions.upsert(&act("a")).unwrap();
+        let b = s.actions.upsert(&act("b")).unwrap();
+        let f9 = Combo::parse("Ctrl+Alt+F9").unwrap();
+        // Assigne (édition de « a »).
+        s.editing = Some(a);
+        assert!(s.form_conflicts(&f9, Some(true)).is_empty());
+        s.form_combo = Some(f9);
+        s.apply_form_shortcut(a);
+        assert_eq!(s.actions.get(a).unwrap().raccourci, "Ctrl+Alt+F9");
+        // Sa propre combinaison : pas de conflit avec soi-même.
+        assert!(s.form_conflicts(&f9, Some(true)).is_empty());
+        // Efface.
+        s.form_combo = None;
+        s.apply_form_shortcut(a);
+        assert_eq!(s.actions.get(a).unwrap().raccourci, "");
+        // Conflit (1) : « b » veut la combinaison de « a ».
+        s.form_combo = Some(f9);
+        s.apply_form_shortcut(a);
+        s.editing = Some(b);
+        assert_eq!(s.form_conflicts(&f9, Some(true)), vec![Conflict::Assigned(Owner::Action(a))]);
+        // Conflit (2) bloquant : raccourci fixe global (Ctrl+Maj+T).
+        let fixed = Combo::parse("Ctrl+Maj+T").unwrap();
+        assert!(s
+            .form_conflicts(&fixed, Some(true))
+            .iter()
+            .any(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()));
+        // (3) produit un caractère, (4) déjà pris par le système : avertissements.
+        let plain = Combo::parse("A").unwrap();
+        assert!(s.form_conflicts(&plain, Some(true)).contains(&Conflict::ProducesInput));
+        assert!(s
+            .form_conflicts(&Combo::parse("Ctrl+Alt+F8").unwrap(), Some(false))
+            .contains(&Conflict::System));
+        // « Réaffecter » : retiré de « a » seulement à l'enregistrement de « b ».
+        s.form_reassign.push(Owner::Action(a));
+        assert!(s.form_conflicts(&f9, Some(true)).is_empty());
+        assert_eq!(s.actions.get(a).unwrap().raccourci, "Ctrl+Alt+F9", "rien avant l'enregistrement");
+        s.form_combo = Some(f9);
+        s.apply_form_shortcut(b);
+        assert_eq!(s.actions.get(a).unwrap().raccourci, "");
+        assert_eq!(s.actions.get(b).unwrap().raccourci, "Ctrl+Alt+F9");
+        assert!(s.form_reassign.is_empty());
+        assert!(s.recheck_all().is_empty(), "aucun doublon");
+        // Nouvelle action (id 0) : le propriétaire du formulaire n'est aucune action existante.
+        s.editing = None;
+        assert_eq!(s.form_owner(), Owner::Action(0));
+        assert_eq!(s.form_conflicts(&f9, Some(true)), vec![Conflict::Assigned(Owner::Action(b))]);
+        // Duplication : la copie n'a pas de raccourci.
+        let d = s.actions.duplicate(b).unwrap();
+        assert_eq!(s.actions.get(d).unwrap().raccourci, "");
+        assert!(s.actions.get(d).unwrap().confirmer);
+    }
 
     #[test]
     fn assignments_recheck_and_reassign() {

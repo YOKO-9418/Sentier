@@ -37,6 +37,10 @@ pub fn wire(ui: &AppWindow) {
     ui.on_actions_test(|| with_app(|a| a.actions_test()));
     ui.on_actions_delete(|| with_app(|a| a.actions_delete()));
     ui.on_actions_close(|| with_app(|a| a.actions_close()));
+    ui.on_af_start_capture(|| with_app(|a| a.action_form_start_capture()));
+    ui.on_af_key(|t, c, al, s, m| with_app(|a| a.action_form_key(t.as_str(), c, al, s, m)));
+    ui.on_af_clear_shortcut(|| with_app(|a| a.action_form_clear_shortcut()));
+    ui.on_af_cancel_capture(|| with_app(|a| a.action_form_cancel_capture()));
     ui.on_status_clicked(|| with_app(|a| a.status_clicked()));
     ui.on_shortcuts_select(|i| with_app(|a| a.shortcuts_select(i)));
     ui.on_shortcuts_start(|| with_app(|a| a.shortcuts_start()));
