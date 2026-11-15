@@ -645,6 +645,12 @@ mod tests {
             r#"{"actions":[{"id":1,"nom":"ok","type":"distante","session":"web","commande":"uptime","confirmer":false},{"id":2,"nom":"","type":"distante","session":"web","commande":"x"}]}"#,
         )
         .unwrap();
+        // V4 H : disposition mémorisée valide (web) et hostile (db) : l'import revalide.
+        std::fs::write(
+            a.meta_path(),
+            r#"{"version":1,"sessions":{"web":{"disposition":"cote","ratio":0.3},"db":{"favori":true,"disposition":"diagonale\u0000","ratio":7}}}"#,
+        )
+        .unwrap();
         assert!(verify_identity(&a, "test"));
         let data = gather(&a).unwrap();
         assert_eq!(data.sessions.len(), 2);
@@ -682,6 +688,13 @@ mod tests {
         assert!(cfg.contains("web.example") && cfg.contains("db.example"));
         // Chemin `~` réexpansé vers le profil courant.
         assert!(cfg.contains(&b.home.display().to_string().replace('\\', "/")), "{cfg}");
+        // V4 H : disposition importée revalidée (valide gardée, hostile ignorée).
+        let (meta, _) = Meta::load(&b.meta_path());
+        let web = meta.get("web");
+        assert_eq!(web.disposition, Some(sshclient_core::meta::Disposition::Cote));
+        assert!((web.ratio.unwrap() - 0.3).abs() < 1e-6);
+        let db = meta.get("db");
+        assert!(db.favori && db.disposition.is_none() && db.ratio.is_none());
         // Action importée : confirmation forcée.
         let (acts, _) = Actions::load(&b.data_dir.join("actions.json"));
         assert_eq!(acts.list.len(), 1);

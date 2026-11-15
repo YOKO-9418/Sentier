@@ -257,6 +257,7 @@ impl App {
         self.status(format!("Connecté à « {alias} » ({method})."), false);
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
+        let interactive = !tabs.is_empty();
         for t in tabs {
             self.set_tab_banner(t, "");
             self.start_tab(t, Arc::clone(&conn));
@@ -266,6 +267,10 @@ impl App {
         }
         self.refresh_session_list();
         self.refresh_tabs();
+        // V4 H : disposition mémorisée pour cette session (première connexion).
+        if interactive {
+            self.layout_apply_on_connect(&alias, conn_id);
+        }
     }
 
     fn on_connect_failed(self: &Rc<Self>, conn_id: u64, err: String, proxy: bool) {

@@ -80,8 +80,18 @@ impl App {
         }
         let s = self.settings_snapshot();
         let ctx = self.ctx.clone();
+        // V4 H : disposition par session écrite par le même minuteur.
+        let meta_live = self.meta_to_save();
         self.blocking(
             move || {
+                if let Some(live) = meta_live {
+                    let mut m = ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if let Err(e) =
+                        m.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(String::as_str))
+                    {
+                        report_save_error(&ctx, &e);
+                    }
+                }
                 let r = s.save(&ctx.settings_path(), ctx.replacer.as_ref());
                 if let Err(e) = &r {
                     report_save_error(&ctx, e);
@@ -103,8 +113,25 @@ impl App {
         );
     }
 
+    /// V4 H : `meta.json` à réécrire ? Alias vivants (purge) ; remet le drapeau à faux.
+    fn meta_to_save(&self) -> Option<Vec<String>> {
+        let mut st = self.st.borrow_mut();
+        if !std::mem::take(&mut st.meta_dirty) {
+            return None;
+        }
+        Some(st.sessions.iter().map(|s| s.alias.clone()).collect())
+    }
+
     /// Enregistre les réglages tout de suite (fermeture, boucle UI terminée).
     pub fn save_settings_now(&self) {
+        if let Some(live) = self.meta_to_save() {
+            let mut m = self.ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(e) =
+                m.save(&self.ctx.meta_path(), self.ctx.replacer.as_ref(), live.iter().map(String::as_str))
+            {
+                report_save_error(&self.ctx, &e);
+            }
+        }
         let s = self.settings_snapshot();
         if let Err(e) = s.save(&self.ctx.settings_path(), self.ctx.replacer.as_ref()) {
             report_save_error(&self.ctx, &e);

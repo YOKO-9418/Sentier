@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::appfile;
 use crate::limits::{
-    MAX_APP_FILE_BYTES, MAX_META_ENTRIES, MAX_NAME_CHARS, MAX_SPLIT_RATIO, MAX_TAGS, MAX_TAG_CHARS, MIN_SPLIT_RATIO,
+    MAX_APP_FILE_BYTES, MAX_META_ENTRIES, MAX_NAME_CHARS, MAX_SPLIT_RATIO, MAX_TAGS, MAX_TAG_CHARS,
+    MIN_SPLIT_RATIO,
 };
 use crate::ports::FileReplacer;
 
@@ -102,7 +103,11 @@ pub struct SessionMeta {
 
 impl SessionMeta {
     pub fn is_empty(&self) -> bool {
-        !self.favori && self.groupe.is_empty() && self.tags.is_empty() && self.disposition.is_none() && self.ratio.is_none()
+        !self.favori
+            && self.groupe.is_empty()
+            && self.tags.is_empty()
+            && self.disposition.is_none()
+            && self.ratio.is_none()
     }
 }
 
@@ -125,7 +130,8 @@ struct RawFileIn {
 /// Champ de disposition présent mais ignoré (valeur inconnue, hors bornes…).
 fn layout_field_ignored(raw: &serde_json::Value, m: &SessionMeta) -> usize {
     let present = |k: &str| raw.get(k).is_some_and(|v| !v.is_null());
-    usize::from(present("disposition") && m.disposition.is_none()) + usize::from(present("ratio") && m.ratio.is_none())
+    usize::from(present("disposition") && m.disposition.is_none())
+        + usize::from(present("ratio") && m.ratio.is_none())
 }
 
 /// Valide un nom (groupe, action, tunnel) : espaces de bord retirés,
@@ -334,7 +340,12 @@ impl Meta {
 
     /// V4 H : mémorise (ou efface avec `None`) la disposition d'une session ;
     /// ratio hors bornes ignoré. Les autres métadonnées sont conservées.
-    pub fn set_layout(&mut self, alias: &str, disposition: Option<Disposition>, ratio: Option<f32>) -> Result<(), String> {
+    pub fn set_layout(
+        &mut self,
+        alias: &str,
+        disposition: Option<Disposition>,
+        ratio: Option<f32>,
+    ) -> Result<(), String> {
         let mut m = self.get(alias);
         m.disposition = disposition;
         m.ratio = ratio.filter(|r| ratio_ok(f64::from(*r)));
@@ -458,13 +469,16 @@ mod tests {
         let (_, w) = Meta::load(&p);
         assert!(w.unwrap().contains("7 disposition(s) invalide(s) ignorée(s)"));
         // Énorme et aléatoire : aucune panique, toujours dans les bornes.
-        let huge = format!(r#"{{"sessions":{{"x":{{"favori":true,"disposition":"{}"}}}}}}"#, "c".repeat(500_000));
+        let huge =
+            format!(r#"{{"sessions":{{"x":{{"favori":true,"disposition":"{}"}}}}}}"#, "c".repeat(500_000));
         let (m, _, ignored) = Meta::from_json_counted(huge.as_bytes());
         assert!(m.get("x").favori && ignored == 1);
         let mut rng = Rng::new(11);
         for _ in 0..300 {
-            let junk = String::from_utf8_lossy(&rng.texty(200, b"{}[]\":,.0123456789eE-+untrfalscoeps ")).into_owned();
-            let doc = format!(r#"{{"sessions":{{"x":{{"favori":true,"disposition":{junk},"ratio":{junk}}}}}}}"#);
+            let junk = String::from_utf8_lossy(&rng.texty(200, b"{}[]\":,.0123456789eE-+untrfalscoeps "))
+                .into_owned();
+            let doc =
+                format!(r#"{{"sessions":{{"x":{{"favori":true,"disposition":{junk},"ratio":{junk}}}}}}}"#);
             let (m, _, _) = Meta::from_json_counted(doc.as_bytes());
             let x = m.get("x");
             assert!(x.ratio.is_none_or(|r| (MIN_SPLIT_RATIO..=MAX_SPLIT_RATIO).contains(&r)));

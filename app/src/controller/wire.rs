@@ -104,6 +104,13 @@ pub fn wire(ui: &AppWindow) {
     ui.on_session_delete(|i| with_app(|a| a.session_delete(i)));
     ui.on_session_details(|i| with_app(|a| a.session_details(i)));
     ui.on_session_wt(|i| with_app(|a| a.session_wt(i)));
+    ui.on_session_reset_layout(|i| {
+        with_app(|a| {
+            if let Some(s) = a.session_at(i) {
+                a.layout_reset(&s.alias);
+            }
+        })
+    });
     ui.on_reload_config(|| with_app(|a| a.load_sessions()));
     ui.on_session_toggle_group(|i| with_app(|a| a.session_toggle_group(i)));
     ui.on_session_toggle_favorite(|i| with_app(|a| a.session_toggle_favorite(i)));
@@ -123,10 +130,16 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tab_new_connection(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Terminal, true)));
     ui.on_group_activated(|g| with_app(|a| a.group_activated(idx(g))));
     ui.on_side_by_side(|| with_app(|a| a.shortcut(Shortcut::SideBySide)));
-    ui.on_layout_changed(|l| with_app(|a| a.layout_changed(l)));
+    ui.on_layout_changed(|l| {
+        with_app(|a| {
+            a.layout_changed(l);
+            a.layout_remember();
+        })
+    });
     ui.on_ratio_committed(|r| {
         with_app(|a| {
             a.st.borrow_mut().settings.ratio = r;
+            a.layout_remember();
             a.settings_changed();
         })
     });

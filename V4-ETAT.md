@@ -3,7 +3,7 @@
 Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K).
 
 ## En cours
-- Étape H, sous-point 1/5 (disposition mémorisée par session) : rien de commencé.
+- Étape I, sous-point 1/3 (barre d'état, menus contextuels, fenêtre hors écran) : rien.
 
 ## Étapes terminées
 - A : tag `v3-final` = c2feb38 ; 251 OK / 4 ignorés ; inventaire ; base (ci-dessous) ;
@@ -19,14 +19,16 @@ Fichier < 60 lignes, tenu à jour en continu. Supprimé à la clôture (étape K
 - F : taborder.rs pur + barre réécrite (glisser, chevrons) ; 262 OK / 6 ignorés.
 - G : core::palette + controller/palette.rs + palette.slint, Ctrl+Maj+P ; 265 OK / 7 ign. ;
   4 096 sessions ≤ 0,71 ms.
+- H : meta.json disposition/ratio tolérants, disposition.rs, minuteur existant ; 267 OK / 7.
 
 ## Prochaine action exacte
-- H.1 : `core/src/meta.rs` : champs facultatifs `disposition` ("un"|"cote"|"superpose")
-  et `ratio` (bornes MIN/MAX_SPLIT_RATIO) par alias, valeurs invalides ignorées et
-  comptées ; test `meta::tests::layout_fields_validation` ; étendre
-  `roundtrip_rename_delete_purge` ; sauvegarde/import revalide. Puis application à la
-  1re connexion (conns.rs), mise à jour sur côte à côte/ratio (minuteur existant),
-  menu contextuel « Réinitialiser la disposition ».
+- I.1 barre d'état : segments cliquables (transferts → file Fichiers, tunnels → panneau,
+  actions en cours → menu Annuler, verrouillage auto statique, message), icônes + texte,
+  `accessible-label`. I.2 : `MenuPopup` (PopupWindow) remplaçant les ContextMenuArea
+  (sessions, onglets, boutons d'action) + nouveaux menus (fichiers, terminal copier/coller),
+  raccourcis lus à l'ouverture. I.3 : `platform::monitors::rect_is_visible` + pure
+  `window_geometry` côté app (tests visible/offscreen_recentered/absurd_sizes).
+- PIÈGE banc : la vue Fichiers ouverte auto liste le vrai profil : `files_action cd` sandbox.
 
 ## Dépôt
 - Dernier commit : voir `git log -1` (V4 Étape D). `cargo-deny.txt` non suivi (utilisateur).

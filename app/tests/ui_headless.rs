@@ -425,6 +425,49 @@ fn v4_tab_drag(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.palette_close();
     }
     app.apply_theme(false);
+    v4_layout_memory(bench, app, ui);
+}
+
+/// V4 H : disposition mémorisée : appliquée à la première connexion de la
+/// session, mise à jour par l'utilisateur, réinitialisée, écrite dans
+/// `meta.json` par le minuteur monocoup des réglages (aucun nouveau minuteur).
+fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
+    use sshclient_core::meta::{Disposition, Meta};
+    // Tous les onglets fermés : la prochaine connexion à « demo » est la première.
+    let tabs: Vec<u64> = app.st.borrow().tabs.iter().map(|t| t.id).collect();
+    for t in tabs {
+        app.remove_tab(t);
+    }
+    assert!(bench.wait_for(5000, || !app.st.borrow().conns.iter().any(|c| c.alias == "demo" && c.is_live())));
+    app.ctx.meta.lock().unwrap().set_layout("demo", Some(Disposition::Superpose), Some(0.3)).unwrap();
+    assert_eq!(ui.get_layout(), 0);
+    app.open_session("demo", NewTab::Terminal, false, 0);
+    assert!(
+        bench.wait_for(10_000, || !app.st.borrow().groups[1].order.is_empty()),
+        "vue Fichiers ouverte dans le groupe B (disposition mémorisée)"
+    );
+    assert_eq!(ui.get_layout(), 2, "superposé");
+    assert!((ui.get_ratio() - 0.3).abs() < 1e-3);
+    // Panneau local ramené dans le bac à sable (jamais le vrai profil à l'écran).
+    assert!(bench.wait_for(10_000, || !ui.get_files_b().remote_path.is_empty()));
+    app.files_action(1, "cd", 0, &app.ctx.data_dir.to_string_lossy());
+    bench.pump(300);
+    bench.capture("64-disposition-memorisee-clair");
+    // L'utilisateur passe en côte à côte : mémorisé pour la session active.
+    app.tab_select(0, 0);
+    ui.invoke_layout_changed(1);
+    bench.pump(50);
+    assert_eq!(app.ctx.meta.lock().unwrap().get("demo").disposition, Some(Disposition::Cote));
+    // Écrit par le minuteur des réglages (2 s).
+    assert!(bench.wait_for(4000, || {
+        Meta::load(&app.ctx.meta_path()).0.get("demo").disposition == Some(Disposition::Cote)
+    }));
+    // Menu de la session : « Réinitialiser la disposition ».
+    app.layout_reset("demo");
+    assert!(app.ctx.meta.lock().unwrap().get("demo").disposition.is_none());
+    assert!(bench.wait_for(4000, || Meta::load(&app.ctx.meta_path()).0.get("demo").disposition.is_none()));
+    app.layout_changed(0);
+    bench.pump(100);
 }
 
 /// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %

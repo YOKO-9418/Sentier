@@ -11,6 +11,7 @@ pub mod actions;
 pub mod backup;
 pub mod conns;
 pub mod dialogs;
+pub mod disposition;
 pub mod files;
 pub mod keys;
 pub mod list;
@@ -129,6 +130,8 @@ pub struct State {
     pub last_tunnel_sel: i32,
     /// V4 G : palette de commandes ouverte (vide sinon).
     pub pal: palette::PaletteState,
+    /// V4 H : `meta.json` à réécrire (disposition), par le minuteur des réglages.
+    pub meta_dirty: bool,
     pub font: Option<Arc<FontFace>>,
     pub dark: bool,
     pub config: Option<Loaded>,

@@ -408,6 +408,7 @@ export component AppWindow inherits Window {
     callback kh-refresh();
     callback kh-close();
     callback session-install-key(int);
+    callback session-reset-layout(int);
 
     // --- Sauvegarde chiffrée (V2-F6) ---
     in property <bool> backup-visible;
@@ -598,6 +599,7 @@ export component AppWindow inherits Window {
                             toggle-group(i) => { root.session-toggle-group(i); }
                             toggle-favorite(i) => { root.session-toggle-favorite(i); }
                             install-key(i) => { root.session-install-key(i); }
+                            reset-layout(i) => { root.session-reset-layout(i); }
                         }
                         HorizontalLayout {
                             spacing: 4px;
