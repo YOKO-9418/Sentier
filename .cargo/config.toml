@@ -1,0 +1,6 @@
+# V3 B4 : durcissement du binaire Windows (cible MSVC uniquement).
+# Control Flow Guard : appels indirects vérifiés à l'exécution (drapeau PE
+# GUARD_CF). DYNAMICBASE, HIGHENTROPYVA et NXCOMPAT sont déjà posés par
+# l'éditeur de liens MSVC par défaut (vérifiés par dumpbin, voir REPRISE.md).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard"]
