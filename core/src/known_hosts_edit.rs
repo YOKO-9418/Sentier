@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::appfile;
 use crate::known_hosts::{host_field, rotate_backups, write_backup, HostField};
-use crate::limits::{MAX_KNOWN_HOSTS_BYTES, MAX_LINE_BYTES};
+use crate::limits::{MAX_KNOWN_HOSTS_BYTES, MAX_KNOWN_HOSTS_SOURCES, MAX_LINE_BYTES};
 use crate::ports::FileReplacer;
 
 /// Une entrée affichable.
@@ -157,6 +157,63 @@ pub fn remove(bytes: &[u8], line: usize, host: Option<&str>) -> Result<(Vec<u8>,
     Ok((out, removal))
 }
 
+/// Fichier `known_hosts` affichable (V3 C) : celui du dossier ssh, ou un
+/// `UserKnownHostsFile` désigné par au moins une session résolue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KhSource {
+    pub path: PathBuf,
+    /// Le `known_hosts` du dossier ssh (toujours présent dans la liste).
+    pub default: bool,
+    /// Sessions qui utilisent ce fichier.
+    pub aliases: Vec<String>,
+}
+
+/// Clé de comparaison d'un chemin (casse et séparateurs Windows ignorés).
+pub fn source_key(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// Sources proposées : `default` en premier (même absent : jamais créé ici),
+/// puis chaque fichier DISTINCT désigné par une session (`(alias, fichier
+/// résolu)`), seulement s'il EXISTE et est un fichier ordinaire (ni dossier,
+/// ni lien) ; chemins réseau (`\\…`, `//…`) refusés ; au plus
+/// `MAX_KNOWN_HOSTS_SOURCES` sources. Renvoie aussi le nombre de fichiers écartés.
+pub fn sources(default: &Path, sessions: &[(String, Option<PathBuf>)]) -> (Vec<KhSource>, usize) {
+    let mut out = vec![KhSource { path: default.to_path_buf(), default: true, aliases: Vec::new() }];
+    let mut keys = vec![source_key(default)];
+    let mut ignored = 0usize;
+    for (alias, file) in sessions {
+        let Some(p) = file else {
+            if let Some(d) = out.first_mut() {
+                d.aliases.push(alias.clone());
+            }
+            continue;
+        };
+        let key = source_key(p);
+        if let Some(i) = keys.iter().position(|k| *k == key) {
+            if let Some(s) = out.get_mut(i) {
+                s.aliases.push(alias.clone());
+            }
+            continue;
+        }
+        let s = p.to_string_lossy();
+        let network = s.starts_with("\\\\") || s.starts_with("//");
+        let regular = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+        if network || !regular || out.len() >= MAX_KNOWN_HOSTS_SOURCES {
+            ignored = ignored.saturating_add(1);
+            // Clé retenue : les autres sessions du même fichier ne recomptent pas.
+            keys.push(key);
+            out.push(KhSource { path: PathBuf::new(), default: false, aliases: Vec::new() });
+            continue;
+        }
+        keys.push(key);
+        out.push(KhSource { path: p.clone(), default: false, aliases: vec![alias.clone()] });
+    }
+    // Retire les emplacements réservés aux fichiers écartés.
+    out.retain(|s| s.default || !s.path.as_os_str().is_empty());
+    (out, ignored)
+}
+
 /// Lecture bornée (absent → vide).
 pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     match appfile::read_bounded(path, MAX_KNOWN_HOSTS_BYTES) {
@@ -285,6 +342,60 @@ mod tests {
         assert!(remove(&b, 3, None).is_err());
         assert!(remove(&b, 99, None).is_err());
         assert!(remove(&b, 1, Some("absent")).is_err());
+    }
+
+    /// V3 C : sources par session (fichier propre, absent, énorme, partagé,
+    /// dédoublonné par casse, dossier, réseau, plafond de 16).
+    #[test]
+    fn sources_per_session_files() {
+        let d = TempDir::new("kh-sources");
+        let def = d.path().join("ssh").join("known_hosts");
+        std::fs::create_dir_all(def.parent().unwrap()).unwrap();
+        let web = d.path().join("kh_web");
+        std::fs::write(&web, sample()).unwrap();
+        let huge = d.path().join("kh_huge");
+        std::fs::write(&huge, vec![b'a'; 6 * 1024 * 1024]).unwrap();
+        let sessions = vec![
+            ("defaut".to_owned(), None),
+            ("web".to_owned(), Some(web.clone())),
+            ("web2".to_owned(), Some(PathBuf::from(web.to_string_lossy().to_uppercase()))),
+            ("absent".to_owned(), Some(d.path().join("kh_absent"))),
+            ("dossier".to_owned(), Some(d.path().to_path_buf())),
+            ("reseau".to_owned(), Some(PathBuf::from(r"\\hote\partage\kh"))),
+            ("enorme".to_owned(), Some(huge.clone())),
+            ("aussi-defaut".to_owned(), Some(PathBuf::from(def.to_string_lossy().replace('\\', "/")))),
+        ];
+        let (s, ignored) = sources(&def, &sessions);
+        assert_eq!(ignored, 3, "absent, dossier, réseau");
+        assert_eq!(s.len(), 3);
+        assert!(s[0].default && s[0].path == def, "défaut en premier, même absent");
+        assert_eq!(s[0].aliases, vec!["defaut".to_owned(), "aussi-defaut".to_owned()]);
+        assert_eq!(s[1].path, web);
+        assert_eq!(s[1].aliases, vec!["web".to_owned(), "web2".to_owned()], "fichier partagé = une source");
+        assert_eq!(s[2].path, huge);
+        assert!(!d.path().join("kh_absent").exists(), "jamais créé");
+        // Énorme : listé comme source, lecture refusée proprement.
+        assert!(read(&huge).is_err());
+        // Plafond : 16 sources au plus (défaut compris).
+        let many: Vec<(String, Option<PathBuf>)> = (0..30)
+            .map(|i| {
+                let p = d.path().join(format!("kh{i}"));
+                std::fs::write(&p, "").unwrap();
+                (format!("s{i}"), Some(p))
+            })
+            .collect();
+        let (s, ignored) = sources(&def, &many);
+        assert_eq!(s.len(), MAX_KNOWN_HOSTS_SOURCES);
+        assert_eq!(ignored, 30 - (MAX_KNOWN_HOSTS_SOURCES - 1));
+        // Suppression dans un fichier propre à une session : autres lignes octet pour octet.
+        let before = std::fs::read(&web).unwrap();
+        let t = line_text(&before, 2);
+        let (_, bak) = remove_in_file(&web, 2, &t, None, &RenameReplacer).unwrap();
+        assert!(bak.file_name().unwrap().to_string_lossy().starts_with("kh_web.bak-"));
+        let after = std::fs::read(&web).unwrap();
+        let (exp, _) = remove(&before, 2, None).unwrap();
+        assert_eq!(after, exp);
+        assert_eq!(std::fs::read(&bak).unwrap(), before);
     }
 
     #[test]

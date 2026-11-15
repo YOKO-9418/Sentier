@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use slint::{ModelRc, SharedString, VecModel};
 use sshclient_core::keygen::{generate, install_script, validate_public_line, write_pair};
-use sshclient_core::known_hosts_edit::{self, KhEntry, Removal};
+use sshclient_core::known_hosts_edit::{self, KhEntry, KhSource, Removal};
 use sshclient_core::ports::VerifyOutcome;
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh::Connection;
@@ -29,11 +29,15 @@ pub struct KeysState {
     pub bytes: Vec<u8>,
     /// Session ciblée par la génération de clé.
     pub keygen_session: Option<String>,
+    /// V3 C : fichiers proposés et fichier affiché.
+    pub sources: Vec<KhSource>,
+    pub path: Option<std::path::PathBuf>,
 }
 
 impl App {
+    /// Fichier affiché dans « Hôtes connus » (défaut : celui du dossier ssh).
     fn known_hosts_path(&self) -> std::path::PathBuf {
-        self.ctx.ssh_dir.join("known_hosts")
+        self.st.borrow().keys.path.clone().unwrap_or_else(|| self.ctx.ssh_dir.join("known_hosts"))
     }
 
     // ----- Génération -----
@@ -240,37 +244,90 @@ impl App {
     pub fn kh_open(self: &Rc<Self>) {
         self.ui.set_kh_filter(SharedString::default());
         self.ui.set_kh_selected(-1);
+        self.ui.set_kh_source_index(0);
+        self.st.borrow_mut().keys.path = None;
         self.kh_refresh();
         self.ui.set_kh_visible(true);
     }
 
+    /// Recalcule les sources (V3 C : `known_hosts` du dossier ssh + chaque
+    /// `UserKnownHostsFile` EXISTANT d'une session résolue, ≤ 16) et lit le
+    /// fichier choisi. Hors du thread UI.
     pub fn kh_refresh(self: &Rc<Self>) {
         let ctx = self.ctx.clone();
-        let path = self.known_hosts_path();
+        let wanted = self
+            .st
+            .borrow()
+            .keys
+            .sources
+            .get(usize::try_from(self.ui.get_kh_source_index()).unwrap_or(0))
+            .map(|s| known_hosts_edit::source_key(&s.path));
         let aliases: Vec<String> = self.st.borrow().sessions.iter().map(|s| s.alias.clone()).collect();
         self.blocking(
             move || {
-                let bytes = known_hosts_edit::read(&path)?;
                 let rc = resolve_ctx(&ctx);
-                let targets: Vec<(String, String, u16)> = aliases
+                let default = ctx.ssh_dir.join("known_hosts");
+                // (alias, hôte, port, fichier propre éventuel)
+                let resolved: Vec<(String, String, u16, Option<std::path::PathBuf>)> = aliases
                     .iter()
                     .filter_map(|a| {
-                        resolve(&rc, a)
-                            .ok()
-                            .map(|r| (a.clone(), r.host_key_alias.unwrap_or(r.host_name), r.port))
+                        resolve(&rc, a).ok().map(|r| {
+                            (a.clone(), r.host_key_alias.unwrap_or(r.host_name), r.port, r.user_known_hosts_file)
+                        })
                     })
                     .collect();
+                let per: Vec<(String, Option<std::path::PathBuf>)> =
+                    resolved.iter().map(|(a, _, _, f)| (a.clone(), f.clone())).collect();
+                let (sources, ignored) = known_hosts_edit::sources(&default, &per);
+                // Fichier précédemment choisi s'il existe encore, sinon le défaut.
+                let idx = wanted
+                    .and_then(|k| sources.iter().position(|s| known_hosts_edit::source_key(&s.path) == k))
+                    .unwrap_or(0);
+                let src = sources.get(idx).cloned().ok_or("aucune source")?;
+                let bytes = known_hosts_edit::read(&src.path)?;
+                // Rattachement : sessions qui utilisent CE fichier.
+                let targets: Vec<(String, String, u16)> = resolved
+                    .into_iter()
+                    .filter(|(a, ..)| src.aliases.contains(a))
+                    .map(|(a, h, p, _)| (a, h, p))
+                    .collect();
                 let entries = known_hosts_edit::list(&bytes, &targets);
-                Ok::<_, String>((bytes, entries))
+                Ok::<_, String>((sources, ignored, idx, bytes, entries))
             },
             |app, r| match r {
-                Ok((bytes, entries)) => {
+                Ok((sources, ignored, idx, bytes, entries)) => {
+                    let labels: Vec<SharedString> = sources
+                        .iter()
+                        .map(|s| {
+                            let who = if s.aliases.is_empty() {
+                                String::new()
+                            } else {
+                                let mut a: Vec<&str> = s.aliases.iter().map(String::as_str).take(6).collect();
+                                if s.aliases.len() > 6 {
+                                    a.push("…");
+                                }
+                                format!(" — sessions : {}", a.join(", "))
+                            };
+                            let kind = if s.default { " (dossier ssh)" } else { "" };
+                            format!("{}{kind}{who}", s.path.display()).into()
+                        })
+                        .collect();
                     {
                         let mut st = app.st.borrow_mut();
+                        st.keys.path = sources.get(idx).map(|s| s.path.clone());
+                        st.keys.sources = sources;
                         st.keys.bytes = bytes;
                         st.keys.entries = entries;
                     }
+                    app.ui.set_kh_sources(ModelRc::new(VecModel::from(labels)));
+                    app.ui.set_kh_source_index(i32::try_from(idx).unwrap_or(0));
                     app.kh_apply_filter();
+                    if ignored > 0 {
+                        app.status(
+                            format!("Hôtes connus : {ignored} fichier(s) de session ignoré(s) (absent, non ordinaire, réseau ou au-delà de 16)."),
+                            false,
+                        );
+                    }
                 }
                 Err(e) => app.message("Hôtes connus", e, true),
             },

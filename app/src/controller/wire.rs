@@ -58,6 +58,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_kh_select(|i| with_app(|a| a.kh_select(i)));
     ui.on_kh_delete(|| with_app(|a| a.kh_delete()));
     ui.on_kh_refresh(|| with_app(|a| a.kh_refresh()));
+    ui.on_kh_source_changed(|_| with_app(|a| a.kh_refresh()));
     ui.on_kh_close(|| with_app(|a| a.kh_close()));
     ui.on_session_install_key(|i| with_app(|a| a.session_install_key(i)));
     ui.on_backup_go(|| with_app(|a| a.backup_go()));

@@ -1,4 +1,4 @@
-import { Button, LineEdit, CheckBox, ListView } from "std-widgets.slint";
+import { Button, LineEdit, CheckBox, ListView, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel, FieldError } from "frame.slint";
 
@@ -63,6 +63,10 @@ export component KnownHostsDialog inherits DialogFrame {
     in-out property <int> selected: -1;
     in-out property <string> filter;
     in property <string> info;
+    // V3 : fichier affiché (known_hosts du dossier ssh ou UserKnownHostsFile d'une session).
+    in property <[string]> sources;
+    in-out property <int> source-index;
+    callback source-changed(int);
     callback filter-edited(string);
     callback select(int);
     callback delete();
@@ -74,6 +78,16 @@ export component KnownHostsDialog inherits DialogFrame {
     card-height: 600px;
     close => { root.cancel(); }
 
+    HorizontalLayout {
+        spacing: 8px;
+        FieldLabel { text: @tr("Fichier"); vertical-alignment: center; }
+        ComboBox {
+            horizontal-stretch: 1;
+            model: root.sources;
+            current-index <=> root.source-index;
+            selected => { root.source-changed(self.current-index); }
+        }
+    }
     HorizontalLayout {
         spacing: 8px;
         LineEdit {

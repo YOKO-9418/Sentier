@@ -331,6 +331,9 @@ export component AppWindow inherits Window {
     in-out property <int> kh-selected: -1;
     in-out property <string> kh-filter;
     in property <string> kh-info;
+    in property <[string]> kh-sources;
+    in-out property <int> kh-source-index;
+    callback kh-source-changed(int);
     callback kh-filter-edited(string);
     callback kh-select(int);
     callback kh-delete();
@@ -790,6 +793,9 @@ export component AppWindow inherits Window {
         selected <=> root.kh-selected;
         filter <=> root.kh-filter;
         info: root.kh-info;
+        sources: root.kh-sources;
+        source-index <=> root.kh-source-index;
+        source-changed(i) => { root.kh-source-changed(i); }
         filter-edited(t) => { root.kh-filter-edited(t); }
         select(i) => { root.kh-select(i); }
         delete => { root.kh-delete(); }

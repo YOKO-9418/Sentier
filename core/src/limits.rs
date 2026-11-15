@@ -9,6 +9,8 @@ use std::time::Duration;
 pub const MAX_SSH_CONFIG_BYTES: u64 = 5 * 1024 * 1024;
 /// Taille maximale d'un fichier `known_hosts`.
 pub const MAX_KNOWN_HOSTS_BYTES: u64 = 5 * 1024 * 1024;
+/// V3 : fichiers proposés dans « Hôtes connus » (défaut + `UserKnownHostsFile`).
+pub const MAX_KNOWN_HOSTS_SOURCES: usize = 16;
 /// Longueur maximale d'une ligne de `ssh_config` / `known_hosts`.
 pub const MAX_LINE_BYTES: usize = 16 * 1024;
 /// Profondeur maximale d'imbrication des `Include` (OpenSSH : 16).
