@@ -46,6 +46,19 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Activation des fabriques WinRT de Windows Hello, SANS aucune invite
+/// (vérification que leurs DLL se chargent, V3 B3). `Ok` quelle que soit la
+/// disponibilité de Hello sur la machine.
+pub fn hello_activation_check() -> Result<(), String> {
+    init_winrt();
+    UserConsentVerifier::CheckAvailabilityAsync()
+        .and_then(|op| op.join())
+        .map_err(|e| format!("UserConsentVerifier : {e}"))?;
+    windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
+        .map_err(|e| format!("IUserConsentVerifierInterop : {e}"))?;
+    Ok(())
+}
+
 /// Windows Hello. Préfère l'interop rattachée à la fenêtre ; repli sur
 /// `RequestVerificationAsync` si l'interop échoue.
 pub fn hello(window: Option<WindowId>, message: &str) -> VerifyOutcome {

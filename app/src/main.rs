@@ -24,6 +24,12 @@ fn fatal(msg: &str) -> ! {
 }
 
 fn main() {
+    // V3 B3 : avant toute fenêtre, Hello, CredUI : DLL chargées par nom
+    // cherchées dans System32 seulement (jamais le répertoire courant ni le PATH).
+    // Échec fermé : on ne démarre pas sans cette protection.
+    if let Err(e) = sshclient_platform::dll::restrict_dll_search() {
+        fatal(&e);
+    }
     let (ds, dd) = args::defaults();
     let default_ssh = ds.clone();
     let a = match args::parse(std::env::args_os().skip(1), ds, dd) {

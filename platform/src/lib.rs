@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod clipboard;
+pub mod dll;
 pub mod dpapi;
 pub mod drives;
 pub mod filedialog;
