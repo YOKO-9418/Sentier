@@ -299,17 +299,17 @@ impl App {
                     let labels: Vec<SharedString> = sources
                         .iter()
                         .map(|s| {
-                            let who = if s.aliases.is_empty() {
-                                String::new()
+                            // Sessions d'abord : le chemin, long, est coupé à droite.
+                            let mut a: Vec<&str> = s.aliases.iter().map(String::as_str).take(6).collect();
+                            if s.aliases.len() > 6 {
+                                a.push("…");
+                            }
+                            let who = if s.default {
+                                "Dossier ssh".to_owned()
                             } else {
-                                let mut a: Vec<&str> = s.aliases.iter().map(String::as_str).take(6).collect();
-                                if s.aliases.len() > 6 {
-                                    a.push("…");
-                                }
-                                format!(" — sessions : {}", a.join(", "))
+                                format!("Sessions : {}", a.join(", "))
                             };
-                            let kind = if s.default { " (dossier ssh)" } else { "" };
-                            format!("{}{kind}{who}", s.path.display()).into()
+                            format!("{who} — {}", s.path.display()).into()
                         })
                         .collect();
                     {

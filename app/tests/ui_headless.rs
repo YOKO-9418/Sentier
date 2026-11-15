@@ -170,6 +170,20 @@ fn headless_screens() {
     )
     .unwrap();
     std::fs::write(remote.join("archive.tar.gz"), vec![0u8; 3_500_000]).unwrap();
+    // V3 E : dossier dont 2 fichiers sont refusés par le serveur (« permission denied »).
+    std::fs::create_dir_all(remote.join("lot")).unwrap();
+    for i in 0..6 {
+        std::fs::write(remote.join("lot").join(format!("piece-{i}.txt")), format!("piece {i}")).unwrap();
+    }
+    let hooks = common::sftp_server::Hooks::default();
+    hooks.set_denied(&["/lot/piece-2.txt", "/lot/piece-4.txt"]);
+    // V3 C : fichier known_hosts propre à une session (UserKnownHostsFile).
+    let kh_prod = d.path().join("known_hosts_prod");
+    std::fs::write(
+        &kh_prod,
+        "[127.0.0.2]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMh5zt0Mj0tLnP7Ad3jjF6kAnQyJR4mNwmGrSutRm8Rq\n",
+    )
+    .unwrap();
     std::fs::write(
         remote.join(".bashrc"),
         b"# cache
@@ -180,15 +194,17 @@ fn headless_screens() {
         authorized: vec![public],
         password: true,
         sftp_root: Some(remote.clone()),
+        sftp_hooks: hooks.clone(),
         ..Default::default()
     }));
     let config = format!(
         "# Configuration de test\r\nHost demo\r\n    HostName 127.0.0.1\r\n    Port {}\r\n    User alice\r\n    \
          IdentityFile \"{}\"\r\n    IdentityAgent none\r\n\r\nHost prod-web\r\n    HostName 127.0.0.2\r\n    \
-         User deploy\r\n    Port 2222\r\n\r\nHost bastion\r\n    HostName 127.0.0.3\r\n    ProxyJump demo\r\n\r\n\
+         User deploy\r\n    Port 2222\r\n    UserKnownHostsFile \"{}\"\r\n\r\nHost bastion\r\n    HostName 127.0.0.3\r\n    ProxyJump demo\r\n\r\n\
          Host *\r\n    ServerAliveInterval 30\r\n",
         srv.port,
-        key.to_string_lossy().replace('\\', "/")
+        key.to_string_lossy().replace('\\', "/"),
+        kh_prod.to_string_lossy().replace('\\', "/")
     );
     std::fs::write(ssh.join("config"), config).unwrap();
     let data = d.path().join("data");
@@ -325,6 +341,7 @@ fn headless_screens() {
     app.form_cancel();
 
     v2_screens(&bench, &app, &ui);
+    v3_screens(&bench, &app, &ui, &local);
 
     // Fermeture propre.
     let tabs: Vec<u64> = app.st.borrow().tabs.iter().map(|t| t.id).collect();
@@ -337,6 +354,92 @@ fn headless_screens() {
     App::uninstall();
     drop(srv);
     rt.shutdown_timeout(Duration::from_secs(2));
+}
+
+/// Écrans modifiés par la V3, en sombre puis en clair.
+fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::Path) {
+    // Job de dossier « Terminé avec 2 erreur(s) » (vrai serveur, 2 refus).
+    // Terminal actif dans le groupe A : « côte à côte » envoie les Fichiers en B.
+    let term_idx = {
+        let st = app.st.borrow();
+        st.groups[0].order.iter().position(|id| st.tabs.iter().any(|t| t.id == *id && t.is_term())).unwrap()
+    };
+    app.tab_select(0, term_idx);
+    app.side_by_side();
+    assert!(bench.wait_for(10_000, || ui.get_remote_b().row_count() >= 4), "liste distante attendue");
+    let row = (0..ui.get_remote_b().row_count())
+        .find(|i| ui.get_remote_b().row_data(*i).is_some_and(|r| r.name == "lot"))
+        .unwrap();
+    app.files_row(1, 1, i32::try_from(row).unwrap(), false, false, false);
+    app.files_key(1, "\u{F708}", false, false, false);
+    let shown = bench.wait_for(3000, || ui.get_dialog_visible());
+    assert!(
+        shown,
+        "confirmation attendue ; dialogue courant : {:?}",
+        app.st.borrow().dialog_current.as_ref().map(|p| p.spec.title.clone())
+    );
+    app.dialog_button(0);
+    let job = || {
+        let st = app.st.borrow();
+        st.tabs.iter().find_map(|t| match &t.kind {
+            sshclient_app::controller::tabs::TabKind::Files(f) => {
+                f.snapshot.as_ref().and_then(|s| s.jobs.iter().find(|j| j.failed > 0).map(|j| j.id))
+            }
+            _ => None,
+        })
+    };
+    assert!(bench.wait_for(10_000, || job().is_some()), "job avec erreurs attendu");
+    bench.pump(600);
+    assert_eq!(std::fs::read_dir(local.join("lot")).unwrap().count(), 4);
+    let job_id = job().unwrap();
+    // Dépôt depuis l'Explorateur : groupe actif = vue Fichiers.
+    let drop_src = local.join("a-deposer");
+    std::fs::create_dir_all(&drop_src).unwrap();
+    std::fs::write(drop_src.join("notes.txt"), "n").unwrap();
+    for dark in [true, false] {
+        let s = if dark { "sombre" } else { "clair" };
+        app.apply_theme(dark);
+        bench.pump(200);
+        bench.capture(&format!("40-file-erreurs-{s}"));
+        app.files_action(1, "failures", 1, &job_id.to_string());
+        assert!(bench.wait_for(3000, || ui.get_dialog_visible()));
+        bench.capture(&format!("41-liste-echecs-{s}"));
+        app.dialog_button(0);
+        bench.pump(100);
+        app.st.borrow_mut().active_group = 1;
+        app.drop_file(drop_src.clone());
+        app.drop_file(local.join("rapport.txt"));
+        assert!(bench.wait_for(3000, || ui.get_dialog_visible()), "confirmation de dépôt attendue");
+        bench.capture(&format!("42-depot-confirmation-{s}"));
+        app.dialog_button(1);
+        bench.pump(100);
+        // Formulaire d'action : champ de capture du raccourci.
+        let first = app.st.borrow().act.actions.list.first().map(|a| a.id);
+        app.actions_open(first);
+        app.action_form_start_capture();
+        bench.capture(&format!("43-action-capture-{s}"));
+        app.action_form_cancel_capture();
+        app.actions_close();
+        // Tunnels : SOCKS authentifié en marche (identifiants factices, rendu seul).
+        app.tunnels_open();
+        app.tunnels_select(1);
+        ui.set_tf_running(true);
+        ui.set_tf_cred_user("Ab3dE5gH7jK9mN1p".into());
+        ui.set_tf_cred_pass("Qr2sT4uV6wX8yZ0aBc1De3Fg".into());
+        bench.capture(&format!("44-tunnels-socks-{s}"));
+        ui.set_tf_running(false);
+        app.tunnels_close();
+        // Hôtes connus : 2 fichiers (dossier ssh + UserKnownHostsFile de prod-web).
+        app.kh_open();
+        assert!(bench.wait_for(5000, || ui.get_kh_sources().row_count() >= 2), "2 sources attendues");
+        ui.set_kh_source_index(1);
+        app.kh_refresh();
+        assert!(bench.wait_for(5000, || ui.get_kh_rows().row_count() == 1), "entrée du fichier de session");
+        bench.capture(&format!("45-hotes-connus-sources-{s}"));
+        app.kh_close();
+    }
+    app.side_by_side();
+    bench.pump(200);
 }
 
 /// Fenêtres et vues de la V2, en sombre puis en clair.

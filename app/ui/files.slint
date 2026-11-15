@@ -369,13 +369,13 @@ export component FilesPane inherits Rectangle {
                                     text: t.state;
                                     color: t.failed || t.has-failures ? Theme.danger : Theme.muted;
                                     vertical-alignment: center;
-                                    width: 160px;
+                                    width: 150px;
                                     overflow: elide;
                                     // V3 E : liste des fichiers en échec.
                                     if t.has-failures: TouchArea { clicked => { root.action("failures", 0, "\{t.id}"); } }
                                 }
                                 if t.has-failures: Text {
-                                    text: @tr("Relancer les échecs");
+                                    text: @tr("Relancer");
                                     color: Theme.accent;
                                     vertical-alignment: center;
                                     TouchArea { clicked => { root.action("retry-failures", 0, "\{t.id}"); } }
