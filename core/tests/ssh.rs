@@ -46,6 +46,32 @@ async fn key_auth_and_host_key_learning() {
     assert!(c.host_key_fingerprint.starts_with("SHA256:"));
 }
 
+/// V3 B1 : une IdentityFile RSA est refusée avec un message clair, jamais
+/// proposée au serveur ; la clé ed25519 suivante fonctionne comme avant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rsa_identity_refused_ed25519_unchanged() {
+    let d = TempDir::new("ssh-rsa");
+    let (ed, public) = write_key(d.path(), "id_ed25519", None);
+    let rsa = d.path().join("id_rsa");
+    std::fs::write(&rsa, include_str!("fixtures/rsa_openssh")).unwrap();
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+
+    t.identity_files = vec![rsa.clone()];
+    let (tx, _) = auto_user(Answers::default());
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Auth(_)), "{e}");
+    assert!(e.to_string().contains("clé RSA non prise en charge, utilise ed25519"), "{e}");
+    assert!(!srv.events.contains("auth publickey"), "aucune clé RSA proposée au serveur");
+
+    t.identity_files = vec![rsa, ed];
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    assert!(c.auth_method.starts_with("clé"), "{}", c.auth_method);
+    assert!(srv.events.contains("auth publickey true"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn changed_revoked_and_strict_host_keys_refused() {
     let d = TempDir::new("ssh-hk");

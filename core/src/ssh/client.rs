@@ -169,21 +169,15 @@ impl std::fmt::Debug for Connection {
     }
 }
 
-/// Algorithmes de clé d'hôte : modernes uniquement (sans RSA/SHA-1), ceux
-/// déjà connus pour cet hôte en premier (évite un faux « clé différente »
-/// quand le serveur possède plusieurs types de clés).
+/// Algorithmes de clé d'hôte : ed25519 et ECDSA uniquement (V3 : AUCUN
+/// algorithme RSA annoncé, RUSTSEC-2023-0071 ; russh les annonce par défaut
+/// même sans sa feature `rsa`), ceux déjà connus pour cet hôte en premier
+/// (évite un faux « clé différente » quand le serveur a plusieurs types de clés).
 fn host_key_preference(known: &[String]) -> Vec<Algorithm> {
-    let modern: Vec<Algorithm> = Preferred::DEFAULT
-        .key
-        .iter()
-        .filter(|a| !matches!(a, Algorithm::Rsa { hash: None }))
-        .cloned()
-        .collect();
-    let type_name = |a: &Algorithm| match a {
-        Algorithm::Rsa { .. } => "ssh-rsa".to_owned(),
-        other => other.as_str().to_owned(),
-    };
-    let (mut first, rest): (Vec<_>, Vec<_>) = modern.into_iter().partition(|a| known.contains(&type_name(a)));
+    let modern: Vec<Algorithm> =
+        Preferred::DEFAULT.key.iter().filter(|a| !matches!(a, Algorithm::Rsa { .. })).cloned().collect();
+    let (mut first, rest): (Vec<_>, Vec<_>) =
+        modern.into_iter().partition(|a| known.iter().any(|k| k == a.as_str()));
     first.extend(rest);
     first
 }
@@ -486,6 +480,7 @@ async fn try_key_file(
         match ui.stored_passphrase(path.to_path_buf()).await? {
             StoredDecision::Use(pp) => match kf.decode(Some(&pp)) {
                 Ok(k) => decoded = Some(k),
+                Err(KeyError::Rsa) => return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa))),
                 Err(_) => {
                     ui.banner(format!("La passphrase stockée de {name} est incorrecte : saisissez-la."));
                 }
@@ -497,8 +492,10 @@ async fn try_key_file(
         while decoded.is_none() && attempt < PROMPT_ATTEMPTS {
             let kind = SecretKind::Passphrase { key: path.to_path_buf(), retry: attempt > 0 };
             let Some(pp): Option<SecretString> = ui.secret(kind).await? else { break };
-            if let Ok(k) = kf.decode(Some(&pp)) {
-                decoded = Some(k);
+            match kf.decode(Some(&pp)) {
+                Ok(k) => decoded = Some(k),
+                Err(KeyError::Rsa) => return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa))),
+                Err(_) => {}
             }
             attempt += 1;
         }
@@ -508,20 +505,11 @@ async fn try_key_file(
         }
     };
     drop(kf);
-    let hash = match key.algorithm() {
-        Algorithm::Rsa { .. } => match handle.best_supported_rsa_hash().await {
-            Ok(Some(Some(h))) => Some(h),
-            // Le serveur n'accepte que RSA/SHA-1 : refusé (option historique).
-            Ok(_) => {
-                return Ok(KeyAttempt::Failed(format!(
-                    "{name} : le serveur n'accepte que RSA/SHA-1 (refusé)"
-                )))
-            }
-            Err(e) => return Err(ConnError::Other(e.to_string())),
-        },
-        _ => None,
-    };
-    let key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
+    // Défense en profondeur : `read_key_file`/`decode` refusent déjà RSA.
+    if key.algorithm().is_rsa() {
+        return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa)));
+    }
+    let key = PrivateKeyWithHashAlg::new(Arc::new(key), None);
     let r = handle
         .authenticate_publickey(&t.user, key)
         .await
@@ -547,14 +535,12 @@ async fn try_agent(
     };
     for id in ids.into_iter().take(32) {
         let russh::keys::agent::AgentIdentity::PublicKey { key, comment } = id else { continue };
-        let hash = match key.algorithm() {
-            Algorithm::Rsa { .. } => match handle.best_supported_rsa_hash().await {
-                Ok(Some(Some(h))) => Some(h),
-                _ => continue,
-            },
-            _ => None::<HashAlg>,
-        };
-        let fut = handle.authenticate_publickey_with(&t.user, key, hash, &mut agent);
+        // V3 : clés RSA de l'agent jamais proposées (aucun algorithme RSA annoncé).
+        if key.algorithm().is_rsa() {
+            tried.push("clé RSA de l'agent ignorée (non prise en charge)".into());
+            continue;
+        }
+        let fut = handle.authenticate_publickey_with(&t.user, key, None::<HashAlg>, &mut agent);
         match tokio::time::timeout(AGENT_TIMEOUT, fut).await {
             Ok(Ok(r)) if r.success() => return Ok(Some(format!("agent ({comment})"))),
             Ok(Ok(_)) => tried.push(format!("clé de l'agent {comment} refusée")),
@@ -653,3 +639,21 @@ impl Connection {
 
 /// Chemin du pipe de l'agent OpenSSH pour Windows.
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// V3 B1 : aucun algorithme RSA annoncé, même si l'hôte est connu en RSA.
+    #[test]
+    fn host_key_preference_never_announces_rsa() {
+        for known in [vec![], vec!["ssh-rsa".to_owned()], vec!["ecdsa-sha2-nistp256".to_owned()]] {
+            let prefs = host_key_preference(&known);
+            assert!(!prefs.is_empty());
+            assert!(prefs.iter().all(|a| !matches!(a, Algorithm::Rsa { .. })), "{prefs:?}");
+            assert!(prefs.iter().all(|a| !a.as_str().contains("rsa")), "{prefs:?}");
+        }
+        let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
+        assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+}

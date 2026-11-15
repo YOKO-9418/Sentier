@@ -44,6 +44,6 @@ slint-build = "1.18"
 sshclient-core = { path = "../core", features = ["testutil"] }
 # Banc d'essai headless (serveur SSH de test du cœur).
 rand = "0.10"
-russh = { version = "0.65", default-features = false, features = ["ring", "rsa"] }
+russh = { version = "0.65", default-features = false, features = ["ring"] }
 russh-sftp = { version = "3.0", default-features = false }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs"] }

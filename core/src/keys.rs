@@ -26,6 +26,68 @@ pub enum KeyError {
     WrongPassphrase,
     #[error("format de clé non reconnu")]
     Invalid,
+    /// V3 : RSA retiré (RUSTSEC-2023-0071, aucune version corrigée).
+    #[error("clé RSA non prise en charge, utilise ed25519 (Outils > Générer une clé)")]
+    Rsa,
+}
+
+/// OID `rsaEncryption` (1.2.840.113549.1.1.1), contenu DER (sans étiquette ni longueur).
+const RSA_OID: [u8; 9] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+
+/// Corps base64 d'un bloc PEM `-----BEGIN <label>-----` (effacé à la destruction).
+fn pem_body(text: &str, label: &str) -> Option<Zeroizing<String>> {
+    let begin = format!("-----BEGIN {label}-----");
+    let mut lines = text.lines().skip_while(|l| l.trim() != begin);
+    lines.next()?;
+    let mut body = Zeroizing::new(String::new());
+    for l in lines {
+        let l = l.trim();
+        if l.starts_with("-----END ") {
+            return Some(body);
+        }
+        body.push_str(l);
+    }
+    None
+}
+
+/// Clé PKCS#8 en clair (`BEGIN PRIVATE KEY`) dont l'algorithme est RSA.
+fn pkcs8_is_rsa(text: &str) -> bool {
+    let Some(body) = pem_body(text, "PRIVATE KEY") else { return false };
+    let Ok(der) = data_encoding::BASE64_MIME.decode(body.as_bytes()) else { return false };
+    let der = Zeroizing::new(der);
+    der.windows(RSA_OID.len()).any(|w| w == RSA_OID)
+}
+
+/// Classe une clé lue : `Ok(chiffrée)` ou refus (RSA). Ne déchiffre rien.
+fn classify(text: &str) -> Result<bool, KeyError> {
+    if text.contains("-----BEGIN RSA PRIVATE KEY-----") {
+        return Err(KeyError::Rsa);
+    }
+    if text.contains("-----BEGIN OPENSSH PRIVATE KEY-----") {
+        // La clé publique est en clair même quand la clé privée est chiffrée.
+        // En cas d'échec d'analyse, on considère « chiffrée » : la tentative
+        // de déchiffrement donnera l'erreur exacte.
+        return match russh::keys::ssh_key::PrivateKey::from_openssh(text) {
+            Ok(k) if k.algorithm().is_rsa() => Err(KeyError::Rsa),
+            Ok(k) => Ok(k.is_encrypted()),
+            Err(_) => Ok(true),
+        };
+    }
+    if pkcs8_is_rsa(text) {
+        return Err(KeyError::Rsa);
+    }
+    Ok(text.contains("ENCRYPTED"))
+}
+
+/// Erreur de décodage russh désignant une clé RSA (PKCS#1/PKCS#5, PKCS#8 chiffrée).
+fn is_rsa_error(e: &russh::keys::Error) -> bool {
+    match e {
+        russh::keys::Error::UnsupportedKeyType { key_type_string, .. } => {
+            key_type_string.to_ascii_lowercase().contains("rsa")
+        }
+        russh::keys::Error::UnknownAlgorithm(oid) => oid.as_bytes() == RSA_OID,
+        _ => false,
+    }
 }
 
 /// Clé lue sur disque, pas encore déchiffrée.
@@ -45,18 +107,7 @@ fn is_putty(text: &str) -> bool {
     text.trim_start().starts_with("PuTTY-User-Key-File-")
 }
 
-fn detect_encrypted(text: &str) -> bool {
-    if text.contains("-----BEGIN OPENSSH PRIVATE KEY-----") {
-        // En cas d'échec d'analyse, on considère « chiffrée » : la tentative
-        // de déchiffrement donnera l'erreur exacte.
-        return russh::keys::ssh_key::PrivateKey::from_openssh(text)
-            .map(|k| k.is_encrypted())
-            .unwrap_or(true);
-    }
-    text.contains("ENCRYPTED")
-}
-
-/// Lit une clé (taille bornée), refuse le format PuTTY.
+/// Lit une clé (taille bornée), refuse le format PuTTY et les clés RSA.
 pub fn read_key_file(path: &Path) -> Result<KeyFile, KeyError> {
     let bytes = crate::appfile::read_bounded(path, MAX_PRIVATE_KEY_BYTES).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => KeyError::NotFound(path.display().to_string()),
@@ -73,25 +124,36 @@ pub fn read_key_file(path: &Path) -> Result<KeyFile, KeyError> {
     if !text.contains("PRIVATE KEY-----") {
         return Err(KeyError::Invalid);
     }
-    let encrypted = detect_encrypted(&text);
+    let encrypted = classify(&text)?;
     Ok(KeyFile { path: path.to_path_buf(), text, encrypted })
 }
 
 impl KeyFile {
-    /// Décode la clé (avec la passphrase si elle est chiffrée).
+    /// Décode la clé (avec la passphrase si elle est chiffrée). Une clé RSA
+    /// est refusée (`KeyError::Rsa`), jamais utilisée.
     pub fn decode(&self, passphrase: Option<&SecretString>) -> Result<PrivateKey, KeyError> {
         if is_putty(&self.text) {
             return Err(KeyError::Putty);
         }
-        match (self.encrypted, passphrase) {
+        let key = match (self.encrypted, passphrase) {
             (true, None) => Err(KeyError::Encrypted),
-            (true, Some(p)) => russh::keys::decode_secret_key(&self.text, Some(p.expose()))
-                .map_err(|_| KeyError::WrongPassphrase),
+            (true, Some(p)) => russh::keys::decode_secret_key(&self.text, Some(p.expose())).map_err(|e| {
+                if is_rsa_error(&e) {
+                    KeyError::Rsa
+                } else {
+                    KeyError::WrongPassphrase
+                }
+            }),
             (false, _) => russh::keys::decode_secret_key(&self.text, None).map_err(|e| match e {
                 russh::keys::Error::KeyIsEncrypted => KeyError::Encrypted,
+                ref e if is_rsa_error(e) => KeyError::Rsa,
                 _ => KeyError::Invalid,
             }),
+        }?;
+        if key.algorithm().is_rsa() {
+            return Err(KeyError::Rsa);
         }
+        Ok(key)
     }
 }
 
@@ -135,6 +197,47 @@ mod tests {
         assert_eq!(default_identity_files(d.path()), vec![plain]);
         // Le Debug ne montre jamais le contenu.
         assert!(!format!("{kf:?}").contains("BEGIN"));
+    }
+
+    /// V3 B1 : clés RSA (générées une fois par `ssh-keygen -t rsa -b 1024` dans
+    /// le bac à sable, embarquées : la génération RSA n'existe plus ici).
+    #[test]
+    fn rsa_keys_refused_with_clear_message() {
+        let d = TempDir::new("keys_rsa");
+        let fixtures: [(&str, &str); 5] = [
+            ("rsa_openssh", include_str!("../tests/fixtures/rsa_openssh")),
+            ("rsa_openssh_enc", include_str!("../tests/fixtures/rsa_openssh_enc")),
+            ("rsa_pem", include_str!("../tests/fixtures/rsa_pem")),
+            ("rsa_pkcs8", include_str!("../tests/fixtures/rsa_pkcs8")),
+            ("rsa_pkcs8_enc", include_str!("../tests/fixtures/rsa_pkcs8_enc")),
+        ];
+        for (name, text) in fixtures {
+            let p = d.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            match read_key_file(&p) {
+                Err(KeyError::Rsa) => {}
+                // PKCS#8 chiffré : l'algorithme n'est connu qu'après déchiffrement,
+                // et le chiffrement produit par OpenSSH (PBKDF2-HMAC-SHA1) n'est
+                // pas lu par russh : erreur propre, clé jamais utilisée.
+                Ok(kf) if name == "rsa_pkcs8_enc" => {
+                    assert!(kf.encrypted);
+                    let pp = SecretString::from_str_copy("phrase de test");
+                    assert!(kf.decode(Some(&pp)).is_err(), "{name}");
+                    assert!(kf.decode(None).is_err(), "{name}");
+                }
+                other => panic!("{name} : {other:?}"),
+            }
+        }
+        let msg = KeyError::Rsa.to_string();
+        assert!(msg.contains("RSA non prise en charge") && msg.contains("ed25519"), "{msg}");
+        // Clé par défaut `id_rsa` : listée (pour un refus explicite), puis refusée.
+        std::fs::write(d.path().join("id_rsa"), fixtures[0].1).unwrap();
+        let defaults = default_identity_files(d.path());
+        assert_eq!(defaults, vec![d.path().join("id_rsa")]);
+        assert!(matches!(read_key_file(&defaults[0]), Err(KeyError::Rsa)));
+        // Une ed25519 reste acceptée.
+        let ed = write_key(d.path(), "id_ed25519", None);
+        assert!(read_key_file(&ed).unwrap().decode(None).is_ok());
     }
 
     #[test]
