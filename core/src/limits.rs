@@ -52,6 +52,8 @@ pub const MAX_RECURSION_DEPTH: usize = 128;
 pub const MAX_TRANSFER_QUEUE: usize = 10_000;
 /// V3 : avertissements conservés par travail (au-delà : « omis »).
 pub const MAX_JOB_WARNINGS: usize = 100;
+/// V3 : échecs par fichier conservés (relançables) par travail ; au-delà : comptés.
+pub const MAX_JOB_FAILURES: usize = 1000;
 /// Transferts simultanés : bornes et défaut.
 pub const MIN_PARALLEL_TRANSFERS: u8 = 1;
 pub const MAX_PARALLEL_TRANSFERS: u8 = 4;
@@ -99,6 +101,9 @@ pub const HANDSHAKE_AUTH_TIMEOUT: Duration = Duration::from_secs(30);
 pub const SFTP_NO_PROGRESS_TIMEOUT: Duration = Duration::from_secs(60);
 /// Intervalle minimal entre deux instantanés de la file de transferts (~5/s).
 pub const TRANSFER_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(200);
+/// V3 : après « Annuler », délai laissé au transfert pour s'arrêter proprement
+/// avant d'être abandonné (requête sans réponse pendant la préparation).
+pub const CANCEL_GRACE: Duration = Duration::from_secs(2);
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Délai pour joindre l'agent OpenSSH (pipe nommé).
 pub const AGENT_TIMEOUT: Duration = Duration::from_secs(5);

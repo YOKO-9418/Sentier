@@ -38,6 +38,8 @@ pub struct HooksInner {
     symlinks: Mutex<BTreeMap<String, String>>,
     perms: Mutex<HashMap<String, u32>>,
     fuzz: Mutex<Option<u64>>,
+    /// V3 E : chemins virtuels dont l'OPEN répond « permission denied ».
+    denied: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Crochets partagés entre le test et le serveur.
@@ -67,6 +69,11 @@ impl Hooks {
     /// (graine déterministe).
     pub fn set_fuzz(&self, seed: Option<u64>) {
         *self.0.fuzz.lock().unwrap() = seed;
+    }
+    /// V3 E : l'ouverture de ces chemins virtuels (ex. `/d/f07`) est refusée
+    /// (`SSH_FX_PERMISSION_DENIED`), en lecture comme en écriture.
+    pub fn set_denied(&self, paths: &[&str]) {
+        *self.0.denied.lock().unwrap() = paths.iter().map(|p| norm(p)).collect();
     }
     pub fn fuzz(&self) -> Option<u64> {
         *self.0.fuzz.lock().unwrap()
@@ -418,6 +425,9 @@ impl russh_sftp::server::Handler for FsHandler {
     ) -> Result<Handle, Self::Error> {
         self.gate().await;
         let vp = self.resolve(&filename, true)?;
+        if self.hooks.0.denied.lock().unwrap().contains(&vp) {
+            return Err(StatusCode::PermissionDenied);
+        }
         let mut opts: fs::OpenOptions = pflags.into();
         if pflags.contains(OpenFlags::READ) {
             opts.read(true);

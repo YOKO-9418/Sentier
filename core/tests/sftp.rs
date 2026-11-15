@@ -760,6 +760,95 @@ async fn cancel_mid_transfer_leaves_no_file() {
     assert!(part > 0 && part < 50 * MB as u64);
 }
 
+/// V3 E : une erreur sur un fichier n'arrête plus le job d'un dossier.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn folder_job_continues_after_file_errors() {
+    let env = setup_opt("sftp-v3-errors", false, Hooks::default(), true).await;
+    let l = &env.local;
+    std::fs::create_dir_all(env.root.join("d")).unwrap();
+    for i in 0..50 {
+        std::fs::write(env.root.join("d").join(format!("f{i:02}")), format!("contenu {i}")).unwrap();
+    }
+    env.hooks.set_denied(&["/d/f07", "/d/f21", "/d/f42"]);
+    let q = TransferQueue::new(env.sftp().await, None, TransferOptions::default());
+
+    // 1) 50 fichiers dont 3 refusés : job terminé, résumé exact.
+    let (ids, s, _) = run(&q, vec![down("/d", l)]).await;
+    let j = s.job(ids[0]).unwrap();
+    assert_eq!(j.state, JobState::Done);
+    assert!(j.done_with_errors() && !j.fully_succeeded());
+    assert_eq!(j.failed, 3);
+    let names: Vec<&str> = j.failures.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, vec!["f07", "f21", "f42"]);
+    assert!(j.failures.iter().all(|f| f.reason.contains("accès refusé")), "{:?}", j.failures);
+    assert_eq!(j.files_done, 50);
+    assert_eq!(tree(&l.join("d")).len(), 47);
+    assert!(!l.join("d").join("f07").exists() && !l.join("d").join("f07.part").exists());
+
+    // 2) « Relancer les échecs » : un travail par fichier, liste retirée du job d'origine.
+    env.hooks.set_denied(&[]);
+    let retried = q.retry_failures(ids[0]).unwrap();
+    assert_eq!(retried.len(), 3);
+    let s = wait_done(&q, &retried).await;
+    assert!(retried.iter().all(|i| s.job(*i).unwrap().state == JobState::Done));
+    assert!(s.job(ids[0]).unwrap().failures.is_empty());
+    assert_eq!(tree(&l.join("d")).len(), 50);
+    assert_eq!(std::fs::read_to_string(l.join("d").join("f21")).unwrap(), "contenu 21");
+
+    // 3) Envoi d'un dossier avec un fichier refusé côté serveur : « Déplacer »
+    //    ne supprimerait pas la source (job non entièrement réussi).
+    let src = env.d.path().join("u");
+    std::fs::create_dir_all(&src).unwrap();
+    for i in 0..5 {
+        std::fs::write(src.join(format!("x{i}")), "x").unwrap();
+    }
+    std::fs::create_dir_all(env.root.join("up")).unwrap();
+    env.hooks.set_denied(&["/up/u/x2.part", "/up/u/x2"]);
+    let (ids, s, _) = run(&q, vec![up(&src, "/up")]).await;
+    let j = s.job(ids[0]).unwrap();
+    assert_eq!((j.state.clone(), j.failed), (JobState::Done, 1));
+    assert!(!j.fully_succeeded(), "source gardée par « Déplacer »");
+    assert_eq!(tree(&src).len(), 5, "source intacte");
+    env.hooks.set_denied(&[]);
+
+    // 4) Plafond : 1 100 refus → 1 000 listés, tous comptés.
+    std::fs::create_dir_all(env.root.join("many")).unwrap();
+    let denied: Vec<String> = (0..1100).map(|i| format!("/many/m{i:04}")).collect();
+    for i in 0..1100 {
+        std::fs::write(env.root.join("many").join(format!("m{i:04}")), "m").unwrap();
+    }
+    env.hooks.set_denied(&denied.iter().map(String::as_str).collect::<Vec<_>>());
+    let (ids, s, _) = run(&q, vec![down("/many", l)]).await;
+    let j = s.job(ids[0]).unwrap();
+    assert_eq!(j.failed, 1100);
+    assert_eq!(j.failures.len(), sshclient_core::limits::MAX_JOB_FAILURES);
+    env.hooks.set_denied(&[]);
+
+    // 5) Annulation d'un job avec des échecs : tout s'arrête (Annulé).
+    std::fs::create_dir_all(env.root.join("big")).unwrap();
+    for i in 0..20 {
+        write_rand(&env.root.join("big").join(format!("b{i:02}")), 2 * MB, i);
+    }
+    env.hooks.set_denied(&["/big/b00", "/big/b01"]);
+    // Réseau figé dès le démarrage (le job ne peut pas finir seul), puis annulation.
+    let id = q.push(down("/big", &env.d.path().join("annul"))).unwrap();
+    env.relay.as_ref().unwrap().freeze();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!q.snapshot().job(id).unwrap().state.is_finished());
+    q.cancel(id);
+    let s = wait_done(&q, &[id]).await;
+    assert_eq!(s.job(id).unwrap().state, JobState::Cancelled);
+    let annul = env.d.path().join("annul").join("big");
+    assert!(!annul.exists() || tree(&annul).len() < 20);
+
+    // 6) Coupure réseau pendant un job de dossier : arrêt (Erreur), ancien comportement.
+    let id = q.push(down("/big", &env.d.path().join("coupure"))).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    env.relay.as_ref().unwrap().cut();
+    let s = wait_done(&q, &[id]).await;
+    assert!(matches!(&s.job(id).unwrap().state, JobState::Failed(_)), "{:?}", s.job(id).unwrap().state);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn queue_parallelism_1_and_4_retry_and_limit() {
     let env = setup("sftp-queue", false, Hooks::default()).await;

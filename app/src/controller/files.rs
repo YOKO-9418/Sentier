@@ -321,6 +321,8 @@ fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
     let state = match &j.state {
         JobState::Queued => "En attente".to_owned(),
         JobState::Running => format!("{}/{} fichier(s)", j.files_done, j.files_total),
+        // V3 E : job de dossier allé au bout malgré des fichiers en échec.
+        JobState::Done if j.failed > 0 => format!("Terminé avec {} erreur(s)", j.failed),
         JobState::Done if j.warnings.is_empty() => "Terminé".to_owned(),
         JobState::Done => format!("Terminé, {} avertissement(s)", j.warnings.len()),
         JobState::Skipped => "Ignoré".to_owned(),
@@ -336,7 +338,31 @@ fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
         eta: j.eta.map(|d| format!("{} s", d.as_secs())).unwrap_or_default().into(),
         state: state.into(),
         failed: matches!(j.state, JobState::Failed(_)),
+        has_failures: !j.failures.is_empty(),
     }
+}
+
+/// V3 E : texte de la liste des échecs d'un job (affichée au clic).
+fn failures_text(j: &sshclient_core::sftp::JobView) -> String {
+    let mut t: String = j
+        .failures
+        .iter()
+        .take(50)
+        .map(|f| format!("{} : {}", f.name, f.reason))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let shown = j.failures.len().min(50);
+    let more = usize::try_from(j.failed).unwrap_or(usize::MAX).saturating_sub(shown);
+    if more > 0 {
+        t.push_str(&format!("\n… et {more} autre(s)"));
+    }
+    if usize::try_from(j.failed).unwrap_or(usize::MAX) > j.failures.len() {
+        t.push_str(&format!(
+            "\n(au-delà de {} échecs, ils sont comptés mais ne peuvent pas être relancés un par un)",
+            sshclient_core::limits::MAX_JOB_FAILURES
+        ));
+    }
+    t
 }
 
 fn queue_summary(s: Option<&QueueSnapshot>) -> String {
@@ -689,8 +715,9 @@ impl App {
                     }
                     if let Some(pos) = f.moves.iter().position(|m| m.0 == j.id) {
                         let (_, side, path) = f.moves.remove(pos);
-                        // Source supprimée seulement après un transfert complet et sans avertissement.
-                        if j.state == JobState::Done && j.warnings.is_empty() {
+                        // Source supprimée seulement après un transfert complet, sans
+                        // avertissement ni fichier en échec (V3 E).
+                        if j.fully_succeeded() {
                             move_deletes.push((side, path));
                         }
                     }
@@ -827,6 +854,28 @@ impl App {
             }
             "retry" => {
                 self.with_files(tab, |f| f.queue.as_ref().map(TransferQueue::retry_failed));
+            }
+            // V3 E : liste des fichiers en échec d'un job de dossier.
+            "failures" => {
+                let id = arg.parse::<u64>().unwrap_or(0);
+                let text = self
+                    .with_files(tab, |f| {
+                        f.queue.as_ref().and_then(|q| q.snapshot().job(id).map(failures_text))
+                    })
+                    .flatten();
+                if let Some(t) = text {
+                    self.message("Fichiers en échec", t, true);
+                }
+            }
+            // V3 E : un travail par fichier en échec (reprise du `.part` incluse).
+            "retry-failures" => {
+                let id = arg.parse::<u64>().unwrap_or(0);
+                let r = self.with_files(tab, |f| f.queue.as_ref().map(|q| q.retry_failures(id))).flatten();
+                match r {
+                    Some(Ok(ids)) => self.status(format!("{} fichier(s) relancé(s).", ids.len()), false),
+                    Some(Err(e)) => self.status(e.to_string(), true),
+                    None => {}
+                }
             }
             "cancel" => {
                 let id = arg.parse::<u64>().unwrap_or(0);

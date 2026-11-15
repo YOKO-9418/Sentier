@@ -72,6 +72,33 @@ impl TransferItem {
     }
 }
 
+/// V3 E : échec d'UN fichier dans un job de dossier (le job continue).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFailure {
+    /// Chemin relatif affiché (nettoyé).
+    pub name: String,
+    pub reason: String,
+    /// Élément d'un seul fichier pour « Relancer les échecs » (reprise du `.part` incluse).
+    pub retry: TransferItem,
+}
+
+/// V3 E : erreur propre à un fichier (droits, nom refusé, déjà existant,
+/// verrou, erreur du serveur pour ce fichier) : le job de dossier continue.
+/// Les autres (annulation, délai, session fermée, protocole, limite)
+/// arrêtent le job (reprise possible), comme avant.
+pub(crate) fn is_per_file(e: &SftpError) -> bool {
+    matches!(
+        e,
+        SftpError::NotFound(_)
+            | SftpError::PermissionDenied(_)
+            | SftpError::AlreadyExists(_)
+            | SftpError::Remote(..)
+            | SftpError::Local(_)
+            | SftpError::Name(_)
+            | SftpError::Refused(_)
+    )
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransferOptions {
     /// Conserver la date de modification (défaut : oui).
@@ -208,6 +235,9 @@ pub(crate) struct Ctx<'a> {
     pub conflicts: &'a Conflicts,
     pub opts: TransferOptions,
     pub warnings: Vec<String>,
+    /// V3 E : échecs par fichier (≤ `MAX_JOB_FAILURES`), et leur nombre total.
+    pub failures: Vec<FileFailure>,
+    pub failed: u64,
 }
 
 /// `FILE_FLAG_OPEN_REPARSE_POINT` (Win32) : ouvre le point d'analyse lui-même.
@@ -228,6 +258,14 @@ pub(crate) fn push_bounded(v: &mut Vec<String>, msg: String) {
 impl Ctx<'_> {
     fn warn(&mut self, msg: String) {
         push_bounded(&mut self.warnings, msg);
+    }
+
+    /// V3 E : au-delà de `MAX_JOB_FAILURES`, l'échec est seulement compté.
+    fn fail(&mut self, f: FileFailure) {
+        self.failed = self.failed.saturating_add(1);
+        if self.failures.len() < crate::limits::MAX_JOB_FAILURES {
+            self.failures.push(f);
+        }
     }
 }
 
@@ -255,39 +293,64 @@ pub(crate) async fn run(ctx: &mut Ctx<'_>, item: &TransferItem) -> Result<Outcom
     if item.display_name() == PANIC_TEST_NAME {
         panic!("panique de test");
     }
-    let (outcome, warnings) = match item {
+    let res = match item {
         TransferItem::Download { remote, local_dir, name } => {
             let Some(steps) = plan_download(ctx, remote, local_dir, name.as_deref()).await? else {
                 return Ok(Outcome::Skipped);
             };
-            execute(ctx, steps, download_file, ensure_local_dir).await?
+            let retry = |src: &String, dst: &PathBuf, n: &str| TransferItem::Download {
+                remote: src.clone(),
+                local_dir: dst.clone(),
+                name: Some(n.to_owned()),
+            };
+            execute(ctx, steps, download_file, ensure_local_dir, retry).await?
         }
         TransferItem::Upload { local, remote_dir, name } => {
             let Some(steps) = plan_upload(ctx, local, remote_dir, name.as_deref()).await? else {
                 return Ok(Outcome::Skipped);
             };
-            execute(ctx, steps, upload_file, ensure_remote_dir).await?
+            let retry = |src: &PathBuf, dst: &String, n: &str| TransferItem::Upload {
+                local: src.clone(),
+                remote_dir: dst.clone(),
+                name: Some(n.to_owned()),
+            };
+            execute(ctx, steps, upload_file, ensure_remote_dir, retry).await?
         }
     };
-    for w in warnings {
+    for w in res.warnings {
         ctx.warn(w);
     }
-    Ok(outcome)
+    for f in res.failures {
+        ctx.fail(f);
+    }
+    Ok(res.outcome)
+}
+
+/// Résultat d'un plan exécuté.
+struct Executed {
+    outcome: Outcome,
+    warnings: Vec<String>,
+    failures: Vec<FileFailure>,
 }
 
 /// Exécute un plan dans l'ordre (dossiers avant leur contenu). Un seul
-/// fichier : son issue (fait / ignoré) devient celle du travail.
-async fn execute<'c, 'x, S, D, FF, FD, F1, F2>(
+/// fichier : son issue (fait / ignoré / erreur) devient celle du travail.
+/// V3 E : dans un dossier, une erreur PROPRE À UN FICHIER (`is_per_file`) est
+/// enregistrée et le job continue ; toute autre erreur l'arrête.
+async fn execute<'c, 'x, S, D, FF, FD, F1, F2, FR>(
     ctx: &'x Ctx<'c>,
     steps: Vec<Step<S, D>>,
     file: FF,
     dir: FD,
-) -> Result<(Outcome, Vec<String>), SftpError>
+    retry: FR,
+) -> Result<Executed, SftpError>
 where
     FF: Fn(&'x Ctx<'c>, S, D, String, u64, Option<u64>) -> F1,
     F1: Future<Output = Result<(Outcome, Vec<String>), SftpError>>,
     FD: Fn(&'x Ctx<'c>, D) -> F2,
     F2: Future<Output = Result<(), SftpError>>,
+    FR: Fn(&S, &D, &str) -> TransferItem,
+    D: Clone,
 {
     let mut total = 0u64;
     let mut files = 0u64;
@@ -302,29 +365,52 @@ where
     let single = steps.len() == 1;
     let mut outcome = Outcome::Done;
     let mut warnings = Vec::new();
+    let mut failures: Vec<FileFailure> = Vec::new();
     for s in steps {
         if ctx.cancel.is_cancelled() {
             return Err(SftpError::Cancelled);
         }
         match s {
-            Step::MkDir(d) => dir(ctx, d).await?,
+            Step::MkDir(d) => match dir(ctx, d).await {
+                Ok(()) => {}
+                // Dossier impossible à créer : ses fichiers échoueront un par un.
+                Err(e) if !single && is_per_file(&e) => {
+                    push_bounded(&mut warnings, format!("dossier non créé : {e}"));
+                }
+                Err(e) => return Err(e),
+            },
             Step::File { src, dst_dir, name, size, mtime } => {
                 let shown = names::display_name(&name);
-                let (o, w) = file(ctx, src, dst_dir, name, size, mtime).await?;
-                for m in w {
-                    push_bounded(&mut warnings, m);
-                }
-                if single {
-                    outcome = o;
-                } else if o == Outcome::Skipped {
-                    // V3 B6 : un fichier ignoré dans un dossier = job incomplet,
-                    // donc « Déplacer » ne supprime jamais la source.
-                    push_bounded(&mut warnings, format!("{shown} : ignoré (conflit)"));
+                let again = (!single).then(|| retry(&src, &dst_dir, &name));
+                let before = ctx.progress.bytes_done.load(Ordering::Relaxed);
+                match file(ctx, src, dst_dir, name, size, mtime).await {
+                    Ok((o, w)) => {
+                        for m in w {
+                            push_bounded(&mut warnings, m);
+                        }
+                        if single {
+                            outcome = o;
+                        } else if o == Outcome::Skipped {
+                            // V3 B6 : un fichier ignoré dans un dossier = job incomplet,
+                            // donc « Déplacer » ne supprime jamais la source.
+                            push_bounded(&mut warnings, format!("{shown} : ignoré (conflit)"));
+                        }
+                    }
+                    Err(e) if !single && is_per_file(&e) => {
+                        // Le reste du fichier ne sera pas transféré : retiré du total.
+                        let sent = ctx.progress.bytes_done.load(Ordering::Relaxed).saturating_sub(before);
+                        ctx.progress.discount(size.saturating_sub(sent));
+                        ctx.progress.file_done();
+                        if let Some(retry) = again {
+                            failures.push(FileFailure { name: shown, reason: e.to_string(), retry });
+                        }
+                    }
+                    Err(e) => return Err(e),
                 }
             }
         }
     }
-    Ok((outcome, warnings))
+    Ok(Executed { outcome, warnings, failures })
 }
 
 // ---------------------------------------------------------------- plans

@@ -20,6 +20,8 @@ export struct TransferRow {
     eta: string,
     state: string,
     failed: bool,
+    // V3 E : job de dossier terminé avec des échecs par fichier (liste au clic, relance).
+    has-failures: bool,
 }
 
 export struct FilesState {
@@ -362,10 +364,18 @@ export component FilesPane inherits Rectangle {
                                 Text { text: t.eta; color: Theme.muted; vertical-alignment: center; width: 50px; horizontal-alignment: right; }
                                 Text {
                                     text: t.state;
-                                    color: t.failed ? Theme.danger : Theme.muted;
+                                    color: t.failed || t.has-failures ? Theme.danger : Theme.muted;
                                     vertical-alignment: center;
-                                    width: 120px;
+                                    width: 160px;
                                     overflow: elide;
+                                    // V3 E : liste des fichiers en échec.
+                                    if t.has-failures: TouchArea { clicked => { root.action("failures", 0, "\{t.id}"); } }
+                                }
+                                if t.has-failures: Text {
+                                    text: @tr("Relancer les échecs");
+                                    color: Theme.accent;
+                                    vertical-alignment: center;
+                                    TouchArea { clicked => { root.action("retry-failures", 0, "\{t.id}"); } }
                                 }
                                 Text {
                                     text: "✕";

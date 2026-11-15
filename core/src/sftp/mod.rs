@@ -30,7 +30,7 @@ pub use remote::{
     remote_readlink, remote_rename, remote_stat,
 };
 pub use transfer::{
-    ConflictAction, ConflictChoice, ConflictRequest, Direction, TransferItem, TransferOptions,
+    ConflictAction, ConflictChoice, ConflictRequest, Direction, FileFailure, TransferItem, TransferOptions,
 };
 
 use crate::limits::{

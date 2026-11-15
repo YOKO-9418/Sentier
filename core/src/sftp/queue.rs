@@ -14,10 +14,10 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::transfer::{self, Conflicts, Ctx, Outcome, Progress};
-use super::{ConflictRequest, Direction, Sftp, SftpError, TransferItem, TransferOptions};
+use super::{ConflictRequest, Direction, FileFailure, Sftp, SftpError, TransferItem, TransferOptions};
 use crate::limits::{
-    DEFAULT_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS, MAX_TRANSFER_QUEUE, MIN_PARALLEL_TRANSFERS,
-    TRANSFER_SNAPSHOT_INTERVAL,
+    CANCEL_GRACE, DEFAULT_PARALLEL_TRANSFERS, MAX_PARALLEL_TRANSFERS, MAX_TRANSFER_QUEUE,
+    MIN_PARALLEL_TRANSFERS, TRANSFER_SNAPSHOT_INTERVAL,
 };
 
 pub type JobId = u64;
@@ -55,6 +55,23 @@ pub struct JobView {
     pub elapsed: Duration,
     /// Avertissements (noms refusés, liens ignorés…), connus à la fin.
     pub warnings: Arc<[String]>,
+    /// V3 E : fichiers en échec d'un job de dossier (≤ `MAX_JOB_FAILURES`)
+    /// et nombre total d'échecs (au-delà de la liste : comptés seulement).
+    pub failures: Arc<[FileFailure]>,
+    pub failed: u64,
+}
+
+impl JobView {
+    /// « Terminé avec N erreurs » : job de dossier allé au bout avec des échecs.
+    pub fn done_with_errors(&self) -> bool {
+        self.state == JobState::Done && self.failed > 0
+    }
+
+    /// Entièrement réussi (règle de « Déplacer » : seule issue qui autorise la
+    /// suppression de la source).
+    pub fn fully_succeeded(&self) -> bool {
+        self.state == JobState::Done && self.failed == 0 && self.warnings.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -92,6 +109,8 @@ struct Job {
     progress: Arc<Progress>,
     cancel: CancellationToken,
     warnings: Arc<[String]>,
+    failures: Arc<[FileFailure]>,
+    failed: u64,
     started: Option<Instant>,
     elapsed: Duration,
     task: Option<JoinHandle<()>>,
@@ -215,6 +234,8 @@ impl TransferQueue {
                     progress: Arc::new(Progress::new(Arc::clone(&self.shared.dirty))),
                     cancel: CancellationToken::new(),
                     warnings: Arc::from(Vec::new()),
+                    failures: Arc::from(Vec::new()),
+                    failed: 0,
                     started: None,
                     elapsed: Duration::ZERO,
                     task: None,
@@ -256,6 +277,8 @@ impl TransferQueue {
                 j.progress = Arc::new(Progress::new(Arc::clone(&self.shared.dirty)));
                 j.cancel = CancellationToken::new();
                 j.warnings = Arc::from(Vec::new());
+                j.failures = Arc::from(Vec::new());
+                j.failed = 0;
                 j.speed = 0;
                 j.sample = None;
                 n = n.saturating_add(1);
@@ -264,6 +287,28 @@ impl TransferQueue {
         };
         schedule(&self.shared);
         n
+    }
+
+    /// V3 E : « Relancer les échecs » d'un job de dossier : un travail par
+    /// fichier en échec (même destination, reprise du `.part` existant via
+    /// la question de conflit) ; la liste est retirée du job d'origine.
+    pub fn retry_failures(&self, id: JobId) -> Result<Vec<JobId>, QueueError> {
+        let items: Vec<TransferItem> = {
+            let mut st = self.shared.lock();
+            let Some(j) = st.jobs.iter_mut().find(|j| j.id == id && j.state.is_finished()) else {
+                return Ok(Vec::new());
+            };
+            let items: Vec<TransferItem> = j.failures.iter().map(|f| f.retry.clone()).collect();
+            if st.jobs.len().saturating_add(items.len()) > MAX_TRANSFER_QUEUE {
+                return Err(QueueError::Full(MAX_TRANSFER_QUEUE));
+            }
+            if let Some(j) = st.jobs.iter_mut().find(|j| j.id == id) {
+                j.failures = Arc::from(Vec::new());
+            }
+            items
+        };
+        self.shared.dirty.notify_one();
+        self.push_all(items)
     }
 
     /// Retire les travaux terminés ; renvoie leur nombre.
@@ -341,10 +386,26 @@ async fn job_task(
         conflicts: &shared.conflicts,
         opts: shared.opts,
         warnings: Vec::new(),
+        failures: Vec::new(),
+        failed: 0,
     };
     // Une panique dans le transfert devient un échec : la file continue.
-    let res = AssertUnwindSafe(transfer::run(&mut ctx, &item)).catch_unwind().await;
-    let warnings = ctx.warnings;
+    // V3 E : une requête de préparation (LSTAT, listing…) sans réponse
+    // n'écoutait pas l'annulation (attente jusqu'au délai de 60 s). Après
+    // « Annuler », le transfert a `CANCEL_GRACE` pour s'arrêter proprement
+    // (suppression du `.part`), puis il est abandonné.
+    let res = {
+        let run = AssertUnwindSafe(transfer::run(&mut ctx, &item)).catch_unwind();
+        tokio::pin!(run);
+        tokio::select! {
+            r = &mut run => r,
+            () = async {
+                cancel.cancelled().await;
+                tokio::time::sleep(CANCEL_GRACE).await;
+            } => Ok(Err(SftpError::Cancelled)),
+        }
+    };
+    let (warnings, failures, failed) = (ctx.warnings, ctx.failures, ctx.failed);
     let state = match res {
         Ok(Ok(Outcome::Done)) => JobState::Done,
         Ok(Ok(Outcome::Skipped)) => JobState::Skipped,
@@ -358,6 +419,8 @@ async fn job_task(
         if let Some(j) = st.jobs.iter_mut().find(|j| j.id == id) {
             j.state = state;
             j.warnings = Arc::from(warnings);
+            j.failures = Arc::from(failures);
+            j.failed = failed;
             j.elapsed = j.started.map(|t| t.elapsed()).unwrap_or_default();
             j.speed = rate(progress.bytes_done.load(Ordering::Relaxed), j.elapsed);
             j.task = None;
@@ -415,6 +478,8 @@ fn build_snapshot(shared: &Shared) -> QueueSnapshot {
             eta,
             elapsed,
             warnings: Arc::clone(&j.warnings),
+            failures: Arc::clone(&j.failures),
+            failed: j.failed,
         });
     }
     snap
