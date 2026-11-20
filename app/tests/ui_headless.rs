@@ -668,6 +668,15 @@ fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::P
         app.action_form_start_capture();
         bench.capture(&format!("43-action-capture-{s}"));
         app.action_form_cancel_capture();
+        // V5 B : exécutable sur un chemin réseau → refus à l'enregistrement.
+        app.actions_new();
+        ui.set_af_name("Outil partagé".into());
+        ui.set_af_kind(1);
+        ui.set_af_command(r"\\serveur\partage\outil.exe".into());
+        app.actions_save();
+        bench.pump(60);
+        assert!(ui.get_af_error().contains("chemin réseau refusé"), "{}", ui.get_af_error());
+        bench.capture(&format!("46-action-chemin-reseau-{s}"));
         app.actions_close();
         // Tunnels : SOCKS authentifié en marche (V5 : masqué puis « Afficher »).
         socks_shots(bench, app, &format!("44-tunnels-socks-{s}"));
@@ -817,6 +826,15 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
             sshclient_app::ui::ImportRow {
                 name: "action 3".into(),
                 status: "rejeté : nom : obligatoire".into(),
+                include: false,
+                enabled: false,
+            },
+            // V5 B : élément au chemin réseau (message réel de la validation).
+            sshclient_app::ui::ImportRow {
+                name: "partage".into(),
+                status: "rejeté : Le chemin de la clé est refusé : chemin réseau (\\\\serveur\\partage…) ou espace \
+                         en tête. Copiez la clé sur ce poste."
+                    .into(),
                 include: false,
                 enabled: false,
             },
