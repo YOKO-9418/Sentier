@@ -1,10 +1,11 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : C [1/5] (suppression récursive locale sans suivre les jonctions).
-- Étapes terminées : A (base) ; B (chemins réseau, 286/7 verts).
-- Prochaine action exacte : C.1 — lire `core/src/sftp/local.rs` (suppression récursive) et ses appelants (`controller/files.rs`), résumer en 5 lignes ici ; puis C.2 porte GO/NO-GO (tests réels de `std::fs::remove_dir_all` avec jonction interne et racine dans `_sandbox`, aide de jonction de `core/tests/sftp.rs::v3_skip_in_folder_part_junction_and_case_collision`).
-- Dernier commit : « V5 Étape B : … » ; arbre propre (hors `cargo-deny.txt` de l'utilisateur, non suivi).
-- Tests : verts (286 réussis, 7 ignorés).
+- Étape en cours : D [1/5] (clavier du panneau non modal, historique d'annulation, SOCKS masqué).
+- Étapes terminées : A (base) ; B (chemins réseau, 286/7) ; C (porte **GO** : `remove_dir_all`, 289/8, essai 20/20 canari intact).
+- Prochaine action exacte : D.1 — lire `app/tests/ui_state.rs` + `app/tests/harness/mod.rs` (harnais, vrais évènements clavier), puis le traitement des touches de la fenêtre (`app/ui/app.slint` FocusScope / `App::keys_blocked`, raccourcis `controller/actions.rs`) ; écrire d'abord le test « touche sans Ctrl dans un champ de panneau ».
+- Dernier commit : « V5 Étape C : … » ; arbre propre (hors `cargo-deny.txt` de l'utilisateur, non suivi).
+- Tests : verts (289 réussis, 8 ignorés).
+- C.1 (comportement V4) : parcours instantané (`walk_local`) puis suppression enfants d'abord ; annulation entre éléments ; arrêt à la 1re erreur (fichier nommé) ; liens/jonctions supprimés seuls ; progression jamais utilisée par l'interface ; lecture seule déjà supprimée par `remove_file` ; aucun contrôle `names` sur la suppression locale.
 
 ## Base de l'étape A
 - rustc 1.100.0 MSVC ; tag `v4-final` = 54f31b8. Base tests : 274/7 ; platform + `dev-fake-auth` : 10.

@@ -185,26 +185,228 @@ fn remove_one(path: &Path, kind: EntryKind) -> std::io::Result<()> {
     }
 }
 
-/// Suppression récursive locale (liens et jonctions supprimés, jamais
-/// suivis). Refuse les racines de lecteur, chemins vides ou relatifs.
-pub fn local_delete(
-    path: &Path,
-    cancel: &CancellationToken,
-    mut progress: impl FnMut(Count),
-) -> Result<Count, SftpError> {
+/// Suppression locale d'une racine sélectionnée (liens et jonctions
+/// supprimés, jamais suivis). Refuse les racines de lecteur, chemins vides ou
+/// relatifs.
+///
+/// V5 C : plus de récursion manuelle (un parcours puis une suppression
+/// élément par élément laissait une course : un sous-dossier remplacé par une
+/// jonction entre les deux était suivi). Racine = lien ou jonction → le lien
+/// seul ; dossier → `std::fs::remove_dir_all`, qui ouvre chaque entrée par
+/// handle sans suivre les points d'analyse (porte de décision vérifiée par
+/// `tests::v5_gate_std_remove_dir_all_never_follows`, y compris une jonction
+/// substituée à la racine entre le contrôle et la suppression). Annulation :
+/// avant chaque racine ; erreur : celle de la racine (le fichier fautif n'est
+/// plus nommé).
+pub fn local_delete(path: &Path, cancel: &CancellationToken) -> Result<(), SftpError> {
     check_deletable(path)?;
-    let root = local_lstat(path)?.ok_or_else(|| SftpError::NotFound(path.display().to_string()))?;
-    let items = if root.is_dir() { walk_local(path, cancel, &mut Vec::new())? } else { Vec::new() };
-    let root = LocalItem { path: path.to_path_buf(), rel: Vec::new(), entry: root };
-    let mut done = Count::default();
-    // Enfants avant parents, la racine en dernier.
-    for it in items.iter().rev().chain(std::iter::once(&root)) {
-        if cancel.is_cancelled() {
-            return Err(SftpError::Cancelled);
-        }
-        remove_one(&it.path, it.entry.kind).map_err(io(&it.path))?;
-        done.add(it.entry.kind);
-        progress(done);
+    if cancel.is_cancelled() {
+        return Err(SftpError::Cancelled);
     }
-    Ok(done)
+    let root = local_lstat(path)?.ok_or_else(|| SftpError::NotFound(path.display().to_string()))?;
+    match root.kind {
+        EntryKind::Dir => fs::remove_dir_all(path),
+        kind => remove_one(path, kind),
+    }
+    .map_err(io(path))
+}
+
+#[cfg(test)]
+#[cfg(windows)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    /// Jonction `link` → `target` (créable sans privilège).
+    fn junction(link: &Path, target: &Path) -> bool {
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    fn canary(d: &TempDir) -> PathBuf {
+        let c = d.path().join("canari");
+        fs::create_dir_all(c.join("sous")).unwrap();
+        fs::write(c.join("vivant.txt"), "ok").unwrap();
+        fs::write(c.join("sous").join("vivant2.txt"), "ok").unwrap();
+        c
+    }
+
+    fn canary_intact(c: &Path) -> bool {
+        c.join("vivant.txt").is_file() && c.join("sous").join("vivant2.txt").is_file()
+    }
+
+    /// V5 C, porte de décision : `std::fs::remove_dir_all` (toolchain du
+    /// projet) ne suit ni une jonction interne, ni une jonction racine, ni un
+    /// lien symbolique ; supprime les fichiers en lecture seule.
+    #[test]
+    fn v5_gate_std_remove_dir_all_never_follows() {
+        let d = TempDir::new("v5-gate-rda");
+        let c = canary(&d);
+        // 1) Jonction DANS l'arborescence + fichier en lecture seule.
+        let t = d.path().join("arbre");
+        fs::create_dir_all(t.join("a").join("b")).unwrap();
+        fs::write(t.join("a").join("b").join("f.txt"), "x").unwrap();
+        let ro = t.join("a").join("lecture-seule.txt");
+        fs::write(&ro, "x").unwrap();
+        let mut perm = fs::metadata(&ro).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&ro, perm).unwrap();
+        assert!(junction(&t.join("a").join("jonction"), &c), "mklink /J");
+        fs::remove_dir_all(&t).unwrap();
+        assert!(!t.exists(), "arbre supprimé (lecture seule comprise)");
+        assert!(canary_intact(&c), "canari intact (jonction interne)");
+        // 2) Jonction comme RACINE de la suppression.
+        let j = d.path().join("racine-jonction");
+        assert!(junction(&j, &c));
+        let r = fs::remove_dir_all(&j);
+        println!("remove_dir_all(jonction racine) = {r:?}");
+        assert!(canary_intact(&c), "canari intact (jonction racine)");
+        assert!(fs::symlink_metadata(&j).is_err(), "seul le lien est supprimé");
+        // 3) Lien symbolique de dossier (droit requis : mode développeur ou admin).
+        let s = d.path().join("lien-symbolique");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/D"])
+            .arg(&s)
+            .arg(&c)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if made {
+            let r = fs::remove_dir_all(&s);
+            println!("remove_dir_all(lien symbolique racine) = {r:?}");
+            assert!(canary_intact(&c), "canari intact (lien symbolique)");
+        } else {
+            println!("mklink /D refusé (droit absent) : volet lien symbolique [non vérifié]");
+        }
+    }
+
+    fn set_readonly(p: &Path) {
+        let mut perm = fs::metadata(p).unwrap().permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(p, perm).unwrap();
+    }
+
+    /// V5 C : jonction interne et jonction racine via `local_delete` : lien
+    /// supprimé, canari intact ; arborescence profonde et large (lecture seule
+    /// comprise) supprimée entièrement ; chemins hostiles refusés avant tout.
+    #[test]
+    fn v5_local_delete_junctions_deep_tree_and_refusals() {
+        let d = TempDir::new("v5-local-delete");
+        let c = canary(&d);
+        let cancel = CancellationToken::new();
+        // Jonction interne.
+        let t = d.path().join("arbre");
+        fs::create_dir_all(t.join("x")).unwrap();
+        assert!(junction(&t.join("x").join("j"), &c));
+        local_delete(&t, &cancel).unwrap();
+        assert!(!t.exists() && canary_intact(&c));
+        // Jonction racine : le lien seul.
+        let j = d.path().join("j-racine");
+        assert!(junction(&j, &c));
+        local_delete(&j, &cancel).unwrap();
+        assert!(fs::symlink_metadata(&j).is_err() && canary_intact(&c));
+        // Profonde (40 niveaux) et large (300 fichiers), lecture seule comprise.
+        let deep = d.path().join("profond");
+        let mut p = deep.clone();
+        for i in 0..40 {
+            p = p.join(format!("n{i}"));
+        }
+        fs::create_dir_all(&p).unwrap();
+        for i in 0..300 {
+            fs::write(deep.join(format!("f{i}.txt")), "x").unwrap();
+        }
+        fs::write(p.join("fond.txt"), "x").unwrap();
+        set_readonly(&p.join("fond.txt"));
+        set_readonly(&deep.join("f7.txt"));
+        local_delete(&deep, &cancel).unwrap();
+        assert!(!deep.exists());
+        // Fichier seul (lecture seule) : supprimé.
+        let f = d.path().join("seul.txt");
+        fs::write(&f, "x").unwrap();
+        set_readonly(&f);
+        local_delete(&f, &cancel).unwrap();
+        assert!(!f.exists());
+        // Refus avant tout accès : vide, relatif, racine de lecteur, `..`.
+        for bad in ["", "rel", r"C:\", r"\", r"C:\x\..", r"..\x"] {
+            assert!(matches!(local_delete(Path::new(bad), &cancel), Err(SftpError::Refused(_))), "{bad:?}");
+        }
+        assert!(matches!(local_delete(&d.path().join("absent"), &cancel), Err(SftpError::NotFound(_))));
+        // Annulé : rien n'est touché.
+        let k = d.path().join("garde");
+        fs::create_dir(&k).unwrap();
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(local_delete(&k, &cancelled), Err(SftpError::Cancelled)));
+        assert!(k.exists());
+        assert!(canary_intact(&c));
+    }
+
+    /// V5 C : fichier verrouillé (ouvert sans partage) → erreur propre, rien
+    /// ne panique, le fichier reste ; une fois libéré, la suppression aboutit.
+    #[test]
+    fn v5_local_delete_locked_file_clean_error() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = TempDir::new("v5-local-locked");
+        let t = d.path().join("arbre");
+        fs::create_dir_all(t.join("a")).unwrap();
+        fs::write(t.join("a").join("libre.txt"), "x").unwrap();
+        let locked = t.join("a").join("verrou.txt");
+        fs::write(&locked, "x").unwrap();
+        let h = fs::OpenOptions::new().read(true).share_mode(0).open(&locked).unwrap();
+        let e = local_delete(&t, &CancellationToken::new()).unwrap_err();
+        assert!(matches!(e, SftpError::Local(_)), "{e:?}");
+        assert!(e.to_string().contains("arbre"), "{e}");
+        assert!(locked.exists(), "fichier verrouillé conservé");
+        drop(h);
+        local_delete(&t, &CancellationToken::new()).unwrap();
+        assert!(!t.exists());
+    }
+
+    /// V5 C, essai de contrainte (pas une preuve) : un thread remplace en
+    /// boucle un sous-dossier par une jonction vers le canari pendant la
+    /// suppression d'une arborescence de ~2 000 fichiers ; 20 itérations.
+    /// `cargo test -p sshclient-core --lib v5_stress -- --ignored --nocapture`
+    #[test]
+    #[ignore = "essai de contrainte (~1 min)"]
+    fn v5_stress_junction_swap_during_delete() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        let d = TempDir::new("v5-local-stress");
+        let c = canary(&d);
+        for it in 0..20 {
+            let t = d.path().join(format!("arbre{it}"));
+            for k in 0..20 {
+                let sub = t.join(format!("d{k:02}"));
+                fs::create_dir_all(&sub).unwrap();
+                for i in 0..100 {
+                    fs::write(sub.join(format!("f{i}.txt")), "x").unwrap();
+                }
+            }
+            let stop = Arc::new(AtomicBool::new(false));
+            let (stop2, t2, c2) = (Arc::clone(&stop), t.clone(), c.clone());
+            let swapper = std::thread::spawn(move || {
+                let mut swaps = 0u32;
+                while !stop2.load(Ordering::Relaxed) {
+                    for k in [5, 10, 15, 19] {
+                        let sub = t2.join(format!("d{k:02}"));
+                        // Remplace le sous-dossier (vidé si possible) par une jonction.
+                        if fs::remove_dir_all(&sub).is_ok() && junction(&sub, &c2) {
+                            swaps += 1;
+                        }
+                    }
+                }
+                swaps
+            });
+            let r = local_delete(&t, &CancellationToken::new());
+            stop.store(true, Ordering::Relaxed);
+            let swaps = swapper.join().unwrap();
+            // Restes éventuels (jonctions recréées après la fin) : liens seuls.
+            let _ = local_delete(&t, &CancellationToken::new());
+            println!("itération {it} : {r:?}, {swaps} substitution(s)");
+            assert!(canary_intact(&c), "canari intact à l'itération {it}");
+        }
+    }
 }

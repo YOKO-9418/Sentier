@@ -1589,10 +1589,10 @@ impl App {
             for p in paths {
                 let r = if side == LOCAL {
                     let t = token.clone();
-                    tokio::task::spawn_blocking(move || local_delete(Path::new(&p), &t, |_| {}))
+                    tokio::task::spawn_blocking(move || local_delete(Path::new(&p), &t))
                         .await
                         .map_err(err_s)
-                        .and_then(|r| r.map(|_| ()).map_err(err_s))
+                        .and_then(|r| r.map_err(err_s))
                 } else {
                     match &sftp {
                         Some(s) => remote_delete(s, &p, &token, |_| {}).await.map(|_| ()).map_err(err_s),

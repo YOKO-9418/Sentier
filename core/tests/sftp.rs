@@ -509,9 +509,9 @@ async fn remote_ops_rename_mkdir_delete_chmod() {
     local_rename(&l.join("a"), &l.join("a2")).unwrap();
     assert_eq!(local_count(&l, &c).unwrap(), Count { files: 1, dirs: 1, links: 0 });
     for bad in [Path::new(""), Path::new("C:\\"), Path::new("\\"), Path::new("rel"), Path::new("C:\\x\\..")] {
-        assert!(matches!(local_delete(bad, &c, |_| {}), Err(SftpError::Refused(_))), "{bad:?}");
+        assert!(matches!(local_delete(bad, &c), Err(SftpError::Refused(_))), "{bad:?}");
     }
-    assert_eq!(local_delete(&l, &c, |_| {}).unwrap(), Count { files: 1, dirs: 1, links: 0 });
+    local_delete(&l, &c).unwrap();
     assert!(!l.exists());
 }
 
@@ -607,7 +607,7 @@ async fn symlinks_shown_never_followed() {
         let l = list_local(&ld).unwrap();
         assert_eq!(l[0].kind, EntryKind::Symlink { target_dir: Some(true) });
         assert_eq!(local_count(&ld, &c).unwrap(), Count { files: 0, dirs: 1, links: 1 });
-        local_delete(&ld, &c, |_| {}).unwrap();
+        local_delete(&ld, &c).unwrap();
         assert!(!ld.exists());
         assert!(tgt.join("survivant.txt").exists(), "la cible de la jonction survit");
         // Envoi récursif : jonction ignorée.
