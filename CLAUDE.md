@@ -2,6 +2,8 @@
 
 Client SSH + SFTP natif Windows 10/11 x64 en Rust (Slint, russh, alacritty_terminal).
 L'état complet du projet est dans `REPRISE.md` : c'est la source de vérité, à tenir à jour.
+Nom affiché : Sentier ; interne `SshClient` (dossier de données, DPAPI, crates) À NE PAS
+RENOMMER sans migration.
 
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
 1. Robustesse et sécurité ; 2. RAM et CPU minimaux ; 3. Fonctionnalités ; 4. Taille de l'exe.
