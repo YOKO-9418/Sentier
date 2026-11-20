@@ -24,6 +24,8 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
+  # V5.1 (2026-11-20) : avis « INFO Unmaintained » publié le 2026-11-17, lu sur rustsec.org (aucune fonction touchée, aucun correctif).
+  { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.45 non maintenu (informatif, pas de faille) ; horodatages locaux seulement, aussi tiré par russh-sftp ; remplacement (jiff/time) à étudier" },
 ]
 
 [licenses]
