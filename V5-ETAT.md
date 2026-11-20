@@ -1,9 +1,9 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : G [1/4] (icône de la fenêtre : propriété `icon` du `Window` racine de `app/ui/app.slint`).
+- Étape en cours : H [1/6] (nom affiché « Sentier »). G terminée : `icon` RETIRÉE (+0,42–0,47 Mio > +0,3), écart consigné section 4.
 - Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H) ; F (porte **GO** : icône extraite = logo, C160, exe 30 193 664 o ; 293/8).
-- Prochaine action exacte : G.1 — `icon: @image-url("../assets/sentier-128.png");` dans `export component AppWindow inherits Window` (`app/ui/app.slint`, vers la l. 172 `title`) ; vérifier `Cargo.lock` inchangé et le build ; G.3 mesure privée AVEC (build `measure`) vs SANS (`scratchpad/sshclient-v4-measure.exe` n'est pas comparable : refaire un build sans `icon` ou comparer à la base A 12,6–12,7 Mio), cible ≤ +0,3 Mo.
-- Dernier commit : « V5 Étape F : … » ; arbre propre (hors `cargo-deny.txt`).
+- Prochaine action exacte : H.1 — remplacer « SshClient » par « Sentier » dans les affichages (liste A.5 ci-dessous) ; H.2 `[[bin]] name = "sentier"` (`app/Cargo.toml`), références `sshclient.exe` de `REPRISE.md` ; H.3 nom de sauvegarde `sshclient-sauvegarde.sshcbk` (garder ou passer à `sentier-…` : backup::tests prouvent l'import) ; H.4 test d'invariance (dossier `SshClient`, DPAPI sans entropie, noms de fichiers) ; H.5 `git diff 66daca3 --stat -- platform/src core/src/vault* core/src/backup*` (66daca3 = « V5 Étape E »).
+- Dernier commit : « V5 Étape G : … » ; arbre propre (hors `cargo-deny.txt`).
 - Tests : verts (293 réussis, 8 ignorés). `Cargo.lock` = empreinte A (vérifié après F).
 - C.1 (comportement V4) : parcours instantané (`walk_local`) puis suppression enfants d'abord ; annulation entre éléments ; arrêt à la 1re erreur (fichier nommé) ; liens/jonctions supprimés seuls ; progression jamais utilisée par l'interface ; lecture seule déjà supprimée par `remove_file` ; aucun contrôle `names` sur la suppression locale.
 
@@ -27,4 +27,4 @@
 - Banc headless sans élément focalisé : une touche n'atteint pas le FocusScope racine (appeler `global_key`) ; après une fenêtre modale sans onglet ouvert, le focus reste sur l'élément détruit (Tab sans effet) → clic neutre ; Tab dans un LineEdit sélectionne tout (la sonde remplace le texte). Point à consigner (V4, faible) : sans onglet ouvert, Tab ne fait rien après la fermeture d'une fenêtre modale tant qu'on n'a pas cliqué.
 
 ## Écarts à consigner (REPRISE.md section 4)
-- (aucun pour l'instant)
+- G : propriété `icon` de fenêtre retirée (+0,42–0,47 Mio) — consigné.
