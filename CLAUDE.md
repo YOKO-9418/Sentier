@@ -45,9 +45,9 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ;
   raccourcis jamais globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié par
   défaut ; dépôt depuis l'Explorateur seulement après confirmation.
-- Interface : icônes = `Icon` (`ui/icons.slint`, un `Path` dessiné), aucune crate d'icônes
-  ou d'images, aucune animation ni minuteur répétitif (repos : minuteurs N → N ; seule
-  exception : curseur clignotant d'un champ focalisé, réglage Windows = état de saisie).
+- Interface : icônes `Icon` (`ui/icons.slint`, un `Path`), aucune crate d'icônes/d'images,
+  aucune animation ni minuteur répétitif (repos N → N ; sauf curseur clignotant focalisé).
+  Icône de fenêtre = ressource de l'exe (`platform::window_icon`), jamais la propriété `icon`.
 - Panneaux latéraux, palette et menus : instanciés seulement ouverts, fermés et VIDÉS au
   verrouillage ; ils appellent les fonctions existantes (aucune confirmation contournée).
 - Dialogues : défaut sûr (Entrée = dernier bouton, annuler/refuser), Échap = annuler,

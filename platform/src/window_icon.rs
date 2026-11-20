@@ -30,21 +30,26 @@ pub fn apply(hwnd: isize) -> bool {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::WindowsAndMessaging::{
-        IsWindow, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED, SM_CXICON,
-        SM_CXSMICON, WM_SETICON,
+        GetWindowThreadProcessId, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_SHARED,
+        SM_CXICON, SM_CXSMICON, WM_SETICON,
     };
 
     if hwnd == 0 {
         return false;
     }
     let h = HWND(hwnd as *mut c_void);
-    // SAFETY: `IsWindow` accepte toute valeur et ne fait que la vérifier.
-    if !unsafe { IsWindow(Some(h)) }.as_bool() {
+    // Seulement une fenêtre EXISTANTE du thread appelant (jamais un envoi
+    // bloquant vers un autre thread ou processus) : un HWND invalide donne 0,
+    // jamais égal à l'identifiant d'un thread vivant.
+    // SAFETY: les deux fonctions acceptent toute valeur (HWND invalide → 0) ;
+    // aucun pointeur passé (`None` pour l'identifiant de processus).
+    if unsafe { GetWindowThreadProcessId(h, None) != GetCurrentThreadId() } {
         return false;
     }
-    // SAFETY: `h` est une fenêtre existante (vérifiée ci-dessus) ; lecture seule.
+    // SAFETY: accepte tout HWND (0 si invalide, remplacé par 96) ; lecture seule.
     let dpi = match unsafe { GetDpiForWindow(h) } {
         0 => 96,
         d => d,
@@ -62,7 +67,7 @@ pub fn apply(hwnd: isize) -> bool {
     };
     let instance = HINSTANCE::from(module);
     // Équivalent de MAKEINTRESOURCEW(APP_ICON_ID) : identifiant entier en guise de nom.
-    let name = PCWSTR(usize::from(APP_ICON_ID) as *const u16);
+    let name = PCWSTR(std::ptr::without_provenance(usize::from(APP_ICON_ID)));
 
     let set = |which: u32, px: u32| -> bool {
         let Ok(px) = i32::try_from(px) else {
@@ -75,10 +80,11 @@ pub fn apply(hwnd: isize) -> bool {
         let Ok(icon) = (unsafe { LoadImageW(Some(instance), name, IMAGE_ICON, px, px, LR_SHARED) }) else {
             return false;
         };
-        // SAFETY: `h` est une fenêtre du thread appelant (thread de l'interface) :
-        // `SendMessageW` appelle sa procédure de façon synchrone ; l'icône
-        // partagée reste valide tant que le module est chargé, donc au-delà de
-        // la fenêtre. La valeur renvoyée (icône précédente) n'est pas à nous.
+        // SAFETY: `h` est une fenêtre du thread appelant (vérifié ci-dessus) :
+        // `SendMessageW` appelle sa procédure de façon synchrone (détruite
+        // entre-temps : sans effet) ; l'icône partagée reste valide tant que le
+        // module est chargé, donc au-delà de la fenêtre. La valeur renvoyée
+        // (icône précédente, partagée ou 0) n'est pas à nous.
         unsafe {
             SendMessageW(h, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(icon.0 as isize)));
         }
@@ -120,6 +126,17 @@ mod tests {
         assert!(!apply(-1));
         assert!(!apply(0x7FFF_FFF0));
         assert!(!apply(isize::MAX));
+    }
+
+    /// Fenêtre d'un AUTRE processus (le bureau) : refusée avant tout envoi.
+    #[test]
+    #[cfg(windows)]
+    fn v51_apply_refuses_foreign_window() {
+        use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+        // SAFETY: aucun argument ; renvoie le HWND du bureau, sans propriété.
+        let desktop = unsafe { GetDesktopWindow() };
+        assert_ne!(desktop.0 as isize, 0);
+        assert!(!apply(desktop.0 as isize));
     }
 
     /// Vraie fenêtre (message seulement, invisible) mais exe de test SANS la

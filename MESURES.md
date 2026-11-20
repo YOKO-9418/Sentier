@@ -214,3 +214,24 @@ autonome, session `mesure` (`SSHCLIENT_AUTOOPEN`), panneau par `SSHCLIENT_AUTOUI
 | Exe livré `sentier.exe` | 30 319 616 o (V4 : 30 034 944) | écart de taille (dernière priorité) |
 
 Aucune cible RAM/CPU dépassée hors l'icône de fenêtre, retirée pour cette raison.
+
+## V5.1 (icône de fenêtre par la ressource de l'exe) — mesures du 2026-11-20
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement. Deux builds
+`measure` (= release + `dev-fake-auth`, jamais livré) : base = état `v5-final`
+(copié en `measure-base.exe`), nouveau = étape C (`window_icon::apply` au premier
+évènement winit). Mesures ALTERNÉES (base, nouveau, base, nouveau), 25 s de
+stabilisation puis 2 fenêtres de 30 s ; script PowerShell (Δ`TotalProcessorTime`,
+`PrivateMemorySize64` et `WorkingSet64` en Mio, `WM_GETICON` + `GetIconInfo`).
+Convention : ms de CPU cumulé d'abord, puis % d'UN cœur.
+
+| Scénario | Base (`v5-final`) | V5.1 | Cible | Verdict |
+|---|---|---|---|---|
+| Repos sans connexion | 0 ms (0 % d'un cœur) ; privée 12,32–12,41 Mio ; WS 31,2 Mio | 0 ms (0 % d'un cœur) ; privée 12,43–12,50 Mio ; WS 31,2–31,3 Mio | ≤ base + 0,3 Mio ; 0 ms | OK (+0,05 à +0,18) |
+| Repos, 1 terminal connecté (serveur de test, `SSHCLIENT_AUTOOPEN`, preuve : `auth publickey true` + `shell` ×4) | 0 ms ; privée 19,30–19,45 Mio ; WS 38,1–38,2 Mio | 0 ms ; privée 19,30–19,41 Mio ; WS 38,1–38,2 Mio | idem | OK (aucun écart) |
+| Après corrections de la revue (étape E), repos | — | 0 ms ; privée 12,41–12,49 Mio | idem | OK |
+| `WM_GETICON` petite / grande (100 %) | 0 / 0 | 16×16 / 32×32 | ≠ 0 | OK |
+| Banc `ui_headless` : minuteurs au repos 10 s | (5, 5) | (5, 5) → (5, 5) | N → N | OK |
+
+Rappel V5 G : la propriété Slint `icon` (PNG 128 px décodé) coûtait +0,42 à +0,47 Mio.
+L'icône partagée (`LR_SHARED`) reste dans le cache de Windows : écart dans le bruit.
