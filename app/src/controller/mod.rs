@@ -202,6 +202,16 @@ thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
 }
 
+/// HWND Win32 de la fenêtre Slint (`None` avant sa création ou hors Win32) :
+/// seule voie d'accès au HWND (Hello, CredUI, icône de fenêtre V5.1).
+pub fn window_hwnd(window: &slint::Window) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        _ => None,
+    }
+}
+
 /// Exécute `f` avec l'application (thread UI uniquement).
 pub fn with_app(f: impl FnOnce(&Rc<App>)) {
     let app = APP.with(|a| a.borrow().clone());
@@ -227,11 +237,8 @@ impl App {
 
     /// Mémorise le HWND de la fenêtre (après affichage).
     pub fn capture_hwnd(&self) {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if let Ok(h) = self.ui.window().window_handle().window_handle() {
-            if let RawWindowHandle::Win32(w) = h.as_raw() {
-                self.ctx.hwnd.store(w.hwnd.get(), Ordering::Relaxed);
-            }
+        if let Some(h) = window_hwnd(self.ui.window()) {
+            self.ctx.hwnd.store(h, Ordering::Relaxed);
         }
     }
 

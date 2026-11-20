@@ -145,7 +145,17 @@ fn main() {
     // Inactivité (V2-F2) : toute entrée clavier/souris met à jour un horodatage.
     {
         use slint::winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor};
-        ui.window().on_winit_window_event(|_, ev| {
+        // V5.1 : icône de fenêtre = ressource de l'exe (jamais la propriété Slint
+        // `icon`), posée au premier évènement puis à chaque changement d'échelle ;
+        // ensuite une seule comparaison booléenne par évènement. Échec ignoré.
+        let mut icon_set = false;
+        ui.window().on_winit_window_event(move |w, ev| {
+            if !icon_set || matches!(ev, WindowEvent::ScaleFactorChanged { .. }) {
+                icon_set = true;
+                if let Some(h) = sshclient_app::controller::window_hwnd(w) {
+                    let _ = sshclient_platform::window_icon::apply(h);
+                }
+            }
             // V3 G : dépôt depuis l'Explorateur (OLE géré par le backend winit
             // de Slint, aucun `unsafe` ici) : un évènement par chemin.
             if let WindowEvent::DroppedFile(p) = ev {
