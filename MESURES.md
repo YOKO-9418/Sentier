@@ -186,3 +186,31 @@ par `SSHCLIENT_AUTOOPEN`, panneau ou palette ouverts par `SSHCLIENT_AUTOUI`
 
 Aucune cible RAM dépassée. Seul écart CPU : palette ouverte (curseur de texte
 clignotant, état de saisie), consigné dans `REPRISE.md` (sections 6 et 8).
+
+## V5 (étapes A à J) — mesures du 2026-11-20
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement. Base A = exe
+V4 reconstruit en build `measure` (même code que `v4-final`). Convention : ms de
+CPU cumulé d'abord, puis % d'UN cœur (en tête de ce fichier). Application réelle :
+build `measure` (= release + `dev-fake-auth`, jamais livré), serveur de test
+autonome, session `mesure` (`SSHCLIENT_AUTOOPEN`), panneau par `SSHCLIENT_AUTOUI`,
+25 s de stabilisation puis 2 fenêtres de 30 s ; script PowerShell (Δ
+`TotalProcessorTime`, `PrivateMemorySize64` et `WorkingSet64` en Mio).
+
+| Scénario | Base A (V4) | Clôture V5 (J) | Cible | Verdict |
+|---|---|---|---|---|
+| Repos sans connexion | 0 ms (0 %) ; privée 12,6–12,7 Mio | 0 ms (0 % d'un cœur) ; privée 12,7–12,8 Mio ; WS 32,9 Mio | CPU ≤ base ; ≤ base + 0,5 Mo | OK |
+| Repos, 1 terminal connecté | 0 ms (0 %) ; privée 19,1–19,2 Mio | 0 ms (0 % d'un cœur) ; privée 19,2–19,3 Mio ; WS 38,0 Mio | idem | OK |
+| Panneau Tunnels ouvert (D) | 0 ms ; 13,2 Mio | 0 ms ; 13,1 Mio | ± 0,2 Mio | OK |
+| Palette ouverte (référence de la convention) | 15,6 ms / 30 s = 0,052 % d'un cœur (0,0022 % machine) | — | — | curseur clignotant (V4) |
+| Icône de fenêtre (G), 2 builds successifs alternés | sans : 12,57–12,65 Mio | avec : 13,04–13,06 Mio (+0,42 à +0,47) | ≤ +0,3 Mo | **Écart** : propriété `icon` retirée |
+
+### Bancs
+
+| Scénario | Mesure | Verdict |
+|---|---|---|
+| `ui_headless` : repos 10 s, terminal connecté (A, D, J) | minuteurs (5, 5) → (5, 5) | OK |
+| Essai de contrainte : suppression de ~2 000 fichiers, sous-dossiers remplacés en boucle par une jonction vers un canari, 20 itérations | 5 à 7 substitutions par itération, canari intact 20/20 | OK (essai, pas une preuve) |
+| Exe livré `sentier.exe` | 30 319 616 o (V4 : 30 034 944) | écart de taille (dernière priorité) |
+
+Aucune cible RAM/CPU dépassée hors l'icône de fenêtre, retirée pour cette raison.

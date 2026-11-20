@@ -1,8 +1,9 @@
 # REPRISE — SshClient
 
-Rapport d'état mis à jour le 2026-11-15 (clôture de la V4, `PROMPT-V4.md` ; V3 close
-le même jour) à partir de la lecture du code et d'exécutions réelles (rapports V2 et V3
-conservés et complétés étape par étape). Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
+Rapport d'état mis à jour le 2026-11-20 (clôture de la V5, `PROMPT-V5-COMPLET.md` ; V4
+close le 2026-11-15) à partir de la lecture du code et d'exécutions réelles (rapports V2 à
+V4 conservés et complétés étape par étape). Nom affiché de l'application : **Sentier**
+(identifiants internes `SshClient` inchangés, section 1). Étiquettes : `[testé]` (un test le prouve, nommé), `[lu]` (vu
 dans le code, non testé), `[non vérifié]`. Quand un ancien document contredisait le
 code, le code a gagné et l'écart est signalé (section 9).
 
@@ -25,42 +26,50 @@ code, le code a gagné et l'écart est signalé (section 9).
   et défauts sûrs, panneau latéral non modal, palette de commandes (Ctrl+Maj+P),
   onglets glissables, disposition mémorisée par session, barre d'état cliquable,
   menus contextuels avec icônes et raccourcis, fenêtre hors écran recentrée.
+  V5 : sécurité — chemins réseau (UNC) refusés pour tout chemin venant d'un fichier
+  ou d'un import, suppression locale sans suivre les jonctions, clavier des panneaux,
+  champ de dialogue recréé (historique d'annulation), identifiants SOCKS masqués ;
+  documentation et convention CPU ; logo (icône de l'exe) et nom affiché « Sentier ».
 - **Priorités, ordre strict** : 1. robustesse et sécurité ; 2. RAM et CPU minimaux ;
   3. fonctionnalités ; 4. taille de l'exe.
-- **Date du rapport** : 2026-11-15.
+- **Date du rapport** : 2026-11-20.
 - **Version du code** : branche `master` (dépôt git local), tags `v1-baseline` (fin V1),
-  `v2-final` (fin V2, `bf51136`), `v3-final` (fin V3, `c2feb38`) et `v4-final` (fin V4) ;
-  commits « Étape A » à « Étape I » pour la V2, « V3 Étape A » à « V3 Étape H » pour la
-  V3, « V4 Étape A » à « V4 Étape K » pour la V4 ; version Cargo 0.1.0 ; licence
-  `GPL-3.0-only` (imposée par Slint). Retour arrière : `git revert` ou tag `v3-final`.
+  `v2-final` (fin V2, `bf51136`), `v3-final` (fin V3, `c2feb38`), `v4-final` (fin V4,
+  `54f31b8`) et `v5-final` (fin V5) ; commits « Étape A » à « Étape I » pour la V2,
+  « V3 Étape A » à « V3 Étape H », « V4 Étape A » à « V4 Étape K », « V5 Étape A » à
+  « V5 Étape J » ; version Cargo 0.1.0 ; licence `GPL-3.0-only` (imposée par Slint).
+  Retour arrière : `git revert` d'une étape ou tag `v4-final`.
 - **Toolchain** : rustc/cargo 1.100.0 stable MSVC (rustup). Une Rust GNU 1.98 autonome
   est en tête du PATH : en Git Bash, `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo.
 
-### Vérifications exécutées pour ce rapport (2026-11-15, clôture V4)
+### Vérifications exécutées pour ce rapport (2026-11-20, clôture V5)
 
 | Commande | Résultat |
 |---|---|
 | `cargo fmt --all` | OK |
-| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi `-p sshclient --features dev-fake-auth`) |
-| `cargo test --locked` | OK : **274 réussis, 0 échec, 7 ignorés** (V3 : 251 / 4 ; V2 : 222 / 3 ; V1 : 161 / 2) |
-| `cargo test -p sshclient-platform --features dev-fake-auth` | OK : 10 (dont `fake_auth::tests::modes`) |
-| Banc headless `ui_headless` (`--ignored`) | OK : 83 captures (V2, V3, V4 : panneaux, palette, menus, glisser d'onglet, chaque fenêtre à 800×500 et 200 %, 3 écrans à 150 %, clair/sombre), inspectées puis supprimées ; repos 10 s : minuteurs 5 → 5 |
-| Bancs `icons_gallery`, `measure_v4` (`--ignored`, release) et application réelle (build `measure`, serveur externe) | OK (section 6) |
-| Recherche de `unsafe` hors `platform` | aucune occurrence dans `core`, `app`, `stubs` |
-| `unwrap`/`expect`/`panic!` hors tests | aucun (lints `deny`, clippy 0) |
-| Commentaires `SAFETY` dans `platform` (src + tests) | 83 `unsafe` (blocs, fonctions et rappels), 85 `SAFETY` ; aucune ligne `unsafe` sans `SAFETY` dans les 4 lignes précédentes (script) |
-| Exe livré (`cargo build --release --locked`) | **30 034 944 o** ; 0 chaîne de test ; PE `C160` (HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard) — section 5 |
+| `cargo clippy --all-targets -- -D warnings` | OK, 0 avertissement (aussi `-p sshclient --all-targets --features dev-fake-auth`) |
+| `cargo test --locked` | OK : **294 réussis, 0 échec, 8 ignorés** (V4 : 274 / 7 ; V3 : 251 / 4 ; V2 : 222 / 3 ; V1 : 161 / 2) |
+| `cargo test -p sshclient-platform --features dev-fake-auth` | OK : 10 unitaires (dont `fake_auth::tests::modes`) + 4 d'intégration |
+| Banc headless `ui_headless` (`--ignored`) | OK : 91 captures (V2 à V5 ; V5 : SOCKS masqué/révélé clair, sombre, 800×500, 200 % ; refus réseau d'une action ; import refusé ; verrouillage « Sentier »), inspectées puis supprimées ; repos 10 s : minuteurs 5 → 5 |
+| Essai de contrainte `v5_stress_junction_swap_during_delete` (`--ignored`) | 20/20 canari intact |
+| Application réelle (build `measure`, serveur externe) | repos 0 ms ; privée 12,7–12,8 / 19,2–19,3 Mio (section 6) |
+| Recherche de `unsafe` hors `platform` | aucune occurrence de code dans `core`, `app`, `stubs` (seulement `forbid(unsafe_code)` et un commentaire) |
+| `unwrap`/`expect`/`panic!` hors tests | aucun (lints `deny`, clippy 0 ; `build.rs` : `exit(1)`, pas de `panic!`) |
+| Commentaires `SAFETY` dans `platform` (src + tests) | `platform/` IDENTIQUE à `v4-final` (`git diff v4-final -- platform` vide) : 83 `unsafe` / 85 `SAFETY` de la V4 inchangés ; aucun `unsafe` ajouté |
+| Exe livré (`cargo build --release --locked`) | `target\release\sentier.exe` **30 319 616 o** ; 0 chaîne de test ; PE `C160` (HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard) ; icône extraite = logo — section 5 |
+| `Cargo.lock` | identique à la base A (649 paquets, SHA-256 `21881ace…790d0d`) : aucune crate ajoutée par la V5 ; **audit à relancer par l'utilisateur à chaque modification de `Cargo.lock`** |
 | `cargo audit` / `cargo deny` | audit `cargo audit` 0.23.0 exécuté hors machine le 2026-11-15 : 0 vulnérabilité sur le `Cargo.lock` V3 (649 paquets), 6 avis « non maintenu », 6 identifiants de `deny.toml` confirmés ; `cargo deny check licenses advisories` exécuté par l'utilisateur le 2026-11-15 : « advisories ok, licenses ok » (sections 7 et 9) |
 | `Cargo.lock` V4 = V3 (V5 E) | `Cargo.lock` de la V4 identique octet pour octet à celui de la V3 (649 paquets, SHA-256 `21881ace15a379ac90680a54de908e8d4956aa42b3a3dcbe5b1679f6d8790d0d`) : l'audit `cargo audit` 0.23.0 du 2026-11-15 (base RustSec, 1 509 avis) s'applique donc à la V4 : 0 vulnérabilité, 6 avis « non maintenu » tous ignorés avec raison dans `deny.toml` |
 
-Répartition des 274 tests : `sshclient-core` unitaires 174, `core/tests/sftp.rs` 16,
-`core/tests/ssh.rs` 12, `core/tests/tunnel.rs` 3, `sshclient` (app) unitaires 51,
-`app/tests/flood.rs` 2, `app/tests/icons_gallery.rs` 1, `app/tests/ui_state.rs` 2,
-`sshclient-platform` unitaires 9, `platform/tests/vault_dpapi.rs` 1,
-`platform/tests/backup_dpapi.rs` 2, `platform/tests/dll_search.rs` 1. Ignorés (bancs
-manuels) : `term::render::tests::capture_term_png`, `ui_headless::headless_screens`,
-`icons_gallery::icon_gallery`, `palette::tests::bench_4096_sessions`, `measure_v2`,
-`measure_v3`, `measure_v4`. `platform::fake_auth::tests::modes` n'est compilé qu'avec
+Répartition des 294 tests : `sshclient-core` unitaires 188, `core/tests/sftp.rs` 16,
+`core/tests/ssh.rs` 12, `core/tests/tunnel.rs` 3, `sshclient` (app) unitaires 53,
+`app/tests/build_res.rs` 3, `app/tests/flood.rs` 2, `app/tests/icons_gallery.rs` 1,
+`app/tests/ui_state.rs` 2, `app/tests/ui_state_v5.rs` 1, `sshclient-platform` unitaires 9,
+`platform/tests/vault_dpapi.rs` 1, `platform/tests/backup_dpapi.rs` 2,
+`platform/tests/dll_search.rs` 1. Ignorés (bancs manuels) : `term::render::tests::capture_term_png`,
+`ui_headless::headless_screens`, `icons_gallery::icon_gallery`,
+`palette::tests::bench_4096_sessions`, `sftp::local::tests::v5_stress_junction_swap_during_delete`,
+`measure_v2`, `measure_v3`, `measure_v4`. `platform::fake_auth::tests::modes` n'est compilé qu'avec
 `--features dev-fake-auth`.
 
 ---
@@ -135,6 +144,8 @@ Bilan : 8 Fait, 0 Partiel, 0 Non fait, 0 Reporté.
 | D Interface : clavier des panneaux, historique d'annulation, SOCKS masqué (chantiers 3–5) | **Fait** `[testé]` (vrais évènements clavier, `ui_state_v5`) | touche sans Ctrl/Alt/Méta non consommée dans un panneau : aucun raccourci ; annulation des champs de dialogue : non reproduit en D, cas du secret effacé corrigé en I (champ recréé) ; identifiants SOCKS masqués par défaut, « Afficher/Masquer », remasqués à chaque remise à zéro |
 | E Corrections de documentation et de mesures | **Fait** | section 10, section 6, `CLAUDE.md`, convention CPU de `MESURES.md` (machine ÷ 24 confirmée), `Cargo.lock` V4 = V3 audité |
 | F Icône de l'exe (ressource sans crate) | **Fait** — porte **GO** `[testé]` | `build.rs` génère `sentier.res` (`app/build_res.rs`, Rust standard) ; icône extraite de l'exe vérifiée ; PE `C160` inchangé |
+| J Clôture | **Fait** | rendu (91 captures), mesures (0 ms, +0,1 Mio), exe livré vérifié, documentation, tag `v5-final` |
+| **Logo / nom** | **Fait** (icône de l'exe) ; icône de fenêtre **non retenue** | Explorateur (ressource `sentier.res`) `[testé]` par extraction ; barre de titre / Alt+Tab `[non vérifié]` ; nom affiché « Sentier », interne `SshClient` |
 | I Revue indépendante | **Fait** | 2 sous-agents ; 3 corrigés (1 moyen : historique d'annulation d'un secret effacé, panique Slint), 11 consignés (section 9) |
 | H Nom affiché « Sentier » | **Fait** `[testé]` (invariance des données) | 12 textes affichés ; `sentier.exe` ; `%APPDATA%\SshClient`, noms de fichiers et DPAPI inchangés ; `platform/src`, `vault`, `backup` non modifiés |
 | G Icône de la fenêtre | **Non retenue** (écart mesuré) `[testé]` | `icon: @image-url("../assets/sentier-128.png")` compile sans feature ni crate, mais +0,42 à +0,47 Mio de privée au repos (cible ≤ +0,3 Mo) : propriété RETIRÉE ; l'icône de ressource (F) reste ; barre de titre / Alt+Tab `[non vérifié]` (section 11) |
@@ -620,6 +631,7 @@ V2 : fichiers `meta.json`, `actions.json`, `raccourcis.json`, `tunnels.json` (bo
 19. V5, chemins réseau (UNC, `\\?\`, `\\.\`, `\??\`, séparateurs mélangés, blanc/tabulation en tête, NUL, énorme, aléatoire) `[testé]` `localpath::tests::*` et tests `v5_*` (section « Chemins réseau (V5) »).
 
 ### Vérifications de l'exe livré (point 12 du cahier des charges)
+- **V5 (clôture J)** : `target\release\sentier.exe` (`cargo build --release --locked`, SANS feature) : **30 319 616 octets** ; recherche binaire `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO`, `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence** `[testé]` ; PE `C160` `[testé]` (dumpbin) ; icône extraite par `ExtractAssociatedIcon` = logo `[testé]` ; `Cargo.lock` identique à la base A `[testé]` (Get-FileHash).
 - `target\release\sshclient.exe` reconstruit à la clôture V4 (`cargo build --release --locked`, SANS feature) : **30 034 944 octets** (V3 : 27 403 776 ; V2 : 27 062 784 ; V1 : 21 038 080) ; +2,6 Mo dus à l'interface V4 (code Slint généré des nouveaux composants, 55 tracés d'icônes, palette, menus, panneaux) ; aucune optimisation de taille (dernière priorité, hors périmètre V4).
 - Drapeaux PE de l'exe livré (`dumpbin /headers`) `[testé]` : `C160` = HIGHENTROPYVA, DYNAMICBASE, NXCOMPAT, Control Flow Guard (+ Terminal Server Aware).
 - Recherche binaire dans l'exe `[testé]` (clôture V3, même résultat qu'en V2) : `SSHCLIENT_FAKE_AUTH`, `SSHCLIENT_AUTO` (OPEN/CMD/QUIT), `EnvAuthenticator`, `fake_auth`, `_sandbox`, `testutil` : **0 occurrence**.
@@ -686,8 +698,9 @@ Aucune cible RAM dépassée ; une cible CPU dépassée de façon négligeable (p
 
 | Mesure | Base A (exe V4) | V5 | Verdict |
 |---|---|---|---|
-| Repos sans connexion | 0 ms (0 %) ; privée 12,6–12,7 Mio | (clôture J) | — |
-| Repos 1 terminal connecté | 0 ms (0 %) ; privée 19,1–19,2 Mio | (clôture J) | — |
+| Repos sans connexion, 2 × 30 s (clôture J, `sentier.exe` build `measure`) | 0 ms (0 %) ; privée 12,6–12,7 Mio | **0 ms** (0 % d'un cœur) ; privée 12,7–12,8 Mio ; WS 32,9 Mio | OK (+0,1 Mio ≤ +0,5) |
+| Repos 1 terminal connecté, 2 × 30 s (clôture J) | 0 ms (0 %) ; privée 19,1–19,2 Mio | **0 ms** (0 % d'un cœur) ; privée 19,2–19,3 Mio ; WS 38,0 Mio | OK (+0,1 Mio ≤ +0,5) |
+| Taille de l'exe livré | 30 034 944 o (V4) | 30 319 616 o (+284 672 o : ressource d'icône `.rsrc`, champ de dialogue en double branche, contrôles V5) | Écart (dernière priorité) |
 | Panneau Tunnels ouvert (D) | 0 ms ; 13,2 Mio | 0 ms ; 13,1 Mio | OK (±0,2 Mio) |
 | Palette ouverte (référence de la convention) | 15,6 ms / 30 s = 0,052 % d'un cœur | — | curseur clignotant (V4) |
 | Icône de fenêtre (G) : sans / avec `icon` (2 builds successifs, alternés) | 12,57–12,65 Mio | 13,04–13,06 Mio (+0,42 à +0,47) | **Écart** > +0,3 Mo : `icon` retirée |
@@ -816,6 +829,8 @@ Deux sous-agents en lecture seule (1 : chemins réseau et suppression ; 2 : inte
 | 12 | `local_delete` : non annulable à l'intérieur d'une racine ; plus borné par `MAX_DIR_ENTRIES` (comptage borné à la confirmation ; std itératif) | info | consigné (section 8) |
 | 13 | Fonction pure : lecteur réseau mappé, `subst`, DFS, lien LOCAL vers un UNC non détectés | info | consigné (limite intrinsèque, section 8) |
 | 14 | Action locale à exécutable réseau : la confirmation s'affiche, puis refus avant lancement ; arguments non contrôlés | info | conforme (refus avant tout lancement ; action = exécution confirmée) |
+| 15 | (Relevé par l'agent principal, étape D) Sans onglet ouvert, après la fermeture d'une fenêtre modale, le focus reste sur l'élément détruit : Tab sans effet jusqu'au prochain clic | faible (antérieur, V4) | consigné |
+| 16 | (Relevé à l'étape J, rendu) Formulaire d'action : le message d'erreur (ex. « exécutable : chemin réseau refusé ») s'affiche sous le pli du panneau à 1280×800 (défilement nécessaire) | faible (disposition V4) | consigné |
 
 ### V4 — revue de l'interface (étape J)
 Deux sous-agents en lecture seule (1 : verrouillage, secrets, clavier ; 2 : robustesse), qui n'ont pas écrit le code ; corrections par l'agent principal. Gravités des réviseurs.
@@ -1022,6 +1037,7 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 | **V4** : glisser des onglets à la souris (réordonner, déposer sur l'autre groupe en côte à côte, Échap pendant le glisser, clic milieu) à 100 % et à 150–200 % (DPI) ; beaucoup d'onglets : chevrons | non testé à la main (`[testé]` en headless à 100 %) |
 | **V4** : palette Ctrl+Maj+P sur un clavier AZERTY (dans un terminal, la vue Fichiers, un champ) ; Ctrl+P et Ctrl+K restent au shell distant ; connexion par la palette à une session à passphrase stockée (Windows Hello redemandé) ; action confirmée lancée depuis la palette (confirmation affichée) | non testé à la main |
 | **V5 B** : `Include //serveur-test/x` (ou `IdentityFile \\\\serveur-test\\p\\id`) dans un `config` réel → avertissement « chemin réseau refusé » (Détails de la session, connexion), AUCUN trafic SMB : `netstat -an \| findstr :445` pendant la résolution ne montre aucune connexion vers l'hôte (ou Observateur d'événements, journal SMBClient) ; sauvegarde contenant un chemin UNC → élément « invalide » dans l'aperçu | non testé à la main (`[testé]` en automatique, hôtes inexistants) |
+| **V5 J** : supprimer l'ancien `target\release\sshclient.exe` (et `target\measure\sshclient.exe`) restés à côté de `sentier.exe` (hors dépôt, non supprimés par l'agent) ; relancer `cargo audit` et `cargo deny check licenses advisories` à chaque modification de `Cargo.lock` (inchangé en V5) | à faire par l'utilisateur |
 | **V5 H** : lancer `sentier.exe` sur le vrai profil (sans `--data`) : sessions, réglages et passphrases stockées toujours là et lisibles (Windows Hello puis connexion avec passphrase stockée) ; titre de fenêtre et écran de verrouillage « Sentier » ; raccourcis épinglés vers l'ancien `sshclient.exe` à refaire | non testé (vrai profil interdit à l'agent ; invariance `[testé]` `datafiles::tests::v5_data_names_unchanged_by_display_name`) |
 | **V5 G** : icône dans la barre de titre, la barre des tâches (fenêtre ouverte et épinglée), Alt+Tab, à 100 % et 200 % d'échelle : logo attendu dans l'Explorateur et la barre des tâches (ressource de l'exe) ; barre de titre et Alt+Tab peut-être génériques (propriété `icon` retirée pour la mémoire, section 4) | non testé |
 | **V5 F** : icône de l'exe dans l'Explorateur à plusieurs zooms (petites icônes à très grandes icônes : 16 à 256 px) ; Windows met les icônes en cache : si l'ancienne reste, redémarrer l'Explorateur Windows (Gestionnaire des tâches > Explorateur Windows > Redémarrer) | non testé à la main (icône 32 px extraite de l'exe `[testé]`) |
@@ -1033,10 +1049,10 @@ Défauts sans argument : `%USERPROFILE%\.ssh` et `%APPDATA%\SshClient`.
 
 ## 12. Prochaines étapes candidates, par priorité
 
-1. **Sécurité/robustesse** : (fait le 2026-11-15 : `cargo deny check licenses advisories` réel « advisories ok, licenses ok », identifiants RUSTSEC confirmés ; à relancer à chaque mise à jour de `Cargo.lock`) ; traiter les 11 points consignés de la revue (section 9), en premier les chemins UNC (`Include`/`IdentityFile`/sauvegarde) et la suppression récursive par handle.
+1. **Sécurité/robustesse** : (V5 faite : chemins UNC refusés, suppression par `remove_dir_all`, SOCKS masqués, champ de dialogue recréé ; audit à relancer à chaque mise à jour de `Cargo.lock`) ; points consignés restants (section 9) : V3 — liens symboliques à l'envoi, `local_rename`, `resolve_links`, plafond de téléchargement, relecture de `ssh_config` à chaque `resolve()`, tampon `serde_json`, collage d'une ligne, `TermCmd::Input`, SFTP `into_stream` ; V5 — `fs::metadata` sur les liens du volet local (lien vers UNC), repli silencieux d'un `UserKnownHostsFile`/`Include` refusé et avertissements des sauts perdus, `clean_display` manquant sur trois affichages, raccourci Tab assignable.
 2. Signaler en amont à russh 0.65 la fuite des canaux fermés d'abord côté client (contournée par `ssh::pipe`) et la croissance côté serveur observée par le banc V3 ; revoir à chaque mise à jour de russh.
 3. Tunnels distants (`-R`), ProxyCommand, police de repli CJK (hors périmètre V3, à arbitrer).
-4. Interface (V4 faite) : traiter les 9 points consignés de la revue V4 (section 9 : fermeture du menu par clic extérieur, capture du raccourci hors focus, sentinelle de Tab, champs du panneau non modal, Entrée maintenue…), relance des échecs groupée, menus au clavier (touche Menu / Maj+F10), icônes encore réservées (`disconnect`, `unlock`, `search`, `error`, `success`, `more`).
+4. Interface : points consignés restants de la revue V4 (fermeture du menu par clic extérieur, capture du raccourci hors focus, sentinelle de Tab, Entrée maintenue…) et de la V5 (bouton « Afficher » SOCKS au clavier, erreur du formulaire d'action sous le pli du panneau, focus perdu après un modal sans onglet ouvert), icône de fenêtre à coût mémoire réduit (image 32/48 px, à mesurer), relance des échecs groupée, menus au clavier (touche Menu / Maj+F10), icônes encore réservées (`disconnect`, `search`, `error`, `success`, `more`).
 5. Taille de l'exe (`opt-level = "s"` sur les crates UI) : dernière priorité.
 
 Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en chaîne), `core::tunnel`, `core::socks`, `core::backup`, `core::dropfiles`, `core::sftp::{transfer,queue}`, `controller::{list,actions,tunnels,keys,backup,files}`, `ui/*.slint`. Spécifications : `PROMPT-V2.md`, `PROMPT-V3.md` (racine du dépôt).
@@ -1046,6 +1062,7 @@ Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en c
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-11-20 — V5 Étape J : clôture de la V5.** Résumé : rendu (banc `ui_headless` : 91 captures dont SOCKS masqué/révélé en clair, sombre, 800×500 et 200 %, refus réseau d'une action — message sous le pli, consigné —, aperçu d'import avec un élément refusé, verrouillage « Sentier » ; le titre de fenêtre n'est pas rendu en headless : `@tr("Sentier")` `[lu]`), inspectées puis supprimées ; mesures (section 6 et `MESURES.md` V5 : repos 0 ms, 12,7–12,8 / 19,2–19,3 Mio, base +0,1 Mio ; minuteurs 5 → 5) ; exe livré `cargo build --release --locked` sans feature : `target\release\sentier.exe` 30 319 616 o, icône extraite = logo, PE `C160`, 0 occurrence des 6 chaînes de test ; `Cargo.lock` identique à la base A ; `platform/` identique à `v4-final` (83 `unsafe` / 85 `SAFETY`) ; documentation (en-tête, sections 1, 2, 5, 6, 9, 10, 11, 12, 13 ; `MESURES.md` V5 ; `CLAUDE.md` 60 lignes) ; `_sandbox` et `V5-ETAT.md` supprimés (décisions en section 4, pièges ci-dessous) ; tag `v5-final`. Pièges de la V5 (reportés de `V5-ETAT.md`) : dans `ssh_config`, `\\` vaut `\` (lexer) — un `Include \\h\p` écrit tel quel devient `\h\p` ; `source_key` confond `\` et `/` ; clippy `join_absolute_paths` sur la démonstration du piège (`#[allow]` local) ; Slint : dans un composant qui a un rappel `start`, `alignment: start` désigne le rappel (`LayoutAlignment.start`) ; clippy `allow-unwrap-in-tests` ne reconnaît pas `#[cfg(all(test, windows))]` (écrire `#[cfg(test)]` puis `#[cfg(windows)]`) ; banc headless sans élément focalisé : une touche n'atteint pas le `FocusScope` racine (appeler `global_key`), Tab dans un `LineEdit` sélectionne tout ; la pile d'annulation d'un `TextInput` Slint 1.18 ne se vide que sur un changement de texte détecté (valeur égale = aucun changement) et une pile périmée peut faire paniquer Slint : recréer le champ ; une commande `sed` avec une apostrophe dans un argument entre apostrophes casse le shell (utiliser l'outil d'édition ou `git commit -F -`). Tests lancés : fmt, clippy (0, aussi avec `dev-fake-auth`), `cargo test --locked` (**294 OK**, 8 ignorés), platform + `dev-fake-auth` (10 + 4), `ui_headless --ignored`, build `measure` + mesures, build release + recherche binaire + `dumpbin` + extraction d'icône. **Étape J terminée, V5 terminée.**
 - **2026-11-20 — V5 Étape I : revue indépendante.** Résumé : deux sous-agents en lecture seule ; 3 points corrigés (1 moyen : champ de dialogue réutilisé dont la pile d'annulation survivait à un secret effacé — restauration par Ctrl+Z dans le dialogue enchaîné ET panique de Slint, reproduite par un test puis corrigée en recréant le champ à chaque dialogue ; 1 faible : `%r`/`%h` de la saisie remplacés avant le contrôle réseau dans la validation ; commentaires inexacts), 11 consignés (section 9, tableau « V5 — revue »). Aucune mise à jour de dépendance. Fichiers : `app/ui/{dialogs,app,frame}.slint`, `app/src/controller/dialogs.rs`, `core/src/ssh_config/validate.rs`, `core/src/localpath.rs`, `app/tests/ui_state_v5.rs`, `REPRISE.md` (sections 8, 9, 13), `V5-ETAT.md`. Tests lancés : fmt, clippy (0), `cargo test --locked` (**294 OK**, 8 ignorés ; étendus : `ui_state_v5::v5_ui_state`, `validate::tests::host_port_user_identity_rules`). Impact sécurité : + ; RAM/CPU : aucun (une instance de champ recréée par dialogue). **Étape I terminée.**
 - **2026-11-20 — V5 Étape H : nom affiché « Sentier » (sans toucher aux données).** Résumé : 12 textes affichés passés à « Sentier » (section 4, choix H) ; `[[bin]] name = "sentier"` (paquet `sshclient` et dossiers inchangés) ; références `sshclient.exe` de `REPRISE.md` section 10 corrigées (aucune dans les tests, scripts, `MESURES.md`, `CLAUDE.md`) ; légende CredUI (`platform/src/auth.rs`) et nom de sauvegarde proposé gardés ; noms internes regroupés dans `app/src/datafiles.rs` (valeurs inchangées) ; test d'invariance (valeurs écrites en dur : `SshClient`, 7 noms de fichiers, dossier par défaut calculé ; DPAPI sans entropie `[lu]` `platform/src/dpapi.rs:52,65`). Contrôle H.5 : `git diff 66daca3 --stat -- platform/src core/src/vault.rs core/src/backup.rs` → **vide** (et vide depuis `v4-final`). `cargo build --release --locked` → `target\release\sentier.exe` 30 193 664 o ; build `measure` → `target\measure\sentier.exe` ; `Cargo.lock` inchangé (empreinte A). Fichiers : `app/Cargo.toml`, `app/src/{datafiles,lib,args,main}.rs`, `app/src/controller/{actions,backup,files,lock,mod,prefs,tunnels}.rs`, `app/ui/{app,dialogs}.slint`, `core/src/actions.rs`, `CLAUDE.md`, `REPRISE.md` (sections 1, 2, 4, 8, 10, 11, 13), `V5-ETAT.md`. Tests lancés : fmt, clippy (0), `cargo test --locked` (**294 OK**, 8 ignorés ; +1 : `datafiles::tests::v5_data_names_unchanged_by_display_name`), builds release et `measure`. Impact sécurité : aucun (données, coffre et chiffrement intacts) ; RAM/CPU : aucun. **Étape H terminée.**
 - **2026-11-20 — V5 Étape G : icône de la fenêtre — non retenue (écart mesuré).** Résumé : `icon: @image-url("../assets/sentier-128.png")` ajoutée au `Window` racine : compile sans feature ni crate (`Cargo.lock` inchangé, empreinte vérifiée) ; mesure (2 builds `measure` successifs, mêmes conditions, mesures alternées, repos sans connexion) : SANS 12,57–12,65 Mio, AVEC 13,04–13,06 Mio, soit +0,42 à +0,47 Mio > cible +0,3 Mo ; CPU 0 ms dans les deux cas. Propriété retirée (consigne du cahier) : aucune modification de code ne reste ; l'icône de ressource de l'exe (F) couvre l'Explorateur et en principe la barre des tâches ; barre de titre, Alt+Tab `[non vérifié]` (à tester à la main, section 11). Vérification par les tests existants : impossible (le banc headless ne crée pas de fenêtre Windows) → `[non vérifié]`. Fichiers : `REPRISE.md` (sections 2, 4, 6, 8, 11, 13), `V5-ETAT.md`. Tests : code identique à l'étape F (293/8). Impact : RAM préservée (+0 au lieu de +0,45 Mio). **Étape G terminée (écart consigné).**
