@@ -208,6 +208,16 @@ impl RunningTunnel {
         *self.done.borrow()
     }
 
+    /// V5 : tunnel FACTICE pour les tests d'état de l'interface (aucun port
+    /// écouté, aucune connexion) ; compilé seulement pour les tests ou avec la
+    /// feature `testutil` (jamais dans l'exe livré).
+    #[cfg(any(test, feature = "testutil"))]
+    #[doc(hidden)]
+    pub fn fake(port: u16, credentials: Option<Arc<socks::SocksAuth>>, stopped: bool) -> RunningTunnel {
+        let (_tx, done) = tokio::sync::watch::channel(stopped);
+        RunningTunnel { port, stats: Arc::default(), credentials, cancel: CancellationToken::new(), done }
+    }
+
     /// Récepteur signalant la fin du tunnel (arrêt ou connexion SSH fermée).
     pub fn watch_stopped(&self) -> tokio::sync::watch::Receiver<bool> {
         self.done.clone()

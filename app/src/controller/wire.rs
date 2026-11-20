@@ -55,6 +55,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tunnels_start(|| with_app(|a| a.tunnels_start()));
     ui.on_tunnels_stop(|| with_app(|a| a.tunnels_stop()));
     ui.on_tunnels_refresh(|| with_app(|a| a.refresh_tunnels_window()));
+    ui.on_tunnels_reveal_toggle(|| with_app(|a| a.tunnels_reveal_toggle()));
     ui.on_tunnels_close(|| with_app(|a| a.tunnels_close()));
     ui.on_keygen_generate(|| with_app(|a| a.keygen_generate()));
     ui.on_keygen_cancel(|| with_app(|a| a.keygen_cancel()));

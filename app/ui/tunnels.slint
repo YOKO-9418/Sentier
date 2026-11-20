@@ -1,7 +1,7 @@
 import { Button, LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PanelFrame, FieldLabel, FieldError } from "frame.slint";
-import { Icon, IconName } from "icons.slint";
+import { Icon, IconName, ToolButton } from "icons.slint";
 
 export struct TunnelRow {
     name: string,
@@ -28,6 +28,10 @@ export component TunnelsPanel inherits PanelFrame {
     in-out property <bool> f-no-auth;
     in property <string> cred-user;
     in property <string> cred-pass;
+    // V5 : masqués par défaut (masque de longueur fixe écrit par le contrôleur :
+    // la valeur n'est dans aucune propriété tant qu'elle est masquée).
+    in property <bool> cred-revealed;
+    callback reveal-toggle();
     callback select(int);
     callback new-tunnel();
     callback save();
@@ -171,6 +175,17 @@ export component TunnelsPanel inherits PanelFrame {
                         spacing: 8px;
                         FieldLabel { text: @tr("Mot de passe"); width: 100px; }
                         Text { text: root.cred-pass; font-family: "Consolas"; color: Theme.text; }
+                    }
+                    HorizontalLayout {
+                        alignment: LayoutAlignment.start;
+                        ToolButton {
+                            icon: root.cred-revealed ? IconName.lock : IconName.unlock;
+                            text: root.cred-revealed ? @tr("Masquer") : @tr("Afficher");
+                            tip: root.cred-revealed
+                                ? @tr("Masquer les identifiants SOCKS")
+                                : @tr("Afficher les identifiants SOCKS (jamais copiés)");
+                            clicked => { root.reveal-toggle(); }
+                        }
                     }
                 }
             }

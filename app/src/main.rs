@@ -171,6 +171,8 @@ fn main() {
     }
     if let Some(app) = App::uninstall() {
         app.save_settings_now();
+        // V5 : identifiants SOCKS (révélés ou non) effacés dès la fermeture de la fenêtre.
+        app.clear_tunnel_credentials();
         // Ferme les onglets (canaux, transferts) puis les connexions.
         let tabs = std::mem::take(&mut app.st.borrow_mut().tabs);
         drop(tabs);

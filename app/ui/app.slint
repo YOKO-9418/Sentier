@@ -432,6 +432,8 @@ export component AppWindow inherits Window {
     in-out property <bool> tf-no-auth;
     in property <string> tf-cred-user;
     in property <string> tf-cred-pass;
+    in property <bool> tf-cred-revealed;
+    callback tunnels-reveal-toggle();
     callback tunnels-select(int);
     callback tunnels-new();
     callback tunnels-save();
@@ -857,6 +859,8 @@ export component AppWindow inherits Window {
                         f-no-auth <=> root.tf-no-auth;
                         cred-user: root.tf-cred-user;
                         cred-pass: root.tf-cred-pass;
+                        cred-revealed: root.tf-cred-revealed;
+                        reveal-toggle => { root.tunnels-reveal-toggle(); }
                         select(i) => { root.tunnels-select(i); }
                         new-tunnel => { root.tunnels-new(); }
                         save => { root.tunnels-save(); }

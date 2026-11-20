@@ -194,8 +194,11 @@ export component DialogFrame inherits Rectangle {
 // même API que `DialogFrame` (titre, icône, boutons du pied, `close`, `button`),
 // sans voile ni prise de focus à l'ouverture (on continue à taper dans le
 // terminal). Échap dans le panneau = fermer (le focus revient à la vue active) ;
-// Entrée = `default-button` ("" = rien). Les autres touches non consommées
-// remontent normalement (raccourcis de la fenêtre).
+// Entrée = `default-button` ("" = rien). V5 : une touche SANS Ctrl, Alt ni Méta
+// que le champ (ou le bouton) focalisé du panneau n'a pas consommée (lettre,
+// chiffre, F1–F12, Maj seule, navigation) ne remonte JAMAIS aux raccourcis de
+// la fenêtre ; Tab/Maj+Tab (focus) et les combinaisons avec Ctrl ou Alt
+// (Ctrl+Maj+P, onglets, AltGr = Ctrl+Alt) remontent comme avant.
 export component PanelFrame inherits Rectangle {
     in property <string> title;
     in property <IconName> icon: IconName.none;
@@ -217,6 +220,10 @@ export component PanelFrame inherits Rectangle {
             }
             if e.text == Key.Return && root.default-button != "" {
                 root.button(root.default-button);
+                return accept;
+            }
+            if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta
+                && e.text != Key.Tab && e.text != Key.Backtab {
                 return accept;
             }
             reject

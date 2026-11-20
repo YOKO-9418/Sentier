@@ -24,7 +24,16 @@ pub struct TunnelsState {
     /// Démarrages en cours (évite un double démarrage).
     pub starting: Vec<u64>,
     pub editing: Option<u64>,
+    /// V5 : identifiants SOCKS révélés pour CE tunnel (« Afficher ») ; masqués
+    /// par défaut, remis à `None` à la fermeture, au changement de tunnel ou
+    /// de panneau, à l'arrêt, au verrouillage et à la fermeture de la fenêtre.
+    pub revealed: Option<u64>,
 }
+
+/// V5 : masque affiché à la place des identifiants SOCKS (longueur FIXE, ne
+/// révèle pas la longueur réelle) ; la valeur n'est jamais dans une propriété
+/// Slint tant qu'elle est masquée.
+pub const CRED_MASK: &str = "••••••••";
 
 impl TunnelsState {
     /// Une connexion est-elle utilisée par un tunnel en marche ?
@@ -103,23 +112,46 @@ impl App {
         let sel_running = sel.is_some();
         // Identifiants SOCKS du tunnel sélectionné EN MARCHE seulement (V3) ;
         // vidés dès qu'il s'arrête ou n'est plus sélectionné. Jamais copiés.
-        let (user, pass): (SharedString, SharedString) =
-            match sel.and_then(|(_, r)| if r.is_stopped() { None } else { r.credentials.as_ref() }) {
-                Some(c) => (c.user().into(), c.pass().into()),
-                None => (SharedString::default(), SharedString::default()),
-            };
+        // V5 : masqués (masque de longueur fixe) sauf « Afficher » sur CE tunnel.
+        let creds = sel.and_then(|(_, r)| if r.is_stopped() { None } else { r.credentials.as_ref() });
+        let revealed = creds.is_some() && st.tun.revealed.is_some() && st.tun.revealed == st.tun.editing;
+        let (user, pass): (SharedString, SharedString) = match creds {
+            Some(c) if revealed => (c.user().into(), c.pass().into()),
+            Some(_) => (CRED_MASK.into(), CRED_MASK.into()),
+            None => (SharedString::default(), SharedString::default()),
+        };
         drop(st);
+        if !revealed {
+            self.st.borrow_mut().tun.revealed = None;
+        }
         self.ui.set_tunnels_rows(ModelRc::new(VecModel::from(rows)));
         self.ui.set_tf_running(sel_running);
         self.ui.set_tf_cred_user(user);
         self.ui.set_tf_cred_pass(pass);
+        self.ui.set_tf_cred_revealed(revealed);
         self.update_tunnel_status();
     }
 
-    /// Efface les identifiants affichés (verrouillage, fermeture, arrêt).
+    /// V5 : « Afficher » / « Masquer » les identifiants SOCKS du tunnel
+    /// sélectionné en marche (aucun minuteur : pas de remasquage temporisé).
+    pub fn tunnels_reveal_toggle(self: &Rc<Self>) {
+        if !self.can_run_background() || !self.ui.get_tunnels_visible() {
+            return;
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.tun.revealed = if st.tun.revealed.is_some() { None } else { st.tun.editing };
+        }
+        self.refresh_tunnels_window();
+    }
+
+    /// Efface les identifiants affichés et remasque (verrouillage, fermeture,
+    /// arrêt, changement de panneau, fermeture de la fenêtre).
     pub fn clear_tunnel_credentials(&self) {
+        self.st.borrow_mut().tun.revealed = None;
         self.ui.set_tf_cred_user(SharedString::default());
         self.ui.set_tf_cred_pass(SharedString::default());
+        self.ui.set_tf_cred_revealed(false);
     }
 
     fn update_tunnel_status(&self) {
@@ -174,7 +206,11 @@ impl App {
         if let Some(t) = t {
             self.ui.set_tunnels_selected(i);
             self.load_tunnel_form(Some(&t));
-            self.st.borrow_mut().tun.editing = Some(t.id);
+            {
+                let mut st = self.st.borrow_mut();
+                st.tun.editing = Some(t.id);
+                st.tun.revealed = None;
+            }
             self.refresh_tunnels_window();
         }
     }

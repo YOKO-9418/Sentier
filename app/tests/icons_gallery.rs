@@ -25,7 +25,7 @@ use sshclient_core::testutil::sandbox_root;
 /// Noms volontairement réservés (pas encore utilisés par l'interface) :
 /// les icônes des panneaux, de la palette et des menus des étapes E à I
 /// (retirées de la liste dès leur premier usage).
-const RESERVED: &[&str] = &["disconnect", "unlock", "search", "error", "success", "more"];
+const RESERVED: &[&str] = &["disconnect", "search", "error", "success", "more"];
 
 fn app_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
