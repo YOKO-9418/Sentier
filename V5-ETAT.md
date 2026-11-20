@@ -1,10 +1,10 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : F [3/6] — commité : `app/assets/sentier.{ico,png}`, `app/build_res.rs` (`res_from_ico`), `app/build.rs` (ressource, `rustc-link-arg-bins`, `exit(1)` si icône absente/invalide), `app/tests/build_res.rs` (3 tests verts). En cours : F.4 porte GO (build release + extraction PowerShell de l'icône + dumpbin C160).
-- Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H).
-- Prochaine action exacte : F.1 — `git mv`/déplacer `sentier.ico` et `sentier-128.png` (`git add -f`, `*.png` ignoré) vers `app/assets/` ; F.2 module `app/build_res.rs` (`res_from_ico`) inclus par `build.rs` (`#[path]`) et testé par `app/tests/build_res.rs` ; F.3 `build.rs` (windows+msvc, `cargo:rustc-link-arg-bins`) ; F.4 porte GO (build release, extraction PowerShell de l'icône, dumpbin C160).
-- Dernier commit : « V5 Étape E : … » ; arbre propre (hors `cargo-deny.txt`).
-- Tests : verts (290 réussis, 8 ignorés).
+- Étape en cours : G [1/4] (icône de la fenêtre : propriété `icon` du `Window` racine de `app/ui/app.slint`).
+- Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H) ; F (porte **GO** : icône extraite = logo, C160, exe 30 193 664 o ; 293/8).
+- Prochaine action exacte : G.1 — `icon: @image-url("../assets/sentier-128.png");` dans `export component AppWindow inherits Window` (`app/ui/app.slint`, vers la l. 172 `title`) ; vérifier `Cargo.lock` inchangé et le build ; G.3 mesure privée AVEC (build `measure`) vs SANS (`scratchpad/sshclient-v4-measure.exe` n'est pas comparable : refaire un build sans `icon` ou comparer à la base A 12,6–12,7 Mio), cible ≤ +0,3 Mo.
+- Dernier commit : « V5 Étape F : … » ; arbre propre (hors `cargo-deny.txt`).
+- Tests : verts (293 réussis, 8 ignorés). `Cargo.lock` = empreinte A (vérifié après F).
 - C.1 (comportement V4) : parcours instantané (`walk_local`) puis suppression enfants d'abord ; annulation entre éléments ; arrêt à la 1re erreur (fichier nommé) ; liens/jonctions supprimés seuls ; progression jamais utilisée par l'interface ; lecture seule déjà supprimée par `remove_file` ; aucun contrôle `names` sur la suppression locale.
 
 ## Base de l'étape A
