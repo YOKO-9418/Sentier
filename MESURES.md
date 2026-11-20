@@ -1,7 +1,22 @@
 # Mesures — SshClient
 
-Machine de mesure : Windows 11 Pro 10.0.26300, x64. Rust 1.100.0 (MSVC).
+Machine de mesure : Windows 11 Pro 10.0.26300, x64, **24 threads logiques**
+(`[Environment]::ProcessorCount`). Rust 1.100.0 (MSVC).
 Toutes les mesures utilisent le bac à sable `_sandbox` (supprimé à la fin).
+
+## Convention de mesure du CPU (V5 E)
+
+- **Mesure de référence : millisecondes de CPU cumulé** du processus sur la
+  fenêtre (`Δ Process.TotalProcessorTime`, échantillonnage PowerShell externe).
+- Formules : % d'UN cœur = `ms ÷ (durée_s × 1000) × 100` ; % de la machine =
+  % d'un cœur ÷ 24 (threads logiques).
+- Les pourcentages des sections **V3 et V4** sont rapportés à la **machine
+  entière** (vérifié à la V5 : 15,6 ms / 30 s mesurés par le script V5 donnent
+  0,052 % d'un cœur = 0,0022 % de la machine, et les 31–47 ms de la V4 donnent
+  exactement les « 0,004–0,007 % » publiés). Leurs équivalents en % d'un cœur
+  sont ajoutés entre crochets, chiffres d'origine inchangés. Le spike (étape B)
+  donnait déjà un % d'un cœur.
+- **V5** : ms cumulées d'abord, puis % d'un cœur.
 
 ## Étape B — spike (porte de décision)
 
@@ -119,8 +134,8 @@ Preuve : `journal.log` (« deverrouillage | ouverture », « connexion | mesure 
 
 | Scénario | Mesure | Cible | Verdict |
 |---|---|---|---|
-| Repos, 1 terminal connecté, 2 fenêtres de 30 s après 25 s de stabilisation | CPU 0,002 % (16 ms) puis 0,000 % (0 ms) ; privée 19,8 → 19,6 → 19,6 Mo ; working set 38,5 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK (V2 : 19,3 Mo) |
-| Même scénario, fenêtre de 30 s après 15 s seulement | CPU 0,009 % (63 ms : fin du démarrage) ; privée 19,7 → 19,6 Mo | idem | OK |
+| Repos, 1 terminal connecté, 2 fenêtres de 30 s après 25 s de stabilisation | CPU 0,002 % (16 ms) [0,053 % d'un cœur] puis 0,000 % (0 ms) ; privée 19,8 → 19,6 → 19,6 Mo ; working set 38,5 Mo | CPU < 0,5 % ; privée ≤ ~50 Mo | OK (V2 : 19,3 Mo) |
+| Même scénario, fenêtre de 30 s après 15 s seulement | CPU 0,009 % (63 ms : fin du démarrage) [0,21 % d'un cœur] ; privée 19,7 → 19,6 Mo | idem | OK |
 | Minuteurs au repos 10 s (banc headless, terminal connecté) | armés 5 → 5, rendus 5 → 5 | aucun minuteur répétitif | OK |
 | Repos sans connexion, avec / sans CFG (B4) | CPU 0 % ; privée 12,5–12,8 / 12,2–12,3 Mo | — | OK (+0,4 Mo pour CFG) |
 
@@ -156,7 +171,7 @@ par `SSHCLIENT_AUTOOPEN`, panneau ou palette ouverts par `SSHCLIENT_AUTOUI`
 | Repos, 1 terminal connecté | CPU 0 % ; privée 19,4 Mo | CPU 0,000 % (0 ms) ; privée 19,4–19,5 Mo ; WS 38,2 Mo | idem | OK |
 | Vue Fichiers 20 000 entrées (icônes par ligne) | CPU 0 % ; privée 22,3 Mo | CPU 0,000 % ; privée 22,4 Mo ; WS 43,3 Mo | idem | OK |
 | Panneau Journal ouvert 30 s | — | CPU 0,000 % ; privée 12,9 Mo | CPU 0 % | OK |
-| Palette ouverte 30 s | — | CPU 0,004–0,007 % (31–47 ms) ; privée 12,9 Mo | CPU 0 % | **Écart** : curseur clignotant du champ (Windows `GetCaretBlinkTime`) |
+| Palette ouverte 30 s | — | CPU 0,004–0,007 % (31–47 ms) [0,10–0,16 % d'un cœur] ; privée 12,9 Mo | CPU 0 % | **Écart** : curseur clignotant du champ (Windows `GetCaretBlinkTime`) |
 
 ### Bancs
 

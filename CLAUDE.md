@@ -5,28 +5,25 @@ L'état complet du projet est dans `REPRISE.md` : c'est la source de vérité, �
 
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
 1. Robustesse et sécurité ; 2. RAM et CPU minimaux ; 3. Fonctionnalités ; 4. Taille de l'exe.
-Une demande qui contredit une priorité ou une contrainte ci-dessous : le signaler et
-proposer une alternative au lieu de l'exécuter.
+Demande contraire à une priorité ou contrainte : le signaler, proposer une alternative.
 
 ## Début de session
 - Lire `REPRISE.md` en entier, puis seulement les fichiers utiles à la tâche.
-- Git Bash : `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo (une Rust GNU autonome
-  est en tête du PATH ; la toolchain du projet est rustup stable MSVC).
+- Git Bash : `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo (toolchain rustup stable
+  MSVC ; une Rust GNU autonome est en tête du PATH).
 
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
-- Mettre à jour `REPRISE.md` DANS LA MÊME MODIFICATION : sections 2 (état F1–F8, V2-F1 à
-  V2-F6, V3, V4), 5 (sécurité), 6 (mesures) si concernées, et une entrée au journal
-  (section 13 : date, résumé, fichiers, tests lancés, impact sécurité/RAM/CPU).
-- Commit git ensuite (dépôt local, `master`) ; tâche non terminée sans `REPRISE.md` à jour.
-- Étiqueter tout état dans `REPRISE.md` : `[testé]` (nommer le test), `[lu]` ou `[non vérifié]`.
+- `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
+  (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
+  lancés, impact sécurité/RAM/CPU) ; puis commit git (local, `master`). Tâche non finie
+  sans `REPRISE.md` à jour ; tout état étiqueté `[testé]` (test nommé), `[lu]`, `[non vérifié]`.
 
 ## Contraintes permanentes
-- Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent. Tests et mesures uniquement
-  dans `.\_sandbox` (`--ssh-dir`, `--data`) et en boucle locale `127.0.0.1` ; supprimer
-  `_sandbox` et les captures PNG ensuite. Aucune installation globale ; seuls
-  téléchargements : crates via cargo.
+- Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
+  `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1`, puis supprimer `_sandbox`
+  et les captures PNG. Aucune installation globale ; seuls téléchargements : crates (cargo).
 - Aucun secret dans les messages, journaux, captures ou presse-papiers ; secrets en
   `SecretString`/`SecretBytes` (zeroize, sans `Clone`).
 - La feature `dev-fake-auth` n'est JAMAIS dans l'exe livré (`cargo build --release --locked`
@@ -35,6 +32,8 @@ proposer une alternative au lieu de l'exécuter.
   `unwrap`/`expect`/`panic!`/indexation directe hors tests (lints `deny`).
 - Toute nouvelle entrée non fiable passe par `core/src/limits.rs`, avec des tests négatifs ;
   toute nouvelle dépendance est justifiée dans `REPRISE.md` (version, licence, raison).
+- Chemins venant d'un fichier ou d'un import : refus des chemins réseau (UNC) par la
+  fonction commune (`core::localpath`), AVANT tout accès disque.
 - Interdits : PuTTY, Pageant, `.ppk` ; format de clé OpenSSH uniquement.
 - Fichiers de données (`meta`, `actions`, `raccourcis`, `tunnels`.json, `journal.log`) : via
   `core::appfile` et bornes de `limits.rs` ; le journal ne reçoit que type/alias/résultat.
@@ -44,17 +43,16 @@ proposer une alternative au lieu de l'exécuter.
 - Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ;
   raccourcis jamais globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié par
   défaut ; dépôt depuis l'Explorateur seulement après confirmation.
-- Interface (V4) : icônes = `Icon` (`ui/icons.slint`, un `Path` dessiné), aucune crate
-  d'icônes ou d'images, aucune animation ni minuteur répétitif (repos : minuteurs N → N).
+- Interface : icônes = `Icon` (`ui/icons.slint`, un `Path` dessiné), aucune crate d'icônes
+  ou d'images, aucune animation ni minuteur répétitif (repos : minuteurs N → N ; seule
+  exception : curseur clignotant d'un champ focalisé, réglage Windows = état de saisie).
 - Panneaux latéraux, palette et menus : instanciés seulement ouverts, fermés et VIDÉS au
   verrouillage ; ils appellent les fonctions existantes (aucune confirmation contournée).
 - Dialogues : défaut sûr (Entrée = dernier bouton, annuler/refuser), Échap = annuler,
   aucune touche vers le terminal sous un modal. Raccourci fixe Ctrl+Maj+P (palette).
 
 ## Opérations destructrices ou irréversibles
-Prévenir avant de les exécuter (suppression de fichiers hors `_sandbox`, réécriture
-d'historique git, etc.).
+Prévenir avant (suppression de fichiers hors `_sandbox`, réécriture d'historique git…).
 
 ## Fin de modification
-Rapport de 10 lignes maximum : ce qui change, tests, impact sécurité/RAM/CPU, ce que
-l'utilisateur doit tester à la main.
+Rapport ≤ 10 lignes : changements, tests, impact sécurité/RAM/CPU, tests à faire à la main.

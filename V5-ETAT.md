@@ -1,9 +1,9 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : E [1/6] (corrections de documentation et de mesures).
-- Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit, témoin probant ; Tunnels 13,1 Mio ; minuteurs 5 → 5).
-- Prochaine action exacte : E.1 — `REPRISE.md` section 10 (251 → 290 tests ; 49 → 87 captures `ui_headless`) ; E.2 section 6 « Source » ; E.3 doublon « Palette » hors tableau ; E.4 `CLAUDE.md` (≤ 60 lignes : curseur clignotant + règle chemins réseau) ; E.5 `MESURES.md` convention CPU (formule confirmée ÷ 24 ; ajouter % d'un cœur) ; E.6 sections 1 et 7 (Cargo.lock V4 = V3, audit).
-- Dernier commit : « V5 Étape D : … » ; arbre propre (hors `cargo-deny.txt`).
+- Étape en cours : F [1/6] (icône de l'exe, ressource Windows générée sans crate).
+- Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H).
+- Prochaine action exacte : F.1 — `git mv`/déplacer `sentier.ico` et `sentier-128.png` (`git add -f`, `*.png` ignoré) vers `app/assets/` ; F.2 module `app/build_res.rs` (`res_from_ico`) inclus par `build.rs` (`#[path]`) et testé par `app/tests/build_res.rs` ; F.3 `build.rs` (windows+msvc, `cargo:rustc-link-arg-bins`) ; F.4 porte GO (build release, extraction PowerShell de l'icône, dumpbin C160).
+- Dernier commit : « V5 Étape E : … » ; arbre propre (hors `cargo-deny.txt`).
 - Tests : verts (290 réussis, 8 ignorés).
 - C.1 (comportement V4) : parcours instantané (`walk_local`) puis suppression enfants d'abord ; annulation entre éléments ; arrêt à la 1re erreur (fichier nommé) ; liens/jonctions supprimés seuls ; progression jamais utilisée par l'interface ; lecture seule déjà supprimée par `remove_file` ; aucun contrôle `names` sur la suppression locale.
 
