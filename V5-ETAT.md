@@ -1,9 +1,9 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : D [4/5] — code D commité (b2d3c55) : `frame.slint` PanelFrame (touches sans Ctrl/Alt/Méta hors Tab/Maj+Tab avalées), `tunnels.rs` (`revealed`, `CRED_MASK`, `tunnels_reveal_toggle`), `tunnels.slint`/`app.slint`/`wire.rs` (bouton Afficher/Masquer), `main.rs` (effacement à la fermeture), `core/tunnel.rs` (`RunningTunnel::fake`, testutil), `app/tests/ui_state_v5.rs` (D.1, D.2, D.3), `icons_gallery.rs` (`unlock` utilisé). D.2 : PAS reproduit (témoin Ctrl+Z probant) → `[testé]` sans correction.
-- Étapes terminées : A (base) ; B (chemins réseau, 286/7) ; C (porte **GO** : `remove_dir_all`, 289/8, essai 20/20 canari intact).
-- Prochaine action exacte : D.4 — `cargo test -p sshclient --test ui_headless -- --ignored --nocapture` (minuteurs 5 → 5 ; captures `44-tunnels-socks-{sombre,clair}-{masque,revele}`, `53b-{800x500,200pc}-tunnels-socks-*` à inspecter puis supprimer) ; build `measure` + `scratchpad/mesure.ps1 -AutoUi tunnels` (13,2 Mio ±0,2) ; puis docs D (sections 5, 8, 9, 11, 13) et commit « V5 Étape D ».
-- Dernier commit : « V5 Étape D [3/5] » ; arbre : `ui_headless.rs` modifié (captures SOCKS masqué/révélé, `socks_shots`).
+- Étape en cours : E [1/6] (corrections de documentation et de mesures).
+- Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit, témoin probant ; Tunnels 13,1 Mio ; minuteurs 5 → 5).
+- Prochaine action exacte : E.1 — `REPRISE.md` section 10 (251 → 290 tests ; 49 → 87 captures `ui_headless`) ; E.2 section 6 « Source » ; E.3 doublon « Palette » hors tableau ; E.4 `CLAUDE.md` (≤ 60 lignes : curseur clignotant + règle chemins réseau) ; E.5 `MESURES.md` convention CPU (formule confirmée ÷ 24 ; ajouter % d'un cœur) ; E.6 sections 1 et 7 (Cargo.lock V4 = V3, audit).
+- Dernier commit : « V5 Étape D : … » ; arbre propre (hors `cargo-deny.txt`).
 - Tests : verts (290 réussis, 8 ignorés).
 - C.1 (comportement V4) : parcours instantané (`walk_local`) puis suppression enfants d'abord ; annulation entre éléments ; arrêt à la 1re erreur (fichier nommé) ; liens/jonctions supprimés seuls ; progression jamais utilisée par l'interface ; lecture seule déjà supprimée par `remove_file` ; aucun contrôle `names` sur la suppression locale.
 
