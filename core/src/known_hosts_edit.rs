@@ -196,9 +196,12 @@ pub fn sources(default: &Path, sessions: &[(String, Option<PathBuf>)]) -> (Vec<K
             }
             continue;
         }
-        let s = p.to_string_lossy();
-        let network = s.starts_with("\\\\") || s.starts_with("//");
-        let regular = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
+        // V5 : contrôle commun (UNC, `\\?\`, `\\.\`, `\??\`…) AVANT tout accès
+        // disque : `symlink_metadata` n'est jamais appelé sur un chemin refusé
+        // (avant la V5, il l'était même pour un chemin réseau).
+        let network = crate::localpath::check_local_path(p).is_err();
+        let regular = !network
+            && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink());
         if network || !regular || out.len() >= MAX_KNOWN_HOSTS_SOURCES {
             ignored = ignored.saturating_add(1);
             // Clé retenue : les autres sessions du même fichier ne recomptent pas.
@@ -342,6 +345,38 @@ mod tests {
         assert!(remove(&b, 3, None).is_err());
         assert!(remove(&b, 99, None).is_err());
         assert!(remove(&b, 1, Some("absent")).is_err());
+    }
+
+    /// V5 : parité avec le contrôle ad hoc de la V3 (`\\…`, `//…` refusés)
+    /// plus les formes nouvelles de la fonction commune ; refus immédiat
+    /// (aucun accès disque : les noms d'hôte n'existent pas, un accès SMB
+    /// prendrait des secondes).
+    #[test]
+    fn v5_sources_refuse_network_forms_parity() {
+        let d = TempDir::new("kh-sources-v5");
+        let def = d.path().join("known_hosts");
+        let local = d.path().join("kh_local");
+        std::fs::write(&local, sample()).unwrap();
+        // Noms distincts : `source_key` confond `\` et `/` (dédoublonnage).
+        let forms = [
+            r"\\hote-v5-inexistant\partage\kh1",
+            "//hote-v5-inexistant/partage/kh2",
+            r"\/hote-v5-inexistant/kh3",
+            r"/\hote-v5-inexistant\kh4",
+            r"\\?\UNC\hote-v5-inexistant\p\kh5",
+            r"\\.\pipe\kh6",
+            r"\??\UNC\hote-v5-inexistant\kh7",
+            r" \\hote-v5-inexistant\kh8",
+        ];
+        let mut sessions: Vec<(String, Option<PathBuf>)> =
+            forms.iter().enumerate().map(|(i, f)| (format!("r{i}"), Some(PathBuf::from(f)))).collect();
+        sessions.push(("local".into(), Some(local.clone())));
+        let t = std::time::Instant::now();
+        let (s, ignored) = sources(&def, &sessions);
+        assert!(t.elapsed() < std::time::Duration::from_millis(500), "refus immédiat");
+        assert_eq!(ignored, forms.len());
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1].path, local);
     }
 
     /// V3 C : sources par session (fichier propre, absent, énorme, partagé,

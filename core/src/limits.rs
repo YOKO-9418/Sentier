@@ -39,6 +39,8 @@ pub const DEFAULT_SFTP_IN_FLIGHT: usize = 16;
 pub const MAX_SFTP_IN_FLIGHT: usize = 64;
 /// Longueur maximale d'un chemin (local ou distant), en octets.
 pub const MAX_PATH_BYTES: usize = 4096;
+/// V5 : extrait d'un chemin refusé cité dans un message (nettoyé, borné).
+pub const MAX_PATH_DISPLAY_BYTES: usize = 200;
 /// Longueur maximale d'un nom de fichier reçu du serveur, en octets.
 pub const MAX_FILE_NAME_BYTES: usize = 1024;
 /// Nombre maximal d'entrées listées dans un dossier distant ou local.

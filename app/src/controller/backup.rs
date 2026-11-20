@@ -130,6 +130,8 @@ fn parse_actions(v: &serde_json::Value) -> Vec<Result<actions::Action, String>> 
                     serde_json::from_value::<actions::Action>(x.clone())
                         .map_err(|_| "action illisible".to_owned())
                         .and_then(|a| actions::validate(&a))
+                        // V5 : exécutable sur un chemin réseau → élément refusé.
+                        .and_then(|a| actions::check_paths(&a).map(|()| a))
                 })
                 .collect()
         })
@@ -219,6 +221,9 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
             let key = backup::expand(&s.key, &ctx.home);
             let valid = if key.trim().is_empty() || key.chars().any(char::is_control) {
                 Err("chemin de clé invalide".to_owned())
+            } else if let Err(r) = sshclient_core::localpath::check_local(&key) {
+                // V5 : chemin de clé réseau (ou espace en tête) refusé.
+                Err(format!("chemin de clé : {r}"))
             } else if s.passphrase.is_empty()
                 || s.passphrase.len() > sshclient_core::limits::MAX_PROMPT_INPUT_BYTES
             {
@@ -707,5 +712,68 @@ mod tests {
         );
         let raw = std::fs::read(b.data_dir.join("secrets.json")).unwrap();
         assert!(!raw.windows(16).any(|w| w == b"PASS-DE-TEST-123"));
+    }
+
+    /// V5 : sauvegarde contenant des chemins réseau (clé d'une session,
+    /// chemin de clé d'une passphrase, exécutable d'une action locale) :
+    /// chaque élément fautif est refusé dans l'aperçu (« invalide »), jamais
+    /// importé ; le reste s'importe normalement.
+    #[test]
+    fn v5_import_network_paths_refused() {
+        let d = TempDir::new("backup-v5-unc");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let b = ctx(&d, &rt, "b");
+        std::fs::write(b.config_path(), "").unwrap();
+        let session = |alias: &str, key: &str| BackupSession {
+            alias: alias.into(),
+            hostname: format!("{alias}.example"),
+            port: 22,
+            user: "u".into(),
+            identityfile: key.into(),
+        };
+        let secret = |key: &str| BackupSecret { key: key.into(), passphrase: "PASS-DE-TEST-456".into() };
+        let data = BackupData {
+            version: 1,
+            sessions: vec![
+                session("bonne", "~/.ssh/id"),
+                session("unc", r"\\hote-v5-inexistant\partage\id"),
+                session("unc2", "//hote-v5-inexistant/p/id"),
+            ],
+            actions: serde_json::json!({"actions": [
+                {"id": 1, "nom": "locale-ok", "type": "locale", "commande": r"C:\Windows\System32\cmd.exe"},
+                {"id": 2, "nom": "locale-unc", "type": "locale", "commande": r"\\hote-v5-inexistant\p\x.exe"},
+            ]}),
+            secrets: vec![secret("~/.ssh/id"), secret(r"\\?\UNC\hote-v5-inexistant\p\id")],
+            ..BackupData::default()
+        };
+        let t0 = std::time::Instant::now();
+        let items = plan(&b, &data).unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_secs(2), "aucun accès réseau");
+        let by_kind = |k: ItemKind| items.iter().find(|i| i.kind == k).unwrap();
+        // Sessions 1 et 2, action 2 (affichée « action 2 », comme les autres
+        // éléments invalides), passphrase 2.
+        for bad in [ItemKind::Session(1), ItemKind::Session(2), ItemKind::Action(1), ItemKind::Secret(1)] {
+            let i = by_kind(bad);
+            assert!(i.valid.is_err() && !i.include, "{} : {:?}", i.name, i.valid);
+            assert!(i.valid.as_ref().unwrap_err().contains("réseau"), "{} : {:?}", i.name, i.valid);
+        }
+        assert_eq!(by_kind(ItemKind::Action(1)).name, "action 2");
+        for good in ["bonne", "locale-ok"] {
+            assert!(items.iter().find(|i| i.name == good).unwrap().include, "{good}");
+        }
+        // Même si l'utilisateur coche un élément refusé, il n'est jamais importé.
+        let mut items = items;
+        for i in &mut items {
+            i.include = true;
+        }
+        let report = apply(&b, &data, &items, false).unwrap();
+        assert!(report.contains("1 session(s)") && report.contains("1 action(s)"), "{report}");
+        let cfg = std::fs::read_to_string(b.config_path()).unwrap();
+        assert!(cfg.contains("bonne.example") && !cfg.contains("hote-v5"), "{cfg}");
+        let (acts, _) = Actions::load(&b.data_dir.join("actions.json"));
+        assert_eq!(acts.list.len(), 1);
+        assert_eq!(acts.list[0].nom, "locale-ok");
+        let v = b.vault.lock().unwrap();
+        assert!(v.get(r"\\?\UNC\hote-v5-inexistant\p\id").unwrap().is_none());
     }
 }

@@ -222,6 +222,14 @@ fn check_identity_file(v: &str) -> Option<String> {
             v.len()
         ));
     }
+    // V5 : chemin réseau (UNC, `\\?\`, `\\.\`, `\??\`) refusé, comme à la résolution.
+    if crate::localpath::check_local(v).is_err() {
+        return Some(
+            "Le chemin de la clé est refusé : chemin réseau (\\\\serveur\\partage…) ou espace en tête. \
+             Copiez la clé sur ce poste."
+                .into(),
+        );
+    }
     if v.to_ascii_lowercase().ends_with(".ppk") {
         return Some(
             "Les clés au format PuTTY (.ppk) ne sont pas prises en charge : convertissez-la au format OpenSSH \
@@ -351,6 +359,13 @@ mod tests {
         for good in ["C:/100%%/k", "%d/.ssh/%u-%r@%h", "~/.ssh/id_ed25519", "D:\\clés\\id rsa"] {
             i.identity_file = Some(good.into());
             assert_eq!(d.validate(&i, None), Ok(()), "{good:?}");
+        }
+        // V5 : chemins réseau refusés (formulaire et import de sauvegarde).
+        for bad in [r"\\srv\partage\id", "//srv/p/id", r"\\?\UNC\srv\p\id", r"\\.\pipe\x", r"\??\C:\id"] {
+            i.identity_file = Some(bad.into());
+            let e = d.validate(&i, None).unwrap_err();
+            assert_eq!(e[0].field, Field::IdentityFile, "{bad:?}");
+            assert!(e[0].message.contains("réseau"), "{bad:?}");
         }
         i.identity_file = Some("a".repeat(4097));
         assert_eq!(fields(d.validate(&i, None)), [Field::IdentityFile]);

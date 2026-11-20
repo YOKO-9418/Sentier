@@ -1,7 +1,7 @@
 //! Sessions = blocs Host gérables de `ssh_config` (F1) et passphrases (F2).
 //! Toute lecture/écriture de fichier se fait hors du thread UI.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -376,17 +376,16 @@ pub(crate) enum SaveError {
     Other(String),
 }
 
-fn identity_path(ctx: &Ctx, s: &str) -> PathBuf {
+/// Chemin de la clé saisie ; V5 : chemin réseau refusé (`None`) AVANT le test
+/// d'existence (qui, sur un chemin UNC, contacterait déjà le serveur).
+fn identity_path(ctx: &Ctx, s: &str) -> Option<PathBuf> {
+    use sshclient_core::localpath::{join_relative, resolve_under};
     let p = s.trim();
-    if let Some(rest) = p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
-        return ctx.home.join(rest);
-    }
-    let p = Path::new(p);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        ctx.home.join(p)
-    }
+    let r = match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
+        Some(rest) => join_relative(&ctx.home, rest),
+        None => resolve_under(&ctx.home, p),
+    };
+    r.ok()
 }
 
 /// Enregistrement (thread bloquant) : config, puis coffre.
@@ -402,8 +401,14 @@ pub(crate) fn save_session(
     meta: &SessionMeta,
 ) -> Result<String, SaveError> {
     if let Some(id) = &input.identity_file {
-        if !identity_path(ctx, id).is_file() {
-            return Err(SaveError::Identity("Fichier de clé introuvable."));
+        match identity_path(ctx, id) {
+            None => {
+                return Err(SaveError::Identity(
+                    "Chemin de clé refusé (chemin réseau ou hors du profil) : copiez la clé sur ce poste.",
+                ))
+            }
+            Some(p) if !p.is_file() => return Err(SaveError::Identity("Fichier de clé introuvable.")),
+            Some(_) => {}
         }
     }
     if locked && (!pass.is_empty() || forget) {

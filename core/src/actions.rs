@@ -132,6 +132,22 @@ pub fn validate(a: &Action) -> Result<Action, String> {
     })
 }
 
+/// V5 : chemins d'une action locale (exécutable ; il n'existe pas de dossier
+/// de travail) : chemin réseau refusé (fonction commune, aucun accès disque).
+/// Hors de [`validate`] : une action refusée reste CONSERVÉE au chargement
+/// (non exécutable, avec un message) au lieu d'être écartée.
+pub fn check_paths(a: &Action) -> Result<(), String> {
+    if a.kind != ActionKind::Local {
+        return Ok(());
+    }
+    crate::localpath::check_local(a.commande.trim()).map_err(|r| {
+        format!(
+            "exécutable : {r} : « {} »",
+            crate::sanitize::clean_display(a.commande.trim(), crate::limits::MAX_PATH_DISPLAY_BYTES)
+        )
+    })
+}
+
 /// Découpe une saisie d'arguments « un par ligne » (champ séparé de l'exécutable).
 pub fn split_arguments(input: &str) -> Vec<String> {
     input.lines().map(|l| l.trim().to_owned()).filter(|l| !l.is_empty()).collect()
@@ -249,6 +265,24 @@ impl Actions {
             warning =
                 Some(format!("actions.json : {rejected} action(s) invalide(s) ou en surnombre ignorée(s)."));
         }
+        // V5 : conservées (fichier et empreinte intacts), refusées à l'exécution.
+        let blocked: Vec<String> = list
+            .iter()
+            .filter(|a| check_paths(a).is_err())
+            .take(8)
+            .map(|a| format!("« {} »", a.nom))
+            .collect();
+        if !blocked.is_empty() {
+            let msg = format!(
+                "actions.json : exécutable sur un chemin réseau refusé, action(s) conservée(s) mais non \
+                 exécutable(s) : {}.",
+                blocked.join(", ")
+            );
+            warning = Some(match warning {
+                Some(w) => format!("{w} {msg}"),
+                None => msg,
+            });
+        }
         (Actions { list }, warning)
     }
 
@@ -263,6 +297,7 @@ impl Actions {
     /// Ajoute (id attribué, `confirmer` TOUJOURS activé) ou remplace.
     pub fn upsert(&mut self, a: &Action) -> Result<u64, String> {
         let mut a = validate(a)?;
+        check_paths(&a)?;
         if let Some(slot) = self.list.iter_mut().find(|x| x.id == a.id && a.id != 0) {
             *slot = a.clone();
             return Ok(a.id);
@@ -375,6 +410,13 @@ pub async fn run_local(
     // V3 B6 : chemin absolu exigé. Un nom nu (« cmd.exe ») serait cherché
     // d'abord dans le dossier de l'exe de SshClient (Téléchargements…), où un
     // programme homonyme pourrait avoir été déposé.
+    // V5 : chemin réseau refusé avant tout lancement (troisième contrôle).
+    if let Err(r) = crate::localpath::check_local(exe) {
+        return Err(format!(
+            "exécutable refusé ({r}) : « {} »",
+            crate::sanitize::clean_display(exe, crate::limits::MAX_PATH_DISPLAY_BYTES)
+        ));
+    }
     if !Path::new(exe).is_absolute() {
         return Err(format!(
             "chemin absolu de l'exécutable requis (ex. C:\\Windows\\System32\\{}) : « {} »",
@@ -601,6 +643,50 @@ mod tests {
             let e = run_local(rel, &args(&["/c", "exit 3"]), Duration::from_secs(5), &c).await.unwrap_err();
             assert!(e.contains("chemin absolu"), "{rel} : {e}");
         }
+    }
+
+    /// V5 : exécutable sur un chemin réseau → refusé à l'enregistrement ;
+    /// au chargement CONSERVÉ (empreinte intacte) avec un message ; refusé
+    /// immédiatement à l'exécution (aucun lancement, aucun accès réseau).
+    #[tokio::test]
+    async fn v5_network_executable_kept_not_runnable() {
+        let d = TempDir::new("actions-v5-unc");
+        let p = d.path().join("actions.json");
+        let unc = r"\\hote-v5-inexistant\partage\outil.exe";
+        let net = Action {
+            nom: "réseau".into(),
+            kind: ActionKind::Local,
+            commande: unc.into(),
+            ..Action::default()
+        };
+        // Enregistrement refusé (formulaire, duplication, import).
+        let mut a = Actions::default();
+        let e = a.upsert(&net).unwrap_err();
+        assert!(e.contains("chemin réseau refusé"), "{e}");
+        assert!(check_paths(&net).is_err());
+        for form in [r"//h/p/x.exe", r"\\?\UNC\h\p\x.exe", r"\\.\pipe\x", r"\??\UNC\h\x.exe"] {
+            assert!(check_paths(&Action { commande: form.into(), ..net.clone() }).is_err(), "{form}");
+        }
+        // Une action distante n'a pas d'exécutable local : jamais concernée.
+        assert!(check_paths(&remote("r", r"\\x")).is_ok());
+        // Fichier écrit par un autre outil (ou une ancienne version) : action conservée.
+        let ok = a.upsert(&Action { nom: "ok".into(), commande: CMD.into(), ..net.clone() }).unwrap();
+        let mut file = a.clone();
+        file.list.push(Action { id: ok + 1, ..net.clone() });
+        std::fs::write(&p, file.to_json()).unwrap();
+        let fp = fingerprint(&std::fs::read(&p).unwrap());
+        let (back, w, integrity) = Actions::load_verified(&p, &fp);
+        assert_eq!(back.list.len(), 2, "action conservée");
+        assert!(!integrity.modified, "empreinte non invalidée par le marquage");
+        let w = w.unwrap();
+        assert!(w.contains("non exécutable") && w.contains("« réseau »"), "{w}");
+        assert_eq!(fingerprint(&std::fs::read(&p).unwrap()), fp, "fichier inchangé");
+        // Exécution : refus immédiat, avant tout lancement.
+        let c = CancellationToken::new();
+        let t0 = std::time::Instant::now();
+        let e = run_local(unc, &[], Duration::from_secs(5), &c).await.unwrap_err();
+        assert!(e.contains("chemin réseau refusé"), "{e}");
+        assert!(t0.elapsed() < Duration::from_millis(500));
     }
 
     const CMD: &str = r"C:\Windows\System32\cmd.exe";

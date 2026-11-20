@@ -25,8 +25,11 @@ use super::pattern::{has_wildcard, host_matches, wildcard_match};
 use super::ConfigError;
 use crate::appfile::read_bounded;
 use crate::limits::{
-    MAX_IDENTITY_FILES, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, MAX_PATH_BYTES, MAX_SSH_CONFIG_BYTES,
+    MAX_IDENTITY_FILES, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, MAX_PATH_BYTES, MAX_PATH_DISPLAY_BYTES,
+    MAX_SSH_CONFIG_BYTES,
 };
+use crate::localpath::{self, PathRefused};
+use crate::sanitize;
 
 /// Avertissements conservés au plus (un fichier hostile peut en produire des
 /// millions).
@@ -250,7 +253,14 @@ impl Walker<'_> {
             return Err(ConfigError::IncludeDepth { file: file.to_owned(), max: MAX_INCLUDE_DEPTH });
         }
         for arg in args {
-            let path = self.include_path(arg).map_err(|m| origin.err(m))?;
+            // V5 : chemin réseau refusé AVANT tout accès disque (`glob`, `is_file`).
+            let path = match self.include_path(arg).map_err(|m| origin.err(m))? {
+                Ok(p) => p,
+                Err(refused) => {
+                    self.warn(refused_warning("Include", arg, refused, &origin));
+                    continue;
+                }
+            };
             let files = if has_wildcard(arg) {
                 expand_glob(&path)?
             } else if path.is_file() {
@@ -277,9 +287,12 @@ impl Walker<'_> {
     }
 
     /// Chemin d'un `Include` : `~` → dossier personnel, relatif → `~/.ssh`.
-    fn include_path(&self, arg: &str) -> Result<PathBuf, String> {
-        let p = expand_tilde(arg, &self.ctx.home_dir)?;
-        Ok(if p.is_relative() { self.ctx.ssh_dir.join(p) } else { p })
+    /// Erreur externe : configuration invalide ; interne : chemin refusé (V5).
+    fn include_path(&self, arg: &str) -> Result<Result<PathBuf, PathRefused>, String> {
+        Ok(match tilde_rest(arg)? {
+            Some(rest) => localpath::join_relative(&self.ctx.home_dir, rest),
+            None => localpath::resolve_under(&self.ctx.ssh_dir, arg),
+        })
     }
 
     fn apply(&mut self, key: &str, args: &[String], origin: &Origin) -> Result<(), ConfigError> {
@@ -390,9 +403,23 @@ impl Walker<'_> {
         ];
 
         let mut identity_files = Vec::with_capacity(raw.identity_files.len());
+        let mut last_refused: Option<&Origin> = None;
         for (v, origin) in raw.identity_files.iter().take(MAX_IDENTITY_FILES) {
-            identity_files
-                .push(expand_path(v, &tokens, &ctx.home_dir, "IdentityFile").map_err(|m| origin.err(m))?);
+            match expand_path(v, &tokens, &ctx.home_dir, "IdentityFile").map_err(|m| origin.err(m))? {
+                Ok(p) => identity_files.push(p),
+                Err(refused) => {
+                    self.warn(refused_warning("IdentityFile", v, refused, origin));
+                    last_refused = Some(origin);
+                }
+            }
+        }
+        // V5 : toutes les clés explicites refusées → échec clair (jamais de
+        // repli silencieux sur les clés par défaut).
+        if let (true, Some(origin)) = (identity_files.is_empty(), last_refused) {
+            return Err(origin.err(
+                "IdentityFile : chemin réseau ou invalide refusé, aucune clé utilisable pour cette session"
+                    .into(),
+            ));
         }
 
         let user_known_hosts_file = match &raw.user_known_hosts_file {
@@ -403,9 +430,17 @@ impl Walker<'_> {
                 ));
                 None
             }
-            Some((v, origin)) => Some(
-                expand_path(v, &tokens, &ctx.home_dir, "UserKnownHostsFile").map_err(|m| origin.err(m))?,
-            ),
+            Some((v, origin)) => {
+                match expand_path(v, &tokens, &ctx.home_dir, "UserKnownHostsFile")
+                    .map_err(|m| origin.err(m))?
+                {
+                    Ok(p) => Some(p),
+                    Err(refused) => {
+                        self.warn(refused_warning("UserKnownHostsFile", v, refused, origin));
+                        None
+                    }
+                }
+            }
             None => None,
         };
 
@@ -526,26 +561,46 @@ fn expand_tokens(v: &str, tokens: &[(char, &str)], directive: &str) -> Result<St
     Ok(out)
 }
 
-/// `~` ou `~/…` (ou `~\…`) → dossier personnel ; `~utilisateur` refusé.
-fn expand_tilde(v: &str, home: &Path) -> Result<PathBuf, String> {
+/// `~` → `Some("")`, `~/…` (ou `~\…`) → `Some(reste)`, sans `~` → `None` ;
+/// `~utilisateur` refusé.
+fn tilde_rest(v: &str) -> Result<Option<&str>, String> {
     if v == "~" {
-        return Ok(home.to_path_buf());
+        return Ok(Some(""));
     }
     if let Some(rest) = v.strip_prefix("~/").or_else(|| v.strip_prefix("~\\")) {
-        return Ok(home.join(rest));
+        return Ok(Some(rest));
     }
     if v.starts_with('~') {
         return Err(format!("« {} » : la forme ~utilisateur n'est pas prise en charge", shorten(v)));
     }
-    Ok(PathBuf::from(v))
+    Ok(None)
 }
 
 /// Chemin de fichier (`IdentityFile`, `UserKnownHostsFile`) : jetons, puis
-/// `~`, puis chemin relatif → relatif au dossier personnel.
-fn expand_path(v: &str, tokens: &[(char, &str)], home: &Path, directive: &str) -> Result<PathBuf, String> {
+/// `~`, puis chemin relatif → relatif au dossier personnel. V5 : le résultat
+/// développé est contrôlé (chemin réseau refusé) AVANT toute jonction et
+/// tout accès disque. Erreur externe : configuration invalide ; interne : refus.
+fn expand_path(
+    v: &str,
+    tokens: &[(char, &str)],
+    home: &Path,
+    directive: &str,
+) -> Result<Result<PathBuf, PathRefused>, String> {
     let s = expand_tokens(v, tokens, directive)?;
-    let p = expand_tilde(&s, home)?;
-    Ok(if p.is_relative() { home.join(p) } else { p })
+    Ok(match tilde_rest(&s)? {
+        Some(rest) => localpath::join_relative(home, rest),
+        None => localpath::resolve_under(home, &s),
+    })
+}
+
+/// Avertissement d'un chemin refusé (V5) : valeur nettoyée et bornée.
+fn refused_warning(directive: &str, value: &str, refused: PathRefused, origin: &Origin) -> String {
+    format!(
+        "{directive} « {} » : {refused} (ligne {} de {}) : option ignorée.",
+        sanitize::clean_display(&shorten(value), MAX_PATH_DISPLAY_BYTES),
+        origin.line,
+        sanitize::clean_display(&origin.file, MAX_PATH_DISPLAY_BYTES)
+    )
 }
 
 /// Développe les jokers `*`/`?` de chaque composant. Comme `glob(3)`, un
@@ -969,6 +1024,135 @@ mod tests {
         // Juste sous la borne : accepté.
         e.config(&format!("Host *\n  IdentityFile ~/{}%h\n", "a".repeat(MAX_PATH_BYTES - 40)));
         assert!(e.r("x").identity_files.len() == 1);
+    }
+
+    /// V5 : `Include` réseau refusé AVANT `glob`/`is_file` (noms d'hôte
+    /// inexistants : un accès SMB prendrait des secondes ; le refus est immédiat),
+    /// la résolution continue pour le reste. Dans le fichier, `\\` vaut `\`.
+    #[test]
+    fn v5_include_network_refused_without_disk_access() {
+        let e = Env::new("res-v5-include");
+        e.write("ok.conf", "Host a\n  Port 2200\n");
+        e.config(concat!(
+            r"Include \\\\hote-v5-inexistant\\partage\\*",
+            "\n",
+            "Include //hote-v5-inexistant/partage/x.conf\n",
+            r"Include \\\\?\\UNC\\hote-v5-inexistant\\p\\*.conf",
+            "\n",
+            r"Include ~/\\\\hote-v5-inexistant\\x",
+            "\n",
+            "Include ok.conf\n",
+            "Host a\n  HostName h\n",
+        ));
+        let t0 = std::time::Instant::now();
+        let r = e.r("a");
+        assert!(t0.elapsed() < std::time::Duration::from_millis(500), "refus immédiat");
+        assert_eq!((r.host_name.as_str(), r.port), ("h", 2200), "le reste est résolu");
+        let refused: Vec<_> = r.warnings.iter().filter(|w| w.contains("chemin réseau refusé")).collect();
+        assert_eq!(refused.len(), 4, "{:?}", r.warnings);
+        assert!(refused.iter().all(|w| w.starts_with("Include « ") && w.contains("option ignorée")));
+    }
+
+    /// V5 : `IdentityFile` / `UserKnownHostsFile` réseau ignorés avec un
+    /// avertissement ; jetons développés PUIS contrôlés ; toutes les clés
+    /// explicites refusées → échec clair (pas de repli sur les clés par défaut).
+    #[test]
+    fn v5_identity_and_known_hosts_network_refused() {
+        let e = Env::new("res-v5-id");
+        e.config(concat!(
+            "Host a\n",
+            r"  IdentityFile \\\\hote-v5-inexistant\\partage\\k",
+            "\n",
+            "  IdentityFile ~/.ssh/ok\n",
+            "  IdentityFile //hote-v5-inexistant/k2\n",
+            r"  UserKnownHostsFile \\\\?\\UNC\\hote-v5-inexistant\\kh",
+            "\n",
+            "Host b\n  IdentityFile //hote-v5-inexistant/k\n",
+            // HostName contenant des séparateurs : `%h` produit un chemin réseau.
+            r"Host c",
+            "\n",
+            r"  HostName \\\\hote-v5-inexistant",
+            "\n  IdentityFile %h/k\n  IdentityFile %d/.ssh/k\n",
+            // `%d` suivi de `\\` : reste local (sous le dossier personnel).
+            r"Host d",
+            "\n",
+            r"  IdentityFile %d/\\\\evil\\x",
+            "\n",
+            "Host f\n  IdentityFile ~/\\\\\\\\evil\\\\x\n  IdentityFile k\n",
+        ));
+        let a = e.r("a");
+        assert_eq!(a.identity_files, vec![e.home(".ssh/ok")]);
+        assert_eq!(a.user_known_hosts_file, None, "fichier par défaut");
+        assert_eq!(
+            a.warnings.iter().filter(|w| w.contains("chemin réseau refusé")).count(),
+            3,
+            "{:?}",
+            a.warnings
+        );
+        assert!(a.warnings.iter().any(|w| w.starts_with("UserKnownHostsFile « ")));
+        let b = e.err("b").to_string();
+        assert!(b.contains("aucune clé utilisable"), "{b}");
+        let c = e.r("c");
+        assert_eq!(c.identity_files, vec![e.home(".ssh/k")]);
+        assert!(c.warnings.iter().any(|w| w.starts_with("IdentityFile « %h/k » : chemin réseau refusé")));
+        let d = e.r("d");
+        assert_eq!(d.identity_files.len(), 1);
+        assert!(d.identity_files[0].starts_with(&e.ctx.home_dir), "{:?}", d.identity_files);
+        assert!(d.warnings.is_empty());
+        // `~/` suivi d'un chemin réseau : la jonction ne remplace pas la base.
+        let f = e.r("f");
+        assert_eq!(f.identity_files, vec![e.home("k")]);
+        assert_eq!(f.warnings.len(), 1, "{:?}", f.warnings);
+    }
+
+    /// V5 : dossier personnel sur le réseau (profil itinérant) : refusé aussi
+    /// (`~`, `%d`, chemins relatifs) ; aucune exception.
+    #[test]
+    fn v5_network_home_refused() {
+        let e = Env::new("res-v5-home");
+        let ctx = ResolveContext {
+            ssh_dir: e.ctx.ssh_dir.clone(),
+            home_dir: PathBuf::from(r"\\hote-v5-inexistant\home\u"),
+            local_user: "moi".into(),
+        };
+        e.config(concat!(
+            "Include ~/inclus.conf\n",
+            "Host a\n  IdentityFile ~/.ssh/id\n  IdentityFile k\n  IdentityFile C:/cles/id\n",
+            "  UserKnownHostsFile %d/kh\n",
+        ));
+        let t0 = std::time::Instant::now();
+        let r = resolve(&ctx, "a").unwrap();
+        assert!(t0.elapsed() < std::time::Duration::from_millis(500));
+        assert_eq!(r.identity_files, vec![PathBuf::from("C:/cles/id")]);
+        assert_eq!(r.user_known_hosts_file, None);
+        assert_eq!(
+            r.warnings.iter().filter(|w| w.contains("chemin réseau refusé")).count(),
+            4,
+            "{:?}",
+            r.warnings
+        );
+    }
+
+    /// V5 : `IdentityAgent` n'est PAS soumis au contrôle (le tube de l'agent
+    /// OpenSSH `\\.\pipe\…` est légitime) : comportement d'avant inchangé.
+    #[test]
+    fn v5_identity_agent_pipe_unchanged() {
+        let e = Env::new("res-v5-agent");
+        e.config(concat!(
+            "Host a\n",
+            r"  IdentityAgent \\\\.\\pipe\\openssh-ssh-agent",
+            "\n",
+            r"Host b",
+            "\n",
+            r"  IdentityAgent \\\\.\\PIPE\\OpenSSH-SSH-Agent",
+            "\nHost c\n  IdentityAgent none\nHost d\n  IdentityAgent SSH_AUTH_SOCK\n",
+        ));
+        let a = e.r("a");
+        assert_eq!(a.identity_agent, IdentityAgent::Custom(r"\\.\pipe\openssh-ssh-agent".into()));
+        assert!(a.warnings.is_empty(), "{:?}", a.warnings);
+        assert_eq!(e.r("b").identity_agent, IdentityAgent::Custom(r"\\.\PIPE\OpenSSH-SSH-Agent".into()));
+        assert_eq!(e.r("c").identity_agent, IdentityAgent::Disabled);
+        assert_eq!(e.r("d").identity_agent, IdentityAgent::Default);
     }
 
     /// Générateur de lignes plausibles (mots-clés, jokers, guillemets…),
