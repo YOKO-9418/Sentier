@@ -507,6 +507,22 @@ fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     app.apply_theme(false);
 }
 
+/// V5 D : panneau Tunnels, SOCKS authentifié EN MARCHE (tunnel factice,
+/// identifiants aléatoires réels) : masqué par défaut, puis « Afficher ».
+fn socks_shots(bench: &Bench, app: &Rc<App>, name: &str) {
+    use sshclient_core::tunnel::RunningTunnel;
+    let id = app.st.borrow().tun.list.list[1].id;
+    let auth = std::sync::Arc::new(sshclient_core::socks::SocksAuth::generate().unwrap());
+    app.st.borrow_mut().tun.running.insert(id, (0, RunningTunnel::fake(1080, Some(auth), false)));
+    app.tunnels_open();
+    app.tunnels_select(1);
+    bench.capture(&format!("{name}-masque"));
+    app.tunnels_reveal_toggle();
+    bench.capture(&format!("{name}-revele"));
+    app.tunnels_close();
+    app.st.borrow_mut().tun.running.remove(&id);
+}
+
 /// V4 D : chaque fenêtre du cadre commun à 800×500 (100 %) puis à 200 %
 /// (1600×1000 physiques) : contrôle « aucun contenu rogné ».
 fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
@@ -526,6 +542,7 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.tunnels_select(1);
         bench.capture(&format!("53-{tag}-tunnels"));
         app.tunnels_close();
+        socks_shots(bench, app, &format!("53b-{tag}-tunnels-socks"));
         app.kh_open();
         bench.pump(300);
         bench.capture(&format!("54-{tag}-hotes-connus"));
@@ -652,15 +669,8 @@ fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::P
         bench.capture(&format!("43-action-capture-{s}"));
         app.action_form_cancel_capture();
         app.actions_close();
-        // Tunnels : SOCKS authentifié en marche (identifiants factices, rendu seul).
-        app.tunnels_open();
-        app.tunnels_select(1);
-        ui.set_tf_running(true);
-        ui.set_tf_cred_user("Ab3dE5gH7jK9mN1p".into());
-        ui.set_tf_cred_pass("Qr2sT4uV6wX8yZ0aBc1De3Fg".into());
-        bench.capture(&format!("44-tunnels-socks-{s}"));
-        ui.set_tf_running(false);
-        app.tunnels_close();
+        // Tunnels : SOCKS authentifié en marche (V5 : masqué puis « Afficher »).
+        socks_shots(bench, app, &format!("44-tunnels-socks-{s}"));
         // Hôtes connus : 2 fichiers (dossier ssh + UserKnownHostsFile de prod-web).
         app.kh_open();
         assert!(bench.wait_for(5000, || ui.get_kh_sources().row_count() >= 2), "2 sources attendues");
