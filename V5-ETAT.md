@@ -1,6 +1,6 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : F [1/6] (icône de l'exe, ressource Windows générée sans crate).
+- Étape en cours : F [3/6] — commité : `app/assets/sentier.{ico,png}`, `app/build_res.rs` (`res_from_ico`), `app/build.rs` (ressource, `rustc-link-arg-bins`, `exit(1)` si icône absente/invalide), `app/tests/build_res.rs` (3 tests verts). En cours : F.4 porte GO (build release + extraction PowerShell de l'icône + dumpbin C160).
 - Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H).
 - Prochaine action exacte : F.1 — `git mv`/déplacer `sentier.ico` et `sentier-128.png` (`git add -f`, `*.png` ignoré) vers `app/assets/` ; F.2 module `app/build_res.rs` (`res_from_ico`) inclus par `build.rs` (`#[path]`) et testé par `app/tests/build_res.rs` ; F.3 `build.rs` (windows+msvc, `cargo:rustc-link-arg-bins`) ; F.4 porte GO (build release, extraction PowerShell de l'icône, dumpbin C160).
 - Dernier commit : « V5 Étape E : … » ; arbre propre (hors `cargo-deny.txt`).
