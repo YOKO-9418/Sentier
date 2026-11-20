@@ -38,7 +38,7 @@ impl App {
         self.ui.set_lock_mode(0);
         let ctx = self.ctx.clone();
         self.blocking(
-            move || ctx.auth.verify(ctx.window(), "Déverrouiller SshClient"),
+            move || ctx.auth.verify(ctx.window(), "Déverrouiller Sentier"),
             |app, r| {
                 app.ui.set_lock_busy(false);
                 if r == VerifyOutcome::Refused {
@@ -57,7 +57,7 @@ impl App {
         self.ui.set_lock_busy(true);
         let ctx = self.ctx.clone();
         self.blocking(
-            move || ctx.auth.verify_windows_password(ctx.window(), "déverrouiller SshClient"),
+            move || ctx.auth.verify_windows_password(ctx.window(), "déverrouiller Sentier"),
             |app, r| {
                 app.ui.set_lock_busy(false);
                 if r == PasswordOutcome::Incorrect {
@@ -194,7 +194,7 @@ impl App {
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
-        self.ui.set_lock_message("SshClient est verrouillé. Les connexions et transferts continuent.".into());
+        self.ui.set_lock_message("Sentier est verrouillé. Les connexions et transferts continuent.".into());
         self.ui.set_lock_password_allowed(true);
         self.ui.set_unlocked(false);
         self.journal("verrouillage", "-", reason);
@@ -352,7 +352,7 @@ impl App {
 impl App {
     pub fn journal_open(self: &Rc<Self>) {
         self.panel_prepare(super::panel::Panel::Journal);
-        let path = self.ctx.data_dir.join("journal.log");
+        let path = self.ctx.data_dir.join(crate::datafiles::JOURNAL);
         let dropped = self.ctx.journal.dropped();
         self.blocking(
             move || sshclient_core::journal::read_tail(&path).map(|l| (l, path)),

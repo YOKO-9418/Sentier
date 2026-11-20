@@ -112,9 +112,9 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
         version: 1,
         sessions,
         meta: read_json(&ctx.meta_path()),
-        actions: read_json(&ctx.data_dir.join("actions.json")),
-        raccourcis: read_json(&ctx.data_dir.join("raccourcis.json")),
-        tunnels: read_json(&ctx.data_dir.join("tunnels.json")),
+        actions: read_json(&ctx.data_dir.join(crate::datafiles::ACTIONS)),
+        raccourcis: read_json(&ctx.data_dir.join(crate::datafiles::SHORTCUTS)),
+        tunnels: read_json(&ctx.data_dir.join(crate::datafiles::TUNNELS)),
         settings: serde_json::to_value(settings).unwrap_or(serde_json::Value::Null),
         secrets,
     })
@@ -185,7 +185,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
             valid,
         });
     }
-    let (cur_actions, _) = Actions::load(&ctx.data_dir.join("actions.json"));
+    let (cur_actions, _) = Actions::load(&ctx.data_dir.join(crate::datafiles::ACTIONS));
     for (i, a) in parse_actions(&d.actions).into_iter().enumerate() {
         let (name, valid) = match &a {
             Ok(a) => (a.nom.clone(), Ok(())),
@@ -200,7 +200,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
             valid,
         });
     }
-    let (cur_tunnels, _) = Tunnels::load(&ctx.data_dir.join("tunnels.json"));
+    let (cur_tunnels, _) = Tunnels::load(&ctx.data_dir.join(crate::datafiles::TUNNELS));
     for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
         let (name, valid) = match &t {
             Ok(t) => (t.nom.clone(), Ok(())),
@@ -305,7 +305,7 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     }
     // Actions : toujours avec confirmation.
     let parsed = parse_actions(&d.actions);
-    let (mut acts, _) = Actions::load(&ctx.data_dir.join("actions.json"));
+    let (mut acts, _) = Actions::load(&ctx.data_dir.join(crate::datafiles::ACTIONS));
     let mut n_act = 0usize;
     for (i, a) in parsed.into_iter().enumerate() {
         let (true, Ok(mut a)) = (chosen(&ItemKind::Action(i)), a) else { continue };
@@ -318,11 +318,12 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         }
     }
     if n_act > 0 {
-        acts.save(&ctx.data_dir.join("actions.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        acts.save(&ctx.data_dir.join(crate::datafiles::ACTIONS), ctx.replacer.as_ref())
+            .map_err(|e| e.to_string())?;
         report.push(format!("{n_act} action(s) (confirmation activée, raccourci à réassigner)"));
     }
     // Tunnels.
-    let (mut tuns, _) = Tunnels::load(&ctx.data_dir.join("tunnels.json"));
+    let (mut tuns, _) = Tunnels::load(&ctx.data_dir.join(crate::datafiles::TUNNELS));
     let mut n_tun = 0usize;
     for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
         let (true, Ok(mut t)) = (chosen(&ItemKind::Tunnel(i)), t) else { continue };
@@ -333,7 +334,8 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         }
     }
     if n_tun > 0 {
-        tuns.save(&ctx.data_dir.join("tunnels.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        tuns.save(&ctx.data_dir.join(crate::datafiles::TUNNELS), ctx.replacer.as_ref())
+            .map_err(|e| e.to_string())?;
         report.push(format!("{n_tun} tunnel(s)"));
     }
     // Raccourcis : chaque entrée revalidée.
@@ -347,7 +349,8 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
                 }
             }
         }
-        b.save(&ctx.data_dir.join("raccourcis.json"), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+        b.save(&ctx.data_dir.join(crate::datafiles::SHORTCUTS), ctx.replacer.as_ref())
+            .map_err(|e| e.to_string())?;
         report.push("raccourcis (revérifiés au prochain démarrage)".into());
     }
     // Réglages : bornés (sanitized), position de fenêtre jamais importée.
@@ -452,7 +455,7 @@ impl App {
                     )
                     .map_err(|e| format!("Lecture impossible : {e}"))?;
                     backup::read_params(&bytes)?;
-                    if !verify_identity(&ctx, "Importer une sauvegarde SshClient") {
+                    if !verify_identity(&ctx, "Importer une sauvegarde Sentier") {
                         return Err("Vérification de l'identité Windows refusée.".into());
                     }
                     let plain = backup::open(&p1, &bytes)?;
@@ -476,7 +479,7 @@ impl App {
         } else {
             self.blocking(
                 move || -> Result<String, String> {
-                    if !verify_identity(&ctx, "Exporter une sauvegarde SshClient") {
+                    if !verify_identity(&ctx, "Exporter une sauvegarde Sentier") {
                         return Err("Vérification de l'identité Windows refusée.".into());
                     }
                     let data = gather(&ctx)?;
@@ -489,7 +492,7 @@ impl App {
                         "Enregistrer la sauvegarde chiffrée",
                         Some(&ctx.home),
                         "sshclient-sauvegarde.sshcbk",
-                        ("Sauvegarde SshClient", "*.sshcbk"),
+                        ("Sauvegarde Sentier", "*.sshcbk"),
                         "sshcbk",
                     )
                     .ok_or("Export annulé.")?;
@@ -577,8 +580,8 @@ impl App {
                     app.message("Import terminé", format!("{report}{warn}"), false);
                     app.load_sessions();
                     // actions.json vient d'être écrit par l'application : son empreinte devient la référence.
-                    let (acts, _, fp) = Actions::load_trusted(&app.ctx.data_dir.join("actions.json"));
-                    let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join("tunnels.json"));
+                    let (acts, _, fp) = Actions::load_trusted(&app.ctx.data_dir.join(crate::datafiles::ACTIONS));
+                    let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join(crate::datafiles::TUNNELS));
                     app.set_actions_fingerprint(fp);
                     app.st.borrow_mut().act.actions = acts;
                     app.st.borrow_mut().tun.list = tuns;

@@ -135,11 +135,11 @@ impl ActionsState {
 
 impl App {
     fn actions_path(&self) -> std::path::PathBuf {
-        self.ctx.data_dir.join("actions.json")
+        self.ctx.data_dir.join(crate::datafiles::ACTIONS)
     }
 
     fn bindings_path(&self) -> std::path::PathBuf {
-        self.ctx.data_dir.join("raccourcis.json")
+        self.ctx.data_dir.join(crate::datafiles::SHORTCUTS)
     }
 
     /// Enregistre `actions.json` et `raccourcis.json` (tâche bloquante, écriture atomique).

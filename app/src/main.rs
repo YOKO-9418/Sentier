@@ -19,7 +19,7 @@ use sshclient_platform::replace::WinReplacer;
 use sshclient_platform::theme::SystemTheme;
 
 fn fatal(msg: &str) -> ! {
-    sshclient_platform::msgbox::show_error("SshClient", msg);
+    sshclient_platform::msgbox::show_error("Sentier", msg);
     std::process::exit(2);
 }
 
@@ -51,18 +51,21 @@ fn main() {
     // Fichiers de l'application (lecture tolérante, aucune donnée affichée avant déverrouillage).
     let replacer: Arc<dyn FileReplacer> = Arc::new(WinReplacer);
     let mut warnings = Vec::new();
-    let (settings, w) = Settings::load(&a.data_dir.join("settings.json"));
+    let (settings, w) = Settings::load(&a.data_dir.join(sshclient_app::datafiles::SETTINGS));
     warnings.extend(w);
     let (vault, w) = Vault::load(
-        a.data_dir.join("secrets.json"),
+        a.data_dir.join(sshclient_app::datafiles::SECRETS),
         home_of(&a.ssh_dir),
         Arc::new(DpapiStore),
         Arc::clone(&replacer),
     );
     warnings.extend(w);
-    let (meta, w) = sshclient_core::meta::Meta::load(&a.data_dir.join("meta.json"));
+    let (meta, w) = sshclient_core::meta::Meta::load(&a.data_dir.join(sshclient_app::datafiles::META));
     warnings.extend(w);
-    let journal = sshclient_core::journal::Journal::start(a.data_dir.join("journal.log"), rt.handle());
+    let journal = sshclient_core::journal::Journal::start(
+        a.data_dir.join(sshclient_app::datafiles::JOURNAL),
+        rt.handle(),
+    );
     let local_user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
 
     let ui = match AppWindow::new() {
@@ -119,16 +122,18 @@ fn main() {
     // V3 B6 : comparé à l'empreinte de la dernière écriture de l'application ;
     // modifié ailleurs → confirmation forcée sur toutes les actions locales.
     let (actions, w, integrity) = sshclient_core::actions::Actions::load_verified(
-        &a.data_dir.join("actions.json"),
+        &a.data_dir.join(sshclient_app::datafiles::ACTIONS),
         &settings.actions_sha256,
     );
     warnings.extend(w);
     warnings.extend(integrity.message());
-    let (bindings, w) = sshclient_core::shortcuts::Bindings::load(&a.data_dir.join("raccourcis.json"));
+    let (bindings, w) =
+        sshclient_core::shortcuts::Bindings::load(&a.data_dir.join(sshclient_app::datafiles::SHORTCUTS));
     warnings.extend(w);
     act.actions = actions;
     act.bindings = bindings;
-    let (tunnels, w) = sshclient_core::tunnel::Tunnels::load(&a.data_dir.join("tunnels.json"));
+    let (tunnels, w) =
+        sshclient_core::tunnel::Tunnels::load(&a.data_dir.join(sshclient_app::datafiles::TUNNELS));
     warnings.extend(w);
     warnings.extend(act.recheck_all());
     let mut state = State { settings, startup_warnings: warnings, act, ..State::default() };
@@ -164,10 +169,7 @@ fn main() {
     drop(app);
 
     if let Err(e) = ui.run() {
-        sshclient_platform::msgbox::show_error(
-            "SshClient",
-            &format!("Erreur de la boucle d'interface : {e}"),
-        );
+        sshclient_platform::msgbox::show_error("Sentier", &format!("Erreur de la boucle d'interface : {e}"));
     }
     if let Some(app) = App::uninstall() {
         app.save_settings_now();

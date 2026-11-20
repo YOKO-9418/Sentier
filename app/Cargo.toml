@@ -11,7 +11,7 @@ name = "sshclient_app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "sshclient"
+name = "sentier"
 path = "src/main.rs"
 
 [lints]

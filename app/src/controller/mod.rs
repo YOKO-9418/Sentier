@@ -107,11 +107,11 @@ impl Ctx {
     }
 
     pub fn settings_path(&self) -> PathBuf {
-        self.data_dir.join("settings.json")
+        self.data_dir.join(crate::datafiles::SETTINGS)
     }
 
     pub fn meta_path(&self) -> PathBuf {
-        self.data_dir.join("meta.json")
+        self.data_dir.join(crate::datafiles::META)
     }
 
     pub fn config_path(&self) -> PathBuf {

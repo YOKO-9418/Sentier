@@ -56,7 +56,7 @@ pub fn defaults() -> (PathBuf, PathBuf) {
     let appdata = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("AppData").join("Roaming"));
-    (home.join(".ssh"), appdata.join("SshClient"))
+    (home.join(".ssh"), appdata.join(crate::datafiles::DATA_DIR_NAME))
 }
 
 #[cfg(test)]

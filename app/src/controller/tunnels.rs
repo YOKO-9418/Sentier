@@ -53,7 +53,7 @@ fn describe(t: &TunnelSpec) -> String {
 
 impl App {
     fn tunnels_path(&self) -> std::path::PathBuf {
-        self.ctx.data_dir.join("tunnels.json")
+        self.ctx.data_dir.join(crate::datafiles::TUNNELS)
     }
 
     fn save_tunnels(self: &Rc<Self>) {

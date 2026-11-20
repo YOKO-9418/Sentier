@@ -1677,7 +1677,7 @@ impl App {
             return true;
         }
         let spec = DialogSpec {
-            title: "Quitter SshClient ?".into(),
+            title: "Quitter Sentier ?".into(),
             text: format!("{active} transfert(s) en cours seront annulés (aucun fichier final tronqué)."),
             danger: true,
             buttons: vec!["Quitter".into(), "Annuler".into()],

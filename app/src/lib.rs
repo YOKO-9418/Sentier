@@ -4,6 +4,7 @@
 
 pub mod args;
 pub mod controller;
+pub mod datafiles;
 pub mod png;
 pub mod settings;
 pub mod term;

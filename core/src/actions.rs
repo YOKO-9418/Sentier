@@ -209,7 +209,7 @@ impl Integrity {
             format!("confirmation réactivée pour {}", names.join(", "))
         };
         Some(format!(
-            "actions.json a été modifié en dehors de SshClient (ou n'a pas d'empreinte connue) : {list}."
+            "actions.json a été modifié en dehors de Sentier (ou n'a pas d'empreinte connue) : {list}."
         ))
     }
 }

@@ -257,7 +257,7 @@ impl App {
 fn report_save_error(ctx: &super::Ctx, e: &std::io::Error) {
     if !ctx.save_error_shown.swap(true, Ordering::Relaxed) {
         sshclient_platform::msgbox::show_error(
-            "SshClient — réglages",
+            "Sentier — réglages",
             &format!(
                 "Enregistrement des réglages impossible ({e}).\nLes changements risquent d'être perdus. \
                  Ce message ne sera plus affiché pendant cette session."
