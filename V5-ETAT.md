@@ -1,10 +1,10 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : A [5/6] (préparation) — inventaires A.4 et A.5 faits ; reste A.6 (mesures de base).
-- Étapes terminées : aucune.
-- Prochaine action exacte : A.6 — `cargo build --profile measure -p sshclient --features dev-fake-auth --locked` + `cargo build --release -p sshclient-core --example test_server`, puis repos 2 × 30 s sans connexion et avec 1 terminal (script PowerShell dans le scratchpad), banc `ui_headless` (minuteurs), noter ms CPU et % ici.
-- Dernier commit : voir `git log -1` ; arbre propre (hors `cargo-deny.txt` de l'utilisateur, non suivi, laissé tel quel).
-- Tests : verts à la base (A.2).
+- Étape en cours : B [3/6] — WIP non commité : `core/src/localpath.rs` (fonction commune + tests), `resolve.rs` (Include/IdentityFile/UserKnownHostsFile + 4 tests v5_*), `known_hosts_edit.rs` (contrôle commun AVANT `symlink_metadata` + test parité), `actions.rs` (`check_paths`, upsert, chargement, `run_local` + test), `validate.rs` (IdentityFile réseau refusé), `limits.rs` (`MAX_PATH_DISPLAY_BYTES`). Tests `-p sshclient-core --lib` : 185 verts.
+- Étapes terminées : A (commit « V5 Étape A : … »).
+- Prochaine action exacte : B.3 — import de sauvegarde (`app/src/controller/backup.rs::plan` : chemin de clé des passphrases via `localpath::check_local` après `backup::expand` ; `parse_actions` + `actions::check_paths`) + test `v5_import_network_paths_refused` dans ses tests ; puis fmt/clippy/tests complets, docs B (sections 5, 8, 9, 11), commit « V5 Étape B ».
+- Dernier commit : voir `git log -1` ; arbre : WIP B (voir ci-dessus) + `cargo-deny.txt` de l'utilisateur (non suivi, laissé tel quel).
+- Tests : base verte (A.2) ; WIP B : cœur vert.
 
 ## Base de l'étape A
 - rustc 1.100.0 MSVC `[testé]` ; tag `v4-final` = 54f31b8.
@@ -12,6 +12,7 @@
 - Tests : `cargo test --locked` **274 réussis, 7 ignorés** ; platform + `dev-fake-auth` : 10 ; fmt/clippy OK.
 - `Cargo.lock` : 649 paquets, SHA-256 `21881ACE15A379AC90680A54DE908E8D4956AA42B3A3DCBE5B1679F6D8790D0D` (= attendue).
 - Machine : 24 threads logiques (`[Environment]::ProcessorCount`).
+- Mesures A.6 (exe V4 rebuild `measure`, copie `scratchpad/sshclient-v4-measure.exe`, script `scratchpad/mesure.ps1`, 25 s + 2 × 30 s, Mio = 2^20) : sans connexion 0 ms, privée 12,6–12,7 Mio ; 1 terminal 0 ms, 19,1–19,2 Mio ; panneau Tunnels 0 ms, 13,2 Mio ; palette 15,6 ms/30 s = 0,052 % d'un cœur = 0,0022 % machine. Formule : % cœur = ms/(30 000)×100 ; % machine = ÷24. V4 « 0,004–0,007 % » (31–47 ms) = % MACHINE (confirmé). Banc `ui_headless` : minuteurs (5,5) → (5,5), 83 captures.
 
 ## Inventaire A.4 (chemins venant d'un fichier ou d'un import)
 - `ssh_config/resolve.rs` : `Include` → `include_path` (`expand_tilde` + jonction ssh_dir) puis 1er accès disque `expand_glob` (`read_dir`) ou `path.is_file()` (l.254-256). `IdentityFile`/`UserKnownHostsFile` → `finish` → `expand_path` (jetons, `~`, jonction home) ; 1er accès : `ssh/client.rs::try_key_file` (clés), `known_hosts` (chargement à la connexion), `controller/keys.rs` (Hôtes connus), `sessions.rs:262` (détails : affichage seulement ?).
