@@ -105,6 +105,15 @@ fn v5_res_from_real_ico_structure() {
     assert_eq!(sizes, vec![16, 24, 32, 48, 64, 128, 256], "7 tailles (0 = 256)");
 }
 
+/// V5.1 : l'icône de fenêtre (`platform::window_icon`) charge le groupe
+/// `APP_ICON_ID` ; c'est bien l'identifiant du SEUL `RT_GROUP_ICON` produit.
+#[test]
+fn v51_group_icon_id_matches_window_icon() {
+    let res = res_from_ico(ICO).unwrap();
+    let groups: Vec<u16> = parse_res(&res).iter().filter(|e| e.kind == 14).map(|e| e.name).collect();
+    assert_eq!(groups, vec![sshclient_platform::window_icon::APP_ICON_ID]);
+}
+
 /// `.ico` minimal valide à `n` images de `size` octets.
 fn ico_with(n: u16, size: u32) -> Vec<u8> {
     let mut v = vec![0, 0, 1, 0];

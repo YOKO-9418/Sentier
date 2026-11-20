@@ -17,6 +17,7 @@ pub mod process;
 pub mod replace;
 pub mod secfile;
 pub mod theme;
+pub mod window_icon;
 
 #[cfg(feature = "dev-fake-auth")]
 pub mod fake_auth;
