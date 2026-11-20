@@ -221,6 +221,30 @@ fn dialog_fields_undo_history_never_restores(h: &Harness) {
             assert_eq!(ui.get_dialog_input(), "");
             h.key(key_of(Key::Escape));
         }
+        // V5 I (revue) : secret tapé PUIS effacé au Retour arrière avant de
+        // valider : le champ revient à "" sans changement externe détecté ; le
+        // dialogue enchaîné ne doit pas pouvoir le restaurer par Ctrl+Z.
+        let _ = h.open_dialog(spec(masked));
+        for c in "SECRET-EFF".chars() {
+            h.key(c.to_string());
+        }
+        for _ in 0..10 {
+            h.key(key_of(Key::Backspace));
+        }
+        assert_eq!(ui.get_dialog_input(), "");
+        let got2 = std::rc::Rc::new(std::cell::Cell::new(None));
+        let g2 = std::rc::Rc::clone(&got2);
+        h.app.dialog(spec(masked), move |_, r| g2.set(Some(r.button)));
+        h.key(key_of(Key::Return));
+        h.pump(60);
+        assert!(ui.get_dialog_visible(), "dialogue enchaîné");
+        undo_all();
+        chord(h, &[Key::Control], "z");
+        chord(h, &[Key::Control], "z");
+        assert!(!ui.get_dialog_input().contains("SECRET"), "secret effacé restauré (masqué={masked})");
+        assert_eq!(ui.get_dialog_input(), "");
+        h.key(key_of(Key::Escape));
+        assert!(got2.get().is_some());
     }
     // Après verrouillage / déverrouillage.
     let _ = h.open_dialog(spec(true));

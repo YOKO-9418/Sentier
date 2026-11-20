@@ -115,8 +115,10 @@ fn is_pure_relative(p: &Path) -> bool {
 }
 
 /// Chemin `rest` relatif SOUS `base` (expansion de `~/…`) : `rest` doit être
-/// purement relatif (ni racine ni lecteur), et le résultat commencer par
-/// `base` et être local. `rest` vide → `base`.
+/// purement relatif (ni racine ni lecteur), et le résultat commencer
+/// LEXICALEMENT par `base` (la jonction ne la remplace jamais ; `..` reste
+/// permis et ne sort que vers un chemin LOCAL du même lecteur) et être local.
+/// `rest` vide → `base`.
 pub fn join_relative(base: &Path, rest: &str) -> Result<PathBuf, PathRefused> {
     if rest.is_empty() {
         check_joined(base)?;
@@ -139,7 +141,7 @@ pub fn join_relative(base: &Path, rest: &str) -> Result<PathBuf, PathRefused> {
 /// V5 (relatif → sous `base` ; absolu → tel quel ; `\x` → lecteur de `base` ;
 /// `D:x` → tel quel), mais contrôlé AVANT la jonction (chaîne brute) et
 /// APRÈS (résultat, qui peut venir d'une base réseau). Un chemin purement
-/// relatif doit rester sous `base`.
+/// relatif est joint à `base` sans pouvoir la remplacer (voir `join_relative`).
 pub fn resolve_under(base: &Path, raw: &str) -> Result<PathBuf, PathRefused> {
     check_local(raw)?;
     let p = Path::new(raw);

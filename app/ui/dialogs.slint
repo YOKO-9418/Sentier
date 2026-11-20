@@ -3,6 +3,16 @@ import { Theme } from "theme.slint";
 import { Icon, IconName } from "icons.slint";
 import { DialogFrame, FrameButton, FieldLabel, FieldError } from "frame.slint";
 
+// Champ de saisie d'un dialogue : focus à la création si demandé.
+component DialogInput inherits LineEdit {
+    in property <bool> want-focus;
+    init => {
+        if root.want-focus {
+            self.focus();
+        }
+    }
+}
+
 // Dialogue générique modal (V4 D : sur le cadre commun) : titre, texte, détail
 // (police à chasse fixe), saisie facultative (masquée ou non), case à cocher
 // facultative, boutons d'identifiants "0", "1"… fournis par le contrôleur.
@@ -21,6 +31,8 @@ export component GenericDialog inherits DialogFrame {
     in property <string> default-id;
     // V4 J : faux si l'utilisateur tapait dans un terminal (le champ ne prend pas le focus).
     in property <bool> focus-input: true;
+    // V5 I : basculé à chaque dialogue affiché (champ recréé).
+    in property <bool> input-flip;
     callback choose(int);
 
     card-width: 560px;
@@ -54,15 +66,22 @@ export component GenericDialog inherits DialogFrame {
     if root.has-input: VerticalLayout {
         spacing: 4px;
         Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
-        LineEdit {
+        // V5 I (revue) : une instance NEUVE du champ à chaque dialogue (le
+        // contrôleur bascule `input-flip`) : l'historique d'annulation est détruit
+        // avec l'ancienne ; sinon un secret tapé puis effacé restait restaurable
+        // par Ctrl+Z dans le dialogue enchaîné (et la pile périmée faisait
+        // paniquer Slint).
+        if !root.input-flip: DialogInput {
             input-type: root.input-masked ? InputType.password : InputType.text;
             text <=> root.input-value;
+            want-focus: root.focus-input;
             accepted => { root.choose(0); }
-            init => {
-                if root.focus-input {
-                    self.focus();
-                }
-            }
+        }
+        if root.input-flip: DialogInput {
+            input-type: root.input-masked ? InputType.password : InputType.text;
+            text <=> root.input-value;
+            want-focus: root.focus-input;
+            accepted => { root.choose(0); }
         }
     }
     if root.check-text != "": CheckBox {

@@ -103,6 +103,20 @@ impl ConfigFile {
         }
         if let Some(m) = filled(&input.identity_file).and_then(check_identity_file) {
             push(Field::IdentityFile, m);
+        } else if let Some(id) = filled(&input.identity_file) {
+            // V5 I (revue) : `%r` / `%h` remplacés par l'utilisateur et l'hôte
+            // SAISIS, puis contrôle réseau (ex. User `\\hôte` + `%r/id`) : un
+            // `ssh.exe` lancé dans Windows Terminal développerait lui-même les jetons.
+            let user = filled(&input.user).unwrap_or("u");
+            let expanded = id.replace("%%", "\u{1}").replace("%r", user).replace("%h", &input.host_name);
+            if crate::localpath::check_local(&expanded.replace('\u{1}', "%")).is_err() {
+                push(
+                    Field::IdentityFile,
+                    "Le chemin de la clé est refusé : après remplacement de %r ou %h, il désigne un chemin \
+                     réseau."
+                        .into(),
+                );
+            }
         }
         if errors.is_empty() {
             Ok(())
@@ -367,6 +381,18 @@ mod tests {
             assert_eq!(e[0].field, Field::IdentityFile, "{bad:?}");
             assert!(e[0].message.contains("réseau"), "{bad:?}");
         }
+        // V5 I (revue) : jetons remplacés par la saisie avant le contrôle réseau.
+        i.identity_file = Some("%r/id".into());
+        i.user = Some(r"\\attaquant".into());
+        let e = d.validate(&i, None).unwrap_err();
+        assert_eq!(e[0].field, Field::IdentityFile);
+        assert!(e[0].message.contains("%r ou %h"), "{}", e[0].message);
+        i.user = Some(r"DOMAINE\moi".into());
+        assert_eq!(d.validate(&i, None), Ok(()), "DOMAINE\\moi/id reste local");
+        i.identity_file = Some("%%r/id".into());
+        i.user = Some(r"\\attaquant".into());
+        assert_eq!(d.validate(&i, None), Ok(()), "%%r est un « %r » littéral");
+        i.user = None;
         i.identity_file = Some("a".repeat(4097));
         assert_eq!(fields(d.validate(&i, None)), [Field::IdentityFile]);
         i.identity_file = Some("a".repeat(4096));

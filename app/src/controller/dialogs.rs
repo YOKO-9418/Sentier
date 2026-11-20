@@ -134,6 +134,9 @@ impl App {
         // au bouton sûr (Entrée = Annuler), un clic dans le champ suffit.
         let typing = self.st.borrow().last_term_key.is_some_and(|t| t.elapsed() < TYPING_GRACE);
         ui.set_dialog_focus_input(!typing);
+        // V5 I (revue) : champ de saisie recréé à chaque dialogue (historique
+        // d'annulation du précédent détruit avec lui).
+        ui.set_dialog_input_flip(!ui.get_dialog_input_flip());
         // V4 J (revue) : un menu contextuel ne reste jamais au-dessus d'un dialogue.
         self.menu_close();
         ui.set_dialog_visible(true);

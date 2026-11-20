@@ -1,7 +1,7 @@
 # V5-ETAT — point de reprise (PROMPT-V5-COMPLET.md)
 
-- Étape en cours : I [1/3] (revue indépendante : 2 sous-agents en lecture seule). H terminée (294/8 ; `sentier.exe` ; H.5 diff vide ; légende CredUI et nom de sauvegarde gardés).
-- Prochaine action I : lancer les 2 sous-agents (1 : chemins réseau + suppression ; 2 : interface, robustesse, icône, nom), corriger élevé/moyen avec test nommé, consigner le reste dans `REPRISE.md` section 9 tableau « V5 — revue ».
+- Étape en cours : J [1/6] (clôture). I terminée : 3 corrigés (moyen : champ de dialogue recréé, `dialog-input-flip`), 11 consignés ; 294/8.
+- Prochaine action exacte : J.1 rendu (`ui_headless --ignored --nocapture` : captures tunnels SOCKS, fenêtre principale titre « Sentier », dialogues ; message de refus réseau et aperçu d'import refusé = captures à ajouter ou [lu]) ; J.2 mesures (build `measure`, serveur `test_server`, `mesure.ps1` idle + term) ; J.3 exe livré (release, icône, dumpbin, recherche binaire, Cargo.lock, unsafe/SAFETY 83/85) ; J.4 docs ; J.5 nettoyage + tag `v5-final`.
 - Étapes terminées : A ; B (286/7) ; C (porte **GO**, 289/8, essai 20/20) ; D (290/8 ; D.2 non reproduit ; Tunnels 13,1 Mio ; minuteurs 5 → 5) ; E (docs ; `CLAUDE.md` 58 lignes, 2 lignes libres pour H) ; F (porte **GO** : icône extraite = logo, C160, exe 30 193 664 o ; 293/8).
 - Prochaine action exacte : H.1 — remplacer « SshClient » par « Sentier » dans les affichages (liste A.5 ci-dessous) ; H.2 `[[bin]] name = "sentier"` (`app/Cargo.toml`), références `sshclient.exe` de `REPRISE.md` ; H.3 nom de sauvegarde `sshclient-sauvegarde.sshcbk` (garder ou passer à `sentier-…` : backup::tests prouvent l'import) ; H.4 test d'invariance (dossier `SshClient`, DPAPI sans entropie, noms de fichiers) ; H.5 `git diff 66daca3 --stat -- platform/src core/src/vault* core/src/backup*` (66daca3 = « V5 Étape E »).
 - Dernier commit : « V5 Étape G : … » ; arbre propre (hors `cargo-deny.txt`).
