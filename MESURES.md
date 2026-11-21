@@ -235,3 +235,25 @@ Convention : ms de CPU cumulé d'abord, puis % d'UN cœur.
 
 Rappel V5 G : la propriété Slint `icon` (PNG 128 px décodé) coûtait +0,42 à +0,47 Mio.
 L'icône partagée (`LR_SHARED`) reste dans le cache de Windows : écart dans le bruit.
+
+## V5.2 (anglais des États-Unis, formats d'affichage réglables) — mesures du 2026-11-21
+
+Bac à sable `_sandbox` (supprimé ensuite), boucle locale uniquement. Base = build `measure`
+de l'état `v5-1-final` (`measure-base.exe`) ; porte B = étape B (français, traductions vides) ;
+porte E = étape E (traductions complètes), mesurée en français PUIS en anglais (réglage
+`lang` écrit dans `settings.json`). Mesures ALTERNÉES (base, nouveau, base, nouveau), dossier
+de données propre à chaque exe, serveur de test externe (20 000 fichiers), 25 s de
+stabilisation puis 2 fenêtres de 30 s. Convention : ms de CPU cumulé d'abord, puis % d'UN cœur.
+
+| Scénario | Base (`v5-1-final`) | V5.2 | Cible | Verdict |
+|---|---|---|---|---|
+| Porte B, repos | 0 ms ; privée 12,56–12,70 Mio | 0 ms ; 12,67–12,73 Mio | ≤ base + 0,3 Mio ; 0 ms | OK |
+| Porte B, 1 terminal (4 couples) | 0 ms ; 19,11–19,39 Mio | 0 ms ; 19,09–19,53 Mio (1er couple +0,34, non reproduit) | idem | OK (bruit) |
+| Porte B, Fichiers 20 000 | 0 ms ; 22,39–22,76 Mio | 0 ms ; 22,34–22,60 Mio | idem | OK |
+| Isolement : même code SANS traductions embarquées, 1 terminal | — | 18,87–18,98 Mio | — | bundling ≤ bruit |
+| Porte E français : repos / terminal / Fichiers | 12,55–12,73 / 19,21–19,52 / 22,53–22,78 Mio | 12,48–12,64 / 19,23–19,34 / 22,56–22,60 Mio ; 0 ms | ≤ base + 0,3 Mio ; 0 ms | OK |
+| Porte E anglais : repos / terminal / Fichiers | 12,46–12,69 / 19,07–19,16 / 22,46–22,63 Mio | 12,62–12,75 / 19,26–19,30 / 22,41–22,52 Mio ; 0 ms (1 fenêtre sur 24 à 31,2 ms = 2 quanta ; la base en a 4) | idem | OK (+0,26 au pire) |
+| Bascule à chaud : 50 allers-retours FR ↔ EN (+ formats), terminal + Fichiers 20 000 | — | 25,02 → 24,93 Mio (−0,09) ; aucune erreur | ≤ 0,2 Mio d'écart | OK |
+| Banc `ui_headless` : minuteurs au repos 10 s, français et anglais | (5, 5) | (5, 5) → (5, 5) | N → N | OK |
+
+Aucune cible RAM/CPU dépassée.

@@ -52,9 +52,9 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   verrouillage ; ils appellent les fonctions existantes (aucune confirmation contournée).
 - Dialogues : défaut sûr (Entrée = dernier bouton, annuler/refuser), Échap = annuler,
   aucune touche vers le terminal sous un modal. Raccourci fixe Ctrl+Maj+P (palette).
-
+- Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
+  littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
 ## Opérations destructrices ou irréversibles
 Prévenir avant (suppression de fichiers hors `_sandbox`, réécriture d'historique git…).
-
 ## Fin de modification
 Rapport ≤ 10 lignes : changements, tests, impact sécurité/RAM/CPU, tests à faire à la main.
