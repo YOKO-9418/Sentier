@@ -86,7 +86,7 @@ fn menus_and_status_bar(h: &Harness) {
     let aid = app.st.borrow().act.actions.list.first().map(|a| a.id).unwrap();
     app.action_menu(i32::try_from(aid).unwrap(), 300.0, 600.0);
     h.pump(30);
-    assert_eq!(ui.get_ctx_menu_entries().row_data(0).unwrap().label, "Exécuter");
+    assert_eq!(ui.get_ctx_menu_entries().row_data(0).unwrap().label, sshclient_app::i18n::menu::run());
     app.menu_activated("run");
     h.pump(60);
     assert!(ui.get_dialog_visible(), "confirmation de l'action");
@@ -100,14 +100,17 @@ fn menus_and_status_bar(h: &Harness) {
     app.status_segments_refresh();
     assert_eq!(ui.get_status_transfers(), "");
     assert_eq!(ui.get_status_actions(), "");
-    assert_eq!(ui.get_status_autolock(), "Verrouillage auto : 10 min");
+    assert_eq!(ui.get_status_autolock(), sshclient_app::i18n::statusbar::autolock(10));
     app.st.borrow_mut().act.running.push(tokio_util::sync::CancellationToken::new());
     app.status_segments_refresh();
-    assert_eq!(ui.get_status_actions(), "1 action en cours");
+    assert_eq!(ui.get_status_actions(), sshclient_app::i18n::statusbar::actions_running(1));
     // Segment « actions » : menu « Annuler les actions en cours ».
     app.status_segment("actions", 500.0, 690.0);
     h.pump(30);
-    assert_eq!(ui.get_ctx_menu_entries().row_data(0).unwrap().label, "Annuler les actions en cours");
+    assert_eq!(
+        ui.get_ctx_menu_entries().row_data(0).unwrap().label,
+        sshclient_app::i18n::menu::cancel_running()
+    );
     app.menu_activated("cancel");
     assert!(app.st.borrow().act.running.is_empty());
     assert_eq!(ui.get_status_actions(), "");
@@ -154,11 +157,16 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     // Sous la palette, aucune touche ne part au terminal.
     assert!(app.keys_blocked());
     // Saisie au clavier (champ focalisé) puis Entrée : « Réglages » s'ouvre.
-    for c in "reglages".chars() {
+    // V5.2 : requête et libellé dans la langue du banc.
+    let (query, label) = match sshclient_core::display::lang() {
+        sshclient_core::display::Lang::Fr => ("reglages", "Réglages"),
+        sshclient_core::display::Lang::EnUs => ("settings", "Settings"),
+    };
+    for c in query.chars() {
         h.key(c.to_string());
     }
-    assert_eq!(ui.get_palette_query(), "reglages");
-    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, "Réglages");
+    assert_eq!(ui.get_palette_query(), query);
+    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, label);
     h.key(enter.clone());
     assert!(!ui.get_palette_visible());
     assert!(ui.get_prefs_visible(), "Réglages ouverts par la palette");
@@ -186,7 +194,11 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     }
     app.palette_open();
     h.pump(30);
-    app.palette_query("executer nginx");
+    // V5.2 : verbe de la palette dans la langue du banc.
+    app.palette_query(match sshclient_core::display::lang() {
+        sshclient_core::display::Lang::Fr => "executer nginx",
+        sshclient_core::display::Lang::EnUs => "run nginx",
+    });
     assert_eq!(ui.get_palette_rows().row_count(), 1);
     app.palette_run(0);
     h.pump(60);
@@ -206,9 +218,11 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     app.palette_open();
     h.pump(30);
     assert!(app.st.borrow().pal.items.len() <= sshclient_core::limits::MAX_PALETTE_ITEMS);
-    app.palette_query("generer une cle");
-    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, "Générer une clé SSH");
-    app.palette_query("executer nginx");
+    let fr = sshclient_core::display::lang() == sshclient_core::display::Lang::Fr;
+    app.palette_query(if fr { "generer une cle" } else { "generate ssh key" });
+    let want = if fr { "Générer une clé SSH" } else { "Generate an SSH key" };
+    assert_eq!(ui.get_palette_rows().row_data(0).unwrap().label, want);
+    app.palette_query(if fr { "executer nginx" } else { "run nginx" });
     assert_eq!(ui.get_palette_rows().row_count(), 1);
     app.palette_close();
     app.st.borrow_mut().sessions = saved;

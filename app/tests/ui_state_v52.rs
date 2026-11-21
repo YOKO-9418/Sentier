@@ -19,11 +19,13 @@ fn v52_ui_state() {
 /// les enregistre et bascule la langue et les formats à chaud (une seule
 /// remise en forme) ; valeurs d'indice hostiles → « Automatique ».
 fn prefs_dialog_roundtrip_and_hot_switch(h: &Harness) {
+    // Point de départ explicite (le banc peut tourner en anglais).
+    h.app.apply_display_prefs(display::Prefs { lang: LangPref::Fr, ..display::Prefs::default() });
     assert_eq!(display::lang(), Lang::Fr);
     h.app.prefs_open();
     h.pump(50);
     assert!(h.ui.get_prefs_visible());
-    assert_eq!(h.ui.get_prefs_lang(), 0, "Automatique par défaut");
+    assert_eq!(h.ui.get_prefs_lang(), LangPref::Fr.index(), "réglage courant affiché");
     h.ui.set_prefs_lang(LangPref::EnUs.index());
     h.ui.set_prefs_date(DateFmt::Iso.index());
     h.ui.set_prefs_time(TimeFmt::H24.index());

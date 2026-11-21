@@ -685,7 +685,8 @@ fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::P
         ui.set_af_command(r"\\serveur\partage\outil.exe".into());
         app.actions_save();
         bench.pump(60);
-        assert!(ui.get_af_error().contains("chemin réseau refusé"), "{}", ui.get_af_error());
+        let err = ui.get_af_error();
+        assert!(err.contains("chemin réseau refusé") || err.contains("network path refused"), "{err}");
         bench.capture(&format!("46-action-chemin-reseau-{s}"));
         app.actions_close();
         // Tunnels : SOCKS authentifié en marche (V5 : masqué puis « Afficher »).

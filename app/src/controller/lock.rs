@@ -307,11 +307,56 @@ impl App {
                 None => (spec.clone(), NewTab::Terminal),
             };
             let weak = Rc::downgrade(self);
+            // V5.2 E : `alias:both` = terminal puis vue Fichiers (bascule à chaud).
+            let both = spec.ends_with(":both");
             slint::Timer::single_shot(Duration::from_secs(1), move || {
                 if let Some(app) = weak.upgrade() {
+                    if both {
+                        app.open_session(&alias, NewTab::Terminal, false, 0);
+                    }
                     app.open_session(&alias, kind, false, 0);
                 }
             });
+        }
+        // V5.2 E : `SSHCLIENT_AUTOLANG=N` : N allers-retours français ↔ anglais
+        // (formats non automatiques en anglais) toutes les 400 ms à partir de
+        // 12 s ; mémoire privée après le 1er et le dernier cycle écrite dans
+        // `<data>\autolang.txt` (mesures seulement, jamais livré).
+        if let Some(n) = std::env::var("SSHCLIENT_AUTOLANG").ok().and_then(|s| s.parse::<u32>().ok()) {
+            fn step(weak: std::rc::Weak<App>, i: u32, n: u32) {
+                use sshclient_core::display::{DateFmt, DecimalSep, LangPref, Prefs, SizeUnits, TimeFmt};
+                let Some(app) = weak.upgrade() else { return };
+                let en = i % 2 == 0;
+                app.apply_display_prefs(if en {
+                    Prefs {
+                        lang: LangPref::EnUs,
+                        date: DateFmt::Iso,
+                        time: TimeFmt::H24,
+                        units: SizeUnits::Binary,
+                        sep: DecimalSep::Comma,
+                    }
+                } else {
+                    Prefs { lang: LangPref::Fr, ..Prefs::default() }
+                });
+                let cycle = i / 2 + 1;
+                if !en && (cycle == 1 || cycle == n) {
+                    let p = sshclient_platform::process::memory().map_or(0, |m| m.private);
+                    let line = format!(
+                        "cycle {cycle} private {p} error {} status {}\n",
+                        app.ui.get_status_error(),
+                        app.ui.get_status_left()
+                    );
+                    let path = app.ctx.data_dir.join("autolang.txt");
+                    let mut old = std::fs::read_to_string(&path).unwrap_or_default();
+                    old.push_str(&line);
+                    let _ = std::fs::write(path, old);
+                }
+                if i + 1 < n * 2 {
+                    slint::Timer::single_shot(Duration::from_millis(400), move || step(weak, i + 1, n));
+                }
+            }
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(12), move || step(weak, 0, n));
         }
         if let Ok(cmd) = std::env::var("SSHCLIENT_AUTOCMD") {
             let weak = Rc::downgrade(self);

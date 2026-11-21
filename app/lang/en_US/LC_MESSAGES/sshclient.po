@@ -401,7 +401,7 @@ msgid "Propriétés"
 msgstr "Properties"
 
 msgid "Masquer le panneau local"
-msgstr "Hide local panel"
+msgstr "Hide local pane"
 
 msgid "Fichiers cachés"
 msgstr "Hidden files"
@@ -458,7 +458,7 @@ msgid "Ctrl+Alt+H Cachés"
 msgstr "Ctrl+Alt+H Hidden"
 
 msgid "Tab Changer de panneau"
-msgstr "Tab Switch panel"
+msgstr "Tab Switch pane"
 
 msgid "Fermer (Échap)"
 msgstr "Close (Esc)"
@@ -668,7 +668,7 @@ msgid "Attention : sans authentification, tout compte ou programme de cet ordina
 msgstr "Warning: without authentication, any account or program on this computer can use this proxy."
 
 msgid "Nom d'utilisateur et mot de passe aléatoires, nouveaux à chaque démarrage. Firefox gère l'authentification SOCKS5 ; Chrome ne la gère pas."
-msgstr "Random user name and password, new at each start. Firefox supports SOCKS5 authentication; Chrome does not."
+msgstr "Random user name and password, regenerated at each start. Firefox supports SOCKS5 authentication; Chrome does not."
 
 msgid "Utilisateur"
 msgstr "User"

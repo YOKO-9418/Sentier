@@ -113,7 +113,15 @@ impl Harness {
         .unwrap();
         let data = d.path().join("data");
         let ui = AppWindow::new().unwrap();
-        // V5.2 : langue toujours explicite (Slint choisirait sinon celle du système).
+        // V5.2 : langue toujours explicite (Slint choisirait sinon celle du
+        // système) ; `SSHCLIENT_TEST_LANG=en-US` rejoue les bancs en anglais.
+        let pref = sshclient_core::display::LangPref::parse(
+            &std::env::var("SSHCLIENT_TEST_LANG").unwrap_or_default(),
+        );
+        if pref != sshclient_core::display::LangPref::Auto {
+            let p = sshclient_core::display::Prefs { lang: pref, ..Default::default() };
+            sshclient_core::display::set_current(p.resolve(sshclient_core::display::Lang::Fr));
+        }
         sshclient_app::i18n::apply(sshclient_core::display::current());
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified; 4], vec![]);
         let (vault, _) = Vault::load(
