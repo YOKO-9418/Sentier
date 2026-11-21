@@ -149,7 +149,7 @@ impl Tunnels {
         if rejected > 0 && warning.is_none() {
             warning = Some(tr_fmt!(
                 "tunnels.json : {rejected} tunnel(s) invalide(s) ou en surnombre ignoré(s).",
-                "tunnels.json: {rejected} invalid or excess tunnel(s) ignored."
+                "tunnels.json: invalid or excess tunnels ignored: {rejected}."
             ));
         }
         (Tunnels { list }, warning)

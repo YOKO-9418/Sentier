@@ -134,7 +134,7 @@ pub(crate) fn walk_local(
         if rejected > 0 {
             warnings.push(tr_fmt!(
                 "{} : {rejected} nom(s) non Unicode ignoré(s)",
-                "{}: {rejected} non-Unicode name(s) ignored",
+                "{}: non-Unicode names ignored: {rejected}",
                 dir.display()
             ));
         }

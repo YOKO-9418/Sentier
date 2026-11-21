@@ -37,7 +37,7 @@ pub fn pick_public_key() -> &'static str {
     t("Choisir la clé publique (.pub, ssh-ed25519)", "Choose the public key (.pub, ssh-ed25519)")
 }
 pub fn public_key_refused() -> &'static str {
-    t("Clé publique refusée", "Public key refused")
+    t("Clé publique refusée", "Public key rejected")
 }
 pub fn install_title(alias: &str) -> String {
     match lang() {

@@ -102,7 +102,7 @@ pub fn authentication() -> &'static str {
     t("Authentification", "Authentication")
 }
 pub fn without_stored() -> &'static str {
-    t("Sans passphrase stockée", "Without stored passphrase")
+    t("Sans passphrase stockée", "Without saved passphrase")
 }
 pub fn verify_title() -> &'static str {
     t("Vérification de votre identité requise", "Identity verification required")
@@ -115,7 +115,7 @@ pub fn verify_text(message: &str) -> String {
         ),
         Lang::EnUs => format!(
             "{message}\nThe saved passphrase is decrypted only after verification. \
-             “Without stored passphrase”: you will be asked for it (not saved)."
+             “Without saved passphrase”: you will be asked for it (not saved)."
         ),
     }
 }

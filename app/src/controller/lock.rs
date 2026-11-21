@@ -351,7 +351,7 @@ impl App {
                     old.push_str(&line);
                     let _ = std::fs::write(path, old);
                 }
-                if i + 1 < n * 2 {
+                if i.saturating_add(1) < n.saturating_mul(2) {
                     slint::Timer::single_shot(Duration::from_millis(400), move || step(weak, i + 1, n));
                 }
             }

@@ -273,7 +273,7 @@ pub(crate) async fn walk_remote(
                 warnings,
                 tr_fmt!(
                     "{} : {} nom(s) invalide(s) ignoré(s)",
-                    "{}: {} invalid name(s) ignored",
+                    "{}: invalid names ignored: {}",
                     names::display_name(&dir),
                     sum.rejected
                 ),

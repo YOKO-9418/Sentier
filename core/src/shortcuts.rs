@@ -547,7 +547,7 @@ impl Bindings {
         if rejected > 0 && warning.is_none() {
             warning = Some(crate::tr_fmt!(
                 "raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s).",
-                "raccourcis.json: {rejected} invalid shortcut(s) ignored."
+                "raccourcis.json: invalid shortcuts ignored: {rejected}."
             ));
         }
         (Bindings { map }, warning)

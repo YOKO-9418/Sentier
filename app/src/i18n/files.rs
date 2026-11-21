@@ -220,7 +220,7 @@ pub fn skip() -> &'static str {
 // --- Copier / déplacer ---
 
 pub fn copy_impossible() -> &'static str {
-    t("Copie impossible", "Cannot copy")
+    t("Copie impossible", "Could not copy")
 }
 pub fn choose_local_folder() -> &'static str {
     t(
@@ -360,7 +360,7 @@ pub fn counting_delete() -> &'static str {
     t("Comptage des éléments à supprimer…", "Counting items to delete…")
 }
 pub fn delete_failed_title() -> &'static str {
-    t("Suppression impossible", "Cannot delete")
+    t("Suppression impossible", "Could not delete")
 }
 pub fn delete_title(n: u64) -> String {
     match lang() {
@@ -425,10 +425,10 @@ pub fn props_title(name: &str) -> String {
 // --- Fermeture ---
 
 pub fn quit_title() -> &'static str {
-    t("Quitter Sentier ?", "Quit Sentier?")
+    t("Quitter Sentier ?", "Exit Sentier?")
 }
 pub fn quit() -> &'static str {
-    t("Quitter", "Quit")
+    t("Quitter", "Exit")
 }
 /// Transferts actifs annulés à la fermeture (fenêtre ou onglet).
 pub fn transfers_will_cancel(n: usize) -> String {

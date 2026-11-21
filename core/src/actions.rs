@@ -220,7 +220,8 @@ impl Integrity {
         let more = self.forced.len().saturating_sub(names.len());
         let joined = names.join(", ");
         let list = if names.is_empty() {
-            tr("aucune action locale sans confirmation", "no local action without confirmation").to_owned()
+            tr("aucune action locale sans confirmation", "confirmation was already on for every local action")
+                .to_owned()
         } else if more > 0 {
             let others = plural(lang(), u64::try_from(more).unwrap_or(u64::MAX), "other", "others");
             tr_fmt!(
@@ -307,7 +308,7 @@ impl Actions {
             let msg = tr_fmt!(
                 "actions.json : exécutable sur un chemin réseau refusé, action(s) conservée(s) mais non \
                  exécutable(s) : {}.",
-                "actions.json: executable on a network path refused, action(s) kept but not \
+                "actions.json: executable on a network path rejected; these actions are kept but not \
                  runnable: {}.",
                 blocked.join(", ")
             );

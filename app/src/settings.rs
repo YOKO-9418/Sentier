@@ -141,9 +141,52 @@ fn pref_out<T: PrefValue, S: serde::Serializer>(v: &T, s: S) -> Result<S::Ok, S:
 
 /// V5.2 : lecture TOLÉRANTE : chaîne inconnue, trop longue, autre type ou
 /// `null` → « Automatique » (le champ seul ; jamais la quarantaine du fichier).
+/// V5.2 (revue F) : seule une CHAÎNE est retenue ; toute autre valeur (nombre,
+/// `null`, tableau, objet, même imbriqué au-delà de la limite de récursion de
+/// `serde_json::Value`) est parcourue sans être construite (`IgnoredAny`) →
+/// « Automatique », jamais une erreur qui mettrait le fichier en quarantaine.
 fn pref_in<'de, T: PrefValue, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
-    let v = Option::<serde_json::Value>::deserialize(d)?;
-    Ok(T::from_id(v.as_ref().and_then(serde_json::Value::as_str).unwrap_or("")))
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+    struct Lenient<T>(std::marker::PhantomData<T>);
+    impl<'de, T: PrefValue> Visitor<'de> for Lenient<T> {
+        type Value = T;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("setting id")
+        }
+        fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<T, E> {
+            Ok(T::from_id(s))
+        }
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_none<E: serde::de::Error>(self) -> Result<T, E> {
+            Ok(T::from_id(""))
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(self, d: D2) -> Result<T, D2::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<T, A::Error> {
+            while a.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(T::from_id(""))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<T, A::Error> {
+            while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(T::from_id(""))
+        }
+    }
+    d.deserialize_any(Lenient(std::marker::PhantomData))
 }
 
 impl Settings {
@@ -322,12 +365,18 @@ mod tests {
         assert_eq!((s.font_px, s.layout), (20, 1));
         assert_eq!(s.display_prefs(), DisplayPrefs::default());
         let huge = format!("{{\"lang\": \"{}\", \"font_px\": 20}}", "x".repeat(500_000));
+        // Revue F : imbrication au-delà de la limite de récursion de serde_json (128).
+        let deep = format!("{{\"lang\": {}1{}, \"font_px\": 20}}", "[".repeat(5000), "]".repeat(5000));
+        let deep_obj =
+            format!("{{\"lang\": {}1{}, \"font_px\": 20}}", "{\"a\":".repeat(300), "}".repeat(300));
         for json in [
             "{\"lang\": \"klingon\", \"font_px\": 20}",
             "{\"lang\": 7, \"date_format\": [1], \"time_format\": {}, \"size_units\": null, \"font_px\": 20}",
             "{\"lang\": \"fr\\u0000\", \"decimal_separator\": \"\\u202Ecomma\", \"font_px\": 20}",
             "{\"lang\": \"EN-US\", \"date_format\": \"DD/MM/YYYY\", \"font_px\": 20}",
             huge.as_str(),
+            deep.as_str(),
+            deep_obj.as_str(),
         ] {
             std::fs::write(&p, json).unwrap();
             let (s, w) = Settings::load(&p);
