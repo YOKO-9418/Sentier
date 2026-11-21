@@ -9,3 +9,696 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Actions :"
+msgstr "Actions:"
+
+msgid "Nouvelle action"
+msgstr "New action"
+
+msgid "Actions"
+msgstr "Actions"
+
+msgid "Supprimer"
+msgstr "Delete"
+
+msgid "Tester"
+msgstr "Test"
+
+msgid "Enregistrer"
+msgstr "Save"
+
+msgid "Nom"
+msgstr "Name"
+
+msgid "Type"
+msgstr "Type"
+
+msgid "Distante (commande sur la session)"
+msgstr "Remote (command on the session)"
+
+msgid "Locale (programme Windows)"
+msgstr "Local (Windows program)"
+
+msgid "Session (alias)"
+msgstr "Session (alias)"
+
+msgid "Délai (s)"
+msgstr "Timeout (s)"
+
+msgid "alias de la session"
+msgstr "session alias"
+
+msgid "Commande distante"
+msgstr "Remote command"
+
+msgid "Exécutable (chemin complet, ex. C:\\Windows\\System32\\…)"
+msgstr "Executable (full path, e.g. C:\\Windows\\System32\\…)"
+
+msgid "sudo doit être autorisé sans mot de passe via sudoers pour cette seule commande : aucun mot de passe sudo n'est stocké ni demandé."
+msgstr "sudo must be allowed without a password via sudoers for this one command: no sudo password is ever stored or requested."
+
+msgid "Arguments (un par ligne, jamais interprétés par un shell)"
+msgstr "Arguments (one per line, never interpreted by a shell)"
+
+msgid "Délai (s, 5 à 600)"
+msgstr "Timeout (s, 5 to 600)"
+
+msgid "Demander confirmation avant exécution"
+msgstr "Ask for confirmation before running"
+
+msgid "Raccourci"
+msgstr "Shortcut"
+
+msgid "Effacer"
+msgstr "Clear"
+
+msgid "Annuler la capture"
+msgstr "Cancel capture"
+
+msgid "Double-cliquez sur une session pour ouvrir un terminal."
+msgstr "Double-click a session to open a terminal."
+
+msgid "Sentier"
+msgstr "Sentier"
+
+msgid "Fichier"
+msgstr "File"
+
+msgid "Nouvelle session"
+msgstr "New session"
+
+msgid "Verrouiller maintenant"
+msgstr "Lock now"
+
+msgid "Exporter la liste"
+msgstr "Export list"
+
+msgid "CSV…"
+msgstr "CSV…"
+
+msgid "JSON…"
+msgstr "JSON…"
+
+msgid "Sauvegarde chiffrée"
+msgstr "Encrypted backup"
+
+msgid "Exporter…"
+msgstr "Export…"
+
+msgid "Importer…"
+msgstr "Import…"
+
+msgid "Quitter"
+msgstr "Exit"
+
+msgid "Affichage"
+msgstr "View"
+
+msgid "Actualiser les statuts"
+msgstr "Refresh statuses"
+
+msgid "Palette de commandes… (Ctrl+Maj+P)"
+msgstr "Command palette… (Ctrl+Shift+P)"
+
+msgid "Outils"
+msgstr "Tools"
+
+msgid "Réglages…"
+msgstr "Settings…"
+
+msgid "Gérer les actions…"
+msgstr "Manage actions…"
+
+msgid "Générer une clé SSH…"
+msgstr "Generate SSH key…"
+
+msgid "Hôtes connus…"
+msgstr "Known hosts…"
+
+msgid "Tunnels…"
+msgstr "Tunnels…"
+
+msgid "Raccourcis clavier…"
+msgstr "Keyboard shortcuts…"
+
+msgid "Annuler les actions en cours"
+msgstr "Cancel running actions"
+
+msgid "Journal…"
+msgstr "Log…"
+
+msgid "Sessions"
+msgstr "Sessions"
+
+msgid "Masquer le panneau des sessions"
+msgstr "Hide sessions panel"
+
+msgid "Afficher le panneau des sessions"
+msgstr "Show sessions panel"
+
+msgid "Verrouiller"
+msgstr "Lock"
+
+msgid "Côte à côte"
+msgstr "Side by side"
+
+msgid "Ctrl+Maj+D"
+msgstr "Ctrl+Shift+D"
+
+msgid "Un seul groupe"
+msgstr "Single group"
+
+msgid "Groupes côte à côte"
+msgstr "Groups side by side"
+
+msgid "Groupes superposés"
+msgstr "Groups stacked"
+
+msgid "Mode verrouillé : passphrases enregistrées inaccessibles (ni lues ni modifiées)."
+msgstr "Locked mode: saved passphrases are inaccessible (neither read nor changed)."
+
+msgid "Rechercher (texte, #tag)…"
+msgstr "Search (text, #tag)…"
+
+msgid "Nouvelle"
+msgstr "New"
+
+msgid "Modifier"
+msgstr "Edit"
+
+msgid "Terminal"
+msgstr "Terminal"
+
+msgid "Fichiers (SFTP)"
+msgstr "Files (SFTP)"
+
+msgid "Journal"
+msgstr "Log"
+
+msgid "Tunnels"
+msgstr "Tunnels"
+
+msgid "Hôtes connus"
+msgstr "Known hosts"
+
+msgid "Transferts en cours : afficher la file"
+msgstr "Transfers in progress: show the queue"
+
+msgid "Tunnels actifs : ouvrir le panneau Tunnels"
+msgstr "Active tunnels: open the Tunnels panel"
+
+msgid "Actions en cours : menu (annuler)"
+msgstr "Running actions: menu (cancel)"
+
+msgid "Verrouillage automatique : ouvrir les réglages"
+msgstr "Auto-lock: open settings"
+
+msgid "Importer une sauvegarde chiffrée"
+msgstr "Import an encrypted backup"
+
+msgid "Exporter une sauvegarde chiffrée"
+msgstr "Export an encrypted backup"
+
+msgid "Choisir le fichier…"
+msgstr "Choose file…"
+
+msgid "Annuler"
+msgstr "Cancel"
+
+msgid "Choisissez ensuite le fichier. Votre identité Windows est vérifiée avant l'import ; un aperçu permet de choisir chaque élément."
+msgstr "Then choose the file. Your Windows identity is verified before the import; a preview lets you choose each item."
+
+msgid "Contenu : sessions, groupes/tags, actions, raccourcis, tunnels, réglages et passphrases enregistrées. Les fichiers de clés privées ne sont PAS inclus : copiez-les à la main."
+msgstr "Contents: sessions, groups/tags, actions, shortcuts, tunnels, settings and saved passphrases. Private key files are NOT included: copy them manually."
+
+msgid "Mot de passe de la sauvegarde (12 à 256 octets)"
+msgstr "Backup password (12 to 256 bytes)"
+
+msgid "Mot de passe de la sauvegarde (12 à 256 octets, au moins 5 caractères différents, pas uniquement des chiffres)"
+msgstr "Backup password (12 to 256 bytes, at least 5 different characters, not only digits)"
+
+msgid "Confirmation"
+msgstr "Confirm"
+
+msgid "Chiffrement : Argon2id (64 Mio, 8 itérations) puis ChaCha20-Poly1305. Un mot de passe perdu rend la sauvegarde illisible."
+msgstr "Encryption: Argon2id (64 MiB, 8 iterations), then ChaCha20-Poly1305. A lost password makes the backup unreadable."
+
+msgid "Traitement en cours…"
+msgstr "Processing…"
+
+msgid "Aperçu de l'import"
+msgstr "Import preview"
+
+msgid "Importer la sélection"
+msgstr "Import selection"
+
+msgid "Cochez les éléments à importer. Un élément existant n'est remplacé que s'il est coché. Les éléments rejetés par les contrôles ne peuvent pas être importés."
+msgstr "Check the items to import. An existing item is replaced only if it is checked. Items rejected by the checks cannot be imported."
+
+msgid "Modifier la session"
+msgstr "Edit session"
+
+msgid "Alias (nom du bloc Host)"
+msgstr "Alias (Host block name)"
+
+msgid "HostName"
+msgstr "HostName"
+
+msgid "Port"
+msgstr "Port"
+
+msgid "Utilisateur (User)"
+msgstr "User"
+
+msgid "Clé privée (IdentityFile), format OpenSSH"
+msgstr "Private key (IdentityFile), OpenSSH format"
+
+msgid "Parcourir…"
+msgstr "Browse…"
+
+msgid "Groupe (facultatif)"
+msgstr "Group (optional)"
+
+msgid "Production"
+msgstr "Production"
+
+msgid "Tags (séparés par des virgules)"
+msgstr "Tags (comma-separated)"
+
+msgid "linux, web"
+msgstr "linux, web"
+
+msgid "Favori (affiché en tête de liste)"
+msgstr "Favorite (shown at the top of the list)"
+
+msgid "Passphrase (indisponible en mode verrouillé)"
+msgstr "Passphrase (unavailable in locked mode)"
+
+msgid "Passphrase (vide = conserver celle enregistrée)"
+msgstr "Passphrase (empty = keep the saved one)"
+
+msgid "Passphrase (facultative, chiffrée par Windows)"
+msgstr "Passphrase (optional, encrypted by Windows)"
+
+msgid "Oublier la passphrase enregistrée"
+msgstr "Forget the saved passphrase"
+
+msgid "Vérification de votre identité Windows…"
+msgstr "Verifying your Windows identity…"
+
+msgid "Mot de passe Windows indisponible pour ce compte."
+msgstr "Windows password unavailable for this account."
+
+msgid "Déverrouiller avec Windows Hello"
+msgstr "Unlock with Windows Hello"
+
+msgid "Réessayer Windows Hello"
+msgstr "Retry Windows Hello"
+
+msgid "Mot de passe Windows"
+msgstr "Windows password"
+
+msgid "Ouvrir en mode verrouillé"
+msgstr "Open in locked mode"
+
+msgid "Appliquer"
+msgstr "Apply"
+
+msgid "Fermer"
+msgstr "Close"
+
+msgid "Lecture"
+msgstr "Read"
+
+msgid "Écriture"
+msgstr "Write"
+
+msgid "Exécution"
+msgstr "Execute"
+
+msgid "Propriétaire"
+msgstr "Owner"
+
+msgid "Groupe"
+msgstr "Group"
+
+msgid "Autres"
+msgstr "Others"
+
+msgid "Octal :"
+msgstr "Octal:"
+
+msgid "Appliquer récursivement au contenu des dossiers"
+msgstr "Apply recursively to folder contents"
+
+msgid "Local"
+msgstr "Local"
+
+msgid "Distant"
+msgstr "Remote"
+
+msgid "Dossier parent (Retour arrière)"
+msgstr "Parent folder (Backspace)"
+
+msgid "Actualiser (Ctrl+R)"
+msgstr "Refresh (Ctrl+R)"
+
+msgid "Taille"
+msgstr "Size"
+
+msgid "Modifié"
+msgstr "Modified"
+
+msgid "Droits"
+msgstr "Permissions"
+
+msgid "Tri décroissant"
+msgstr "Sorted descending"
+
+msgid "Tri croissant"
+msgstr "Sorted ascending"
+
+msgid "Lecture en cours…"
+msgstr "Loading…"
+
+msgid "Reconnecter"
+msgstr "Reconnect"
+
+msgid "Copier"
+msgstr "Copy"
+
+msgid "Déplacer"
+msgstr "Move"
+
+msgid "Dossier"
+msgstr "Folder"
+
+msgid "Renommer"
+msgstr "Rename"
+
+msgid "Propriétés"
+msgstr "Properties"
+
+msgid "Masquer le panneau local"
+msgstr "Hide local panel"
+
+msgid "Fichiers cachés"
+msgstr "Hidden files"
+
+msgid "Replier la file de transferts"
+msgstr "Collapse transfer queue"
+
+msgid "Déplier la file de transferts"
+msgstr "Expand transfer queue"
+
+msgid "Transferts"
+msgstr "Transfers"
+
+msgid "Simultanés :"
+msgstr "Concurrent:"
+
+msgid "Tout annuler"
+msgstr "Cancel all"
+
+msgid "Relancer les erreurs"
+msgstr "Retry failed"
+
+msgid "Envoi"
+msgstr "Upload"
+
+msgid "Réception"
+msgstr "Download"
+
+msgid "Relancer"
+msgstr "Retry"
+
+msgid "Annuler ce transfert"
+msgstr "Cancel this transfer"
+
+msgid "F2 Renommer"
+msgstr "F2 Rename"
+
+msgid "F5 Copier"
+msgstr "F5 Copy"
+
+msgid "F6 Déplacer"
+msgstr "F6 Move"
+
+msgid "F7 Dossier"
+msgstr "F7 Folder"
+
+msgid "F8 Supprimer"
+msgstr "F8 Delete"
+
+msgid "Alt+Entrée Propriétés"
+msgstr "Alt+Enter Properties"
+
+msgid "Ctrl+Alt+H Cachés"
+msgstr "Ctrl+Alt+H Hidden"
+
+msgid "Tab Changer de panneau"
+msgstr "Tab Switch panel"
+
+msgid "Fermer (Échap)"
+msgstr "Close (Esc)"
+
+msgid "Fermer le panneau (Échap)"
+msgstr "Close panel (Esc)"
+
+msgid "Actualiser"
+msgstr "Refresh"
+
+msgid "Générer une clé SSH (ed25519)"
+msgstr "Generate SSH key (ed25519)"
+
+msgid "Générer"
+msgstr "Generate"
+
+msgid "Nom du fichier (dans le dossier ssh, jamais écrasé)"
+msgstr "File name (in the ssh folder, never overwritten)"
+
+msgid "Commentaire (lettres, chiffres, . _ @ + -)"
+msgstr "Comment (letters, digits, . _ @ + -)"
+
+msgid "Passphrase (facultative, chiffrement OpenSSH bcrypt)"
+msgstr "Passphrase (optional, OpenSSH bcrypt encryption)"
+
+msgid "Confirmation de la passphrase"
+msgstr "Confirm passphrase"
+
+msgid "Utiliser cette clé pour la session « {} » (IdentityFile)"
+msgstr "Use this key for session “{}” (IdentityFile)"
+
+msgid "Enregistrer la passphrase dans le coffre Windows (vérification Windows Hello)"
+msgstr "Save the passphrase in the Windows vault (Windows Hello verification)"
+
+msgid "La clé privée est créée avec des droits limités à votre compte Windows ; le fichier .pub est écrit à côté."
+msgstr "The private key is created with permissions limited to your Windows account; the .pub file is written next to it."
+
+msgid "Supprimer l'entrée…"
+msgstr "Delete entry…"
+
+msgid "Filtrer (hôte, alias, empreinte)…"
+msgstr "Filter (host, alias, fingerprint)…"
+
+msgid "protégée"
+msgstr "protected"
+
+msgid "Commande, session, action, onglet…"
+msgstr "Command, session, action, tab…"
+
+msgid "Palette de commandes"
+msgstr "Command palette"
+
+msgid "Aucun résultat"
+msgstr "No results"
+
+msgid "Réglages"
+msgstr "Settings"
+
+msgid "Taille de police du terminal (8 à 48)"
+msgstr "Terminal font size (8 to 48)"
+
+msgid "Lignes d'historique (scrollback, 100 à 100 000)"
+msgstr "Scrollback lines (100 to 100,000)"
+
+msgid "Transferts simultanés (1 à 4)"
+msgstr "Concurrent transfers (1 to 4)"
+
+msgid "Actualisation automatique des statuts (minutes, 0 = jamais)"
+msgstr "Automatic status refresh (minutes, 0 = never)"
+
+msgid "Verrouillage automatique après inactivité (minutes, 0 = jamais)"
+msgstr "Auto-lock after inactivity (minutes, 0 = never)"
+
+msgid "Langue et formats"
+msgstr "Language and formats"
+
+msgid "Langue"
+msgstr "Language"
+
+msgid "Automatique (langue de Windows)"
+msgstr "Automatic (Windows language)"
+
+msgid "Format de date"
+msgstr "Date format"
+
+msgid "Automatique"
+msgstr "Automatic"
+
+msgid "JJ/MM/AAAA"
+msgstr "DD/MM/YYYY"
+
+msgid "MM/JJ/AAAA"
+msgstr "MM/DD/YYYY"
+
+msgid "AAAA-MM-JJ (ISO)"
+msgstr "YYYY-MM-DD (ISO)"
+
+msgid "Format d'heure"
+msgstr "Time format"
+
+msgid "24 h"
+msgstr "24-hour"
+
+msgid "12 h (AM/PM)"
+msgstr "12-hour (AM/PM)"
+
+msgid "Unités de taille"
+msgstr "Size units"
+
+msgid "Binaires (Kio, Mio, Gio)"
+msgstr "Binary (KiB, MiB, GiB)"
+
+msgid "Décimales (Ko, Mo, Go)"
+msgstr "Decimal (KB, MB, GB)"
+
+msgid "Séparateur décimal"
+msgstr "Decimal separator"
+
+msgid "Virgule (1,5)"
+msgstr "Comma (1,5)"
+
+msgid "Point (1.5)"
+msgstr "Period (1.5)"
+
+msgid "Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts."
+msgstr "Applied immediately to open terminals and Files views."
+
+msgid "Section repliée"
+msgstr "Section collapsed"
+
+msgid "Section dépliée"
+msgstr "Section expanded"
+
+msgid "Retirer des favoris"
+msgstr "Remove from favorites"
+
+msgid "Ajouter aux favoris"
+msgstr "Add to favorites"
+
+msgid "Capture en cours"
+msgstr "Capturing"
+
+msgid "Raccourci : {}"
+msgstr "Shortcut: {}"
+
+msgid "Appuyez sur la combinaison…"
+msgstr "Press the key combination…"
+
+msgid "(aucun) — cliquer pour capturer"
+msgstr "(none) — click to capture"
+
+msgid "Raccourcis clavier"
+msgstr "Keyboard shortcuts"
+
+msgid "Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité."
+msgstr "Window shortcuts only (no global shortcuts). In a terminal or a text field, only combinations with Ctrl or an F key are triggered; built-in shortcuts take priority."
+
+msgid "Onglets précédents"
+msgstr "Previous tabs"
+
+msgid "Onglets suivants"
+msgstr "Next tabs"
+
+msgid "Connecté"
+msgstr "Connected"
+
+msgid "Connexion en cours"
+msgstr "Connecting"
+
+msgid "Déconnecté"
+msgstr "Disconnected"
+
+msgid "Fermer l'onglet (clic milieu)"
+msgstr "Close tab (middle-click)"
+
+msgid "Relâcher : déplacer vers l'autre groupe"
+msgstr "Release: move to the other group"
+
+msgid "Arrêter"
+msgstr "Stop"
+
+msgid "Démarrer"
+msgstr "Start"
+
+msgid "Nouveau"
+msgstr "New"
+
+msgid "Local (-L) : port local → cible vue du serveur"
+msgstr "Local (-L): local port → target as seen from the server"
+
+msgid "SOCKS5 (-D) : proxy dynamique"
+msgstr "SOCKS5 (-D): dynamic proxy"
+
+msgid "Port local (127.0.0.1)"
+msgstr "Local port (127.0.0.1)"
+
+msgid "Cible (nom ou IPv4, vue du serveur)"
+msgstr "Target (name or IPv4, as seen from the server)"
+
+msgid "Port cible"
+msgstr "Target port"
+
+msgid "Sans authentification"
+msgstr "No authentication"
+
+msgid "Attention : sans authentification, tout compte ou programme de cet ordinateur peut utiliser ce proxy."
+msgstr "Warning: without authentication, any account or program on this computer can use this proxy."
+
+msgid "Nom d'utilisateur et mot de passe aléatoires, nouveaux à chaque démarrage. Firefox gère l'authentification SOCKS5 ; Chrome ne la gère pas."
+msgstr "Random user name and password, new at each start. Firefox supports SOCKS5 authentication; Chrome does not."
+
+msgid "Utilisateur"
+msgstr "User"
+
+msgid "Mot de passe"
+msgstr "Password"
+
+msgid "Masquer"
+msgstr "Hide"
+
+msgid "Afficher"
+msgstr "Show"
+
+msgid "Masquer les identifiants SOCKS"
+msgstr "Hide SOCKS credentials"
+
+msgid "Afficher les identifiants SOCKS (jamais copiés)"
+msgstr "Show SOCKS credentials (never copied)"
+
+msgid "Attention : tout compte de cet ordinateur peut utiliser ce port."
+msgstr "Warning: any account on this computer can use this port."
+
+msgid "Écoute sur 127.0.0.1 uniquement ; 64 connexions simultanées au plus ; démarrage manuel seulement."
+msgstr "Listens on 127.0.0.1 only; 64 concurrent connections at most; manual start only."
+
+msgid "mon-serveur"
+msgstr "my-server"
+
+msgid "serveur.exemple.fr"
+msgstr "server.example.com"
+
+msgid "Alt+Entrée"
+msgstr "Alt+Enter"

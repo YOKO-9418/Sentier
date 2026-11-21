@@ -300,7 +300,7 @@ export component FilesPane inherits Rectangle {
                 ToolButton { icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
                 ToolButton { icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
                 ToolButton { icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.info; text: @tr("Propriétés"); tip: "Alt+Entrée"; clicked => { root.action("props", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.info; text: @tr("Propriétés"); tip: @tr("Alt+Entrée"); clicked => { root.action("props", root.state.active-side, ""); } }
                 CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
