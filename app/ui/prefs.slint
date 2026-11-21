@@ -1,4 +1,4 @@
-import { Button, SpinBox } from "std-widgets.slint";
+import { Button, SpinBox, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
@@ -10,6 +10,12 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> parallel: 2;
     in-out property <int> refresh: 0;
     in-out property <int> autolock: 10;
+    // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
+    in-out property <int> lang: 0;
+    in-out property <int> date-fmt: 0;
+    in-out property <int> time-fmt: 0;
+    in-out property <int> units: 0;
+    in-out property <int> sep: 0;
     callback apply();
     callback cancel();
 
@@ -48,6 +54,50 @@ export component PrefsDialog inherits DialogFrame {
         Row {
             FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
             SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
+        }
+    }
+    // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
+    Text {
+        text: @tr("Langue et formats");
+        color: Theme.text;
+        font-weight: 600;
+    }
+    GridLayout {
+        spacing: 8px;
+        Row {
+            FieldLabel { text: @tr("Langue"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Automatique (langue de Windows)"), "Français", "English (United States)"];
+                current-index <=> root.lang;
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Format de date"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Automatique"), @tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ (ISO)")];
+                current-index <=> root.date-fmt;
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Format d'heure"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Automatique"), @tr("24 h"), @tr("12 h (AM/PM)")];
+                current-index <=> root.time-fmt;
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Unités de taille"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Automatique"), @tr("Binaires (Kio, Mio, Gio)"), @tr("Décimales (Ko, Mo, Go)")];
+                current-index <=> root.units;
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Séparateur décimal"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Automatique"), @tr("Virgule (1,5)"), @tr("Point (1.5)")];
+                current-index <=> root.sep;
+            }
         }
     }
     Text {

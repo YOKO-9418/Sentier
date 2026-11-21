@@ -5,6 +5,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use sshclient_core::appfile;
+use sshclient_core::display::{
+    DateFmt, DecimalSep, LangPref, PrefValue, Prefs as DisplayPrefs, SizeUnits, TimeFmt,
+};
 use sshclient_core::limits::{
     bounded_ratio, DEFAULT_AUTOLOCK_MIN, DEFAULT_FONT_PX, DEFAULT_PANEL_RATIO, DEFAULT_PARALLEL_TRANSFERS,
     DEFAULT_SCROLLBACK, DEFAULT_SPLIT_RATIO, MAX_APP_FILE_BYTES, MAX_AUTOLOCK_MIN, MAX_FONT_PX,
@@ -79,6 +82,18 @@ pub struct Settings {
     /// V4 E : part de la largeur de la fenêtre occupée par le panneau latéral.
     #[serde(deserialize_with = "lenient_panel_ratio")]
     pub panel_ratio: f32,
+    /// V5.2 : langue et formats d'affichage (identifiants stables de
+    /// `core::display`, ≤ `MAX_DISPLAY_PREF_BYTES` ; inconnu → « Automatique »).
+    #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
+    pub lang: LangPref,
+    #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
+    pub date_format: DateFmt,
+    #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
+    pub time_format: TimeFmt,
+    #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
+    pub size_units: SizeUnits,
+    #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
+    pub decimal_separator: DecimalSep,
 }
 
 impl Default for Settings {
@@ -101,6 +116,11 @@ impl Default for Settings {
             autolock_min: DEFAULT_AUTOLOCK_MIN,
             actions_sha256: String::new(),
             panel_ratio: DEFAULT_PANEL_RATIO,
+            lang: LangPref::Auto,
+            date_format: DateFmt::Auto,
+            time_format: TimeFmt::Auto,
+            size_units: SizeUnits::Auto,
+            decimal_separator: DecimalSep::Auto,
         }
     }
 }
@@ -114,7 +134,39 @@ fn lenient_panel_ratio<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D:
     Ok(bounded_ratio(r, MIN_PANEL_RATIO, MAX_PANEL_RATIO, DEFAULT_PANEL_RATIO))
 }
 
+/// V5.2 : réglage d'affichage écrit par son identifiant stable.
+fn pref_out<T: PrefValue, S: serde::Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(v.id())
+}
+
+/// V5.2 : lecture TOLÉRANTE : chaîne inconnue, trop longue, autre type ou
+/// `null` → « Automatique » (le champ seul ; jamais la quarantaine du fichier).
+fn pref_in<'de, T: PrefValue, D: serde::Deserializer<'de>>(d: D) -> Result<T, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(T::from_id(v.as_ref().and_then(serde_json::Value::as_str).unwrap_or("")))
+}
+
 impl Settings {
+    /// V5.2 : les 5 réglages d'affichage.
+    pub fn display_prefs(&self) -> DisplayPrefs {
+        DisplayPrefs {
+            lang: self.lang,
+            date: self.date_format,
+            time: self.time_format,
+            units: self.size_units,
+            sep: self.decimal_separator,
+        }
+    }
+
+    /// V5.2 : enregistre les 5 réglages d'affichage.
+    pub fn set_display_prefs(&mut self, p: DisplayPrefs) {
+        self.lang = p.lang;
+        self.date_format = p.date;
+        self.time_format = p.time;
+        self.size_units = p.units;
+        self.decimal_separator = p.sep;
+    }
+
     /// Ramène chaque valeur dans ses bornes (fichier édité à la main, hostile…).
     pub fn sanitized(mut self) -> Self {
         let d = Settings::default();
@@ -254,6 +306,53 @@ mod tests {
         // Champs inconnus ignorés, valeurs partielles complétées.
         std::fs::write(&p, b"{\"inconnu\": 1, \"font_px\": 20}").unwrap();
         assert_eq!(Settings::load(&p).0.font_px, 20);
+    }
+
+    /// V5.2 : réglages d'affichage : fichier V5.1 (sans les champs) chargé à
+    /// l'identique ; valeurs hostiles → « Automatique » sans quarantaine ;
+    /// identifiants stables à l'écriture.
+    #[test]
+    fn v52_display_prefs_lenient_and_stable() {
+        let d = TempDir::new("settings-display");
+        let p = d.path().join("settings.json");
+        // Fichier V5.1 : mêmes valeurs qu'avant, réglages d'affichage « Automatique ».
+        std::fs::write(&p, b"{\"font_px\": 20, \"layout\": 1}").unwrap();
+        let (s, w) = Settings::load(&p);
+        assert!(w.is_none());
+        assert_eq!((s.font_px, s.layout), (20, 1));
+        assert_eq!(s.display_prefs(), DisplayPrefs::default());
+        let huge = format!("{{\"lang\": \"{}\", \"font_px\": 20}}", "x".repeat(500_000));
+        for json in [
+            "{\"lang\": \"klingon\", \"font_px\": 20}",
+            "{\"lang\": 7, \"date_format\": [1], \"time_format\": {}, \"size_units\": null, \"font_px\": 20}",
+            "{\"lang\": \"fr\\u0000\", \"decimal_separator\": \"\\u202Ecomma\", \"font_px\": 20}",
+            "{\"lang\": \"EN-US\", \"date_format\": \"DD/MM/YYYY\", \"font_px\": 20}",
+            huge.as_str(),
+        ] {
+            std::fs::write(&p, json).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "aucune quarantaine : {:?}", json.get(..40));
+            assert_eq!(s.font_px, 20);
+            assert_eq!(s.display_prefs(), DisplayPrefs::default());
+        }
+        let want = DisplayPrefs {
+            lang: LangPref::EnUs,
+            date: DateFmt::Iso,
+            time: TimeFmt::H24,
+            units: SizeUnits::Binary,
+            sep: DecimalSep::Point,
+        };
+        let mut s = Settings::default();
+        s.set_display_prefs(want);
+        s.save(&p, &RenameReplacer).unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        for id in ["\"lang\": \"en-US\"", "\"date_format\": \"yyyy-mm-dd\"", "\"time_format\": \"24h\""] {
+            assert!(text.contains(id), "{id}");
+        }
+        assert!(
+            text.contains("\"size_units\": \"binary\"") && text.contains("\"decimal_separator\": \"point\"")
+        );
+        assert_eq!(Settings::load(&p).0.display_prefs(), want);
     }
 
     /// V4 E : largeur du panneau latéral bornée à la lecture (20–50 %).

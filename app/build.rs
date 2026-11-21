@@ -1,5 +1,6 @@
-//! Compilation de l'interface Slint (style Fluent, clair/sombre) et, V5 F,
-//! ressource d'icône Windows de l'exe (générée en Rust standard, sans crate).
+//! Compilation de l'interface Slint (style Fluent, clair/sombre ; V5.2 :
+//! traductions embarquées) et, V5 F, ressource d'icône Windows de l'exe
+//! (générée en Rust standard, sans crate).
 
 #[path = "build_res.rs"]
 mod build_res;
@@ -11,7 +12,14 @@ fn fail(msg: &str) -> ! {
 }
 
 fn main() {
-    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
+    // V5.2 : traductions EMBARQUÉES (`lang/<langue>/LC_MESSAGES/sshclient.po`,
+    // lues ici à la compilation seulement ; aucun fichier de langue à
+    // l'exécution). Contexte seulement explicite (`@tr("ctx" => …)`).
+    println!("cargo:rerun-if-changed=lang");
+    let config = slint_build::CompilerConfiguration::new()
+        .with_style("fluent".into())
+        .with_bundled_translations("lang")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     if let Err(e) = slint_build::compile_with_config("ui/app.slint", config) {
         // Échec de compilation de l'UI : arrêt explicite du build.
         fail(&e.to_string());

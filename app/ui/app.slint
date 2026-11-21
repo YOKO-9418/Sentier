@@ -369,6 +369,12 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-parallel: 2;
     in-out property <int> prefs-refresh: 0;
     in-out property <int> prefs-autolock: 10;
+    // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
+    in-out property <int> prefs-lang: 0;
+    in-out property <int> prefs-date: 0;
+    in-out property <int> prefs-time: 0;
+    in-out property <int> prefs-units: 0;
+    in-out property <int> prefs-sep: 0;
 
     // --- Actions (V2-F3) ---
     in property <[ActionButton]> action-buttons;
@@ -1032,6 +1038,11 @@ export component AppWindow inherits Window {
         parallel <=> root.prefs-parallel;
         refresh <=> root.prefs-refresh;
         autolock <=> root.prefs-autolock;
+        lang <=> root.prefs-lang;
+        date-fmt <=> root.prefs-date;
+        time-fmt <=> root.prefs-time;
+        units <=> root.prefs-units;
+        sep <=> root.prefs-sep;
         apply => { root.prefs-apply(); }
         cancel => { root.prefs-cancel(); }
     }

@@ -30,6 +30,10 @@ fn main() {
     if let Err(e) = sshclient_platform::dll::restrict_dll_search() {
         fatal(&e);
     }
+    // V5.2 : avant la lecture des réglages (erreurs d'arguments), langue
+    // « Automatique » (langue d'interface de Windows).
+    let auto = sshclient_app::i18n::resolve(&sshclient_core::display::Prefs::default());
+    sshclient_core::display::set_current(auto);
     let (ds, dd) = args::defaults();
     let default_ssh = ds.clone();
     let a = match args::parse(std::env::args_os().skip(1), ds, dd) {
@@ -52,6 +56,9 @@ fn main() {
     let replacer: Arc<dyn FileReplacer> = Arc::new(WinReplacer);
     let mut warnings = Vec::new();
     let (settings, w) = Settings::load(&a.data_dir.join(sshclient_app::datafiles::SETTINGS));
+    // V5.2 : langue et formats du réglage dès sa lecture (avant le déverrouillage).
+    let display = sshclient_app::i18n::resolve(&settings.display_prefs());
+    sshclient_core::display::set_current(display);
     warnings.extend(w);
     let (vault, w) = Vault::load(
         a.data_dir.join(sshclient_app::datafiles::SECRETS),
@@ -72,6 +79,9 @@ fn main() {
         Ok(ui) => ui,
         Err(e) => fatal(&format!("création de la fenêtre impossible : {e}")),
     };
+    // V5.2 : Slint ne peut choisir sa langue qu'après la création du premier
+    // composant ; toujours explicite (même langue que les textes Rust).
+    sshclient_app::i18n::apply(display);
     ui.set_layout(i32::from(settings.layout));
     ui.set_ratio(settings.ratio);
     ui.set_panel_ratio(settings.panel_ratio);

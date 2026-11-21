@@ -203,31 +203,17 @@ impl FilesTab {
 
 // --- Mise en forme ---
 
+// V5.2 : tailles, dates et débits par `core::display` (formats effectifs
+// courants ; français binaire = affichage historique, date JJ/MM/AAAA).
 fn fmt_size(e: &Entry) -> String {
     if e.is_dir() {
         return String::new();
     }
-    let b = e.size;
-    if b < 1024 {
-        return format!("{b} o");
-    }
-    let units = ["Kio", "Mio", "Gio", "Tio"];
-    #[allow(clippy::cast_precision_loss)]
-    let mut v = b as f64 / 1024.0;
-    let mut u = 0usize;
-    while v >= 1024.0 && u + 1 < units.len() {
-        v /= 1024.0;
-        u += 1;
-    }
-    format!("{v:.1} {}", units.get(u).copied().unwrap_or("Kio")).replace('.', ",")
+    sshclient_core::display::size(e.size, &sshclient_core::display::current())
 }
 
 fn fmt_time(t: Option<u64>) -> String {
-    use chrono::{Local, TimeZone};
-    t.and_then(|s| i64::try_from(s).ok())
-        .and_then(|s| Local.timestamp_opt(s, 0).single())
-        .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
+    sshclient_core::display::date_time(t, &sshclient_core::display::current())
 }
 
 fn fmt_perms(e: &Entry) -> String {
@@ -249,16 +235,7 @@ fn fmt_perms(e: &Entry) -> String {
 }
 
 fn fmt_speed(bps: u64) -> String {
-    if bps == 0 {
-        return String::new();
-    }
-    if bps >= 1_048_576 {
-        #[allow(clippy::cast_precision_loss)]
-        let mb = bps as f64 / 1_048_576.0;
-        format!("{mb:.1} Mio/s").replace('.', ",")
-    } else {
-        format!("{} Kio/s", bps / 1024)
-    }
+    sshclient_core::display::rate(bps, &sshclient_core::display::current())
 }
 
 fn is_dir_like(e: &Entry) -> bool {
@@ -685,6 +662,32 @@ impl App {
         });
     }
 
+    /// V5.2 : remet en forme les textes des vues Fichiers de TOUS les onglets
+    /// (langue, tailles, dates) EN PLACE : chaque ligne existante est réécrite
+    /// dans le même modèle (aucun second modèle, aucune copie conservée) ;
+    /// file de transferts reconstruite depuis son dernier instantané.
+    pub fn refresh_files_display(self: &Rc<Self>) {
+        let mut st = self.st.borrow_mut();
+        for t in &mut st.tabs {
+            let TabKind::Files(f) = &mut t.kind else { continue };
+            for s in &f.sides {
+                for (row, r) in s.rows.iter().enumerate() {
+                    let RowRef::Entry(i) = r else { continue };
+                    let (Some(e), Some(mut d)) = (s.entries.get(*i), s.model.row_data(row)) else { continue };
+                    let fresh = file_row(e, d.selected);
+                    d.name = fresh.name;
+                    d.size = fresh.size;
+                    d.modified = fresh.modified;
+                    s.model.set_row_data(row, d);
+                }
+            }
+            if let Some(snap) = &f.snapshot {
+                let rows: Vec<TransferRow> = snap.jobs.iter().rev().take(500).map(job_row).collect();
+                f.transfers.set_vec(rows);
+            }
+        }
+    }
+
     /// Pousse l'état des onglets Fichiers actifs vers l'UI.
     pub fn refresh_files_views(self: &Rc<Self>) {
         for g in 0..2 {
@@ -804,7 +807,7 @@ impl App {
         self.refresh_status_right();
     }
 
-    fn refresh_status_right(&self) {
+    pub(crate) fn refresh_status_right(&self) {
         let live = self.st.borrow().conns.iter().filter(|c| c.is_live()).count();
         let t = self.transfers_summary();
         let s = if t.is_empty() {

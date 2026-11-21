@@ -1,0 +1,11 @@
+# Sentier — traduction anglaise (États-Unis) des textes Slint (`@tr`).
+# Langue source : français (msgid). Domaine : sshclient (nom de la crate).
+# Embarquée dans l'exe par slint-build (aucun fichier lu à l'exécution).
+msgid ""
+msgstr ""
+"Project-Id-Version: Sentier\n"
+"Language: en_US\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"

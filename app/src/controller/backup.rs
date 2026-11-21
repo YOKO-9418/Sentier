@@ -115,9 +115,24 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
         actions: read_json(&ctx.data_dir.join(crate::datafiles::ACTIONS)),
         raccourcis: read_json(&ctx.data_dir.join(crate::datafiles::SHORTCUTS)),
         tunnels: read_json(&ctx.data_dir.join(crate::datafiles::TUNNELS)),
-        settings: serde_json::to_value(settings).unwrap_or(serde_json::Value::Null),
+        settings: settings_for_backup(&settings),
         secrets,
     })
+}
+
+/// V5.2 : champs d'affichage EXCLUS de la sauvegarde (format du clair
+/// inchangé depuis la V5.1 ; préférence propre à ce poste).
+const DISPLAY_KEYS: [&str; 5] = ["lang", "date_format", "time_format", "size_units", "decimal_separator"];
+
+/// Réglages tels qu'écrits dans la sauvegarde (sans les champs d'affichage).
+fn settings_for_backup(s: &Settings) -> serde_json::Value {
+    let mut v = serde_json::to_value(s).unwrap_or(serde_json::Value::Null);
+    if let Some(o) = v.as_object_mut() {
+        for k in DISPLAY_KEYS {
+            o.remove(k);
+        }
+    }
+    v
 }
 
 fn parse_actions(v: &serde_json::Value) -> Vec<Result<actions::Action, String>> {
@@ -356,9 +371,17 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     // Réglages : bornés (sanitized), position de fenêtre jamais importée.
     if chosen(&ItemKind::Settings) {
         if let Ok(s) = serde_json::from_value::<Settings>(d.settings.clone()) {
-            // L'empreinte de actions.json reste celle de ce poste (jamais importée).
-            let local_fp = Settings::load(&ctx.settings_path()).0.actions_sha256;
-            let s = Settings { window_x: None, window_y: None, actions_sha256: local_fp, ..s }.sanitized();
+            // L'empreinte de actions.json reste celle de ce poste (jamais importée),
+            // comme la langue et les formats d'affichage (V5.2 : hors sauvegarde).
+            let local = Settings::load(&ctx.settings_path()).0;
+            let mut s = Settings {
+                window_x: None,
+                window_y: None,
+                actions_sha256: local.actions_sha256.clone(),
+                ..s
+            };
+            s.set_display_prefs(local.display_prefs());
+            let s = s.sanitized();
             s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
             report.push("réglages (au prochain démarrage)".into());
         }

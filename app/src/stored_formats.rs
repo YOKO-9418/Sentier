@@ -140,11 +140,29 @@ fn generate_reference_outputs() {
     }
 }
 
+/// Référence attendue : celle de l'état de départ, sauf `settings.json` qui
+/// reçoit en FIN les 5 réglages d'affichage V5.2 (valeurs « auto » de la
+/// fixture V5.1) ; tout le reste du fichier est identique octet pour octet.
+pub(crate) fn expected(name: &str) -> Vec<u8> {
+    let base = std::fs::read(fixtures().join(format!("out-{name}"))).unwrap();
+    if name != "settings.json" {
+        return base;
+    }
+    let text = String::from_utf8(base).unwrap();
+    let tail = "\n}";
+    assert!(text.ends_with(tail));
+    let head = text.strip_suffix(tail).unwrap();
+    format!(
+        "{head},\n  \"lang\": \"auto\",\n  \"date_format\": \"auto\",\n  \"time_format\": \"auto\",\n  \
+         \"size_units\": \"auto\",\n  \"decimal_separator\": \"auto\"{tail}"
+    )
+    .into_bytes()
+}
+
 /// Sorties identiques octet pour octet aux références.
 #[test]
 fn v52_stored_formats_unchanged() {
     for (name, bytes) in outputs() {
-        let want = std::fs::read(fixtures().join(format!("out-{name}"))).unwrap();
-        assert!(bytes == want, "{name} : sortie différente de la référence");
+        assert!(bytes == expected(name), "{name} : sortie différente de la référence");
     }
 }

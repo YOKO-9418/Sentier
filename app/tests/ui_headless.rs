@@ -210,6 +210,8 @@ fn headless_screens() {
     let data = d.path().join("data");
 
     let ui = AppWindow::new().unwrap();
+    // V5.2 : langue toujours explicite (Slint choisirait sinon celle du système).
+    sshclient_app::i18n::apply(sshclient_core::display::current());
     let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![]);
     let (vault, _) = Vault::load(
         data.join("secrets.json"),

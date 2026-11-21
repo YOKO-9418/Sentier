@@ -113,6 +113,8 @@ impl Harness {
         .unwrap();
         let data = d.path().join("data");
         let ui = AppWindow::new().unwrap();
+        // V5.2 : langue toujours explicite (Slint choisirait sinon celle du système).
+        sshclient_app::i18n::apply(sshclient_core::display::current());
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified; 4], vec![]);
         let (vault, _) = Vault::load(
             data.join("secrets.json"),

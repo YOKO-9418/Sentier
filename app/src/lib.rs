@@ -5,6 +5,7 @@
 pub mod args;
 pub mod controller;
 pub mod datafiles;
+pub mod i18n;
 pub mod png;
 pub mod settings;
 #[cfg(test)]

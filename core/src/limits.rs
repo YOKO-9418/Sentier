@@ -210,6 +210,10 @@ pub const MAX_PALETTE_QUERY_CHARS: usize = 128;
 pub const MAX_PALETTE_RESULTS: usize = 50;
 pub const MAX_PALETTE_ITEMS: usize = 5000;
 
+/// V5.2 : longueur maximale d'un réglage de langue ou de format
+/// (`settings.json`) ; au-delà, la valeur est ignorée (« Automatique »).
+pub const MAX_DISPLAY_PREF_BYTES: usize = 16;
+
 /// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
 #[must_use]
 pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {

@@ -360,7 +360,7 @@ impl App {
 
     // ----- Fenêtre « Actions » -----
 
-    fn refresh_actions_window(&self) {
+    pub(crate) fn refresh_actions_window(&self) {
         let st = self.st.borrow();
         let items: Vec<ActionItem> = st
             .act

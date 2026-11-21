@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::atomic::Ordering;
 
 use slint::ComponentHandle;
+use sshclient_core::display::{DateFmt, DecimalSep, LangPref, Prefs as DisplayPrefs, SizeUnits, TimeFmt};
 use sshclient_core::limits::SETTINGS_SAVE_DELAY;
 
 use super::tabs::TabKind;
@@ -189,6 +190,12 @@ impl App {
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
+        let d = s.display_prefs();
+        self.ui.set_prefs_lang(d.lang.index());
+        self.ui.set_prefs_date(d.date.index());
+        self.ui.set_prefs_time(d.time.index());
+        self.ui.set_prefs_units(d.units.index());
+        self.ui.set_prefs_sep(d.sep.index());
         self.ui.set_prefs_visible(true);
     }
 
@@ -205,8 +212,16 @@ impl App {
             self.ui.get_prefs_refresh(),
             self.ui.get_prefs_autolock(),
         );
+        let d = DisplayPrefs {
+            lang: LangPref::from_index(self.ui.get_prefs_lang()),
+            date: DateFmt::from_index(self.ui.get_prefs_date()),
+            time: TimeFmt::from_index(self.ui.get_prefs_time()),
+            units: SizeUnits::from_index(self.ui.get_prefs_units()),
+            sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
+        };
         self.ui.set_prefs_visible(false);
         self.apply_prefs(p);
+        self.apply_display_prefs(d);
         self.settings_changed();
         self.status("Réglages appliqués aux vues ouvertes et enregistrés.", false);
     }
@@ -250,6 +265,40 @@ impl App {
         self.refresh_files_views();
         self.arm_status_timer(p.status_refresh_min);
         self.idle_set_minutes(p.autolock_min);
+    }
+
+    /// V5.2 : langue et formats appliqués à chaud ; rien si les formats
+    /// effectifs ne changent pas (un seul recalcul, sur évènement).
+    pub fn apply_display_prefs(self: &Rc<Self>, d: DisplayPrefs) {
+        self.st.borrow_mut().settings.set_display_prefs(d);
+        let r = crate::i18n::resolve(&d);
+        if r == sshclient_core::display::current() {
+            return;
+        }
+        crate::i18n::apply(r);
+        self.refresh_display();
+    }
+
+    /// V5.2 : remet en forme, UNE fois, tout ce que Rust met en forme : vues
+    /// Fichiers (en place) et file de transferts, barre d'état, liste des
+    /// sessions, onglets, barre d'actions, panneau latéral ouvert. Les menus et
+    /// la palette sont reconstruits à leur ouverture ; un dialogue déjà ouvert
+    /// garde ses textes jusqu'à sa fermeture.
+    pub fn refresh_display(self: &Rc<Self>) {
+        self.refresh_files_display();
+        self.refresh_files_views();
+        self.refresh_status_right();
+        self.status_segments_refresh();
+        self.refresh_tabs();
+        self.refresh_session_list();
+        self.refresh_action_bar();
+        match self.current_panel() {
+            Some(super::panel::Panel::Journal) => self.journal_open(),
+            Some(super::panel::Panel::Tunnels) => self.refresh_tunnels_window(),
+            Some(super::panel::Panel::Actions) => self.refresh_actions_window(),
+            Some(super::panel::Panel::KnownHosts) => self.kh_refresh(),
+            None => {}
+        }
     }
 }
 
