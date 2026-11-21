@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "tunnels": [
+    { "id": 1, "nom": "Base de données", "session": "alpha", "type": "local", "port_local": 15432, "cible": "db.interne", "port_cible": 5432, "auth": true },
+    { "id": 2, "nom": "Navigateur", "session": "beta-2", "type": "socks", "port_local": 1080, "cible": "", "port_cible": 0, "auth": false }
+  ]
+}

@@ -7,6 +7,8 @@ pub mod controller;
 pub mod datafiles;
 pub mod png;
 pub mod settings;
+#[cfg(test)]
+mod stored_formats;
 pub mod term;
 pub mod ui;
 pub mod window_geometry;

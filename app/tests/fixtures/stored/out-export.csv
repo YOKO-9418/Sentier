@@ -1,0 +1,3 @@
+﻿alias,hostname,port,user,identityfile,groupe,tags,favori
+alpha,alpha.exemple.fr,2222,bob,~/.ssh/id_ed25519,Production é,"web, =cmd, zoé",oui
+beta-2,10.0.0.7,22,zoé,~/.ssh/id_ed25519,,"'+1, @a",non

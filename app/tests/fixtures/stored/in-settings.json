@@ -1,0 +1,19 @@
+{
+  "window_x": 10,
+  "window_y": 20,
+  "window_width": 1300,
+  "window_height": 800,
+  "maximized": false,
+  "layout": 1,
+  "ratio": 0.4,
+  "sidebar_visible": true,
+  "show_hidden": true,
+  "font_px": 15,
+  "scrollback": 5000,
+  "parallel_transfers": 3,
+  "preserve_mtime": true,
+  "status_refresh_min": 30,
+  "autolock_min": 15,
+  "actions_sha256": "",
+  "panel_ratio": 0.35
+}

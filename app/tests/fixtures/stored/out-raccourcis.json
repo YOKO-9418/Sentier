@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "raccourcis": {
+    "actualiser-statuts": "F5",
+    "connecter": "Ctrl+Alt+Suppr",
+    "nouvelle-session": "Ctrl+Alt+Maj+Entrée",
+    "ouvrir-sftp": "Ctrl+Alt+PgSuiv",
+    "verrouiller": "Ctrl+Alt+L"
+  }
+}

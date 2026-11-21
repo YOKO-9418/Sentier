@@ -1,0 +1,29 @@
+[
+  {
+    "alias": "alpha",
+    "hostname": "alpha.exemple.fr",
+    "port": 2222,
+    "user": "bob",
+    "identityfile": "~/.ssh/id_ed25519",
+    "groupe": "Production é",
+    "tags": [
+      "web",
+      "=cmd",
+      "zoé"
+    ],
+    "favori": true
+  },
+  {
+    "alias": "beta-2",
+    "hostname": "10.0.0.7",
+    "port": 22,
+    "user": "zoé",
+    "identityfile": "~/.ssh/id_ed25519",
+    "groupe": "",
+    "tags": [
+      "+1",
+      "@a"
+    ],
+    "favori": false
+  }
+]

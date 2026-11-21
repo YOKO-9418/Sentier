@@ -1,0 +1,150 @@
+//! V5.2 : formats STOCKÉS ou ÉCHANGÉS jamais localisés (tests seulement).
+//!
+//! Entrées fixes (`app/tests/fixtures/stored/in-*`) → chargement puis
+//! enregistrement par le code de l'application → comparaison OCTET POUR OCTET
+//! avec les sorties de référence produites à l'état de départ (`v5-1-final`,
+//! `out-*`, générées une fois par le test ignoré `generate_reference_outputs`).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use sshclient_core::export::{to_csv, to_json, ExportRow};
+use sshclient_core::meta::Meta;
+use sshclient_core::ports::fake::{FakeSecretStore, ScriptedAuthenticator};
+use sshclient_core::ports::{RenameReplacer, VerifyOutcome};
+use sshclient_core::testutil::TempDir;
+use sshclient_core::vault::Vault;
+
+use crate::controller::Ctx;
+use crate::settings::Settings;
+
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("stored")
+}
+
+/// Toutes les sorties stockées ou échangées, recalculées par le code courant.
+/// Les entrées sont COPIÉES dans un dossier temporaire (un chargement en
+/// échec met le fichier en quarantaine : jamais sur les fixtures elles-mêmes).
+pub(crate) fn outputs() -> Vec<(&'static str, Vec<u8>)> {
+    let d = TempDir::new("stored-formats");
+    let p = |n: &str| d.path().join(n);
+    let input = |n: &str| {
+        let dst = d.path().join(format!("in-{n}"));
+        std::fs::copy(fixtures().join(format!("in-{n}")), &dst).unwrap();
+        dst
+    };
+    let mut out = Vec::new();
+
+    let (meta, w) = Meta::load(&input("meta.json"));
+    assert!(w.is_none(), "{w:?}");
+    out.push(("meta.json", meta.to_json()));
+
+    let (actions, w) = sshclient_core::actions::Actions::load(&input("actions.json"));
+    assert!(w.is_none(), "{w:?}");
+    out.push(("actions.json", actions.to_json()));
+
+    let (bindings, w) = sshclient_core::shortcuts::Bindings::load(&input("raccourcis.json"));
+    assert!(w.is_none(), "{w:?}");
+    out.push(("raccourcis.json", bindings.to_json()));
+
+    let (tunnels, w) = sshclient_core::tunnel::Tunnels::load(&input("tunnels.json"));
+    assert!(w.is_none(), "{w:?}");
+    out.push(("tunnels.json", tunnels.to_json()));
+
+    let (settings, w) = Settings::load(&input("settings.json"));
+    assert!(w.is_none(), "{w:?}");
+    settings.save(&p("settings.json"), &RenameReplacer).unwrap();
+    out.push(("settings.json", std::fs::read(p("settings.json")).unwrap()));
+
+    // Exports de la liste (mêmes lignes que `App::export_rows`).
+    let rows: Vec<ExportRow> =
+        [("alpha", "alpha.exemple.fr", 2222, "bob"), ("beta-2", "10.0.0.7", 22, "zoé")]
+            .into_iter()
+            .map(|(alias, host, port, user)| {
+                let m = meta.get(alias);
+                ExportRow {
+                    alias: alias.into(),
+                    hostname: host.into(),
+                    port,
+                    user: user.into(),
+                    identityfile: "~/.ssh/id_ed25519".into(),
+                    groupe: m.groupe,
+                    tags: m.tags,
+                    favori: m.favori,
+                }
+            })
+            .collect();
+    out.push(("export.csv", to_csv(&rows)));
+    out.push(("export.json", to_json(&rows)));
+
+    // Ligne de journal (horodatage fixe ; le fichier reçoit cette ligne telle quelle).
+    let line = sshclient_core::journal::format_line(
+        "2026-11-21 14:05:09",
+        "connexion",
+        "alpha|é\r\n",
+        "échec : délai dépassé",
+    );
+    out.push(("journal.txt", line.into_bytes()));
+
+    // Partie claire de la sauvegarde (sel et nonce aléatoires : seul le clair est comparé).
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let root = d.path().join("profil");
+    let ssh = root.join(".ssh");
+    let data = root.join("data");
+    std::fs::create_dir_all(&ssh).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(
+        ssh.join("config"),
+        "Host alpha\n    HostName alpha.exemple.fr\n    Port 2222\n    User bob\n    IdentityFile ~/.ssh/id_ed25519\n\n\
+         Host beta-2\n    HostName 10.0.0.7\n    User zoé\n",
+    )
+    .unwrap();
+    for (src, dst) in [
+        ("meta.json", crate::datafiles::META),
+        ("actions.json", crate::datafiles::ACTIONS),
+        ("raccourcis.json", crate::datafiles::SHORTCUTS),
+        ("tunnels.json", crate::datafiles::TUNNELS),
+        ("settings.json", crate::datafiles::SETTINGS),
+    ] {
+        std::fs::copy(input(src), data.join(dst)).unwrap();
+    }
+    let (vault, _) = Vault::load(
+        data.join("secrets.json"),
+        root.clone(),
+        Arc::new(FakeSecretStore),
+        Arc::new(RenameReplacer),
+    );
+    let ctx = Ctx::new(
+        ssh,
+        data,
+        "alice".into(),
+        Arc::new(ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![])),
+        vault,
+        Arc::new(RenameReplacer),
+        rt.handle().clone(),
+        false,
+        Meta::default(),
+        sshclient_core::journal::Journal::disabled(),
+    );
+    let clear = sshclient_core::backup::to_json(&crate::controller::backup::gather(&ctx).unwrap()).unwrap();
+    out.push(("backup-clear.json", clear.expose().to_vec()));
+    out
+}
+
+/// Génère les sorties de référence (à lancer UNE fois, à l'état de départ).
+#[test]
+#[ignore = "génération des références (état de départ v5-1-final)"]
+fn generate_reference_outputs() {
+    for (name, bytes) in outputs() {
+        std::fs::write(fixtures().join(format!("out-{name}")), bytes).unwrap();
+    }
+}
+
+/// Sorties identiques octet pour octet aux références.
+#[test]
+fn v52_stored_formats_unchanged() {
+    for (name, bytes) in outputs() {
+        let want = std::fs::read(fixtures().join(format!("out-{name}"))).unwrap();
+        assert!(bytes == want, "{name} : sortie différente de la référence");
+    }
+}

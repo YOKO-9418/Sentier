@@ -1,0 +1,42 @@
+{
+  "actions": [
+    {
+      "arguments": [],
+      "commande": "systemctl restart nginx",
+      "confirmer": true,
+      "delai_s": 60,
+      "id": 1,
+      "nom": "Redémarrer nginx",
+      "raccourci": "Ctrl+Alt+Maj+R",
+      "session": "alpha",
+      "type": "distante"
+    },
+    {
+      "arguments": [
+        "-n",
+        "1",
+        "127.0.0.1"
+      ],
+      "commande": "C:/Windows/System32/PING.EXE",
+      "confirmer": true,
+      "delai_s": 15,
+      "id": 2,
+      "nom": "Ping local",
+      "raccourci": "Ctrl+F9",
+      "session": "",
+      "type": "locale"
+    },
+    {
+      "arguments": [],
+      "commande": "df -h",
+      "confirmer": false,
+      "delai_s": 600,
+      "id": 3,
+      "nom": "Espace disque",
+      "raccourci": "Ctrl+Échap",
+      "session": "beta-2",
+      "type": "distante"
+    }
+  ],
+  "version": 1
+}

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "sessions": {
+    "alpha": {
+      "favori": true,
+      "groupe": "Production é",
+      "tags": [
+        "web",
+        "=cmd",
+        "zoé"
+      ],
+      "disposition": "cote",
+      "ratio": 0.3
+    },
+    "beta-2": {
+      "favori": false,
+      "groupe": "",
+      "tags": [
+        "+1",
+        "@a"
+      ]
+    },
+    "gamma": {
+      "favori": false,
+      "groupe": "Tests ; \"guillemets\"",
+      "tags": [],
+      "disposition": "superpose"
+    }
+  }
+}
