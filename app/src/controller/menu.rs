@@ -16,6 +16,9 @@ use sshclient_core::shortcuts::{Command, Owner};
 
 use super::tabs::NewTab;
 use super::App;
+use crate::i18n::actions::combo_label;
+use crate::i18n::common;
+use crate::i18n::menu as tx;
 use crate::term::input::Shortcut;
 use crate::ui::{IconName, MenuEntry};
 
@@ -81,7 +84,7 @@ fn separator() -> MenuEntry {
 
 impl App {
     fn combo_text(&self, o: Owner) -> String {
-        self.st.borrow().act.combo_of(o).map(|c| c.to_string()).unwrap_or_default()
+        self.st.borrow().act.combo_of(o).map(|c| combo_label(&c)).unwrap_or_default()
     }
 
     fn menu_show(self: &Rc<Self>, target: MenuTarget, entries: Vec<MenuEntry>, x: f32, y: f32) {
@@ -119,29 +122,29 @@ impl App {
             entry(
                 "terminal",
                 IconName::Terminal,
-                "Terminal",
+                tx::terminal(),
                 self.combo_text(Owner::Command(Command::Connect)),
             ),
             entry(
                 "files",
                 IconName::Files,
-                "Fichiers (SFTP)",
+                tx::files_sftp(),
                 self.combo_text(Owner::Command(Command::OpenSftp)),
             ),
-            entry("new-conn", IconName::Connect, "Nouvelle connexion", String::new()),
-            entry("wt", IconName::External, "Ouvrir dans Windows Terminal", String::new()),
+            entry("new-conn", IconName::Connect, tx::new_connection(), String::new()),
+            entry("wt", IconName::External, tx::open_in_wt(), String::new()),
             separator(),
             if fav {
-                entry("fav", IconName::Star, "Retirer des favoris", String::new())
+                entry("fav", IconName::Star, tx::remove_favorite(), String::new())
             } else {
-                entry("fav", IconName::StarFilled, "Ajouter aux favoris", String::new())
+                entry("fav", IconName::StarFilled, tx::add_favorite(), String::new())
             },
-            entry("install-key", IconName::Key, "Installer une clé publique…", String::new()),
-            entry("details", IconName::Info, "Détails", String::new()),
-            entry("edit", IconName::Edit, "Modifier", String::new()),
-            entry("reset-layout", IconName::Stacked, "Réinitialiser la disposition", String::new()),
+            entry("install-key", IconName::Key, tx::install_key(), String::new()),
+            entry("details", IconName::Info, tx::details(), String::new()),
+            entry("edit", IconName::Edit, tx::edit(), String::new()),
+            entry("reset-layout", IconName::Stacked, tx::reset_layout(), String::new()),
             separator(),
-            entry("delete", IconName::Delete, "Supprimer", String::new()),
+            entry("delete", IconName::Delete, common::delete(), String::new()),
         ];
         self.menu_show(MenuTarget::Session(s.alias), e, x, y);
     }
@@ -149,17 +152,12 @@ impl App {
     pub fn tab_menu(self: &Rc<Self>, group: usize, index: usize, x: f32, y: f32) {
         let Some(id) = self.tab_id_at(group, index) else { return };
         let e = vec![
-            entry(
-                "new-term",
-                IconName::Terminal,
-                "Nouveau terminal sur cette connexion",
-                "Ctrl+Maj+T".into(),
-            ),
-            entry("files", IconName::Files, "Fichiers (SFTP) sur cette connexion", String::new()),
-            entry("new-conn", IconName::Connect, "Nouvelle connexion", String::new()),
-            entry("move", IconName::MoveGroup, "Déplacer vers l'autre groupe", String::new()),
+            entry("new-term", IconName::Terminal, tx::new_terminal_here(), tx::kbd_new_terminal().into()),
+            entry("files", IconName::Files, tx::files_here(), String::new()),
+            entry("new-conn", IconName::Connect, tx::new_connection(), String::new()),
+            entry("move", IconName::MoveGroup, tx::move_group(), String::new()),
             separator(),
-            entry("close", IconName::Close, "Fermer l'onglet", "Ctrl+Maj+W".into()),
+            entry("close", IconName::Close, tx::close_tab(), tx::kbd_close_tab().into()),
         ];
         self.menu_show(MenuTarget::Tab(id), e, x, y);
     }
@@ -170,11 +168,11 @@ impl App {
             return;
         }
         let e = vec![
-            entry("run", IconName::Actions, "Exécuter", self.combo_text(Owner::Action(id))),
-            entry("edit", IconName::Edit, "Modifier", String::new()),
-            entry("duplicate", IconName::Copy, "Dupliquer", String::new()),
+            entry("run", IconName::Actions, tx::run(), self.combo_text(Owner::Action(id))),
+            entry("edit", IconName::Edit, tx::edit(), String::new()),
+            entry("duplicate", IconName::Copy, tx::duplicate(), String::new()),
             separator(),
-            entry("delete", IconName::Delete, "Supprimer", String::new()),
+            entry("delete", IconName::Delete, common::delete(), String::new()),
         ];
         self.menu_show(MenuTarget::Action(id), e, x, y);
     }
@@ -191,14 +189,14 @@ impl App {
             self.files_activate_side(group, side, row);
         }
         let e = vec![
-            entry("copy", IconName::Copy, "Copier vers l'autre panneau", "F5".into()),
-            entry("move", IconName::MoveGroup, "Déplacer vers l'autre panneau", "F6".into()),
-            entry("rename", IconName::Rename, "Renommer", "F2".into()),
-            entry("mkdir", IconName::NewFolder, "Nouveau dossier", "F7".into()),
-            entry("props", IconName::Info, "Propriétés", "Alt+Entrée".into()),
-            entry("refresh", IconName::Refresh, "Actualiser", "Ctrl+R".into()),
+            entry("copy", IconName::Copy, tx::copy_other_pane(), "F5".into()),
+            entry("move", IconName::MoveGroup, tx::move_other_pane(), "F6".into()),
+            entry("rename", IconName::Rename, tx::rename(), "F2".into()),
+            entry("mkdir", IconName::NewFolder, tx::new_folder(), "F7".into()),
+            entry("props", IconName::Info, tx::properties(), tx::kbd_properties().into()),
+            entry("refresh", IconName::Refresh, tx::refresh(), "Ctrl+R".into()),
             separator(),
-            entry("delete", IconName::Delete, "Supprimer", "F8".into()),
+            entry("delete", IconName::Delete, common::delete(), "F8".into()),
         ];
         let Some(tab) = self.files_tab_of(group) else { return };
         self.menu_show(MenuTarget::Files { group, tab, side }, e, x, y);
@@ -214,16 +212,16 @@ impl App {
             return false;
         }
         let has_sel = self.with_term(id, |t| t.shared.lock().selection_text().is_some()).unwrap_or(false);
-        let mut copy = entry("copy", IconName::Copy, "Copier", "Ctrl+Maj+C".into());
+        let mut copy = entry("copy", IconName::Copy, tx::copy(), tx::kbd_copy().into());
         copy.enabled = has_sel;
-        let e = vec![copy, entry("paste", IconName::Paste, "Coller", "Ctrl+Maj+V".into())];
+        let e = vec![copy, entry("paste", IconName::Paste, tx::paste(), tx::kbd_paste().into())];
         self.menu_show(MenuTarget::Term { group, tab: id }, e, x, y);
         true
     }
 
     /// Barre d'état, segment « actions en cours ».
     pub fn running_actions_menu(self: &Rc<Self>, x: f32, y: f32) {
-        let e = vec![entry("cancel", IconName::Cancel, "Annuler les actions en cours", String::new())];
+        let e = vec![entry("cancel", IconName::Cancel, tx::cancel_running(), String::new())];
         self.menu_show(MenuTarget::RunningActions, e, x, y);
     }
 
@@ -254,7 +252,7 @@ impl App {
         match target {
             Some(MenuTarget::Session(alias)) => {
                 let Some(row) = self.row_of_alias(&alias) else {
-                    self.status("Session introuvable.", true);
+                    self.status(tx::session_not_found(), true);
                     return;
                 };
                 match id {

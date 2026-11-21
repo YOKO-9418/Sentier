@@ -26,6 +26,8 @@ use super::local::{local_lstat, walk_local};
 use super::names::{self, join_local, numbered_name, remote_file_name, remote_join};
 use super::remote::{remote_exists, remote_lstat, remote_rename, remote_stat, walk_remote};
 use super::{cancellable, close_nowait, Entry, EntryKind, Sftp, SftpError};
+use crate::display::tr;
+use crate::tr_fmt;
 
 /// Essais de renommage automatique « nom (k).ext ».
 const MAX_RENAME_TRIES: u32 = 999;
@@ -250,7 +252,7 @@ pub(crate) fn push_bounded(v: &mut Vec<String>, msg: String) {
     use std::cmp::Ordering as O;
     match v.len().cmp(&crate::limits::MAX_JOB_WARNINGS) {
         O::Less => v.push(msg),
-        O::Equal => v.push("… avertissements suivants omis".into()),
+        O::Equal => v.push(tr("… avertissements suivants omis", "… further warnings omitted").into()),
         O::Greater => {}
     }
 }
@@ -375,7 +377,7 @@ where
                 Ok(()) => {}
                 // Dossier impossible à créer : ses fichiers échoueront un par un.
                 Err(e) if !single && is_per_file(&e) => {
-                    push_bounded(&mut warnings, format!("dossier non créé : {e}"));
+                    push_bounded(&mut warnings, tr_fmt!("dossier non créé : {e}", "folder not created: {e}"));
                 }
                 Err(e) => return Err(e),
             },
@@ -393,7 +395,10 @@ where
                         } else if o == Outcome::Skipped {
                             // V3 B6 : un fichier ignoré dans un dossier = job incomplet,
                             // donc « Déplacer » ne supprime jamais la source.
-                            push_bounded(&mut warnings, format!("{shown} : ignoré (conflit)"));
+                            push_bounded(
+                                &mut warnings,
+                                tr_fmt!("{shown} : ignoré (conflit)", "{shown}: skipped (conflict)"),
+                            );
                         }
                     }
                     Err(e) if !single && is_per_file(&e) => {
@@ -445,7 +450,11 @@ async fn plan_download(
             None => Ok(None),
         },
         EntryKind::Other => {
-            ctx.warn(format!("{} : fichier spécial ignoré", names::display_name(remote)));
+            ctx.warn(tr_fmt!(
+                "{} : fichier spécial ignoré",
+                "{}: special file ignored",
+                names::display_name(remote)
+            ));
             Ok(None)
         }
         EntryKind::Dir => {
@@ -458,7 +467,7 @@ async fn plan_download(
                 // Parent ignoré (nom refusé) : contenu ignoré aussi.
                 let Some(local_parent) = dirs.get(&parent.join("/")).cloned() else { continue };
                 if let Err(e) = join_local(&local_parent, last) {
-                    ctx.warn(format!("{} : {e}", names::display_name(&it.path)));
+                    ctx.warn(tr_fmt!("{} : {e}", "{}: {e}", names::display_name(&it.path)));
                     continue;
                 }
                 let (size, mtime) = match it.entry.kind {
@@ -474,8 +483,11 @@ async fn plan_download(
                         None => continue,
                     },
                     EntryKind::Other => {
-                        ctx.warnings
-                            .push(format!("{} : fichier spécial ignoré", names::display_name(&it.path)));
+                        ctx.warnings.push(tr_fmt!(
+                            "{} : fichier spécial ignoré",
+                            "{}: special file ignored",
+                            names::display_name(&it.path)
+                        ));
                         continue;
                     }
                 };
@@ -499,15 +511,24 @@ async fn symlink_target_file(ctx: &mut Ctx<'_>, path: &str) -> Option<Entry> {
     match remote_stat(ctx.sftp, path).await {
         Ok(t) if t.kind == EntryKind::File => Some(t),
         Ok(t) if t.is_dir() => {
-            ctx.warn(format!("{shown} : lien symbolique vers un dossier ignoré"));
+            ctx.warn(tr_fmt!(
+                "{shown} : lien symbolique vers un dossier ignoré",
+                "{shown}: symbolic link to a folder ignored"
+            ));
             None
         }
         Ok(_) => {
-            ctx.warn(format!("{shown} : lien symbolique vers un fichier spécial ignoré"));
+            ctx.warn(tr_fmt!(
+                "{shown} : lien symbolique vers un fichier spécial ignoré",
+                "{shown}: symbolic link to a special file ignored"
+            ));
             None
         }
         Err(e) => {
-            ctx.warn(format!("{shown} : lien symbolique ignoré ({e})"));
+            ctx.warn(tr_fmt!(
+                "{shown} : lien symbolique ignoré ({e})",
+                "{shown}: symbolic link ignored ({e})"
+            ));
             None
         }
     }
@@ -525,7 +546,9 @@ async fn plan_upload(
         None => local
             .file_name()
             .and_then(|n| n.to_str())
-            .ok_or_else(|| SftpError::Local(format!("{} : nom non Unicode", local.display())))?
+            .ok_or_else(|| {
+                SftpError::Local(tr_fmt!("{} : nom non Unicode", "{}: non-Unicode name", local.display()))
+            })?
             .to_owned(),
     };
     let dst = remote_join(remote_dir, &name)?;
@@ -551,11 +574,17 @@ async fn plan_upload(
         Ok::<_, SftpError>((root, root_target, items, warnings))
     })
     .await
-    .map_err(|e| SftpError::Local(format!("parcours local interrompu : {e}")))??;
+    .map_err(|e| {
+        SftpError::Local(tr_fmt!("parcours local interrompu : {e}", "local scan interrupted: {e}"))
+    })??;
     let (root, root_target, items, warnings) = scanned;
     ctx.warnings.extend(warnings);
     let link_skipped = |w: &mut Vec<String>, p: &Path| {
-        w.push(format!("{} : lien symbolique vers un dossier (ou cible absente) ignoré", p.display()))
+        w.push(tr_fmt!(
+            "{} : lien symbolique vers un dossier (ou cible absente) ignoré",
+            "{}: symbolic link to a folder (or missing target) ignored",
+            p.display()
+        ))
     };
     match root.kind {
         EntryKind::File => Ok(Some(vec![Step::File {
@@ -579,7 +608,7 @@ async fn plan_upload(
             }
         },
         EntryKind::Other => {
-            ctx.warn(format!("{} : fichier spécial ignoré", local.display()));
+            ctx.warn(tr_fmt!("{} : fichier spécial ignoré", "{}: special file ignored", local.display()));
             Ok(None)
         }
         EntryKind::Dir => {
@@ -591,7 +620,7 @@ async fn plan_upload(
                 let path = match remote_join(&remote_parent, last) {
                     Ok(p) => p,
                     Err(e) => {
-                        ctx.warn(format!("{} : {e}", it.path.display()));
+                        ctx.warn(tr_fmt!("{} : {e}", "{}: {e}", it.path.display()));
                         continue;
                     }
                 };
@@ -610,7 +639,11 @@ async fn plan_upload(
                         }
                     },
                     EntryKind::Other => {
-                        ctx.warn(format!("{} : fichier spécial ignoré", it.path.display()));
+                        ctx.warn(tr_fmt!(
+                            "{} : fichier spécial ignoré",
+                            "{}: special file ignored",
+                            it.path.display()
+                        ));
                         continue;
                     }
                 };
@@ -634,7 +667,11 @@ fn mtime_of(m: &std::fs::Metadata) -> Option<u64> {
 async fn ensure_local_dir(_ctx: &Ctx<'_>, d: PathBuf) -> Result<(), SftpError> {
     match tokio::fs::symlink_metadata(&d).await {
         Ok(m) if m.is_dir() => Ok(()),
-        Ok(_) => Err(SftpError::AlreadyExists(format!("{} (n'est pas un dossier)", d.display()))),
+        Ok(_) => Err(SftpError::AlreadyExists(tr_fmt!(
+            "{} (n'est pas un dossier)",
+            "{} (not a folder)",
+            d.display()
+        ))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             tokio::fs::create_dir(&d).await.map_err(|e| SftpError::local(&d, &e))
         }
@@ -645,9 +682,11 @@ async fn ensure_local_dir(_ctx: &Ctx<'_>, d: PathBuf) -> Result<(), SftpError> {
 async fn ensure_remote_dir(ctx: &Ctx<'_>, d: String) -> Result<(), SftpError> {
     match remote_exists(ctx.sftp, &d).await? {
         Some(e) if e.is_dir() => Ok(()),
-        Some(_) => {
-            Err(SftpError::AlreadyExists(format!("{} (n'est pas un dossier)", names::display_name(&d))))
-        }
+        Some(_) => Err(SftpError::AlreadyExists(tr_fmt!(
+            "{} (n'est pas un dossier)",
+            "{} (not a folder)",
+            names::display_name(&d)
+        ))),
         None => super::remote_mkdir(ctx.sftp, &d).await,
     }
 }
@@ -689,7 +728,13 @@ where
         .await?;
     let shown = names::display_name(name);
     Ok(match action {
-        None => (Decision::Skip, Some(format!("{shown} : conflit sans réponse, fichier ignoré"))),
+        None => (
+            Decision::Skip,
+            Some(tr_fmt!(
+                "{shown} : conflit sans réponse, fichier ignoré",
+                "{shown}: conflict unanswered, file skipped"
+            )),
+        ),
         Some(ConflictAction::Skip) => (Decision::Skip, None),
         Some(ConflictAction::Overwrite) => {
             (Decision::Write { name: name.to_owned(), offset: 0, overwrite: true }, None)
@@ -705,7 +750,10 @@ where
                     return Ok((Decision::Write { name: c, offset: 0, overwrite: false }, None));
                 }
             }
-            return Err(SftpError::Limit(format!("aucun nom libre pour {shown}")));
+            return Err(SftpError::Limit(tr_fmt!(
+                "aucun nom libre pour {shown}",
+                "no free name for {shown}"
+            )));
         }
     })
 }
@@ -728,8 +776,9 @@ async fn download_file(
     // V3 B6 : un `.part` qui n'est pas un fichier ordinaire (lien, jonction…)
     // n'est jamais ouvert ni suivi.
     if part_entry.as_ref().is_some_and(|e| e.kind != EntryKind::File) {
-        return Err(SftpError::Local(format!(
+        return Err(SftpError::Local(tr_fmt!(
             "{} : fichier de reprise qui n'est pas un fichier ordinaire, refusé",
+            "{}: resume file is not a regular file, refused",
             part_path.display()
         )));
     }
@@ -826,8 +875,9 @@ async fn fetch(
         })?;
         let md = f.metadata().await.map_err(lerr)?;
         if !md.is_file() || md.file_type().is_symlink() {
-            return Err(SftpError::Local(format!(
+            return Err(SftpError::Local(tr_fmt!(
                 "{} : fichier de reprise qui n'est pas un fichier ordinaire, refusé",
+                "{}: resume file is not a regular file, refused",
                 part.display()
             )));
         }
@@ -872,7 +922,7 @@ async fn pull(
     let info = ctx.sftp.info();
     let chunk = info.read_chunk;
     let read_at = |off: u64, len: u32| async move { (off, len, raw.read(handle, off, len).await) };
-    let overflow = || SftpError::Protocol("position hors limites".into());
+    let overflow = || SftpError::Protocol(tr("position hors limites", "position out of bounds").into());
     let mut q = FuturesOrdered::new();
     let (mut next, mut pos) = (start, start);
     loop {
@@ -894,7 +944,9 @@ async fn pull(
         };
         let n = u64::try_from(data.len()).map_err(|_| overflow())?;
         if n > u64::from(len) || off != pos {
-            return Err(SftpError::Protocol("réponse READ incohérente".into()));
+            return Err(SftpError::Protocol(
+                tr("réponse READ incohérente", "inconsistent READ response").into(),
+            ));
         }
         if n == 0 {
             return Ok(());
@@ -916,7 +968,9 @@ async fn pull(
                 return Ok(());
             }
             if m > u64::from(want) {
-                return Err(SftpError::Protocol("réponse READ incohérente".into()));
+                return Err(SftpError::Protocol(
+                    tr("réponse READ incohérente", "inconsistent READ response").into(),
+                ));
             }
             write_local(f, &d, ctx).await?;
             pos = pos.checked_add(m).ok_or_else(overflow)?;
@@ -925,7 +979,7 @@ async fn pull(
 }
 
 async fn write_local(f: &mut tokio::fs::File, data: &[u8], ctx: &Ctx<'_>) -> Result<(), SftpError> {
-    f.write_all(data).await.map_err(|e| SftpError::Local(format!("écriture : {e}")))?;
+    f.write_all(data).await.map_err(|e| SftpError::Local(tr_fmt!("écriture : {e}", "write: {e}")))?;
     ctx.progress.add(u64::try_from(data.len()).unwrap_or(0));
     Ok(())
 }
@@ -1041,7 +1095,10 @@ async fn push(
             // Remplit le bloc (une lecture peut être courte).
             while n < chunk {
                 let rest = buf.get_mut(n..).unwrap_or_default();
-                let r = f.read(rest).await.map_err(|e| SftpError::Local(format!("lecture : {e}")))?;
+                let r = f
+                    .read(rest)
+                    .await
+                    .map_err(|e| SftpError::Local(tr_fmt!("lecture : {e}", "read: {e}")))?;
                 if r == 0 {
                     eof = true;
                     break;
@@ -1052,9 +1109,12 @@ async fn push(
                 break;
             }
             buf.truncate(n);
-            let len = u64::try_from(n).map_err(|_| SftpError::Local("bloc trop grand".into()))?;
+            let len = u64::try_from(n)
+                .map_err(|_| SftpError::Local(tr("bloc trop grand", "block too large").into()))?;
             q.push_back(write_at(off, buf));
-            off = off.checked_add(len).ok_or_else(|| SftpError::Local("fichier trop grand".into()))?;
+            off = off
+                .checked_add(len)
+                .ok_or_else(|| SftpError::Local(tr("fichier trop grand", "file too large").into()))?;
         }
         let item = tokio::select! {
             biased;

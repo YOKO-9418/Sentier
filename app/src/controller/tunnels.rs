@@ -13,6 +13,8 @@ use sshclient_core::tunnel::{start, RunningTunnel, TunnelKind, TunnelSpec, Tunne
 
 use super::dialogs::DialogSpec;
 use super::{post, App};
+use crate::i18n::common;
+use crate::i18n::tunnels as tx;
 use crate::ui::TunnelRow;
 
 /// État des tunnels (thread UI).
@@ -63,7 +65,7 @@ impl App {
             move || sshclient_core::appfile::write_atomic(&p, &bytes, ctx.replacer.as_ref()),
             |app, r| {
                 if let Err(e) = r {
-                    app.status(format!("tunnels.json non enregistré : {e}"), true);
+                    app.status(tx::not_saved(&e.to_string()), true);
                 }
             },
         );
@@ -88,17 +90,16 @@ impl App {
             .map(|t| {
                 let (state, running) = match st.tun.running.get(&t.id) {
                     Some((_, r)) if !r.is_stopped() => (
-                        format!(
-                            "actif sur 127.0.0.1:{} — {} connexion(s), {} au total, {} refusée(s)",
+                        tx::state_active(
                             r.port,
                             r.stats.active.load(Ordering::Relaxed),
                             r.stats.total.load(Ordering::Relaxed),
-                            r.stats.refused.load(Ordering::Relaxed)
+                            r.stats.refused.load(Ordering::Relaxed),
                         ),
                         true,
                     ),
-                    _ if st.tun.starting.contains(&t.id) => ("démarrage…".to_owned(), false),
-                    _ => ("arrêté".to_owned(), false),
+                    _ if st.tun.starting.contains(&t.id) => (tx::state_starting().to_owned(), false),
+                    _ => (tx::state_stopped().to_owned(), false),
                 };
                 TunnelRow {
                     name: t.nom.as_str().into(),
@@ -156,11 +157,7 @@ impl App {
 
     fn update_tunnel_status(&self) {
         let n = self.st.borrow().tun.running.len();
-        self.ui.set_status_tunnels(if n == 0 {
-            SharedString::default()
-        } else {
-            format!("{n} tunnel(s) actif(s)").into()
-        });
+        self.ui.set_status_tunnels(if n == 0 { SharedString::default() } else { tx::active_count(n).into() });
     }
 
     fn load_tunnel_form(&self, t: Option<&TunnelSpec>) {
@@ -254,7 +251,7 @@ impl App {
                 self.ui.set_tf_editing(true);
                 self.ui.set_tf_error(SharedString::default());
                 self.refresh_tunnels_window();
-                self.status("Tunnel enregistré (démarrage manuel).", false);
+                self.status(tx::saved(), false);
             }
             Err(e) => self.ui.set_tf_error(e.into()),
         }
@@ -266,9 +263,9 @@ impl App {
             return;
         }
         let spec = DialogSpec {
-            title: "Supprimer ce tunnel ?".into(),
+            title: tx::delete_title().into(),
             danger: true,
-            buttons: vec!["Supprimer".into(), "Annuler".into()],
+            buttons: vec![common::delete().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
@@ -290,7 +287,7 @@ impl App {
             return;
         }
         if !self.st.borrow().sessions.iter().any(|s| s.alias == spec.session) {
-            self.ui.set_tf_error(format!("Session « {} » introuvable.", spec.session).into());
+            self.ui.set_tf_error(tx::session_not_found(&spec.session).into());
             return;
         }
         self.st.borrow_mut().tun.starting.push(id);
@@ -332,12 +329,12 @@ impl App {
                     }
                     post(move |app| app.tunnel_ended(id));
                 });
-                self.status(format!("Tunnel « {name} » actif sur 127.0.0.1:{}.", t.port), false);
+                self.status(tx::started(&name, t.port), false);
                 self.journal("tunnel", &alias, &format!("{name} : démarré (127.0.0.1:{})", t.port));
                 self.st.borrow_mut().tun.running.insert(id, (conn_id, t));
             }
             Err(e) => {
-                self.status(format!("Tunnel « {name} » : {e}"), true);
+                self.status(tx::error(&name, &e), true);
                 self.ui.set_tf_error(e.into());
                 self.release_conn_if_unused(conn_id);
             }
@@ -351,7 +348,7 @@ impl App {
             let name = self.st.borrow().tun.list.get(id).map(|t| t.nom.clone()).unwrap_or_default();
             let alias = self.st.borrow().tun.list.get(id).map(|t| t.session.clone()).unwrap_or_default();
             self.journal("tunnel", &alias, &format!("{name} : arrêté"));
-            self.status(format!("Tunnel « {name} » arrêté."), false);
+            self.status(tx::stopped(&name), false);
             self.release_conn_if_unused(conn_id);
         }
         self.refresh_tunnels_window();

@@ -46,30 +46,46 @@ const PACKET_OVERHEAD: u64 = 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SftpError {
-    #[error("opération annulée")]
     Cancelled,
-    #[error("aucune réponse du serveur depuis {0} s : opération abandonnée")]
     Timeout(u64),
-    #[error("introuvable : {0}")]
     NotFound(String),
-    #[error("accès refusé : {0}")]
     PermissionDenied(String),
-    #[error("existe déjà : {0}")]
     AlreadyExists(String),
-    #[error("erreur du serveur ({0}) : {1}")]
     Remote(String, String),
-    #[error("erreur locale : {0}")]
     Local(String),
-    #[error("nom refusé : {0}")]
     Name(#[from] NameError),
-    #[error("limite dépassée : {0}")]
     Limit(String),
-    #[error("opération refusée : {0}")]
     Refused(String),
-    #[error("réponse SFTP invalide : {0}")]
     Protocol(String),
-    #[error("session SFTP fermée")]
     Closed,
+}
+
+/// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage).
+impl std::fmt::Display for SftpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::display::tr;
+        use crate::tr_fmt;
+        let s = match self {
+            Self::Cancelled => tr("opération annulée", "operation canceled").to_owned(),
+            Self::Timeout(n) => tr_fmt!(
+                "aucune réponse du serveur depuis {n} s : opération abandonnée",
+                "no response from the server for {n} s: operation abandoned"
+            ),
+            Self::NotFound(p) => tr_fmt!("introuvable : {p}", "not found: {p}"),
+            Self::PermissionDenied(p) => tr_fmt!("accès refusé : {p}", "access denied: {p}"),
+            Self::AlreadyExists(p) => tr_fmt!("existe déjà : {p}", "already exists: {p}"),
+            Self::Remote(code, m) => {
+                tr_fmt!("erreur du serveur ({code}) : {m}", "server error ({code}): {m}")
+            }
+            Self::Local(m) => tr_fmt!("erreur locale : {m}", "local error: {m}"),
+            Self::Name(e) => tr_fmt!("nom refusé : {e}", "name rejected: {e}"),
+            Self::Limit(m) => tr_fmt!("limite dépassée : {m}", "limit exceeded: {m}"),
+            Self::Refused(m) => tr_fmt!("opération refusée : {m}", "operation refused: {m}"),
+            Self::Protocol(m) => tr_fmt!("réponse SFTP invalide : {m}", "invalid SFTP response: {m}"),
+            Self::Closed => tr("session SFTP fermée", "SFTP session closed").to_owned(),
+        };
+        f.write_str(&s)
+    }
 }
 
 impl SftpError {
@@ -85,12 +101,14 @@ impl SftpError {
                 code => {
                     // Message du serveur : non fiable, nettoyé et borné.
                     let m: String = s.error_message.chars().filter(|c| !c.is_control()).take(200).collect();
-                    Self::Remote(code.to_string(), format!("{path} : {m}"))
+                    Self::Remote(code.to_string(), crate::tr_fmt!("{path} : {m}", "{path}: {m}"))
                 }
             },
             RawError::Limited(m) => Self::Limit(m),
             RawError::IO(_) => Self::Closed,
-            RawError::UnexpectedPacket => Self::Protocol("paquet inattendu".into()),
+            RawError::UnexpectedPacket => {
+                Self::Protocol(crate::display::tr("paquet inattendu", "unexpected packet").into())
+            }
             RawError::UnexpectedBehavior(m) => {
                 if m.contains("closed") || m.contains("dropped") || m.contains("SendError") {
                     Self::Closed
@@ -102,7 +120,7 @@ impl SftpError {
     }
 
     fn local(path: &std::path::Path, e: &std::io::Error) -> Self {
-        Self::Local(format!("{} : {e}", path.display()))
+        Self::Local(crate::tr_fmt!("{} : {e}", "{}: {e}", path.display()))
     }
 
     pub(crate) fn is_eof(e: &RawError) -> bool {
@@ -293,10 +311,16 @@ impl Sftp {
             ..russh_sftp::client::Config::default()
         };
         let mut raw = RawSftpSession::new_with_config(stream, cfg);
-        let err = |e| SftpError::from_raw(e, "initialisation SFTP", timeout);
+        let err = |e| {
+            SftpError::from_raw(e, crate::display::tr("initialisation SFTP", "SFTP initialization"), timeout)
+        };
         let version = raw.init().await.map_err(err)?;
         if version.version < 3 {
-            return Err(SftpError::Protocol(format!("version SFTP {} non prise en charge", version.version)));
+            return Err(SftpError::Protocol(crate::tr_fmt!(
+                "version SFTP {} non prise en charge",
+                "SFTP version {} not supported",
+                version.version
+            )));
         }
         let has = |n: &str| version.extensions.get(n).is_some_and(|v| v == "1");
         let posix_rename = has(POSIX_RENAME);

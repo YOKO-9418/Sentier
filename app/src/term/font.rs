@@ -50,7 +50,7 @@ impl FontFace {
                 }
             }
         }
-        Err("aucune police Cascadia Mono ni Consolas trouvée".into())
+        Err(crate::i18n::app::no_font().into())
     }
 
     pub fn from_bytes(name: &'static str, bytes: &[u8]) -> Result<FontFace, String> {

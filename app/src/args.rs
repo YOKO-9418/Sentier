@@ -6,6 +6,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::i18n::app as tr;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     pub ssh_dir: PathBuf,
@@ -26,14 +28,14 @@ pub fn parse<I: IntoIterator<Item = OsString>>(
         let slot = match a.to_str() {
             Some("--ssh-dir") => &mut ssh_dir,
             Some("--data") => &mut data_dir,
-            _ => return Err(format!("argument inconnu : {}", a.to_string_lossy())),
+            _ => return Err(tr::arg_unknown(&a.to_string_lossy())),
         };
-        let v = it.next().ok_or_else(|| format!("valeur manquante après {}", a.to_string_lossy()))?;
+        let v = it.next().ok_or_else(|| tr::arg_missing_value(&a.to_string_lossy()))?;
         if v.is_empty() {
-            return Err(format!("valeur vide après {}", a.to_string_lossy()));
+            return Err(tr::arg_empty_value(&a.to_string_lossy()));
         }
         if slot.replace(PathBuf::from(v)).is_some() {
-            return Err(format!("{} donné deux fois", a.to_string_lossy()));
+            return Err(tr::arg_twice(&a.to_string_lossy()));
         }
     }
     Ok(Args {

@@ -24,12 +24,14 @@ use super::lex::Parsed;
 use super::pattern::{has_wildcard, host_matches, wildcard_match};
 use super::ConfigError;
 use crate::appfile::read_bounded;
+use crate::display::tr;
 use crate::limits::{
     MAX_IDENTITY_FILES, MAX_INCLUDE_DEPTH, MAX_INCLUDE_FILES, MAX_PATH_BYTES, MAX_PATH_DISPLAY_BYTES,
     MAX_SSH_CONFIG_BYTES,
 };
 use crate::localpath::{self, PathRefused};
 use crate::sanitize;
+use crate::tr_fmt;
 
 /// Avertissements conservés au plus (un fichier hostile peut en produire des
 /// millions).
@@ -177,7 +179,8 @@ fn read_config(path: &Path) -> Result<Option<ConfigFile>, ConfigError> {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => {
-            return Err(ConfigError::Io { context: format!("lecture de {}", path.display()), source: e })
+            let p = path.display();
+            return Err(ConfigError::Io { context: tr_fmt!("lecture de {p}", "reading {p}"), source: e });
         }
     };
     ConfigFile::parse(&bytes)
@@ -200,7 +203,9 @@ impl Walker<'_> {
     fn warn(&mut self, message: String) {
         match self.warnings.len() {
             n if n < MAX_WARNINGS => self.warnings.push(message),
-            n if n == MAX_WARNINGS => self.warnings.push("Autres avertissements omis.".into()),
+            n if n == MAX_WARNINGS => {
+                self.warnings.push(tr("Autres avertissements omis.", "Further warnings omitted.").into())
+            }
             _ => {}
         }
     }
@@ -221,7 +226,10 @@ impl Walker<'_> {
                     "host" => active = host_matches(&args, self.host),
                     "match" => {
                         active = false;
-                        self.warn(format!("Match non pris en charge : bloc ignoré (ligne {n} de {file})"));
+                        self.warn(tr_fmt!(
+                            "Match non pris en charge : bloc ignoré (ligne {n} de {file})",
+                            "Match not supported: block ignored (line {n} of {file})"
+                        ));
                     }
                     _ if !active => {}
                     "include" => self.include(&args, &file, n, depth)?,
@@ -232,10 +240,13 @@ impl Walker<'_> {
                         return Err(ConfigError::Directive {
                             file,
                             line: n,
-                            message: format!("ligne invalide ({reason})"),
+                            message: tr_fmt!("ligne invalide ({reason})", "invalid line ({reason})"),
                         });
                     }
-                    self.warn(format!("Ligne {n} de {file} invalide ({reason}) : ignorée."));
+                    self.warn(tr_fmt!(
+                        "Ligne {n} de {file} invalide ({reason}) : ignorée.",
+                        "Line {n} of {file} invalid ({reason}): ignored."
+                    ));
                 }
                 Parsed::Blank | Parsed::Comment => {}
             }
@@ -246,7 +257,7 @@ impl Walker<'_> {
     fn include(&mut self, args: &[String], file: &str, n: usize, depth: usize) -> Result<(), ConfigError> {
         let origin = Origin { file: file.to_owned(), line: n };
         if args.is_empty() {
-            return Err(origin.err("Include sans chemin".into()));
+            return Err(origin.err(tr("Include sans chemin", "Include without a path").into()));
         }
         let next_depth = depth.saturating_add(1);
         if next_depth > MAX_INCLUDE_DEPTH {
@@ -266,9 +277,10 @@ impl Walker<'_> {
             } else if path.is_file() {
                 vec![path]
             } else {
-                self.warn(format!(
-                    "Include : fichier « {} » introuvable (ligne {n} de {file})",
-                    path.display()
+                let p = path.display();
+                self.warn(tr_fmt!(
+                    "Include : fichier « {p} » introuvable (ligne {n} de {file})",
+                    "Include: file “{p}” not found (line {n} of {file})"
                 ));
                 Vec::new()
             };
@@ -323,7 +335,7 @@ impl Walker<'_> {
         }
         let v = match args.first() {
             Some(v) if !v.is_empty() => v.as_str(),
-            _ => return Err(origin.err(format!("valeur manquante pour {key}"))),
+            _ => return Err(origin.err(tr_fmt!("valeur manquante pour {key}", "missing value for {key}"))),
         };
         let raw = &mut self.raw;
         match key {
@@ -336,9 +348,11 @@ impl Walker<'_> {
                 } else if raw.identity_files.len() == MAX_IDENTITY_FILES {
                     // Repère pour n'avertir qu'une fois.
                     raw.identity_files.push((String::new(), origin.clone()));
-                    self.warn(format!(
+                    self.warn(tr_fmt!(
                         "Plus de {MAX_IDENTITY_FILES} IdentityFile : les suivants sont ignorés (ligne {} de {}).",
-                        origin.line, origin.file
+                        "More than {MAX_IDENTITY_FILES} IdentityFile: the following ones are ignored (line {} of {}).",
+                        origin.line,
+                        origin.file
                     ));
                 }
             }
@@ -417,16 +431,21 @@ impl Walker<'_> {
         // repli silencieux sur les clés par défaut).
         if let (true, Some(origin)) = (identity_files.is_empty(), last_refused) {
             return Err(origin.err(
-                "IdentityFile : chemin réseau ou invalide refusé, aucune clé utilisable pour cette session"
-                    .into(),
+                tr(
+                    "IdentityFile : chemin réseau ou invalide refusé, aucune clé utilisable pour cette session",
+                    "IdentityFile: network or invalid path refused, no usable key for this session",
+                )
+                .into(),
             ));
         }
 
         let user_known_hosts_file = match &raw.user_known_hosts_file {
             Some((v, origin)) if v.eq_ignore_ascii_case("none") => {
-                self.warn(format!(
+                self.warn(tr_fmt!(
                     "UserKnownHostsFile none non pris en charge (ligne {} de {}) : fichier par défaut utilisé.",
-                    origin.line, origin.file
+                    "UserKnownHostsFile none not supported (line {} of {}): default file used.",
+                    origin.line,
+                    origin.file
                 ));
                 None
             }
@@ -471,13 +490,22 @@ impl Walker<'_> {
 fn parse_port(v: &str) -> Result<u16, String> {
     match parse_digits::<u16>(v) {
         Some(p) if p != 0 => Ok(p),
-        _ => Err(format!("port invalide « {} » (attendu : 1 à 65535)", shorten(v))),
+        _ => Err(tr_fmt!(
+            "port invalide « {} » (attendu : 1 à 65535)",
+            "invalid port “{}” (expected: 1 to 65535)",
+            shorten(v)
+        )),
     }
 }
 
 fn parse_u32(key: &str, v: &str) -> Result<u32, String> {
-    parse_digits::<u32>(v)
-        .ok_or_else(|| format!("valeur invalide « {} » pour {key} (entier positif attendu)", shorten(v)))
+    parse_digits::<u32>(v).ok_or_else(|| {
+        tr_fmt!(
+            "valeur invalide « {} » pour {key} (entier positif attendu)",
+            "invalid value “{}” for {key} (positive integer expected)",
+            shorten(v)
+        )
+    })
 }
 
 /// Entier décimal sans signe ni espace ; dépassement → `None`.
@@ -492,7 +520,11 @@ fn parse_bool(key: &str, v: &str) -> Result<bool, String> {
     match v.to_ascii_lowercase().as_str() {
         "yes" | "true" => Ok(true),
         "no" | "false" => Ok(false),
-        _ => Err(format!("valeur invalide « {} » pour {key} (yes ou no attendu)", shorten(v))),
+        _ => Err(tr_fmt!(
+            "valeur invalide « {} » pour {key} (yes ou no attendu)",
+            "invalid value “{}” for {key} (yes or no expected)",
+            shorten(v)
+        )),
     }
 }
 
@@ -502,8 +534,9 @@ fn parse_strict(v: &str) -> Result<StrictHostKeyChecking, String> {
         "no" | "false" | "off" => Ok(StrictHostKeyChecking::No),
         "ask" => Ok(StrictHostKeyChecking::Ask),
         "accept-new" => Ok(StrictHostKeyChecking::AcceptNew),
-        _ => Err(format!(
+        _ => Err(tr_fmt!(
             "valeur invalide « {} » pour StrictHostKeyChecking (yes, no, ask, accept-new ou off attendu)",
+            "invalid value “{}” for StrictHostKeyChecking (yes, no, ask, accept-new or off expected)",
             shorten(v)
         )),
     }
@@ -535,8 +568,12 @@ fn shorten(v: &str) -> String {
 /// `%` final isolé, est une erreur. V3 : le résultat est borné à
 /// `MAX_PATH_BYTES` (sinon `%h%h…` amplifierait la valeur jusqu'à épuiser la mémoire).
 fn expand_tokens(v: &str, tokens: &[(char, &str)], directive: &str) -> Result<String, String> {
-    let too_long =
-        || format!("{directive} trop long après développement des jetons ({MAX_PATH_BYTES} octets au plus)");
+    let too_long = || {
+        tr_fmt!(
+            "{directive} trop long après développement des jetons ({MAX_PATH_BYTES} octets au plus)",
+            "{directive} too long after token expansion ({MAX_PATH_BYTES} bytes at most)"
+        )
+    };
     let mut out = String::with_capacity(v.len().min(MAX_PATH_BYTES));
     let mut chars = v.chars();
     while let Some(c) = chars.next() {
@@ -548,9 +585,19 @@ fn expand_tokens(v: &str, tokens: &[(char, &str)], directive: &str) -> Result<St
                 Some('%') => "%",
                 Some(t) => match tokens.iter().find(|(k, _)| *k == t) {
                     Some((_, r)) => r,
-                    None => return Err(format!("jeton « %{t} » non pris en charge dans {directive}")),
+                    None => {
+                        return Err(tr_fmt!(
+                            "jeton « %{t} » non pris en charge dans {directive}",
+                            "token “%{t}” not supported in {directive}"
+                        ))
+                    }
                 },
-                None => return Err(format!("« % » isolé en fin de valeur dans {directive}")),
+                None => {
+                    return Err(tr_fmt!(
+                        "« % » isolé en fin de valeur dans {directive}",
+                        "lone “%” at the end of the value in {directive}"
+                    ))
+                }
             }
         };
         if out.len().saturating_add(piece.len()) > MAX_PATH_BYTES {
@@ -571,7 +618,11 @@ fn tilde_rest(v: &str) -> Result<Option<&str>, String> {
         return Ok(Some(rest));
     }
     if v.starts_with('~') {
-        return Err(format!("« {} » : la forme ~utilisateur n'est pas prise en charge", shorten(v)));
+        return Err(tr_fmt!(
+            "« {} » : la forme ~utilisateur n'est pas prise en charge",
+            "“{}”: the ~user form is not supported",
+            shorten(v)
+        ));
     }
     Ok(None)
 }
@@ -595,8 +646,9 @@ fn expand_path(
 
 /// Avertissement d'un chemin refusé (V5) : valeur nettoyée et bornée.
 fn refused_warning(directive: &str, value: &str, refused: PathRefused, origin: &Origin) -> String {
-    format!(
+    tr_fmt!(
         "{directive} « {} » : {refused} (ligne {} de {}) : option ignorée.",
+        "{directive} “{}”: {refused} (line {} of {}): option ignored.",
         sanitize::clean_display(&shorten(value), MAX_PATH_DISPLAY_BYTES),
         origin.line,
         sanitize::clean_display(&origin.file, MAX_PATH_DISPLAY_BYTES)

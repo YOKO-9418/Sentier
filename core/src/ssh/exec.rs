@@ -31,9 +31,14 @@ impl Connection {
         max_output: usize,
     ) -> Result<ExecOutcome, ConnError> {
         let work = async {
-            let mut ch = tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, self.session_channel())
-                .await
-                .map_err(|_| ConnError::Timeout("ouverture du canal (30 s)"))??;
+            let mut ch = tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, self.session_channel()).await.map_err(
+                |_| {
+                    ConnError::Timeout(crate::display::tr(
+                        "ouverture du canal (30 s)",
+                        "opening the channel (30 s)",
+                    ))
+                },
+            )??;
             ch.exec(true, command.as_bytes()).await.map_err(|e| ConnError::Channel(e.to_string()))?;
             let mut out = ExecOutcome { exit: None, output: Vec::new(), truncated: false };
             let keep = |data: &[u8], out: &mut ExecOutcome| {
@@ -46,7 +51,13 @@ impl Connection {
             loop {
                 match ch.wait().await {
                     Some(ChannelMsg::Failure) => {
-                        return Err(ConnError::Channel("commande refusée par le serveur".into()))
+                        return Err(ConnError::Channel(
+                            crate::display::tr(
+                                "commande refusée par le serveur",
+                                "command refused by the server",
+                            )
+                            .into(),
+                        ))
                     }
                     Some(ChannelMsg::Data { data }) => keep(&data, &mut out),
                     Some(ChannelMsg::ExtendedData { data, .. }) => keep(&data, &mut out),
@@ -63,7 +74,7 @@ impl Connection {
             () = cancel.cancelled() => Err(ConnError::Cancelled),
             r = tokio::time::timeout(timeout, work) => match r {
                 Ok(r) => r,
-                Err(_) => Err(ConnError::Timeout("commande distante")),
+                Err(_) => Err(ConnError::Timeout(crate::display::tr("commande distante", "remote command"))),
             },
         }
     }

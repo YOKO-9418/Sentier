@@ -19,6 +19,9 @@ use sshclient_core::shortcuts::{Command, Owner};
 use super::panel::Panel;
 use super::tabs::NewTab;
 use super::App;
+use crate::i18n::actions::combo_label;
+use crate::i18n::menu::{kbd_close_tab, kbd_new_terminal, kbd_side_by_side};
+use crate::i18n::palette as tx;
 use crate::term::input::Shortcut;
 use crate::ui::{IconName, PaletteRow};
 
@@ -72,7 +75,7 @@ impl App {
     /// dans les `MAX_PALETTE_ITEMS` examinés, même avec des milliers de sessions).
     fn palette_items(&self) -> Vec<PItem> {
         let st = self.st.borrow();
-        let combo = |o: Owner| st.act.combo_of(o).map(|c| c.to_string()).unwrap_or_default();
+        let combo = |o: Owner| st.act.combo_of(o).map(|c| combo_label(&c)).unwrap_or_default();
         let app = |label: &str, icon: IconName, shortcut: String, c: AppCmd| PItem {
             label: label.to_owned(),
             icon,
@@ -85,7 +88,7 @@ impl App {
         // Favoris d'abord.
         for s in st.sessions.iter().filter(|s| fav(&s.alias)) {
             out.push(PItem {
-                label: format!("Connecter : {}", s.alias),
+                label: tx::connect(&s.alias),
                 icon: IconName::StarFilled,
                 shortcut: String::new(),
                 cmd: PCmd::Connect(s.alias.clone()),
@@ -93,28 +96,28 @@ impl App {
         }
         // Commandes courantes.
         out.push(app(
-            "Nouvelle session",
+            tx::new_session(),
             IconName::Plus,
             combo(Owner::Command(Command::NewSession)),
             AppCmd::NewSession,
         ));
-        out.push(app("Verrouiller", IconName::Lock, combo(Owner::Command(Command::LockNow)), AppCmd::Lock));
-        out.push(app("Côte à côte", IconName::SideBySide, "Ctrl+Maj+D".into(), AppCmd::SideBySide));
+        out.push(app(tx::lock(), IconName::Lock, combo(Owner::Command(Command::LockNow)), AppCmd::Lock));
         out.push(app(
-            "Nouveau terminal (connexion active)",
-            IconName::Terminal,
-            "Ctrl+Maj+T".into(),
-            AppCmd::NewTerminal,
+            tx::side_by_side(),
+            IconName::SideBySide,
+            kbd_side_by_side().into(),
+            AppCmd::SideBySide,
         ));
-        out.push(app("Fermer l'onglet", IconName::Close, "Ctrl+Maj+W".into(), AppCmd::CloseTab));
-        out.push(app("Réglages", IconName::Settings, String::new(), AppCmd::Prefs));
-        out.push(app("Journal", IconName::Journal, String::new(), AppCmd::Panel(Panel::Journal)));
-        out.push(app("Tunnels", IconName::Tunnel, String::new(), AppCmd::Panel(Panel::Tunnels)));
-        out.push(app("Actions", IconName::Actions, String::new(), AppCmd::Panel(Panel::Actions)));
-        out.push(app("Hôtes connus", IconName::Shield, String::new(), AppCmd::Panel(Panel::KnownHosts)));
+        out.push(app(tx::new_terminal(), IconName::Terminal, kbd_new_terminal().into(), AppCmd::NewTerminal));
+        out.push(app(tx::close_tab(), IconName::Close, kbd_close_tab().into(), AppCmd::CloseTab));
+        out.push(app(tx::settings(), IconName::Settings, String::new(), AppCmd::Prefs));
+        out.push(app(tx::journal(), IconName::Journal, String::new(), AppCmd::Panel(Panel::Journal)));
+        out.push(app(tx::tunnels(), IconName::Tunnel, String::new(), AppCmd::Panel(Panel::Tunnels)));
+        out.push(app(tx::actions(), IconName::Actions, String::new(), AppCmd::Panel(Panel::Actions)));
+        out.push(app(tx::known_hosts(), IconName::Shield, String::new(), AppCmd::Panel(Panel::KnownHosts)));
         for a in &st.act.actions.list {
             out.push(PItem {
-                label: format!("Exécuter : {}", a.nom),
+                label: tx::run(&a.nom),
                 icon: IconName::Actions,
                 shortcut: combo(Owner::Action(a.id)),
                 cmd: PCmd::Action(a.id),
@@ -122,32 +125,22 @@ impl App {
         }
         // Autres commandes.
         out.push(app(
-            "Actualiser les statuts",
+            tx::refresh_statuses(),
             IconName::Refresh,
             combo(Owner::Command(Command::RefreshStatuses)),
             AppCmd::RefreshStatuses,
         ));
-        out.push(app("Générer une clé SSH", IconName::Key, String::new(), AppCmd::Keygen));
-        out.push(app(
-            "Sauvegarde chiffrée : exporter",
-            IconName::Backup,
-            String::new(),
-            AppCmd::BackupExport,
-        ));
-        out.push(app(
-            "Sauvegarde chiffrée : importer",
-            IconName::Backup,
-            String::new(),
-            AppCmd::BackupImport,
-        ));
-        out.push(app("Raccourcis clavier", IconName::Actions, String::new(), AppCmd::Shortcuts));
-        out.push(app("Annuler les actions en cours", IconName::Cancel, String::new(), AppCmd::CancelActions));
+        out.push(app(tx::keygen(), IconName::Key, String::new(), AppCmd::Keygen));
+        out.push(app(tx::backup_export(), IconName::Backup, String::new(), AppCmd::BackupExport));
+        out.push(app(tx::backup_import(), IconName::Backup, String::new(), AppCmd::BackupImport));
+        out.push(app(tx::shortcuts(), IconName::Actions, String::new(), AppCmd::Shortcuts));
+        out.push(app(tx::cancel_actions(), IconName::Cancel, String::new(), AppCmd::CancelActions));
         // Onglets ouverts.
         for g in &st.groups {
             for id in &g.order {
                 if let Some(t) = st.tabs.iter().find(|t| t.id == *id) {
                     out.push(PItem {
-                        label: format!("Aller à : {}", t.title),
+                        label: tx::go_to(&t.title),
                         icon: if t.is_term() { IconName::Terminal } else { IconName::Files },
                         shortcut: String::new(),
                         cmd: PCmd::Tab(t.id),
@@ -158,7 +151,7 @@ impl App {
         // Sessions (non favorites), puis leurs autres vues.
         for s in st.sessions.iter().filter(|s| !fav(&s.alias)).take(MAX_PALETTE_ITEMS) {
             out.push(PItem {
-                label: format!("Connecter : {}", s.alias),
+                label: tx::connect(&s.alias),
                 icon: IconName::Connect,
                 shortcut: String::new(),
                 cmd: PCmd::Connect(s.alias.clone()),
@@ -166,7 +159,7 @@ impl App {
         }
         for s in st.sessions.iter().take(MAX_PALETTE_ITEMS) {
             out.push(PItem {
-                label: format!("Fichiers (SFTP) : {}", s.alias),
+                label: tx::files(&s.alias),
                 icon: IconName::Files,
                 shortcut: String::new(),
                 cmd: PCmd::Files(s.alias.clone()),
@@ -174,7 +167,7 @@ impl App {
         }
         for s in st.sessions.iter().take(MAX_PALETTE_ITEMS) {
             out.push(PItem {
-                label: format!("Ouvrir dans Windows Terminal : {}", s.alias),
+                label: tx::open_in_wt(&s.alias),
                 icon: IconName::External,
                 shortcut: String::new(),
                 cmd: PCmd::Wt(s.alias.clone()),
@@ -256,7 +249,7 @@ impl App {
             PCmd::Connect(a) if exists(&a) => self.open_session(&a, NewTab::Terminal, false, g),
             PCmd::Files(a) if exists(&a) => self.open_session(&a, NewTab::Files, false, g),
             PCmd::Wt(a) if exists(&a) => self.open_in_wt(&a),
-            PCmd::Connect(_) | PCmd::Files(_) | PCmd::Wt(_) => self.status("Session introuvable.", true),
+            PCmd::Connect(_) | PCmd::Files(_) | PCmd::Wt(_) => self.status(tx::session_not_found(), true),
             // Bouton de la barre d'actions : confirmation si l'action l'exige.
             PCmd::Action(id) => {
                 if let Ok(id) = i32::try_from(id) {

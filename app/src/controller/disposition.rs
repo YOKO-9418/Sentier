@@ -80,7 +80,7 @@ impl App {
             self.st.borrow_mut().meta_dirty = true;
             self.settings_changed();
         }
-        self.status(format!("Disposition de « {alias} » réinitialisée."), false);
+        self.status(crate::i18n::tabs::layout_reset(alias), false);
     }
 
     /// Connexion interactive établie : application de la disposition mémorisée.

@@ -2,3 +2,122 @@
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
+
+// --- Raccourcis FIXES affichés (aussi utilisés par la palette) ---
+
+pub fn kbd_new_terminal() -> &'static str {
+    t("Ctrl+Maj+T", "Ctrl+Shift+T")
+}
+pub fn kbd_close_tab() -> &'static str {
+    t("Ctrl+Maj+W", "Ctrl+Shift+W")
+}
+pub fn kbd_side_by_side() -> &'static str {
+    t("Ctrl+Maj+D", "Ctrl+Shift+D")
+}
+pub fn kbd_copy() -> &'static str {
+    t("Ctrl+Maj+C", "Ctrl+Shift+C")
+}
+pub fn kbd_paste() -> &'static str {
+    t("Ctrl+Maj+V", "Ctrl+Shift+V")
+}
+pub fn kbd_properties() -> &'static str {
+    t("Alt+Entrée", "Alt+Enter")
+}
+
+// --- Libellés ---
+
+pub fn terminal() -> &'static str {
+    t("Terminal", "Terminal")
+}
+pub fn files_sftp() -> &'static str {
+    t("Fichiers (SFTP)", "Files (SFTP)")
+}
+pub fn new_connection() -> &'static str {
+    t("Nouvelle connexion", "New connection")
+}
+pub fn open_in_wt() -> &'static str {
+    t("Ouvrir dans Windows Terminal", "Open in Windows Terminal")
+}
+pub fn remove_favorite() -> &'static str {
+    t("Retirer des favoris", "Remove from favorites")
+}
+pub fn add_favorite() -> &'static str {
+    t("Ajouter aux favoris", "Add to favorites")
+}
+pub fn install_key() -> &'static str {
+    t("Installer une clé publique…", "Install a public key…")
+}
+pub fn details() -> &'static str {
+    t("Détails", "Details")
+}
+pub fn edit() -> &'static str {
+    t("Modifier", "Edit")
+}
+pub fn reset_layout() -> &'static str {
+    t("Réinitialiser la disposition", "Reset layout")
+}
+pub fn new_terminal_here() -> &'static str {
+    t("Nouveau terminal sur cette connexion", "New terminal on this connection")
+}
+pub fn files_here() -> &'static str {
+    t("Fichiers (SFTP) sur cette connexion", "Files (SFTP) on this connection")
+}
+pub fn move_group() -> &'static str {
+    t("Déplacer vers l'autre groupe", "Move to the other group")
+}
+pub fn close_tab() -> &'static str {
+    t("Fermer l'onglet", "Close tab")
+}
+pub fn run() -> &'static str {
+    t("Exécuter", "Run")
+}
+pub fn duplicate() -> &'static str {
+    t("Dupliquer", "Duplicate")
+}
+pub fn copy_other_pane() -> &'static str {
+    t("Copier vers l'autre panneau", "Copy to the other pane")
+}
+pub fn move_other_pane() -> &'static str {
+    t("Déplacer vers l'autre panneau", "Move to the other pane")
+}
+pub fn rename() -> &'static str {
+    t("Renommer", "Rename")
+}
+pub fn new_folder() -> &'static str {
+    t("Nouveau dossier", "New folder")
+}
+pub fn properties() -> &'static str {
+    t("Propriétés", "Properties")
+}
+pub fn refresh() -> &'static str {
+    t("Actualiser", "Refresh")
+}
+pub fn copy() -> &'static str {
+    t("Copier", "Copy")
+}
+pub fn paste() -> &'static str {
+    t("Coller", "Paste")
+}
+pub fn cancel_running() -> &'static str {
+    t("Annuler les actions en cours", "Cancel running actions")
+}
+pub fn session_not_found() -> &'static str {
+    t("Session introuvable.", "Session not found.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_texts() {
+        super::super::actions::tests::english(|| {
+            assert_eq!(kbd_new_terminal(), "Ctrl+Shift+T");
+            assert_eq!(kbd_properties(), "Alt+Enter");
+            assert_eq!(copy_other_pane(), "Copy to the other pane");
+            assert_eq!(close_tab(), "Close tab");
+        });
+        assert_eq!(kbd_new_terminal(), "Ctrl+Maj+T");
+        assert_eq!(close_tab(), "Fermer l'onglet");
+    }
+}

@@ -29,29 +29,70 @@ const SHA1_LEN: usize = 20;
 /// Nombre maximal de suffixes `-n` essayés pour un nom de sauvegarde.
 const MAX_BACKUP_SUFFIX: u32 = 1000;
 
-/// Erreurs (messages en français, sans panique).
+/// Erreurs (messages en paire FR/EN, sans panique).
 #[derive(Debug, thiserror::Error)]
 pub enum KnownHostsError {
-    #[error(
-        "le fichier known_hosts « {} » dépasse la taille maximale autorisée ({max} octets) : \
-         il n'est ni lu ni modifié par sécurité. Réduisez-le ou déplacez-le.",
-        .path.display()
-    )]
     TooLarge { path: PathBuf, max: u64 },
-    #[error("lecture du fichier known_hosts « {} » impossible : {source}", .path.display())]
     Read { path: PathBuf, source: io::Error },
-    #[error("sauvegarde du fichier known_hosts « {} » impossible : {source}", .path.display())]
     Backup { path: PathBuf, source: io::Error },
-    #[error("écriture du fichier known_hosts « {} » impossible : {source}", .path.display())]
     Write { path: PathBuf, source: io::Error },
-    #[error("chemin du fichier known_hosts invalide : « {} »", .0.display())]
     InvalidPath(PathBuf),
-    #[error("nom d'hôte invalide pour known_hosts : {0:?}")]
     InvalidHost(String),
-    #[error("clé publique impossible à encoder pour known_hosts")]
     KeyEncoding,
-    #[error("entrée known_hosts trop longue ({0} octets, maximum {MAX_LINE_BYTES})")]
     LineTooLong(usize),
+}
+
+/// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage) ;
+/// le message système (`io::Error`) reste tel quel après le préfixe traduit.
+impl std::fmt::Display for KnownHostsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::tr_fmt;
+        let s = match self {
+            Self::TooLarge { path, max } => tr_fmt!(
+                "le fichier known_hosts « {} » dépasse la taille maximale autorisée ({max} octets) : \
+                 il n'est ni lu ni modifié par sécurité. Réduisez-le ou déplacez-le.",
+                "the known_hosts file “{}” exceeds the maximum allowed size ({max} bytes): \
+                 for safety it is neither read nor modified. Shrink it or move it.",
+                path.display()
+            ),
+            Self::Read { path, source } => tr_fmt!(
+                "lecture du fichier known_hosts « {} » impossible : {source}",
+                "could not read the known_hosts file “{}”: {source}",
+                path.display()
+            ),
+            Self::Backup { path, source } => tr_fmt!(
+                "sauvegarde du fichier known_hosts « {} » impossible : {source}",
+                "could not back up the known_hosts file “{}”: {source}",
+                path.display()
+            ),
+            Self::Write { path, source } => tr_fmt!(
+                "écriture du fichier known_hosts « {} » impossible : {source}",
+                "could not write the known_hosts file “{}”: {source}",
+                path.display()
+            ),
+            Self::InvalidPath(p) => tr_fmt!(
+                "chemin du fichier known_hosts invalide : « {} »",
+                "invalid known_hosts file path: “{}”",
+                p.display()
+            ),
+            Self::InvalidHost(h) => {
+                tr_fmt!(
+                    "nom d'hôte invalide pour known_hosts : {h:?}",
+                    "invalid host name for known_hosts: {h:?}"
+                )
+            }
+            Self::KeyEncoding => crate::display::tr(
+                "clé publique impossible à encoder pour known_hosts",
+                "could not encode the public key for known_hosts",
+            )
+            .to_owned(),
+            Self::LineTooLong(n) => tr_fmt!(
+                "entrée known_hosts trop longue ({n} octets, maximum {MAX_LINE_BYTES})",
+                "known_hosts entry too long ({n} bytes, maximum {MAX_LINE_BYTES})"
+            ),
+        };
+        f.write_str(&s)
+    }
 }
 
 /// Clé connue pour un hôte (affichée en cas de changement).
@@ -418,7 +459,9 @@ fn glob_match(pattern: &[char], text: &[char]) -> bool {
 
 /// Copie `bytes` dans `<nom>.bak-<date>[-n]`, sans jamais écraser un fichier.
 pub(crate) fn write_backup(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
-    let leaf = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "nom invalide"))?;
+    let leaf = path.file_name().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, crate::display::tr("nom invalide", "invalid name"))
+    })?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let mut base = leaf.to_os_string();
     base.push(format!(".bak-{}", appfile::timestamp()));

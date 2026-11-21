@@ -17,6 +17,8 @@ use tokio_util::sync::CancellationToken;
 use super::dialogs::DialogSpec;
 use super::sessions::{resolve_ctx, save_session};
 use super::{post, App};
+use crate::i18n::common;
+use crate::i18n::keys as tx;
 use crate::ui::KnownHostRow;
 
 /// État de la fenêtre « Hôtes connus ».
@@ -72,7 +74,7 @@ impl App {
         ui.set_kg_pass1(SharedString::default());
         ui.set_kg_pass2(SharedString::default());
         if p1.expose() != p2.expose() {
-            ui.set_kg_error("Les deux passphrases diffèrent.".into());
+            ui.set_kg_error(tx::passphrases_differ().into());
             return;
         }
         drop(p2);
@@ -93,7 +95,7 @@ impl App {
                 let g = generate(&comment, Some(&p1))?;
                 let (private, _) =
                     write_pair(&ctx.ssh_dir, &name, &g, &sshclient_platform::secfile::create_private_file)?;
-                let mut note = format!("Clé « {name} » créée. Empreinte : {}", g.fingerprint);
+                let mut note = tx::key_created(&name, &g.fingerprint);
                 if let Some(s) = found {
                     let ident = private.to_string_lossy().replace('\\', "/");
                     let input = SessionInput {
@@ -105,10 +107,10 @@ impl App {
                     };
                     // Passphrase enregistrée seulement après vérification Windows Hello.
                     let pass = if store && !locked {
-                        match ctx.auth.verify(ctx.window(), "Enregistrer la passphrase de la nouvelle clé") {
+                        match ctx.auth.verify(ctx.window(), tx::why_store_passphrase()) {
                             VerifyOutcome::Verified => p1,
                             _ => {
-                                note.push_str(" Passphrase NON enregistrée (vérification refusée).");
+                                note.push_str(tx::passphrase_not_saved());
                                 SecretString::new(String::new())
                             }
                         }
@@ -126,7 +128,7 @@ impl App {
                         &meta,
                     ) {
                         Ok(n) => note.push_str(&format!(" {n}")),
-                        Err(e) => note.push_str(&format!(" Session non modifiée : {e:?}")),
+                        Err(e) => note.push_str(&tx::session_not_modified(&format!("{e:?}"))),
                     }
                 }
                 Ok(note)
@@ -137,7 +139,7 @@ impl App {
                     Ok(note) => {
                         app.ui.set_keygen_visible(false);
                         app.journal("cle-generee", "-", "ok");
-                        app.message("Clé générée", note, false);
+                        app.message(tx::key_generated(), note, false);
                         app.load_sessions();
                     }
                     Err(e) => app.ui.set_kg_error(e.into()),
@@ -159,7 +161,7 @@ impl App {
             move || {
                 let p = sshclient_platform::filedialog::pick_file(
                     ctx.window(),
-                    "Choisir la clé publique (.pub, ssh-ed25519)",
+                    tx::pick_public_key(),
                     Some(&start),
                 )?;
                 let bytes = sshclient_core::appfile::read_bounded(&p, 8 * 1024).ok()?;
@@ -170,19 +172,16 @@ impl App {
                 let line = match validate_public_line(&line) {
                     Ok(l) => l,
                     Err(e) => {
-                        app.message("Clé publique refusée", e, true);
+                        app.message(tx::public_key_refused(), e, true);
                         return;
                     }
                 };
                 let fp = ssh_key_fingerprint(&line);
                 let spec = DialogSpec {
-                    title: format!("Installer la clé sur « {} » ?", s.alias),
-                    text:
-                        "La clé est ajoutée à ~/.ssh/authorized_keys du serveur (dossier 700, fichier 600, \
-                           aucun doublon), par la session déjà authentifiée."
-                            .into(),
-                    detail: format!("Empreinte : {fp}"),
-                    buttons: vec!["Installer".into(), "Annuler".into()],
+                    title: tx::install_title(&s.alias),
+                    text: tx::install_text().into(),
+                    detail: tx::fingerprint(&fp),
+                    buttons: vec![tx::install().into(), common::cancel().into()],
                     ..DialogSpec::default()
                 };
                 let alias = s.alias.clone();
@@ -197,7 +196,7 @@ impl App {
 
     fn install_key_run(self: &Rc<Self>, alias: String, line: String) {
         let Ok(script) = install_script(&line) else { return };
-        self.status(format!("Installation de la clé sur « {alias} »…"), false);
+        self.status(tx::installing(&alias), false);
         let a = alias.clone();
         let run = move |app: &Rc<App>, conn: Arc<Connection>, oneshot: Option<u64>| {
             let a = a.clone();
@@ -206,17 +205,17 @@ impl App {
                 post(move |app| {
                     match r {
                         Ok(o) if o.exit == Some(0) => {
-                            app.status(format!("Clé installée sur « {a} »."), false);
+                            app.status(tx::installed(&a), false);
                             app.journal("cle-installee", &a, "ok");
                         }
                         Ok(o) => {
                             let out = sshclient_core::actions::clean_output(&o.output);
                             let first = out.lines().next().unwrap_or("").to_owned();
-                            app.status(format!("Installation sur « {a} » : code {:?} {first}", o.exit), true);
+                            app.status(tx::install_code(&a, &format!("{:?}", o.exit), &first), true);
                             app.journal("cle-installee", &a, "échec");
                         }
                         Err(e) => {
-                            app.status(format!("Installation sur « {a} » : {e}"), true);
+                            app.status(tx::install_error(&a, &e.to_string()), true);
                             app.journal("cle-installee", &a, "échec");
                         }
                     }
@@ -273,7 +272,12 @@ impl App {
                     .iter()
                     .filter_map(|a| {
                         resolve(&rc, a).ok().map(|r| {
-                            (a.clone(), r.host_key_alias.unwrap_or(r.host_name), r.port, r.user_known_hosts_file)
+                            (
+                                a.clone(),
+                                r.host_key_alias.unwrap_or(r.host_name),
+                                r.port,
+                                r.user_known_hosts_file,
+                            )
                         })
                     })
                     .collect();
@@ -284,7 +288,7 @@ impl App {
                 let idx = wanted
                     .and_then(|k| sources.iter().position(|s| known_hosts_edit::source_key(&s.path) == k))
                     .unwrap_or(0);
-                let src = sources.get(idx).cloned().ok_or("aucune source")?;
+                let src = sources.get(idx).cloned().ok_or(tx::no_source())?;
                 let bytes = known_hosts_edit::read(&src.path)?;
                 // Rattachement : sessions qui utilisent CE fichier.
                 let targets: Vec<(String, String, u16)> = resolved
@@ -308,9 +312,9 @@ impl App {
                                 a.push("…");
                             }
                             let who = if s.default {
-                                "Dossier ssh".to_owned()
+                                tx::ssh_folder().to_owned()
                             } else {
-                                format!("Sessions : {}", a.join(", "))
+                                tx::sessions(&a.join(", "))
                             };
                             format!("{who} — {}", s.path.display()).into()
                         })
@@ -326,13 +330,10 @@ impl App {
                     app.ui.set_kh_source_index(i32::try_from(idx).unwrap_or(0));
                     app.kh_apply_filter();
                     if ignored > 0 {
-                        app.status(
-                            format!("Hôtes connus : {ignored} fichier(s) de session ignoré(s) (absent, non ordinaire, réseau ou au-delà de 16)."),
-                            false,
-                        );
+                        app.status(tx::ignored_files(ignored), false);
                     }
                 }
-                Err(e) => app.message("Hôtes connus", e, true),
+                Err(e) => app.message(tx::known_hosts(), e, true),
             },
         );
     }
@@ -344,12 +345,9 @@ impl App {
             let mut rows = Vec::new();
             let mut shown = Vec::new();
             for (i, e) in st.keys.entries.iter().enumerate() {
-                let hosts = if e.hashed { "(nom haché)".to_owned() } else { e.hosts.join(", ") };
-                let aliases = if e.aliases.is_empty() {
-                    String::new()
-                } else {
-                    format!("Sessions : {}", e.aliases.join(", "))
-                };
+                let hosts = if e.hashed { tx::hashed_name().to_owned() } else { e.hosts.join(", ") };
+                let aliases =
+                    if e.aliases.is_empty() { String::new() } else { tx::sessions(&e.aliases.join(", ")) };
                 let hay = format!("{hosts} {} {aliases}", e.fingerprint).to_lowercase();
                 if !f.is_empty() && !hay.contains(&f) {
                     continue;
@@ -357,13 +355,8 @@ impl App {
                 let marker = if e.marker.is_empty() { String::new() } else { format!("{} · ", e.marker) };
                 rows.push(KnownHostRow {
                     hosts: hosts.into(),
-                    detail: format!(
-                        "{marker}ligne {} · {} · {}",
-                        e.line.saturating_add(1),
-                        e.key_type,
-                        e.fingerprint
-                    )
-                    .into(),
+                    detail: tx::entry_detail(&marker, e.line.saturating_add(1), &e.key_type, &e.fingerprint)
+                        .into(),
                     aliases: aliases.into(),
                     protected: !e.deletable(),
                 });
@@ -375,13 +368,8 @@ impl App {
         self.st.borrow_mut().keys.shown = shown;
         self.ui.set_kh_rows(ModelRc::new(VecModel::from(rows)));
         self.ui.set_kh_selected(-1);
-        self.ui.set_kh_info(
-            format!(
-                "{} — {total} entrée(s), dont {protected} protégée(s) (@revoked, @cert-authority). Suppression : sauvegarde .bak-* puis réécriture atomique, autres lignes inchangées.",
-                self.known_hosts_path().display()
-            )
-            .into(),
-        );
+        self.ui
+            .set_kh_info(tx::info(&self.known_hosts_path().display().to_string(), total, protected).into());
     }
 
     pub fn kh_select(self: &Rc<Self>, i: i32) {
@@ -399,11 +387,7 @@ impl App {
         };
         let Some(e) = e else { return };
         if !e.deletable() {
-            self.message(
-                "Entrée protégée",
-                format!("Les lignes {} ne sont pas supprimables ici.", e.marker),
-                true,
-            );
+            self.message(tx::protected_entry(), tx::protected_text(&e.marker), true);
             return;
         }
         let text = known_hosts_edit::line_text(&self.st.borrow().keys.bytes, e.line);
@@ -412,21 +396,16 @@ impl App {
         let host = e.hosts.first().cloned().unwrap_or_default();
         let mut buttons = Vec::new();
         if multi {
-            buttons.push(format!("Retirer seulement « {host} »"));
+            buttons.push(tx::remove_only(&host));
         }
-        buttons.push(if multi { "Supprimer TOUTE la ligne".to_owned() } else { "Supprimer".to_owned() });
-        buttons.push("Annuler".into());
+        buttons.push(if multi { tx::delete_whole_line().to_owned() } else { common::delete().to_owned() });
+        buttons.push(common::cancel().into());
         let spec = DialogSpec {
-            title: "Supprimer cette entrée de known_hosts ?".into(),
+            title: tx::delete_title().into(),
             text: if multi {
-                format!(
-                    "Cette ligne liste plusieurs hôtes ({}). Retirer seulement un hôte garde les autres ; \
-                     supprimer la ligne entière les retire TOUS.",
-                    e.hosts.join(", ")
-                )
+                tx::delete_multi_text(&e.hosts.join(", "))
             } else {
-                "Une sauvegarde known_hosts.bak-* est créée ; la prochaine connexion redemandera la clé."
-                    .into()
+                tx::delete_single_text().into()
             },
             detail: format!("{} {}", e.key_type, e.fingerprint),
             danger: true,
@@ -454,12 +433,12 @@ impl App {
                 |app, r| {
                     match r {
                         Ok((Removal::HostRemoved, b)) => {
-                            app.status(format!("Hôte retiré (sauvegarde {}).", b.display()), false)
+                            app.status(tx::host_removed(&b.display().to_string()), false)
                         }
                         Ok((Removal::LineRemoved, b)) => {
-                            app.status(format!("Entrée supprimée (sauvegarde {}).", b.display()), false)
+                            app.status(tx::entry_deleted(&b.display().to_string()), false)
                         }
-                        Err(e) => app.message("Suppression impossible", e, true),
+                        Err(e) => app.message(tx::delete_failed(), e, true),
                     }
                     app.kh_refresh();
                 },

@@ -58,7 +58,10 @@ impl ShellChannel {
             match reader.wait().await {
                 Some(ChannelMsg::Success) => break,
                 Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
-                    return Err(ConnError::Channel("shell refusé par le serveur".into()))
+                    return Err(ConnError::Channel(
+                        crate::display::tr("shell refusé par le serveur", "shell refused by the server")
+                            .into(),
+                    ))
                 }
                 Some(ChannelMsg::Data { data }) => early.push(data.to_vec()),
                 Some(_) => {}

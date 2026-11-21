@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::display::tr;
 use crate::limits::MAX_DROP_ITEMS;
 use crate::sanitize::is_format_char;
 use crate::sftp::names::{display_name, valid_remote_name};
@@ -57,10 +58,16 @@ pub fn gate(unlocked: bool, files_view_connected: bool, modal_open: bool) -> Res
         return Err("");
     }
     if modal_open {
-        return Err("Dépôt ignoré : fermez d'abord la fenêtre ouverte.");
+        return Err(tr(
+            "Dépôt ignoré : fermez d'abord la fenêtre ouverte.",
+            "Drop ignored: close the open window first.",
+        ));
     }
     if !files_view_connected {
-        return Err("Dépôt ignoré : ouvrez une vue Fichiers connectée pour envoyer des fichiers.");
+        return Err(tr(
+            "Dépôt ignoré : ouvrez une vue Fichiers connectée pour envoyer des fichiers.",
+            "Drop ignored: open a connected Files view to upload files.",
+        ));
     }
     Ok(())
 }
@@ -80,28 +87,36 @@ const REPARSE_POINT: u32 = 0x400;
 
 fn check_one(p: &Path) -> Result<(), String> {
     let Some(name) = p.file_name() else {
-        return Err("racine de lecteur ou chemin sans nom".into());
+        return Err(tr("racine de lecteur ou chemin sans nom", "drive root or path without a name").into());
     };
     let Some(name) = name.to_str() else {
-        return Err("nom non représentable".into());
+        return Err(tr("nom non représentable", "name cannot be represented").into());
     };
     valid_remote_name(name).map_err(|e| e.to_string())?;
     if name.chars().any(is_format_char) {
-        return Err("caractère invisible de mise en forme (bidi…)".into());
+        return Err(tr(
+            "caractère invisible de mise en forme (bidi…)",
+            "invisible formatting character (bidi…)",
+        )
+        .into());
     }
-    let md = std::fs::symlink_metadata(p).map_err(|_| "introuvable".to_owned())?;
+    let md = std::fs::symlink_metadata(p).map_err(|_| tr("introuvable", "not found").to_owned())?;
     if md.file_type().is_symlink() {
-        return Err("lien symbolique ou jonction".into());
+        return Err(tr("lien symbolique ou jonction", "symbolic link or junction").into());
     }
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         if md.file_attributes() & REPARSE_POINT != 0 {
-            return Err("point d'analyse (lien, jonction, fichier à la demande…)".into());
+            return Err(tr(
+                "point d'analyse (lien, jonction, fichier à la demande…)",
+                "reparse point (link, junction, on-demand file…)",
+            )
+            .into());
         }
     }
     if !md.is_file() && !md.is_dir() {
-        return Err("ni fichier ni dossier".into());
+        return Err(tr("ni fichier ni dossier", "neither a file nor a folder").into());
     }
     Ok(())
 }

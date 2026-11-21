@@ -1,4 +1,72 @@
 //! Textes de la zone « tabs » (V5.2 D : une fonction par texte, français et anglais).
+//! Onglets, terminal, collage, disposition des groupes.
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
+
+pub fn terminal_failed(e: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Terminal impossible : {e}"),
+        Lang::EnUs => format!("Terminal unavailable: {e}"),
+    }
+}
+pub fn session_ended_code(code: u32) -> String {
+    match lang() {
+        Lang::Fr => format!("Session terminée (code {code})"),
+        Lang::EnUs => format!("Session ended (code {code})"),
+    }
+}
+pub fn session_ended() -> &'static str {
+    t("Session terminée", "Session ended")
+}
+pub fn disconnected(e: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Déconnecté : {e}"),
+        Lang::EnUs => format!("Disconnected: {e}"),
+    }
+}
+pub fn close_tab_title() -> &'static str {
+    t("Fermer l'onglet ?", "Close tab?")
+}
+pub fn close_and_cancel() -> &'static str {
+    t("Fermer et annuler", "Close and cancel")
+}
+pub fn keep_tab() -> &'static str {
+    t("Garder l'onglet", "Keep tab")
+}
+pub fn other_view_unavailable() -> &'static str {
+    t(
+        "Connexion non établie : impossible d'ouvrir l'autre vue.",
+        "Not connected: cannot open the other view.",
+    )
+}
+pub fn clipboard_unavailable() -> &'static str {
+    t("Presse-papiers indisponible.", "Clipboard unavailable.")
+}
+pub fn paste_title(lines: usize) -> String {
+    match lang() {
+        Lang::Fr => format!("Coller {lines} lignes dans le terminal ?"),
+        Lang::EnUs => format!("Paste {lines} lines into the terminal?"),
+    }
+}
+pub fn paste_text() -> &'static str {
+    t(
+        "Le programme distant n'a pas activé le collage sécurisé (bracketed paste) : chaque ligne \
+         sera exécutée comme si vous l'aviez tapée.",
+        "The remote program has not enabled safe pasting (bracketed paste): each line \
+         will run as if you had typed it.",
+    )
+}
+pub fn paste() -> &'static str {
+    t("Coller", "Paste")
+}
+pub fn input_ignored() -> &'static str {
+    t("Saisie ignorée : terminal occupé ou fermé.", "Input ignored: terminal busy or closed.")
+}
+/// Menu de la session : disposition mémorisée effacée.
+pub fn layout_reset(alias: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Disposition de « {alias} » réinitialisée."),
+        Lang::EnUs => format!("Layout of “{alias}” reset."),
+    }
+}

@@ -5,10 +5,38 @@
 //! Les choix de l'utilisateur passent par une fonction de rappel fournie
 //! par l'interface.
 
+use crate::display::tr;
 use crate::limits::MAX_WINDOWS_PASSWORD_FAILURES;
 use crate::ports::{Authenticator, PasswordOutcome, VerifyOutcome, WindowId};
 use crate::secret::SecretString;
+use crate::tr_fmt;
 use crate::vault::{Vault, VaultError};
+
+/// « Mot de passe incorrect (N essai(s) restant(s)). »
+fn incorrect_message(left: u32) -> String {
+    let tries = crate::display::plural(crate::display::lang(), u64::from(left), "try", "tries");
+    tr_fmt!(
+        "Mot de passe incorrect ({left} essai(s) restant(s)).",
+        "Incorrect password ({left} {tries} left)."
+    )
+}
+
+fn hello_refused() -> String {
+    tr("Vérification Windows Hello refusée ou annulée.", "Windows Hello verification refused or canceled.")
+        .into()
+}
+
+fn password_cancelled() -> String {
+    tr("Saisie du mot de passe annulée.", "Password entry canceled.").into()
+}
+
+fn no_password() -> String {
+    tr(
+        "Ce compte Windows n'a pas de mot de passe : option indisponible.",
+        "This Windows account has no password: option unavailable.",
+    )
+    .into()
+}
 
 /// Accès minimal au coffre pour le contrôle F3. L'implémentation pour
 /// `Mutex<Vault>` ne tient le verrou que le temps de chaque opération
@@ -79,15 +107,18 @@ impl LockScreen {
     pub fn on_hello(&mut self, r: VerifyOutcome) {
         self.state = match r {
             VerifyOutcome::Verified => LockState::Unlocked,
-            VerifyOutcome::Refused => LockState::Refused {
-                password_allowed: self.password_allowed,
-                message: "Vérification Windows Hello refusée ou annulée.".into(),
-            },
+            VerifyOutcome::Refused => {
+                LockState::Refused { password_allowed: self.password_allowed, message: hello_refused() }
+            }
             VerifyOutcome::Unavailable => {
                 self.hello_unavailable = true;
                 LockState::Unavailable {
                     password_allowed: self.password_allowed,
-                    message: "Windows Hello n'est pas disponible sur cet appareil.".into(),
+                    message: tr(
+                        "Windows Hello n'est pas disponible sur cet appareil.",
+                        "Windows Hello is not available on this device.",
+                    )
+                    .into(),
                 }
             }
         };
@@ -99,23 +130,22 @@ impl LockScreen {
                 self.state = LockState::Unlocked;
                 return;
             }
-            PasswordOutcome::Cancelled => "Saisie du mot de passe annulée.".to_owned(),
+            PasswordOutcome::Cancelled => password_cancelled(),
             PasswordOutcome::Incorrect => {
                 self.password_failures = self.password_failures.saturating_add(1);
                 if self.password_failures >= MAX_WINDOWS_PASSWORD_FAILURES {
                     self.state = LockState::Exit;
                     return;
                 }
-                format!(
-                    "Mot de passe incorrect ({} essai(s) restant(s)).",
-                    MAX_WINDOWS_PASSWORD_FAILURES - self.password_failures
-                )
+                incorrect_message(MAX_WINDOWS_PASSWORD_FAILURES - self.password_failures)
             }
             PasswordOutcome::NoPassword => {
                 self.password_allowed = false;
-                "Ce compte Windows n'a pas de mot de passe : option indisponible.".to_owned()
+                no_password()
             }
-            PasswordOutcome::Failed(m) => format!("Vérification du mot de passe impossible : {m}"),
+            PasswordOutcome::Failed(m) => {
+                tr_fmt!("Vérification du mot de passe impossible : {m}", "Could not verify the password: {m}")
+            }
         };
         let password_allowed = self.password_allowed;
         self.state = if self.hello_unavailable {
@@ -175,7 +205,7 @@ pub fn obtain_stored_passphrase(
     if !vault.available(key_path) {
         return StoredDecision::PromptInstead;
     }
-    let message = format!("Connexion à « {alias} »");
+    let message = tr_fmt!("Connexion à « {alias} »", "Connecting to “{alias}”");
     let decrypt = |vault: &dyn PassphraseSource| match vault.decrypt(key_path) {
         Ok(Some(p)) => StoredDecision::Use(p),
         // Déchiffrement impossible : on n'insiste pas, on demande à l'utilisateur.
@@ -183,18 +213,18 @@ pub fn obtain_stored_passphrase(
     };
     let mut prompt = match auth.verify(window, &message) {
         VerifyOutcome::Verified => return decrypt(vault),
-        VerifyOutcome::Refused => FallbackPrompt {
-            message: "Vérification Windows Hello refusée ou annulée.".into(),
+        VerifyOutcome::Refused => FallbackPrompt { message: hello_refused(), password_allowed: true },
+        VerifyOutcome::Unavailable => FallbackPrompt {
+            message: tr("Windows Hello n'est pas disponible.", "Windows Hello is not available.").into(),
             password_allowed: true,
         },
-        VerifyOutcome::Unavailable => {
-            FallbackPrompt { message: "Windows Hello n'est pas disponible.".into(), password_allowed: true }
-        }
     };
     let mut failures = 0u32;
     loop {
         match choose(&prompt) {
-            FallbackChoice::Cancel => return StoredDecision::Cancel("Connexion annulée.".into()),
+            FallbackChoice::Cancel => {
+                return StoredDecision::Cancel(tr("Connexion annulée.", "Connection canceled.").into())
+            }
             FallbackChoice::WithoutStored => return StoredDecision::PromptInstead,
             FallbackChoice::WindowsPassword if !prompt.password_allowed => {}
             FallbackChoice::WindowsPassword => match auth.verify_windows_password(window, &message) {
@@ -203,21 +233,23 @@ pub fn obtain_stored_passphrase(
                     failures = failures.saturating_add(1);
                     if failures >= MAX_WINDOWS_PASSWORD_FAILURES {
                         return StoredDecision::Cancel(
-                            "Trois mots de passe incorrects : connexion annulée, aucun déchiffrement.".into(),
+                            tr(
+                                "Trois mots de passe incorrects : connexion annulée, aucun déchiffrement.",
+                                "Three incorrect passwords: connection canceled, nothing decrypted.",
+                            )
+                            .into(),
                         );
                     }
-                    prompt.message = format!(
-                        "Mot de passe incorrect ({} essai(s) restant(s)).",
-                        MAX_WINDOWS_PASSWORD_FAILURES - failures
-                    );
+                    prompt.message = incorrect_message(MAX_WINDOWS_PASSWORD_FAILURES - failures);
                 }
-                PasswordOutcome::Cancelled => prompt.message = "Saisie du mot de passe annulée.".into(),
+                PasswordOutcome::Cancelled => prompt.message = password_cancelled(),
                 PasswordOutcome::NoPassword => {
                     prompt.password_allowed = false;
-                    prompt.message =
-                        "Ce compte Windows n'a pas de mot de passe : option indisponible.".into();
+                    prompt.message = no_password();
                 }
-                PasswordOutcome::Failed(m) => prompt.message = format!("Vérification impossible : {m}"),
+                PasswordOutcome::Failed(m) => {
+                    prompt.message = tr_fmt!("Vérification impossible : {m}", "Verification failed: {m}")
+                }
             },
         }
     }
@@ -368,5 +400,56 @@ mod tests {
             FallbackChoice::WindowsPassword
         });
         assert!(matches!(r, StoredDecision::Use(_)));
+    }
+
+    /// V5.2 D : textes de `core` (périmètre configuration, données, accès) en
+    /// anglais quand la langue du fil est l'anglais ; français inchangé sinon.
+    #[test]
+    fn texts_follow_thread_language() {
+        use crate::display::{set_thread_override, Lang, LangPref, Prefs};
+        use crate::ssh_config::{ConfigError, ConfigFile, SessionInput};
+        let en = Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs);
+        set_thread_override(Some(en));
+
+        let mut s = LockScreen::default();
+        s.on_hello(VerifyOutcome::Unavailable);
+        s.on_password(PasswordOutcome::Incorrect);
+        let LockState::Unavailable { message, .. } = &s.state else { panic!("{:?}", s.state) };
+        assert_eq!(message, "Incorrect password (2 tries left).");
+        assert_eq!(
+            ConfigError::UnknownSession("web".into()).to_string(),
+            "session “web” not found or not editable from the application"
+        );
+        let input = SessionInput {
+            alias: String::new(),
+            host_name: "h".into(),
+            port: 0,
+            user: None,
+            identity_file: None,
+        };
+        let errs = ConfigFile::new().validate(&input, None).unwrap_err();
+        assert!(errs.iter().any(|e| e.message == "The alias is required."), "{errs:?}");
+        assert!(errs.iter().any(|e| e.message == "The port must be between 1 and 65535."), "{errs:?}");
+        assert_eq!(crate::localpath::PathRefused::Network.to_string(), "network path refused");
+        assert_eq!(VaultError::Locked.to_string(), "vault locked: stored passphrases unavailable");
+        assert_eq!(StoreError::Unprotect("x".into()).to_string(), "decryption failed: x");
+        assert_eq!(
+            crate::backup::generic_error(),
+            "Backup unreadable: wrong password, altered file or unknown format."
+        );
+        assert_eq!(crate::actions::summary("a", None, "", true), "“a”: no exit code (output truncated)");
+        assert_eq!(crate::meta::clean_tag("").unwrap_err(), "empty tag");
+        assert_eq!(
+            crate::dropfiles::gate(true, false, true).unwrap_err(),
+            "Drop ignored: close the open window first."
+        );
+
+        // Retour au français : texte source identique.
+        set_thread_override(None);
+        assert_eq!(crate::localpath::PathRefused::Network.to_string(), "chemin réseau refusé");
+        assert_eq!(
+            ConfigError::UnknownSession("web".into()).to_string(),
+            "session « web » introuvable ou non modifiable depuis l'application"
+        );
     }
 }

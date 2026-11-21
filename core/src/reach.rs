@@ -35,13 +35,14 @@ impl Reach {
         }
     }
 
-    /// Libellé accessible (pas seulement la couleur).
+    /// Libellé accessible (pas seulement la couleur), en paire FR/EN (V5.2).
     pub fn label(self) -> &'static str {
+        use crate::display::tr;
         match self {
-            Reach::NotTested => "non testé",
-            Reach::InProgress => "test en cours",
-            Reach::Reachable => "joignable",
-            Reach::Unreachable => "injoignable",
+            Reach::NotTested => tr("non testé", "not tested"),
+            Reach::InProgress => tr("test en cours", "testing"),
+            Reach::Reachable => tr("joignable", "reachable"),
+            Reach::Unreachable => tr("injoignable", "unreachable"),
         }
     }
 }

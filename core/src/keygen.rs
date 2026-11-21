@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use rand_core::UnwrapErr;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
 
+use crate::display::tr;
 use crate::secret::SecretString;
+use crate::tr_fmt;
 
 /// Nom de fichier de clé : `^[A-Za-z0-9._-]{1,64}$`, sans `.` ni `-` initial.
 pub fn validate_key_name(name: &str) -> Result<String, String> {
@@ -19,10 +21,18 @@ pub fn validate_key_name(name: &str) -> Result<String, String> {
         && !n.starts_with('-')
         && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
     if !ok {
-        return Err("nom de fichier : lettres, chiffres, « . _ - » (64 au plus, sans . ni - initial)".into());
+        return Err(tr(
+            "nom de fichier : lettres, chiffres, « . _ - » (64 au plus, sans . ni - initial)",
+            "file name: letters, digits, “. _ -” (64 at most, no leading . or -)",
+        )
+        .into());
     }
     if n.to_lowercase().ends_with(".pub") || n.to_lowercase().ends_with(".ppk") {
-        return Err("nom de fichier : extension .pub/.ppk interdite".into());
+        return Err(tr(
+            "nom de fichier : extension .pub/.ppk interdite",
+            "file name: .pub/.ppk extension not allowed",
+        )
+        .into());
     }
     Ok(n.to_owned())
 }
@@ -48,16 +58,19 @@ impl std::fmt::Debug for Generated {
 /// Génère une clé ed25519. Passphrase vide ou absente → clé non chiffrée.
 pub fn generate(comment: &str, passphrase: Option<&SecretString>) -> Result<Generated, String> {
     let mut rng = UnwrapErr(getrandom::SysRng);
-    let mut key =
-        PrivateKey::random(&mut rng, Algorithm::Ed25519).map_err(|e| format!("génération : {e}"))?;
+    let mut key = PrivateKey::random(&mut rng, Algorithm::Ed25519)
+        .map_err(|e| tr_fmt!("génération : {e}", "generation: {e}"))?;
     key.set_comment(clean_comment(comment));
-    let public_line = key.public_key().to_openssh().map_err(|e| format!("clé publique : {e}"))?;
+    let public_line =
+        key.public_key().to_openssh().map_err(|e| tr_fmt!("clé publique : {e}", "public key: {e}"))?;
     let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let key = match passphrase.filter(|p| !p.is_empty()) {
-        Some(p) => key.encrypt(&mut rng, p.expose().as_bytes()).map_err(|e| format!("chiffrement : {e}"))?,
+        Some(p) => key
+            .encrypt(&mut rng, p.expose().as_bytes())
+            .map_err(|e| tr_fmt!("chiffrement : {e}", "encryption: {e}"))?,
         None => key,
     };
-    let pem = key.to_openssh(LineEnding::LF).map_err(|e| format!("encodage : {e}"))?;
+    let pem = key.to_openssh(LineEnding::LF).map_err(|e| tr_fmt!("encodage : {e}", "encoding: {e}"))?;
     // `pem` (Zeroizing) est effacé à la destruction ; copie dans un SecretString.
     Ok(Generated { private_openssh: SecretString::from_str_copy(&pem), public_line, fingerprint })
 }
@@ -74,11 +87,14 @@ pub fn write_pair(
     let private = dir.join(&name);
     let public = dir.join(format!("{name}.pub"));
     if private.exists() || public.exists() {
-        return Err(format!("« {name} » ou « {name}.pub » existe déjà : aucun écrasement"));
+        return Err(tr_fmt!(
+            "« {name} » ou « {name}.pub » existe déjà : aucun écrasement",
+            "“{name}” or “{name}.pub” already exists: nothing overwritten"
+        ));
     }
-    std::fs::create_dir_all(dir).map_err(|e| format!("dossier ssh : {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| tr_fmt!("dossier ssh : {e}", "ssh folder: {e}"))?;
     write_private(&private, g.private_openssh.expose().as_bytes())
-        .map_err(|e| format!("clé privée : {e}"))?;
+        .map_err(|e| tr_fmt!("clé privée : {e}", "private key: {e}"))?;
     let r = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -86,7 +102,7 @@ pub fn write_pair(
         .and_then(|mut f| f.write_all(format!("{}\n", g.public_line).as_bytes()));
     if let Err(e) = r {
         let _ = std::fs::remove_file(&private);
-        return Err(format!("clé publique : {e}"));
+        return Err(tr_fmt!("clé publique : {e}", "public key: {e}"));
     }
     Ok((private, public))
 }
@@ -96,8 +112,11 @@ pub fn write_pair(
 pub fn validate_public_line(line: &str) -> Result<String, String> {
     let line = line.trim_end_matches(['\r', '\n']);
     let err = || {
-        "clé publique refusée : seule une ligne « ssh-ed25519 AAAA… [commentaire] » simple est acceptée"
-            .to_owned()
+        tr(
+            "clé publique refusée : seule une ligne « ssh-ed25519 AAAA… [commentaire] » simple est acceptée",
+            "public key rejected: only a simple “ssh-ed25519 AAAA… [comment]” line is accepted",
+        )
+        .to_owned()
     };
     let rest = line.strip_prefix("ssh-ed25519 ").ok_or_else(err)?;
     let (b64, comment) = match rest.split_once(' ') {

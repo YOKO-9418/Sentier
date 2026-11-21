@@ -17,17 +17,10 @@ use super::App;
 /// Textes des segments (vide = masqué). Pur.
 #[must_use]
 pub fn segments(transfers: usize, actions: usize, autolock_min: u32) -> (String, String, String) {
-    let t = match transfers {
-        0 => String::new(),
-        1 => "1 transfert".into(),
-        n => format!("{n} transferts"),
-    };
-    let a = match actions {
-        0 => String::new(),
-        1 => "1 action en cours".into(),
-        n => format!("{n} actions en cours"),
-    };
-    let l = if autolock_min == 0 { String::new() } else { format!("Verrouillage auto : {autolock_min} min") };
+    use crate::i18n::statusbar as tr;
+    let t = if transfers == 0 { String::new() } else { tr::transfers(transfers) };
+    let a = if actions == 0 { String::new() } else { tr::actions_running(actions) };
+    let l = if autolock_min == 0 { String::new() } else { tr::autolock(autolock_min) };
     (t, a, l)
 }
 
@@ -106,5 +99,23 @@ mod tests {
         assert_eq!(segments(3, 2, 10).1, "2 actions en cours");
         assert_eq!(segments(0, 0, 240).2, "Verrouillage auto : 240 min");
         assert_eq!(segments(usize::MAX, usize::MAX, u32::MAX).0, format!("{} transferts", usize::MAX));
+    }
+
+    #[test]
+    fn v52_segments_in_english() {
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        assert_eq!(
+            segments(1, 1, 10),
+            ("1 transfer".into(), "1 action running".into(), "Auto-lock: 10 min".into())
+        );
+        assert_eq!(segments(3, 2, 0).0, "3 transfers");
+        assert_eq!(segments(3, 2, 0).1, "2 actions running");
+        assert_eq!(crate::i18n::statusbar::connections(1), "1 connection");
+        assert_eq!(crate::i18n::statusbar::connections(0), "0 connections");
+        assert_eq!(crate::i18n::statusbar::transfers_summary(2, "1.5 MB/s"), "2 transfers 1.5 MB/s");
+        set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
+        assert_eq!(crate::i18n::statusbar::connections(2), "2 connexion(s)");
+        set_thread_override(None);
     }
 }

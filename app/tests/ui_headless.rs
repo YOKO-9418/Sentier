@@ -153,7 +153,15 @@ fn headless_screens() {
         start: Instant::now(),
     }))
     .unwrap();
-    let bench = Bench { window, queue, out: sandbox_root().join("captures") };
+    // V5.2 E : langue du banc choisie par `SSHCLIENT_TEST_LANG` (`fr` par défaut,
+    // `en-US`) ; captures dans `captures` (français) ou `captures-en-US`.
+    let lang = std::env::var("SSHCLIENT_TEST_LANG").unwrap_or_default();
+    let pref = sshclient_core::display::LangPref::parse(&lang);
+    let display = sshclient_core::display::Prefs { lang: pref, ..Default::default() }
+        .resolve(sshclient_core::display::Lang::Fr);
+    sshclient_core::display::set_current(display);
+    let out = if pref == sshclient_core::display::LangPref::EnUs { "captures-en-US" } else { "captures" };
+    let bench = Bench { window, queue, out: sandbox_root().join(out) };
 
     // Bac à sable : dossier ssh avec clé, config et serveur local.
     let d = TempDir::new("ui");

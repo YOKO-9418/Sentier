@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::de::DeserializeOwned;
 
+use crate::display::tr;
 use crate::ports::FileReplacer;
+use crate::tr_fmt;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -24,13 +26,15 @@ pub fn timestamp() -> String {
 
 /// Chemin d'un fichier temporaire unique, caché, dans le dossier de `target`.
 pub fn temp_path_for(target: &Path) -> io::Result<PathBuf> {
-    let dir = target
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chemin sans dossier parent"))?;
-    let leaf = target
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "nom de fichier invalide"))?;
+    let dir = target.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            tr("chemin sans dossier parent", "path without a parent folder"),
+        )
+    })?;
+    let leaf = target.file_name().and_then(|n| n.to_str()).ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidInput, tr("nom de fichier invalide", "invalid file name"))
+    })?;
     let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -68,14 +72,20 @@ pub fn read_bounded(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     if len > max {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("fichier trop volumineux ({len} octets, maximum {max})"),
+            tr_fmt!(
+                "fichier trop volumineux ({len} octets, maximum {max})",
+                "file too large ({len} bytes, maximum {max})"
+            ),
         ));
     }
     let mut buf = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
     // `take` protège contre un fichier qui grossit pendant la lecture.
     f.take(max.saturating_add(1)).read_to_end(&mut buf)?;
     if u64::try_from(buf.len()).unwrap_or(u64::MAX) > max {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "fichier trop volumineux"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            tr("fichier trop volumineux", "file too large"),
+        ));
     }
     Ok(buf)
 }
@@ -97,7 +107,10 @@ pub fn quarantine(path: &Path) -> io::Result<PathBuf> {
         candidate = PathBuf::from(format!("{base}-{n}"));
         n = n.saturating_add(1);
         if n > 1000 {
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "trop de fichiers corrompus"));
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                tr("trop de fichiers corrompus", "too many corrupted files"),
+            ));
         }
     }
     fs::rename(path, &candidate)?;
@@ -116,7 +129,7 @@ pub fn load_json_tolerant_raw<T: DeserializeOwned + Default>(
     path: &Path,
     max: u64,
 ) -> (Loaded<T>, Option<Vec<u8>>) {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("fichier").to_owned();
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(tr("fichier", "file")).to_owned();
     let bytes = match read_bounded(path, max) {
         Ok(b) => b,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -127,26 +140,34 @@ pub fn load_json_tolerant_raw<T: DeserializeOwned + Default>(
         }
         Err(e) => {
             // Illisible (droits, verrou) : on ne touche pas au fichier.
-            let warning = Some(format!("{name} illisible ({e}) : valeurs par défaut utilisées."));
+            let warning = Some(tr_fmt!(
+                "{name} illisible ({e}) : valeurs par défaut utilisées.",
+                "{name} unreadable ({e}): default values used."
+            ));
             return (Loaded { value: T::default(), warning }, None);
         }
     };
     match serde_json::from_slice::<T>(&bytes) {
         Ok(v) => (Loaded { value: v, warning: None }, Some(bytes)),
         Err(e) => {
-            (corrupt(path, &name, &format!("JSON invalide ligne {} colonne {}", e.line(), e.column())), None)
+            let (line, col) = (e.line(), e.column());
+            let reason =
+                tr_fmt!("JSON invalide ligne {line} colonne {col}", "invalid JSON line {line} column {col}");
+            (corrupt(path, &name, &reason), None)
         }
     }
 }
 
 fn corrupt<T: Default>(path: &Path, name: &str, reason: &str) -> Loaded<T> {
     let warning = match quarantine(path) {
-        Ok(p) => format!(
+        Ok(p) => tr_fmt!(
             "{name} corrompu ({reason}) : mis de côté sous « {} », valeurs par défaut utilisées.",
+            "{name} corrupted ({reason}): set aside as “{}”, default values used.",
             p.file_name().and_then(|n| n.to_str()).unwrap_or("?")
         ),
-        Err(e) => format!(
-            "{name} corrompu ({reason}) et impossible à renommer ({e}) : valeurs par défaut utilisées."
+        Err(e) => tr_fmt!(
+            "{name} corrompu ({reason}) et impossible à renommer ({e}) : valeurs par défaut utilisées.",
+            "{name} corrupted ({reason}) and could not be renamed ({e}): default values used."
         ),
     };
     Loaded { value: T::default(), warning: Some(warning) }

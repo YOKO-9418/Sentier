@@ -22,6 +22,7 @@ use sshclient_core::ssh_config::{ConfigError, ConfigStore, SessionInput};
 use sshclient_core::tunnel::{self, Tunnels};
 
 use super::{App, Ctx};
+use crate::i18n::backup as tx;
 use crate::settings::Settings;
 use crate::ui::ImportRow;
 
@@ -143,7 +144,7 @@ fn parse_actions(v: &serde_json::Value) -> Vec<Result<actions::Action, String>> 
                 .take(sshclient_core::limits::MAX_ACTIONS)
                 .map(|x| {
                     serde_json::from_value::<actions::Action>(x.clone())
-                        .map_err(|_| "action illisible".to_owned())
+                        .map_err(|_| tx::action_unreadable().to_owned())
                         .and_then(|a| actions::validate(&a))
                         // V5 : exécutable sur un chemin réseau → élément refusé.
                         .and_then(|a| actions::check_paths(&a).map(|()| a))
@@ -161,7 +162,7 @@ fn parse_tunnels(v: &serde_json::Value) -> Vec<Result<tunnel::TunnelSpec, String
                 .take(sshclient_core::limits::MAX_TUNNELS)
                 .map(|x| {
                     serde_json::from_value::<tunnel::TunnelSpec>(x.clone())
-                        .map_err(|_| "tunnel illisible".to_owned())
+                        .map_err(|_| tx::tunnel_unreadable().to_owned())
                         .and_then(|t| tunnel::validate(&t))
                 })
                 .collect()
@@ -204,7 +205,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
     for (i, a) in parse_actions(&d.actions).into_iter().enumerate() {
         let (name, valid) = match &a {
             Ok(a) => (a.nom.clone(), Ok(())),
-            Err(e) => (format!("action {}", i.saturating_add(1)), Err(e.clone())),
+            Err(e) => (tx::action_n(i.saturating_add(1)), Err(e.clone())),
         };
         let conflict = cur_actions.list.iter().any(|x| x.nom == name);
         items.push(ImportItem {
@@ -219,7 +220,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
     for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
         let (name, valid) = match &t {
             Ok(t) => (t.nom.clone(), Ok(())),
-            Err(e) => (format!("tunnel {}", i.saturating_add(1)), Err(e.clone())),
+            Err(e) => (tx::tunnel_n(i.saturating_add(1)), Err(e.clone())),
         };
         let conflict = cur_tunnels.list.iter().any(|x| x.nom == name);
         items.push(ImportItem {
@@ -235,21 +236,21 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
         for (i, s) in d.secrets.iter().enumerate().take(sshclient_core::limits::MAX_SECRETS) {
             let key = backup::expand(&s.key, &ctx.home);
             let valid = if key.trim().is_empty() || key.chars().any(char::is_control) {
-                Err("chemin de clé invalide".to_owned())
+                Err(tx::key_path_invalid().to_owned())
             } else if let Err(r) = sshclient_core::localpath::check_local(&key) {
                 // V5 : chemin de clé réseau (ou espace en tête) refusé.
-                Err(format!("chemin de clé : {r}"))
+                Err(tx::key_path(&r.to_string()))
             } else if s.passphrase.is_empty()
                 || s.passphrase.len() > sshclient_core::limits::MAX_PROMPT_INPUT_BYTES
             {
-                Err("passphrase vide ou trop longue".to_owned())
+                Err(tx::passphrase_bad().to_owned())
             } else {
                 Ok(())
             };
             let conflict = v.has(&key);
             items.push(ImportItem {
                 kind: ItemKind::Secret(i),
-                name: format!("passphrase de {}", s.key.chars().take(80).collect::<String>()),
+                name: tx::passphrase_of(&s.key.chars().take(80).collect::<String>()),
                 conflict,
                 include: valid.is_ok() && !conflict,
                 valid,
@@ -259,7 +260,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
     if d.raccourcis.is_object() {
         items.push(ImportItem {
             kind: ItemKind::Shortcuts,
-            name: "raccourcis clavier".into(),
+            name: tx::item_shortcuts().into(),
             conflict: true,
             valid: Ok(()),
             include: false,
@@ -268,7 +269,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
     if d.settings.is_object() {
         items.push(ImportItem {
             kind: ItemKind::Settings,
-            name: "réglages (sans position de fenêtre)".into(),
+            name: tx::item_settings().into(),
             conflict: true,
             valid: Ok(()),
             include: false,
@@ -295,12 +296,12 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         let original = new.sessions().iter().any(|x| x.alias == s.alias).then(|| s.alias.clone());
         match new.upsert(original.as_deref(), &input) {
             Ok(()) => changed.push(input.alias.clone()),
-            Err(ConfigError::Invalid(_)) | Err(_) => report.push(format!("session « {} » refusée", s.alias)),
+            Err(ConfigError::Invalid(_)) | Err(_) => report.push(tx::session_refused(&s.alias)),
         }
     }
     if !changed.is_empty() {
         st.save(&loaded, &new, &changed).map_err(|e| e.to_string())?;
-        report.push(format!("{} session(s)", changed.len()));
+        report.push(tx::report_sessions(changed.len()));
         // Métadonnées des sessions importées, revalidées.
         let src = serde_json::from_value::<serde_json::Map<String, serde_json::Value>>(
             d.meta.get("sessions").cloned().unwrap_or_default(),
@@ -335,7 +336,7 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     if n_act > 0 {
         acts.save(&ctx.data_dir.join(crate::datafiles::ACTIONS), ctx.replacer.as_ref())
             .map_err(|e| e.to_string())?;
-        report.push(format!("{n_act} action(s) (confirmation activée, raccourci à réassigner)"));
+        report.push(tx::report_actions(n_act));
     }
     // Tunnels.
     let (mut tuns, _) = Tunnels::load(&ctx.data_dir.join(crate::datafiles::TUNNELS));
@@ -351,7 +352,7 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     if n_tun > 0 {
         tuns.save(&ctx.data_dir.join(crate::datafiles::TUNNELS), ctx.replacer.as_ref())
             .map_err(|e| e.to_string())?;
-        report.push(format!("{n_tun} tunnel(s)"));
+        report.push(tx::report_tunnels(n_tun));
     }
     // Raccourcis : chaque entrée revalidée.
     if chosen(&ItemKind::Shortcuts) {
@@ -366,7 +367,7 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         }
         b.save(&ctx.data_dir.join(crate::datafiles::SHORTCUTS), ctx.replacer.as_ref())
             .map_err(|e| e.to_string())?;
-        report.push("raccourcis (revérifiés au prochain démarrage)".into());
+        report.push(tx::report_shortcuts().into());
     }
     // Réglages : bornés (sanitized), position de fenêtre jamais importée.
     if chosen(&ItemKind::Settings) {
@@ -383,7 +384,7 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
             s.set_display_prefs(local.display_prefs());
             let s = s.sanitized();
             s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
-            report.push("réglages (au prochain démarrage)".into());
+            report.push(tx::report_settings().into());
         }
     }
     // Passphrases : reprotégées DPAPI par le coffre.
@@ -399,14 +400,10 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
             }
         }
         if n > 0 {
-            report.push(format!("{n} passphrase(s) reprotégée(s) par Windows"));
+            report.push(tx::report_passphrases(n));
         }
     }
-    Ok(if report.is_empty() {
-        "Rien n'a été importé.".into()
-    } else {
-        format!("Importé : {}.", report.join(", "))
-    })
+    Ok(if report.is_empty() { tx::nothing_imported().into() } else { tx::imported(&report.join(", ")) })
 }
 
 /// État de l'import en cours (thread UI).
@@ -457,7 +454,7 @@ impl App {
             return;
         }
         if !import && p1.expose() != p2.expose() {
-            self.ui.set_bk_error("Les deux mots de passe diffèrent.".into());
+            self.ui.set_bk_error(tx::passwords_differ().into());
             return;
         }
         drop(p2);
@@ -468,18 +465,18 @@ impl App {
                 move || -> Result<(BackupData, Vec<ImportItem>), String> {
                     let path = sshclient_platform::filedialog::pick_file(
                         ctx.window(),
-                        "Choisir la sauvegarde",
+                        tx::pick_title(),
                         Some(&ctx.home),
                     )
-                    .ok_or("Import annulé.")?;
+                    .ok_or(tx::import_canceled())?;
                     let bytes = sshclient_core::appfile::read_bounded(
                         &path,
                         sshclient_core::limits::MAX_BACKUP_BYTES,
                     )
-                    .map_err(|e| format!("Lecture impossible : {e}"))?;
+                    .map_err(|e| tx::read_failed(&e.to_string()))?;
                     backup::read_params(&bytes)?;
-                    if !verify_identity(&ctx, "Importer une sauvegarde Sentier") {
-                        return Err("Vérification de l'identité Windows refusée.".into());
+                    if !verify_identity(&ctx, tx::why_import()) {
+                        return Err(tx::identity_refused().into());
                     }
                     let plain = backup::open(&p1, &bytes)?;
                     let data = backup::from_json(&plain)?;
@@ -502,8 +499,8 @@ impl App {
         } else {
             self.blocking(
                 move || -> Result<String, String> {
-                    if !verify_identity(&ctx, "Exporter une sauvegarde Sentier") {
-                        return Err("Vérification de l'identité Windows refusée.".into());
+                    if !verify_identity(&ctx, tx::why_export()) {
+                        return Err(tx::identity_refused().into());
                     }
                     let data = gather(&ctx)?;
                     let json = backup::to_json(&data)?;
@@ -512,18 +509,20 @@ impl App {
                     drop(json);
                     let path = sshclient_platform::filedialog::save_file(
                         ctx.window(),
-                        "Enregistrer la sauvegarde chiffrée",
+                        tx::save_title(),
                         Some(&ctx.home),
+                        // Nom proposé : inchangé quelle que soit la langue.
                         "sshclient-sauvegarde.sshcbk",
-                        ("Sauvegarde Sentier", "*.sshcbk"),
+                        (tx::filter_label(), "*.sshcbk"),
                         "sshcbk",
                     )
-                    .ok_or("Export annulé.")?;
+                    .ok_or(tx::export_canceled())?;
                     if path.exists() {
                         // Jamais d'écrasement silencieux : nom libre suivant.
-                        return Err(format!("« {} » existe déjà : choisissez un autre nom.", path.display()));
+                        return Err(tx::already_exists(&path.display().to_string()));
                     }
-                    sshclient_core::appfile::write_atomic(&path, &file, ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
+                    sshclient_core::appfile::write_atomic(&path, &file, ctx.replacer.as_ref())
+                        .map_err(|e| e.to_string())?;
                     Ok(path.display().to_string())
                 },
                 |app, r| {
@@ -532,11 +531,7 @@ impl App {
                         Ok(p) => {
                             app.ui.set_backup_visible(false);
                             app.journal("sauvegarde", "-", "exportée");
-                            app.message(
-                                "Sauvegarde exportée",
-                                format!("Fichier : {p}\nLes fichiers de clés privées ne sont pas inclus : copiez-les à la main."),
-                                false,
-                            );
+                            app.message(tx::exported_title(), tx::exported_text(&p), false);
                         }
                         Err(e) => app.ui.set_bk_error(e.into()),
                     }
@@ -555,9 +550,9 @@ impl App {
             .map(|i| ImportRow {
                 name: i.name.as_str().into(),
                 status: match (&i.valid, i.conflict) {
-                    (Err(e), _) => format!("rejeté : {e}").into(),
-                    (Ok(()), true) => "existe déjà — cocher pour REMPLACER".into(),
-                    (Ok(()), false) => "nouveau".into(),
+                    (Err(e), _) => tx::row_rejected(e).into(),
+                    (Ok(()), true) => tx::row_exists().into(),
+                    (Ok(()), false) => tx::row_new().into(),
                 },
                 include: i.include,
                 enabled: i.valid.is_ok(),
@@ -595,15 +590,12 @@ impl App {
             move |app, r| match r {
                 Ok(report) => {
                     app.journal("sauvegarde", "-", "importée");
-                    let warn = if n_actions > 0 {
-                        "\nActions importées : la confirmation avant exécution est activée ; vérifiez chaque commande."
-                    } else {
-                        ""
-                    };
-                    app.message("Import terminé", format!("{report}{warn}"), false);
+                    let warn = if n_actions > 0 { tx::actions_warning() } else { "" };
+                    app.message(tx::import_done(), format!("{report}{warn}"), false);
                     app.load_sessions();
                     // actions.json vient d'être écrit par l'application : son empreinte devient la référence.
-                    let (acts, _, fp) = Actions::load_trusted(&app.ctx.data_dir.join(crate::datafiles::ACTIONS));
+                    let (acts, _, fp) =
+                        Actions::load_trusted(&app.ctx.data_dir.join(crate::datafiles::ACTIONS));
                     let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join(crate::datafiles::TUNNELS));
                     app.set_actions_fingerprint(fp);
                     app.st.borrow_mut().act.actions = acts;
@@ -613,7 +605,7 @@ impl App {
                     let (m, _) = Meta::load(&app.ctx.meta_path());
                     *app.ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = m;
                 }
-                Err(e) => app.message("Import impossible", e, true),
+                Err(e) => app.message(tx::import_failed(), e, true),
             },
         );
     }

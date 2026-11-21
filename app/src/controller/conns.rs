@@ -20,6 +20,8 @@ use super::dialogs::DialogSpec;
 use super::sessions::resolve_ctx;
 use super::tabs::NewTab;
 use super::{post, App, Ctx};
+use crate::i18n::common;
+use crate::i18n::conns as tx;
 
 pub struct ConnEntry {
     pub id: u64,
@@ -146,8 +148,8 @@ impl App {
             on_ready: Vec::new(),
         });
         let tab = self.create_tab(conn_id, alias, kind, group);
-        self.set_tab_info(tab, "Connexion en cours…");
-        self.status(format!("Connexion à « {alias} »…"), false);
+        self.set_tab_info(tab, tx::tab_connecting());
+        self.status(tx::connecting_to(alias), false);
         let ctx = self.ctx.clone();
         let a = alias.to_owned();
         self.blocking(
@@ -155,7 +157,7 @@ impl App {
             move |app, r| match r {
                 Ok((target, warnings)) => {
                     if let Some(w) = warnings.first() {
-                        app.status(format!("Avertissement ssh_config : {w}"), false);
+                        app.status(tx::config_warning(w), false);
                     }
                     app.spawn_connect(conn_id, target);
                 }
@@ -211,16 +213,7 @@ impl App {
         let conn = Arc::new(conn);
         let alias = conn.target.alias.clone();
         // Nom de la clé seulement (pas le chemin complet) dans la barre d'état.
-        let method = match conn.auth_method.strip_prefix("clé ") {
-            Some(p) => format!(
-                "clé {}",
-                std::path::Path::new(p)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            ),
-            None => conn.auth_method.clone(),
-        };
+        let method = conn.auth_method_short();
         // Surveillance de l'état : « Déconnecté — Reconnecter ».
         let mut state = conn.state();
         let watcher = self.ctx.rt.spawn(async move {
@@ -230,7 +223,7 @@ impl App {
                     break;
                 }
                 if state.changed().await.is_err() {
-                    post(move |app| app.on_disconnected(conn_id, "Connexion fermée".into()));
+                    post(move |app| app.on_disconnected(conn_id, tx::connection_closed().into()));
                     break;
                 }
             }
@@ -254,7 +247,7 @@ impl App {
             return;
         }
         self.journal("connexion", &alias, "ok");
-        self.status(format!("Connecté à « {alias} » ({method})."), false);
+        self.status(tx::connected(&alias, &method), false);
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
         let interactive = !tabs.is_empty();
@@ -295,14 +288,15 @@ impl App {
         for t in tabs {
             self.remove_tab(t);
         }
-        self.status(format!("Connexion à « {alias} » impossible."), true);
-        let mut buttons = vec!["Fermer".to_owned()];
+        self.status(tx::connect_failed_status(&alias), true);
+        let mut buttons = vec![common::close().to_owned()];
+        // « ProxyCommand » figure dans le message dans les deux langues.
         let proxy = proxy || err.contains("ProxyCommand");
         if proxy {
-            buttons.insert(0, "Ouvrir dans Windows Terminal".into());
+            buttons.insert(0, tx::open_in_wt().into());
         }
         let spec = DialogSpec {
-            title: format!("Connexion à « {alias} » impossible"),
+            title: tx::connect_failed_title(&alias),
             text: err,
             danger: true,
             buttons,
@@ -331,7 +325,7 @@ impl App {
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
         for t in tabs {
-            self.set_tab_banner(t, &format!("{msg} — Reconnecter ?"));
+            self.set_tab_banner(t, &tx::reconnect_banner(&msg));
         }
         self.status(msg, true);
         self.refresh_session_list();
@@ -365,12 +359,10 @@ impl App {
         match req {
             UserRequest::UnknownHost { host, port: _, algorithm, fingerprint, reply } => {
                 let spec = DialogSpec {
-                    title: format!("Hôte inconnu : {host}"),
-                    text: "La clé de cet hôte n'est pas encore connue. Vérifiez l'empreinte auprès de \
-                           l'administrateur du serveur avant d'accepter."
-                        .into(),
-                    detail: format!("Type : {algorithm}\nEmpreinte : {fingerprint}"),
-                    buttons: vec!["Accepter et enregistrer".into(), "Annuler".into()],
+                    title: tx::unknown_host_title(&host),
+                    text: tx::unknown_host_text().into(),
+                    detail: tx::unknown_host_detail(&algorithm.to_string(), &fingerprint.to_string()),
+                    buttons: vec![tx::accept_and_save().into(), common::cancel().into()],
                     owner: Some(conn_id),
                     ..DialogSpec::default()
                 };
@@ -386,21 +378,21 @@ impl App {
             UserRequest::Secret { kind, reply } => {
                 let (title, text, label) = match &kind {
                     SecretKind::Passphrase { key, retry } => (
-                        "Passphrase de la clé".to_owned(),
-                        format!("{}{}", if *retry { "Passphrase incorrecte. " } else { "" }, key.display()),
-                        "Passphrase (non enregistrée)".to_owned(),
+                        tx::key_passphrase_title().to_owned(),
+                        format!("{}{}", if *retry { tx::passphrase_incorrect() } else { "" }, key.display()),
+                        tx::passphrase_label().to_owned(),
                     ),
                     SecretKind::Password { user, host, retry } => (
-                        format!("Mot de passe pour {user}@{host}"),
-                        if *retry { "Mot de passe refusé, réessayez.".to_owned() } else { String::new() },
-                        "Mot de passe (non enregistré)".to_owned(),
+                        tx::password_title(user, host),
+                        if *retry { tx::password_refused().to_owned() } else { String::new() },
+                        tx::password_label().to_owned(),
                     ),
                 };
                 let spec = DialogSpec {
                     title,
                     text,
                     input: Some((label, true, String::new())),
-                    buttons: vec!["OK".into(), "Annuler".into()],
+                    buttons: vec![common::ok().into(), common::cancel().into()],
                     owner: Some(conn_id),
                     ..DialogSpec::default()
                 };
@@ -420,7 +412,7 @@ impl App {
                     .chars()
                     .take(200)
                     .collect::<String>();
-                self.status(format!("Message du serveur : {first}"), false);
+                self.status(tx::server_message(&first), false);
             }
         }
     }
@@ -441,10 +433,10 @@ impl App {
         }
         let p = prompts.remove(0);
         let spec = DialogSpec {
-            title: if name.is_empty() { "Authentification".into() } else { name.clone() },
+            title: if name.is_empty() { tx::authentication().into() } else { name.clone() },
             text: instructions.clone(),
             input: Some((p.text.clone(), !p.echo, String::new())),
-            buttons: vec!["OK".into(), "Annuler".into()],
+            buttons: vec![common::ok().into(), common::cancel().into()],
             owner: Some(conn_id),
             ..DialogSpec::default()
         };
@@ -512,20 +504,16 @@ impl App {
         let mut buttons = Vec::new();
         let mut choices = Vec::new();
         if p.password_allowed {
-            buttons.push("Mot de passe Windows".to_owned());
+            buttons.push(common::windows_password().to_owned());
             choices.push(FallbackChoice::WindowsPassword);
         }
-        buttons.push("Sans passphrase stockée".into());
+        buttons.push(tx::without_stored().into());
         choices.push(FallbackChoice::WithoutStored);
-        buttons.push("Annuler".into());
+        buttons.push(common::cancel().into());
         choices.push(FallbackChoice::Cancel);
         let spec = DialogSpec {
-            title: "Vérification de votre identité requise".into(),
-            text: format!(
-                "{}\nLa passphrase enregistrée ne sera déchiffrée qu'après vérification. \
-                 « Sans passphrase stockée » : elle vous sera demandée (non enregistrée).",
-                p.message
-            ),
+            title: tx::verify_title().into(),
+            text: tx::verify_text(&p.message),
             buttons,
             owner: Some(conn_id),
             ..DialogSpec::default()

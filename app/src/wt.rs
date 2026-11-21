@@ -8,6 +8,8 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use crate::i18n::app as tr;
+
 /// Alias acceptable sur une ligne de commande : `^[A-Za-z0-9._-]+$`, sans `-` initial.
 pub fn alias_ok(alias: &str) -> bool {
     !alias.is_empty()
@@ -24,20 +26,18 @@ pub fn plan(
     let root = system_root
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .ok_or_else(|| "Variable %SystemRoot% absente ou invalide : ssh.exe introuvable.".to_owned())?;
+        .ok_or_else(|| tr::system_root_missing().to_owned())?;
     let ssh = root.join("System32").join("OpenSSH").join("ssh.exe");
     if !exists(&ssh) {
-        return Err(format!(
-            "Client OpenSSH de Windows absent ({}). Installez la fonctionnalité facultative « Client OpenSSH ».",
-            ssh.display()
-        ));
+        return Err(tr::openssh_missing(&ssh.display().to_string()));
     }
-    let lad = local_appdata.map(PathBuf::from).filter(|p| p.is_absolute()).ok_or_else(|| {
-        "Variable %LOCALAPPDATA% absente ou invalide : Windows Terminal introuvable.".to_owned()
-    })?;
+    let lad = local_appdata
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| tr::local_appdata_missing().to_owned())?;
     let wt = lad.join("Microsoft").join("WindowsApps").join("wt.exe");
     if !exists(&wt) {
-        return Err(format!("Windows Terminal introuvable ({}).", wt.display()));
+        return Err(tr::wt_missing(&wt.display().to_string()));
     }
     Ok((wt, ssh))
 }
@@ -82,5 +82,20 @@ mod tests {
         let no_wt = |p: &Path| !p.ends_with("wt.exe");
         let e = plan(Some(OsStr::new(r"C:\Windows")), Some(OsStr::new(r"C:\x")), no_wt).unwrap_err();
         assert!(e.contains("Windows Terminal"), "{e}");
+    }
+
+    #[test]
+    fn v52_messages_in_english() {
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        let all = |_: &Path| true;
+        let e = plan(None, Some(OsStr::new(r"C:\x")), all).unwrap_err();
+        assert_eq!(e, "%SystemRoot% variable missing or invalid: ssh.exe not found.");
+        let no_ssh = |p: &Path| !p.ends_with("ssh.exe");
+        let e = plan(Some(OsStr::new(r"C:\Windows")), Some(OsStr::new(r"C:\x")), no_ssh).unwrap_err();
+        assert!(e.starts_with("Windows OpenSSH client not found (") && e.contains("“OpenSSH Client”"), "{e}");
+        assert_eq!(crate::i18n::app::arg_unknown("--foo"), "unknown argument: --foo");
+        assert_eq!(crate::i18n::app::no_font(), "no Cascadia Mono or Consolas font found");
+        set_thread_override(None);
     }
 }

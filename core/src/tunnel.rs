@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::appfile;
+use crate::display::tr;
 use crate::limits::{
     MAX_APP_FILE_BYTES, MAX_TUNNELS, MAX_TUNNEL_CONNECTIONS, SOCKS_HANDSHAKE_TIMEOUT, TUNNEL_COPY_BUFFER,
 };
@@ -27,6 +28,7 @@ use crate::meta::clean_name;
 use crate::ports::FileReplacer;
 use crate::socks;
 use crate::ssh::{ConnState, Connection};
+use crate::tr_fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum TunnelKind {
@@ -86,25 +88,29 @@ pub fn target_ok(t: &str) -> bool {
 }
 
 pub fn validate(t: &TunnelSpec) -> Result<TunnelSpec, String> {
-    let nom = clean_name(&t.nom).map_err(|e| format!("nom : {e}"))?;
+    let nom = clean_name(&t.nom).map_err(|e| tr_fmt!("nom : {e}", "name: {e}"))?;
     if nom.is_empty() {
-        return Err("nom : obligatoire".into());
+        return Err(tr("nom : obligatoire", "name: required").into());
     }
     let session = t.session.trim().to_owned();
     if session.is_empty() || session.len() > 256 || session.chars().any(char::is_control) {
-        return Err("session : alias invalide".into());
+        return Err(tr("session : alias invalide", "session: invalid alias").into());
     }
     if t.port_local == 0 {
-        return Err("port local : 1 à 65535".into());
+        return Err(tr("port local : 1 à 65535", "local port: 1 to 65535").into());
     }
     let (cible, port_cible) = match t.kind {
         TunnelKind::Local => {
             let c = t.cible.trim().to_owned();
             if !target_ok(&c) {
-                return Err("cible : nom (lettres, chiffres, . _ -) ou adresse IPv4".into());
+                return Err(tr(
+                    "cible : nom (lettres, chiffres, . _ -) ou adresse IPv4",
+                    "target: name (letters, digits, . _ -) or IPv4 address",
+                )
+                .into());
             }
             if t.port_cible == 0 {
-                return Err("port cible : 1 à 65535".into());
+                return Err(tr("port cible : 1 à 65535", "target port: 1 to 65535").into());
             }
             (c, t.port_cible)
         }
@@ -141,8 +147,10 @@ impl Tunnels {
             }
         }
         if rejected > 0 && warning.is_none() {
-            warning =
-                Some(format!("tunnels.json : {rejected} tunnel(s) invalide(s) ou en surnombre ignoré(s)."));
+            warning = Some(tr_fmt!(
+                "tunnels.json : {rejected} tunnel(s) invalide(s) ou en surnombre ignoré(s).",
+                "tunnels.json: {rejected} invalid or excess tunnel(s) ignored."
+            ));
         }
         (Tunnels { list }, warning)
     }
@@ -158,7 +166,7 @@ impl Tunnels {
             return Ok(t.id);
         }
         if self.list.len() >= MAX_TUNNELS {
-            return Err(format!("{MAX_TUNNELS} tunnels au plus"));
+            return Err(tr_fmt!("{MAX_TUNNELS} tunnels au plus", "{MAX_TUNNELS} tunnels at most"));
         }
         t.id = self.list.iter().map(|x| x.id).max().unwrap_or(0).saturating_add(1);
         self.list.push(t.clone());
@@ -245,9 +253,13 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, spec.port_local));
     let listener = TcpListener::bind(addr).await.map_err(|e| {
         if e.kind() == io::ErrorKind::AddrInUse {
-            format!("port local {} déjà utilisé", spec.port_local)
+            tr_fmt!("port local {} déjà utilisé", "local port {} already in use", spec.port_local)
         } else {
-            format!("écoute impossible sur 127.0.0.1:{} : {e}", spec.port_local)
+            tr_fmt!(
+                "écoute impossible sur 127.0.0.1:{} : {e}",
+                "could not listen on 127.0.0.1:{}: {e}",
+                spec.port_local
+            )
         }
     })?;
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(spec.port_local);
@@ -314,7 +326,9 @@ async fn serve(
         TunnelKind::Socks => {
             let t = tokio::time::timeout(SOCKS_HANDSHAKE_TIMEOUT, socks::handshake(&mut sock, auth))
                 .await
-                .map_err(|_| "négociation SOCKS : délai dépassé".to_owned())??;
+                .map_err(|_| {
+                tr("négociation SOCKS : délai dépassé", "SOCKS negotiation: timed out").to_owned()
+            })??;
             (t.host(), t.port())
         }
     };

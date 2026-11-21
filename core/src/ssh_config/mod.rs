@@ -28,83 +28,127 @@ mod validate;
 
 use std::io;
 
+use crate::display::tr;
+use crate::tr_fmt;
+
 pub use doc::{ConfigFile, Eol, Session};
 pub use pattern::wildcard_match;
 pub use resolve::{resolve, IdentityAgent, ResolveContext, Resolved, StrictHostKeyChecking};
 pub use store::{ConfigStore, Loaded, SaveReport};
 pub use validate::{Field, FieldError, SessionInput};
 
-/// Erreur du module `ssh_config` (messages en français, destinés à
-/// l'utilisateur ; aucun secret).
+/// Erreur du module `ssh_config` (messages destinés à l'utilisateur, en
+/// français ou en anglais selon la langue courante ; aucun secret).
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// Fichier au-delà de [`crate::limits::MAX_SSH_CONFIG_BYTES`].
-    #[error("fichier de configuration SSH trop volumineux ({size} octets, maximum {max})")]
     TooLarge { size: u64, max: u64 },
     /// Ligne au-delà de [`crate::limits::MAX_LINE_BYTES`] (numéro à partir de 1).
-    #[error("ligne {line} trop longue ({len} octets, maximum {max})")]
     LineTooLong { line: usize, len: usize, max: usize },
     /// Erreur d'entrée/sortie, avec ce qui était tenté.
-    #[error("{context} : {source}")]
     Io {
         context: String,
         #[source]
         source: io::Error,
     },
     /// Saisie refusée par la validation (une erreur par champ fautif).
-    #[error("saisie invalide : {}", join_field_errors(.0))]
     Invalid(Vec<FieldError>),
     /// Valeur impossible à écrire dans le fichier (ceinture et bretelles :
     /// la validation l'a normalement déjà refusée).
-    #[error("valeur impossible à écrire pour {0}")]
     UnwritableValue(String),
     /// Alias inconnu ou bloc non géré (multi-alias, joker, doublon…).
-    #[error("session « {0} » introuvable ou non modifiable depuis l'application")]
     UnknownSession(String),
     /// Le fichier sur disque ne correspond plus à celui chargé.
-    #[error(
-        "le fichier de configuration a été modifié par un autre programme depuis son chargement : \
-         rechargez-le avant d'enregistrer (rien n'a été écrit)"
-    )]
     ConcurrentModification,
     /// Le nouveau document modifie autre chose que les sessions annoncées.
-    #[error(
-        "modification inattendue en dehors des sessions éditées : enregistrement refusé \
-         (rien n'a été écrit)"
-    )]
     UnexpectedChange,
     /// Le contenu relu après écriture ne correspond pas.
-    #[error("vérification après écriture échouée : {}", restore_message(.restored))]
     VerificationFailed { restored: bool, backup: Option<std::path::PathBuf> },
     /// Imbrication d'`Include` trop profonde (boucle probable).
-    #[error("Include imbriqués trop profondément (maximum {max}) dans {file}")]
     IncludeDepth { file: String, max: usize },
     /// Trop de fichiers lus via `Include`.
-    #[error("trop de fichiers inclus via Include (maximum {max})")]
     TooManyIncludes { max: usize },
     /// Directive invalide pour la résolution (valeur, jeton, ligne…).
-    #[error("{file}, ligne {line} : {message}")]
     Directive { file: String, line: usize, message: String },
     /// Erreur rencontrée en lisant un fichier précis (taille, ligne trop longue…).
-    #[error("{file} : {source}")]
     InFile {
         file: String,
         #[source]
         source: Box<ConfigError>,
     },
     /// Alias à résoudre vide.
-    #[error("alias de connexion vide")]
     EmptyAlias,
 }
 
-fn restore_message(restored: &bool) -> &'static str {
-    if *restored {
-        "le fichier d'origine a été restauré"
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            ConfigError::TooLarge { size, max } => tr_fmt!(
+                "fichier de configuration SSH trop volumineux ({size} octets, maximum {max})",
+                "SSH configuration file too large ({size} bytes, maximum {max})"
+            ),
+            ConfigError::LineTooLong { line, len, max } => tr_fmt!(
+                "ligne {line} trop longue ({len} octets, maximum {max})",
+                "line {line} too long ({len} bytes, maximum {max})"
+            ),
+            ConfigError::Io { context, source } => tr_fmt!("{context} : {source}", "{context}: {source}"),
+            ConfigError::Invalid(errors) => {
+                let joined = join_field_errors(errors);
+                tr_fmt!("saisie invalide : {joined}", "invalid input: {joined}")
+            }
+            ConfigError::UnwritableValue(v) => {
+                tr_fmt!("valeur impossible à écrire pour {v}", "value cannot be written for {v}")
+            }
+            ConfigError::UnknownSession(a) => tr_fmt!(
+                "session « {a} » introuvable ou non modifiable depuis l'application",
+                "session “{a}” not found or not editable from the application"
+            ),
+            ConfigError::ConcurrentModification => tr(
+                "le fichier de configuration a été modifié par un autre programme depuis son chargement : \
+                 rechargez-le avant d'enregistrer (rien n'a été écrit)",
+                "the configuration file was modified by another program since it was loaded: \
+                 reload it before saving (nothing was written)",
+            )
+            .to_owned(),
+            ConfigError::UnexpectedChange => tr(
+                "modification inattendue en dehors des sessions éditées : enregistrement refusé \
+                 (rien n'a été écrit)",
+                "unexpected change outside the edited sessions: save refused (nothing was written)",
+            )
+            .to_owned(),
+            ConfigError::VerificationFailed { restored, .. } => {
+                let r = restore_message(*restored);
+                tr_fmt!("vérification après écriture échouée : {r}", "verification after writing failed: {r}")
+            }
+            ConfigError::IncludeDepth { file, max } => tr_fmt!(
+                "Include imbriqués trop profondément (maximum {max}) dans {file}",
+                "Include nested too deeply (maximum {max}) in {file}"
+            ),
+            ConfigError::TooManyIncludes { max } => tr_fmt!(
+                "trop de fichiers inclus via Include (maximum {max})",
+                "too many files included via Include (maximum {max})"
+            ),
+            ConfigError::Directive { file, line, message } => {
+                tr_fmt!("{file}, ligne {line} : {message}", "{file}, line {line}: {message}")
+            }
+            ConfigError::InFile { file, source } => tr_fmt!("{file} : {source}", "{file}: {source}"),
+            ConfigError::EmptyAlias => tr("alias de connexion vide", "empty connection alias").to_owned(),
+        };
+        f.write_str(&s)
+    }
+}
+
+fn restore_message(restored: bool) -> &'static str {
+    if restored {
+        tr("le fichier d'origine a été restauré", "the original file was restored")
     } else {
-        "la restauration a échoué, récupérez la sauvegarde manuellement"
+        tr(
+            "la restauration a échoué, récupérez la sauvegarde manuellement",
+            "restore failed, recover the backup manually",
+        )
     }
 }
 
 fn join_field_errors(errors: &[FieldError]) -> String {
-    errors.iter().map(|e| e.message.as_str()).collect::<Vec<_>>().join(" ; ")
+    errors.iter().map(|e| e.message.as_str()).collect::<Vec<_>>().join(tr(" ; ", "; "))
 }

@@ -15,6 +15,7 @@ use sshclient_core::idle::TimerAction;
 use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
 
 use super::App;
+use crate::i18n::lock as tx;
 
 impl App {
     pub fn lock_start(self: &Rc<Self>) {
@@ -38,7 +39,7 @@ impl App {
         self.ui.set_lock_mode(0);
         let ctx = self.ctx.clone();
         self.blocking(
-            move || ctx.auth.verify(ctx.window(), "Déverrouiller Sentier"),
+            move || ctx.auth.verify(ctx.window(), tx::why_hello()),
             |app, r| {
                 app.ui.set_lock_busy(false);
                 if r == VerifyOutcome::Refused {
@@ -57,7 +58,7 @@ impl App {
         self.ui.set_lock_busy(true);
         let ctx = self.ctx.clone();
         self.blocking(
-            move || ctx.auth.verify_windows_password(ctx.window(), "déverrouiller Sentier"),
+            move || ctx.auth.verify_windows_password(ctx.window(), tx::why_password()),
             |app, r| {
                 app.ui.set_lock_busy(false);
                 if r == PasswordOutcome::Incorrect {
@@ -132,22 +133,22 @@ impl App {
         self.idle_rearm_after_unlock();
         let warnings = std::mem::take(&mut self.st.borrow_mut().startup_warnings);
         if !warnings.is_empty() {
-            self.message("Fichiers de l'application", warnings.join("\n"), true);
+            self.message(tx::app_files(), warnings.join("\n"), true);
         }
         #[cfg(feature = "dev-fake-auth")]
         self.dev_automation();
         if let Some(first) = warnings.first() {
             // Fichier mis en quarantaine (.corrupt-<date>) : visible aussi dans la barre d'état.
             let more = if warnings.len() > 1 {
-                format!(" (+{} autre(s))", warnings.len().saturating_sub(1))
+                tx::more_warnings(warnings.len().saturating_sub(1))
             } else {
                 String::new()
             };
             self.status(format!("{first}{more}"), true);
         } else if locked_mode {
-            self.status("Mode verrouillé : passphrases enregistrées inaccessibles.", false);
+            self.status(tx::locked_mode_ready(), false);
         } else {
-            self.status("Prêt.", false);
+            self.status(tx::ready(), false);
         }
     }
 
@@ -194,7 +195,7 @@ impl App {
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
-        self.ui.set_lock_message("Sentier est verrouillé. Les connexions et transferts continuent.".into());
+        self.ui.set_lock_message(tx::locked_message().into());
         self.ui.set_lock_password_allowed(true);
         self.ui.set_unlocked(false);
         self.journal("verrouillage", "-", reason);
@@ -220,7 +221,7 @@ impl App {
         // V4 E : le dernier panneau rouvre, contenu relu (identifiants SOCKS
         // réaffichés selon les règles V3 : tunnel sélectionné en marche).
         self.panel_unlock();
-        self.status("Déverrouillé.", false);
+        self.status(tx::unlocked(), false);
     }
 
     /// Entrée utilisateur (clavier, souris) : simple horodatage.
@@ -362,16 +363,18 @@ impl App {
                     || app.current_panel().is_some_and(|p| p != super::panel::Panel::Journal) => {}
                 Ok((lines, path)) => {
                     let n = lines.len();
-                    let model: Vec<slint::SharedString> = lines.into_iter().map(Into::into).collect();
+                    // V5.2 D.4 : libellés localisés à l'affichage ; fichier inchangé.
+                    let model: Vec<slint::SharedString> =
+                        lines.iter().map(|l| crate::i18n::lock::journal_line(l).into()).collect();
                     app.ui.set_journal_lines(slint::ModelRc::new(slint::VecModel::from(model)));
-                    let mut info = format!("{} — {n} dernière(s) ligne(s) (500 au plus).", path.display());
+                    let mut info = tx::journal_info(&path.display().to_string(), n);
                     if dropped > 0 {
-                        info.push_str(&format!(" {dropped} événement(s) perdu(s) (file pleine)."));
+                        info.push_str(&tx::journal_dropped(dropped));
                     }
                     app.ui.set_journal_info(info.into());
                     app.ui.set_journal_visible(true);
                 }
-                Err(e) => app.message("Journal illisible", e.to_string(), true),
+                Err(e) => app.message(tx::journal_unreadable(), e.to_string(), true),
             },
         );
     }

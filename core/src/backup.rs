@@ -15,12 +15,14 @@ use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use crate::display::tr;
 use crate::limits::{
     DEFAULT_ARGON2_ITER, DEFAULT_ARGON2_MEM_KIB, DEFAULT_ARGON2_PAR, MAX_ARGON2_ITER, MAX_ARGON2_MEM_KIB,
     MAX_ARGON2_PAR, MAX_BACKUP_BYTES, MAX_BACKUP_PASSWORD_BYTES, MIN_ARGON2_ITER, MIN_ARGON2_MEM_KIB,
     MIN_ARGON2_PAR, MIN_BACKUP_PASSWORD_BYTES, MIN_BACKUP_PASSWORD_DISTINCT,
 };
 use crate::secret::{SecretBytes, SecretString};
+use crate::tr_fmt;
 
 const MAGIC: &[u8; 8] = b"SSHCBK\0\x01";
 pub const FORMAT_VERSION: u16 = 1;
@@ -28,9 +30,17 @@ const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const HEADER_LEN: usize = 8 + 2 + 4 + 4 + 4 + SALT_LEN + NONCE_LEN;
 
-/// Message unique pour tout échec de déchiffrement.
+/// Message unique pour tout échec de déchiffrement (français ; affiché via
+/// [`generic_error`], qui suit la langue courante).
 pub const GENERIC_ERROR: &str =
     "Sauvegarde illisible : mot de passe incorrect, fichier altéré ou format inconnu.";
+/// Anglais de [`GENERIC_ERROR`].
+const GENERIC_ERROR_EN: &str = "Backup unreadable: wrong password, altered file or unknown format.";
+
+/// Message unique pour tout échec de déchiffrement, dans la langue courante.
+pub fn generic_error() -> &'static str {
+    tr(GENERIC_ERROR, GENERIC_ERROR_EN)
+}
 
 /// Paramètres Argon2id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +68,7 @@ impl KdfParams {
         if ok {
             Ok(())
         } else {
-            Err("paramètres de dérivation hors bornes".into())
+            Err(tr("paramètres de dérivation hors bornes", "key derivation parameters out of range").into())
         }
     }
 }
@@ -67,8 +77,9 @@ impl KdfParams {
 pub fn check_password(p: &SecretString) -> Result<(), String> {
     let n = p.expose().len();
     if !(MIN_BACKUP_PASSWORD_BYTES..=MAX_BACKUP_PASSWORD_BYTES).contains(&n) {
-        return Err(format!(
-            "mot de passe : {MIN_BACKUP_PASSWORD_BYTES} à {MAX_BACKUP_PASSWORD_BYTES} octets"
+        return Err(tr_fmt!(
+            "mot de passe : {MIN_BACKUP_PASSWORD_BYTES} à {MAX_BACKUP_PASSWORD_BYTES} octets",
+            "password: {MIN_BACKUP_PASSWORD_BYTES} to {MAX_BACKUP_PASSWORD_BYTES} bytes"
         ));
     }
     Ok(())
@@ -82,14 +93,17 @@ pub fn check_new_password(p: &SecretString) -> Result<(), String> {
     check_password(p)?;
     let s = p.expose();
     if s.chars().all(|c| c.is_ascii_digit()) {
-        return Err("mot de passe trivial : uniquement des chiffres".into());
+        return Err(
+            tr("mot de passe trivial : uniquement des chiffres", "trivial password: digits only").into()
+        );
     }
     // ≤ 256 octets (borne vérifiée ci-dessus) : comptage quadratique borné, sans allocation.
     let distinct =
         s.char_indices().filter(|&(i, c)| !s.get(..i).is_some_and(|before| before.contains(c))).count();
     if distinct < MIN_BACKUP_PASSWORD_DISTINCT {
-        return Err(format!(
-            "mot de passe trivial : au moins {MIN_BACKUP_PASSWORD_DISTINCT} caractères différents"
+        return Err(tr_fmt!(
+            "mot de passe trivial : au moins {MIN_BACKUP_PASSWORD_DISTINCT} caractères différents",
+            "trivial password: at least {MIN_BACKUP_PASSWORD_DISTINCT} different characters"
         ));
     }
     Ok(())
@@ -99,12 +113,13 @@ pub fn check_new_password(p: &SecretString) -> Result<(), String> {
 /// d'Argon2 (`mem_kib`) est allouée puis libérée et effacée dans l'appel.
 pub fn derive(password: &SecretString, salt: &[u8], p: KdfParams) -> Result<Zeroizing<[u8; 32]>, String> {
     p.check()?;
-    let params = argon2::Params::new(p.mem_kib, p.iterations, p.parallelism, Some(32))
-        .map_err(|_| "paramètres de dérivation invalides".to_owned())?;
+    let params = argon2::Params::new(p.mem_kib, p.iterations, p.parallelism, Some(32)).map_err(|_| {
+        tr("paramètres de dérivation invalides", "invalid key derivation parameters").to_owned()
+    })?;
     let a = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
     let mut key = Zeroizing::new([0u8; 32]);
     a.hash_password_into(password.expose().as_bytes(), salt, key.as_mut())
-        .map_err(|_| "dérivation impossible".to_owned())?;
+        .map_err(|_| tr("dérivation impossible", "key derivation failed").to_owned())?;
     Ok(key)
 }
 
@@ -122,7 +137,8 @@ fn header(p: KdfParams, salt: &[u8; SALT_LEN], nonce: &[u8; NONCE_LEN]) -> Vec<u
 
 fn random<const N: usize>() -> Result<[u8; N], String> {
     let mut b = [0u8; N];
-    getrandom::fill(&mut b).map_err(|_| "aléa système indisponible".to_owned())?;
+    getrandom::fill(&mut b)
+        .map_err(|_| tr("aléa système indisponible", "system randomness unavailable").to_owned())?;
     Ok(b)
 }
 
@@ -140,16 +156,17 @@ fn seal_unchecked(password: &SecretString, p: KdfParams, plain: &[u8]) -> Result
     let nonce: [u8; NONCE_LEN] = random()?;
     let key = derive(password, &salt, p)?;
     let aad = header(p, &salt, &nonce);
-    let k: &Key = key.as_slice().try_into().map_err(|_| "clé invalide".to_owned())?;
-    let n: &Nonce = nonce.as_slice().try_into().map_err(|_| "nonce invalide".to_owned())?;
+    let k: &Key = key.as_slice().try_into().map_err(|_| tr("clé invalide", "invalid key").to_owned())?;
+    let n: &Nonce =
+        nonce.as_slice().try_into().map_err(|_| tr("nonce invalide", "invalid nonce").to_owned())?;
     let cipher = ChaCha20Poly1305::new(k);
     let ct = cipher
         .encrypt(n, Payload { msg: plain, aad: &aad })
-        .map_err(|_| "chiffrement impossible".to_owned())?;
+        .map_err(|_| tr("chiffrement impossible", "encryption failed").to_owned())?;
     let mut out = aad;
     out.extend_from_slice(&ct);
     if u64::try_from(out.len()).unwrap_or(u64::MAX) > MAX_BACKUP_BYTES {
-        return Err("sauvegarde trop volumineuse".into());
+        return Err(tr("sauvegarde trop volumineuse", "backup too large").into());
     }
     Ok(out)
 }
@@ -162,19 +179,21 @@ fn be_u32(b: &[u8], at: usize) -> Option<u32> {
 /// Lit les paramètres de l'en-tête (validés) sans rien dériver.
 pub fn read_params(file: &[u8]) -> Result<KdfParams, String> {
     if u64::try_from(file.len()).unwrap_or(u64::MAX) > MAX_BACKUP_BYTES {
-        return Err("sauvegarde trop volumineuse (8 Mio au plus)".into());
+        return Err(
+            tr("sauvegarde trop volumineuse (8 Mio au plus)", "backup too large (8 MiB at most)").into()
+        );
     }
     if file.len() < HEADER_LEN + 16 || file.get(..8) != Some(MAGIC.as_slice()) {
-        return Err(GENERIC_ERROR.into());
+        return Err(generic_error().into());
     }
     let version = file.get(8..10).and_then(|v| <[u8; 2]>::try_from(v).ok()).map(u16::from_be_bytes);
     if version != Some(FORMAT_VERSION) {
-        return Err(GENERIC_ERROR.into());
+        return Err(generic_error().into());
     }
     let p = KdfParams {
-        mem_kib: be_u32(file, 10).ok_or(GENERIC_ERROR)?,
-        iterations: be_u32(file, 14).ok_or(GENERIC_ERROR)?,
-        parallelism: be_u32(file, 18).ok_or(GENERIC_ERROR)?,
+        mem_kib: be_u32(file, 10).ok_or_else(generic_error)?,
+        iterations: be_u32(file, 14).ok_or_else(generic_error)?,
+        parallelism: be_u32(file, 18).ok_or_else(generic_error)?,
     };
     // Hors bornes : refus AVANT toute dérivation (protection mémoire/CPU).
     p.check()?;
@@ -184,15 +203,15 @@ pub fn read_params(file: &[u8]) -> Result<KdfParams, String> {
 /// Déchiffre ; renvoie le clair dans un tampon effacé à la destruction.
 pub fn open(password: &SecretString, file: &[u8]) -> Result<SecretBytes, String> {
     let p = read_params(file)?;
-    let salt = file.get(22..22 + SALT_LEN).ok_or(GENERIC_ERROR)?;
-    let nonce = file.get(22 + SALT_LEN..HEADER_LEN).ok_or(GENERIC_ERROR)?;
-    let aad = file.get(..HEADER_LEN).ok_or(GENERIC_ERROR)?;
-    let ct = file.get(HEADER_LEN..).ok_or(GENERIC_ERROR)?;
-    let key = derive(password, salt, p).map_err(|_| GENERIC_ERROR.to_owned())?;
-    let k: &Key = key.as_slice().try_into().map_err(|_| GENERIC_ERROR.to_owned())?;
-    let n: &Nonce = nonce.try_into().map_err(|_| GENERIC_ERROR.to_owned())?;
+    let salt = file.get(22..22 + SALT_LEN).ok_or_else(generic_error)?;
+    let nonce = file.get(22 + SALT_LEN..HEADER_LEN).ok_or_else(generic_error)?;
+    let aad = file.get(..HEADER_LEN).ok_or_else(generic_error)?;
+    let ct = file.get(HEADER_LEN..).ok_or_else(generic_error)?;
+    let key = derive(password, salt, p).map_err(|_| generic_error().to_owned())?;
+    let k: &Key = key.as_slice().try_into().map_err(|_| generic_error().to_owned())?;
+    let n: &Nonce = nonce.try_into().map_err(|_| generic_error().to_owned())?;
     let cipher = ChaCha20Poly1305::new(k);
-    let plain = cipher.decrypt(n, Payload { msg: ct, aad }).map_err(|_| GENERIC_ERROR.to_owned())?;
+    let plain = cipher.decrypt(n, Payload { msg: ct, aad }).map_err(|_| generic_error().to_owned())?;
     Ok(SecretBytes::new(plain))
 }
 
@@ -265,7 +284,7 @@ pub fn to_json(d: &BackupData) -> Result<SecretBytes, String> {
 }
 
 pub fn from_json(b: &SecretBytes) -> Result<BackupData, String> {
-    serde_json::from_slice(b.expose()).map_err(|_| GENERIC_ERROR.to_owned())
+    serde_json::from_slice(b.expose()).map_err(|_| generic_error().to_owned())
 }
 
 /// `C:\Users\x\…` → `~/…` (séparateurs `/`) si sous `home`, sinon inchangé.

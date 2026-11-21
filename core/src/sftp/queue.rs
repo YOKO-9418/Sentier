@@ -95,10 +95,25 @@ impl QueueSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum QueueError {
-    #[error("file de transferts pleine ({0} éléments au plus) : retirez les transferts terminés")]
     Full(usize),
-    #[error("nombre de transferts simultanés invalide : {0} (de {MIN_PARALLEL_TRANSFERS} à {MAX_PARALLEL_TRANSFERS})")]
     Parallelism(u8),
+}
+
+/// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage).
+impl std::fmt::Display for QueueError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            Self::Full(n) => crate::tr_fmt!(
+                "file de transferts pleine ({n} éléments au plus) : retirez les transferts terminés",
+                "transfer queue full ({n} items at most): remove completed transfers"
+            ),
+            Self::Parallelism(n) => crate::tr_fmt!(
+                "nombre de transferts simultanés invalide : {n} (de {MIN_PARALLEL_TRANSFERS} à {MAX_PARALLEL_TRANSFERS})",
+                "invalid number of simultaneous transfers: {n} ({MIN_PARALLEL_TRANSFERS} to {MAX_PARALLEL_TRANSFERS})"
+            ),
+        };
+        f.write_str(&s)
+    }
 }
 
 struct Job {
@@ -411,7 +426,10 @@ async fn job_task(
         Ok(Ok(Outcome::Skipped)) => JobState::Skipped,
         Ok(Err(SftpError::Cancelled)) => JobState::Cancelled,
         Ok(Err(e)) => JobState::Failed(e.to_string()),
-        Err(_) => JobState::Failed("erreur interne pendant le transfert".into()),
+        Err(_) => JobState::Failed(
+            crate::display::tr("erreur interne pendant le transfert", "internal error during the transfer")
+                .into(),
+        ),
     };
     {
         let mut st = shared.lock();

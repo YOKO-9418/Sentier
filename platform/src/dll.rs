@@ -13,6 +13,10 @@ use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRA
 pub fn restrict_dll_search() -> Result<(), String> {
     // SAFETY: aucun pointeur ; drapeau constant documenté ; ne modifie que
     // l'ordre de recherche des chargements ultérieurs de ce processus.
-    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }
-        .map_err(|e| format!("restriction du chargement des DLL impossible ({e})"))
+    unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) }.map_err(|e| {
+        sshclient_core::tr_fmt!(
+            "restriction du chargement des DLL impossible ({e})",
+            "could not restrict DLL loading ({e})"
+        )
+    })
 }

@@ -223,7 +223,7 @@ impl App {
         self.apply_prefs(p);
         self.apply_display_prefs(d);
         self.settings_changed();
-        self.status("Réglages appliqués aux vues ouvertes et enregistrés.", false);
+        self.status(crate::i18n::prefs::applied(), false);
     }
 
     /// Applique police, scrollback et parallélisme aux vues ouvertes.
@@ -306,11 +306,8 @@ impl App {
 fn report_save_error(ctx: &super::Ctx, e: &std::io::Error) {
     if !ctx.save_error_shown.swap(true, Ordering::Relaxed) {
         sshclient_platform::msgbox::show_error(
-            "Sentier — réglages",
-            &format!(
-                "Enregistrement des réglages impossible ({e}).\nLes changements risquent d'être perdus. \
-                 Ce message ne sera plus affiché pendant cette session."
-            ),
+            crate::i18n::prefs::save_error_title(),
+            &crate::i18n::prefs::save_error_text(&e.to_string()),
         );
     }
 }

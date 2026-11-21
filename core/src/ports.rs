@@ -47,13 +47,26 @@ pub trait Authenticator: Send + Sync {
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome;
 }
 
-/// Erreur d'un coffre de secrets (message sans aucun secret).
+/// Erreur d'un coffre de secrets (message sans aucun secret, dans la langue
+/// courante).
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("chiffrement impossible : {0}")]
     Protect(String),
-    #[error("déchiffrement impossible : {0}")]
     Unprotect(String),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            StoreError::Protect(e) => {
+                crate::tr_fmt!("chiffrement impossible : {e}", "encryption failed: {e}")
+            }
+            StoreError::Unprotect(e) => {
+                crate::tr_fmt!("déchiffrement impossible : {e}", "decryption failed: {e}")
+            }
+        };
+        f.write_str(&s)
+    }
 }
 
 /// Chiffrement lié à l'utilisateur courant (DPAPI).
@@ -156,8 +169,9 @@ pub mod fake {
             Ok(v)
         }
         fn unprotect(&self, blob: &[u8]) -> Result<SecretBytes, StoreError> {
-            let body =
-                blob.strip_prefix(MAGIC).ok_or_else(|| StoreError::Unprotect("blob inconnu".into()))?;
+            let body = blob.strip_prefix(MAGIC).ok_or_else(|| {
+                StoreError::Unprotect(crate::display::tr("blob inconnu", "unknown blob").into())
+            })?;
             Ok(SecretBytes::new(body.iter().rev().map(|b| b ^ 0xA5).collect()))
         }
     }

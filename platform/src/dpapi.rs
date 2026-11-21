@@ -15,7 +15,8 @@ const MAX_BLOB: usize = 64 * 1024;
 pub struct DpapiStore;
 
 fn blob_in(data: &[u8]) -> Result<CRYPT_INTEGER_BLOB, String> {
-    let len = u32::try_from(data.len()).map_err(|_| "données trop volumineuses".to_owned())?;
+    let len = u32::try_from(data.len())
+        .map_err(|_| sshclient_core::display::tr("données trop volumineuses", "data too large").to_owned())?;
     // DPAPI ne modifie pas l'entrée malgré le pointeur `*mut` de la structure.
     Ok(CRYPT_INTEGER_BLOB { cbData: len, pbData: data.as_ptr().cast_mut() })
 }
@@ -57,7 +58,9 @@ impl SecretStore for DpapiStore {
 
     fn unprotect(&self, blob: &[u8]) -> Result<SecretBytes, StoreError> {
         if blob.is_empty() || blob.len() > MAX_BLOB {
-            return Err(StoreError::Unprotect("blob de taille invalide".into()));
+            return Err(StoreError::Unprotect(
+                sshclient_core::display::tr("blob de taille invalide", "blob of invalid size").into(),
+            ));
         }
         let input = blob_in(blob).map_err(StoreError::Unprotect)?;
         let mut out = CRYPT_INTEGER_BLOB::default();
@@ -86,5 +89,17 @@ mod tests {
             *b ^= 0xff;
         }
         assert!(s.unprotect(&altered).is_err());
+    }
+
+    /// V5.2 D : message d'erreur en anglais selon la langue du fil.
+    #[test]
+    fn error_text_follows_thread_language() {
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        let en = DpapiStore.unprotect(&[]).err().map(|e| e.to_string());
+        set_thread_override(None);
+        assert_eq!(en.as_deref(), Some("decryption failed: blob of invalid size"));
+        let fr = DpapiStore.unprotect(&[]).err().map(|e| e.to_string());
+        assert_eq!(fr.as_deref(), Some("déchiffrement impossible : blob de taille invalide"));
     }
 }

@@ -27,6 +27,8 @@ use tokio_util::sync::CancellationToken;
 use super::dialogs::DialogSpec;
 use super::tabs::TabKind;
 use super::{post, App};
+use crate::i18n::common;
+use crate::i18n::files as tr;
 use crate::settings::Settings;
 use crate::ui::{FileRow, FilesState, IconName, TransferRow};
 
@@ -52,6 +54,9 @@ pub struct Side {
     desc: bool,
     loading: bool,
     info: String,
+    /// V5.2 : décompte (éléments, refusés) du dernier listage réussi, pour
+    /// reformuler `info` dans une autre langue (`None` : erreur ou en cours).
+    info_counts: Option<(usize, usize)>,
     cancel: Option<CancellationToken>,
     model: Rc<VecModel<FileRow>>,
 }
@@ -69,6 +74,7 @@ impl Side {
             desc: false,
             loading: false,
             info: String::new(),
+            info_counts: None,
             cancel: None,
             model: Rc::new(VecModel::default()),
         }
@@ -203,6 +209,15 @@ impl FilesTab {
 
 // --- Mise en forme ---
 
+/// V5.2 : texte d'information d'un panneau après un listage réussi.
+fn info_text(n: usize, rejected: usize) -> String {
+    if rejected > 0 {
+        tr::items_with_rejected(n, rejected)
+    } else {
+        tr::items(n)
+    }
+}
+
 // V5.2 : tailles, dates et débits par `core::display` (formats effectifs
 // courants ; français binaire = affichage historique, date JJ/MM/AAAA).
 fn fmt_size(e: &Entry) -> String {
@@ -323,11 +338,7 @@ fn file_row(e: &Entry, selected: bool) -> FileRow {
         icon: file_icon(e),
         unusable: e.non_utf8,
         name: if e.non_utf8 {
-            format!(
-                "{}  (nom non UTF-8 : opérations impossibles)",
-                sshclient_core::sftp::display_non_utf8(&e.name)
-            )
-            .into()
+            tr::non_utf8_name(&sshclient_core::sftp::display_non_utf8(&e.name)).into()
         } else {
             display_name(&e.name).into()
         },
@@ -354,15 +365,15 @@ fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
         0.0
     };
     let state = match &j.state {
-        JobState::Queued => "En attente".to_owned(),
-        JobState::Running => format!("{}/{} fichier(s)", j.files_done, j.files_total),
+        JobState::Queued => tr::job_queued().to_owned(),
+        JobState::Running => tr::job_running(j.files_done, j.files_total),
         // V3 E : job de dossier allé au bout malgré des fichiers en échec.
-        JobState::Done if j.failed > 0 => format!("Terminé avec {} erreur(s)", j.failed),
-        JobState::Done if j.warnings.is_empty() => "Terminé".to_owned(),
-        JobState::Done => format!("Terminé, {} avertissement(s)", j.warnings.len()),
-        JobState::Skipped => "Ignoré".to_owned(),
-        JobState::Failed(m) => format!("Erreur : {m}"),
-        JobState::Cancelled => "Annulé".to_owned(),
+        JobState::Done if j.failed > 0 => tr::job_done_with_errors(j.failed),
+        JobState::Done if j.warnings.is_empty() => tr::job_done().to_owned(),
+        JobState::Done => tr::job_done_with_warnings(j.warnings.len()),
+        JobState::Skipped => tr::job_skipped().to_owned(),
+        JobState::Failed(m) => tr::error(m),
+        JobState::Cancelled => tr::job_cancelled().to_owned(),
     };
     TransferRow {
         id: i32::try_from(j.id).unwrap_or(0),
@@ -370,7 +381,7 @@ fn job_row(j: &sshclient_core::sftp::JobView) -> TransferRow {
         upload: j.direction == Direction::Upload,
         progress,
         speed: if j.state == JobState::Running { fmt_speed(j.speed_bps) } else { String::new() }.into(),
-        eta: j.eta.map(|d| format!("{} s", d.as_secs())).unwrap_or_default().into(),
+        eta: j.eta.map(|d| tr::seconds(d.as_secs())).unwrap_or_default().into(),
         state: state.into(),
         failed: matches!(j.state, JobState::Failed(_)),
         has_failures: !j.failures.is_empty(),
@@ -383,31 +394,30 @@ fn failures_text(j: &sshclient_core::sftp::JobView) -> String {
         .failures
         .iter()
         .take(50)
-        .map(|f| format!("{} : {}", f.name, f.reason))
+        .map(|f| tr::name_reason(&f.name, &f.reason))
         .collect::<Vec<_>>()
         .join("\n");
     let shown = j.failures.len().min(50);
     let more = usize::try_from(j.failed).unwrap_or(usize::MAX).saturating_sub(shown);
     if more > 0 {
-        t.push_str(&format!("\n… et {more} autre(s)"));
+        t.push('\n');
+        t.push_str(&tr::and_more(more));
     }
     if usize::try_from(j.failed).unwrap_or(usize::MAX) > j.failures.len() {
-        t.push_str(&format!(
-            "\n(au-delà de {} échecs, ils sont comptés mais ne peuvent pas être relancés un par un)",
-            sshclient_core::limits::MAX_JOB_FAILURES
-        ));
+        t.push('\n');
+        t.push_str(&tr::failures_capped(sshclient_core::limits::MAX_JOB_FAILURES));
     }
     t
 }
 
 fn queue_summary(s: Option<&QueueSnapshot>) -> String {
     match s {
-        None => "aucun".into(),
+        None => tr::queue_none().into(),
         Some(s) => {
             let failed = s.jobs.iter().filter(|j| matches!(j.state, JobState::Failed(_))).count();
-            let mut t = format!("{} en cours, {} en attente", s.running, s.queued);
+            let mut t = tr::queue_summary(s.running, s.queued);
             if failed > 0 {
-                t.push_str(&format!(", {failed} en erreur"));
+                t.push_str(&tr::queue_failed(failed));
             }
             t
         }
@@ -437,7 +447,7 @@ impl App {
 
     /// Ouvre le sous-système SFTP sur la connexion puis liste les deux panneaux.
     pub fn start_files(self: &Rc<Self>, tab_id: u64, conn: Arc<Connection>) {
-        self.set_tab_info(tab_id, "Ouverture SFTP…");
+        self.set_tab_info(tab_id, tr::opening_sftp());
         self.ctx.rt.spawn(async move {
             let r = conn.open_sftp().await;
             let home = match &r {
@@ -446,7 +456,7 @@ impl App {
             };
             post(move |app| match r {
                 Ok(sftp) => app.attach_sftp(tab_id, sftp, home),
-                Err(e) => app.set_tab_banner(tab_id, &format!("SFTP impossible : {e}")),
+                Err(e) => app.set_tab_banner(tab_id, &tr::sftp_failed(&e.to_string())),
             });
         });
     }
@@ -571,7 +581,8 @@ impl App {
                 return;
             }
             s.entries.extend(chunk);
-            s.info = format!("{} entrées…", s.entries.len());
+            s.info_counts = None;
+            s.info = tr::listing_progress(s.entries.len());
         });
         self.refresh_files_views();
     }
@@ -589,12 +600,11 @@ impl App {
             s.entries.extend(rest);
             s.loading = false;
             s.cancel = None;
-            s.info = match &err {
-                Some(e) => format!("Erreur : {e}"),
-                None if rejected > 0 => {
-                    format!("{} élément(s) ; {rejected} nom(s) invalide(s) ignoré(s)", s.entries.len())
-                }
-                None => format!("{} élément(s)", s.entries.len()),
+            s.info_counts = err.is_none().then_some((s.entries.len(), rejected));
+            s.info = match (&err, s.info_counts) {
+                (Some(e), _) => tr::error(e),
+                (None, Some((n, r))) => info_text(n, r),
+                (None, None) => String::new(),
             };
         });
         self.rebuild_rows(tab_id, side);
@@ -670,7 +680,10 @@ impl App {
         let mut st = self.st.borrow_mut();
         for t in &mut st.tabs {
             let TabKind::Files(f) = &mut t.kind else { continue };
-            for s in &f.sides {
+            for s in &mut f.sides {
+                if let Some((n, r)) = s.info_counts {
+                    s.info = info_text(n, r);
+                }
                 for (row, r) in s.rows.iter().enumerate() {
                     let RowRef::Entry(i) = r else { continue };
                     let (Some(e), Some(mut d)) = (s.entries.get(*i), s.model.row_data(row)) else { continue };
@@ -758,7 +771,7 @@ impl App {
         if n == 0 {
             String::new()
         } else {
-            format!("{n} transfert(s) {}", fmt_speed(bps))
+            crate::i18n::statusbar::transfers_summary(n, &fmt_speed(bps))
         }
     }
 
@@ -810,11 +823,8 @@ impl App {
     pub(crate) fn refresh_status_right(&self) {
         let live = self.st.borrow().conns.iter().filter(|c| c.is_live()).count();
         let t = self.transfers_summary();
-        let s = if t.is_empty() {
-            format!("{live} connexion(s)")
-        } else {
-            format!("{live} connexion(s) — {t}")
-        };
+        let c = crate::i18n::statusbar::connections(live);
+        let s = if t.is_empty() { c } else { format!("{c} — {t}") };
         self.ui.set_status_right(s.into());
     }
 
@@ -822,25 +832,19 @@ impl App {
 
     fn conflict_dialog(self: &Rc<Self>, tab_id: u64, req: ConflictRequest) {
         let ConflictRequest { name, src_size, src_mtime, dst_size, dst_mtime, part_size, reply, .. } = req;
-        let detail = format!(
-            "Source      : {} octets — {}\nDestination : {} — {}{}",
-            src_size,
-            fmt_time(src_mtime),
-            dst_size.map(|s| format!("{s} octets")).unwrap_or_else(|| "(absente)".into()),
-            fmt_time(dst_mtime),
-            part_size.map(|p| format!("\nFichier partiel (.part) : {p} octets")).unwrap_or_default()
-        );
+        let detail =
+            tr::conflict_detail(src_size, &fmt_time(src_mtime), dst_size, &fmt_time(dst_mtime), part_size);
         let resume = part_size.is_some();
-        let mut buttons: Vec<String> = vec!["Écraser".into(), "Renommer".into()];
+        let mut buttons: Vec<String> = vec![tr::overwrite().into(), tr::rename().into()];
         if resume {
-            buttons.push("Reprendre".into());
+            buttons.push(tr::resume().into());
         }
-        buttons.push("Ignorer".into());
+        buttons.push(tr::skip().into());
         let spec = DialogSpec {
-            title: format!("« {} » existe déjà", display_name(&name)),
-            text: "Que faire ?".into(),
+            title: tr::conflict_title(&display_name(&name)),
+            text: tr::conflict_question().into(),
             detail,
-            check: Some(("Pour tous les conflits de cette file".into(), false)),
+            check: Some((tr::conflict_apply_all().into(), false)),
             buttons,
             owner: Some(tab_id),
             ..DialogSpec::default()
@@ -865,7 +869,7 @@ impl App {
         if matches!(action, "copy" | "move" | "rename" | "delete" | "props" | "drop")
             && self.with_files(tab, |f| f.side(f.active).has_non_utf8_target()).unwrap_or(false)
         {
-            self.status("Nom non UTF-8 : opérations impossibles (élément écarté).", true);
+            self.status(tr::non_utf8_skipped(), true);
         }
         match action {
             "cd" => self.change_dir(tab, side, arg.trim().to_owned()),
@@ -935,7 +939,7 @@ impl App {
                     })
                     .flatten();
                 if let Some(t) = text {
-                    self.message("Fichiers en échec", t, true);
+                    self.message(tr::failures_title(), t, true);
                 }
             }
             // V3 E : un travail par fichier en échec (reprise du `.part` incluse).
@@ -943,7 +947,7 @@ impl App {
                 let id = arg.parse::<u64>().unwrap_or(0);
                 let r = self.with_files(tab, |f| f.queue.as_ref().map(|q| q.retry_failures(id))).flatten();
                 match r {
-                    Some(Ok(ids)) => self.status(format!("{} fichier(s) relancé(s).", ids.len()), false),
+                    Some(Ok(ids)) => self.status(tr::files_retried(ids.len()), false),
                     Some(Err(e)) => self.status(e.to_string(), true),
                     None => {}
                 }
@@ -1015,9 +1019,7 @@ impl App {
             Some(None) => self.go_up(tab, side),
             Some(Some(Ok(p))) => self.change_dir(tab, side, p),
             Some(Some(Err(()))) => {
-                self.with_files(tab, |f| {
-                    f.status = "Fichier : F5 pour le copier vers l'autre panneau.".into()
-                });
+                self.with_files(tab, |f| f.status = tr::file_hint().into());
                 self.refresh_files_views();
             }
         }
@@ -1196,11 +1198,7 @@ impl App {
             return;
         }
         if side == REMOTE && dest.is_empty() {
-            self.message(
-                "Copie impossible",
-                "Choisissez un dossier local (pas la liste des lecteurs).",
-                true,
-            );
+            self.message(tr::copy_impossible(), tr::choose_local_folder(), true);
             return;
         }
         let mut items = Vec::new();
@@ -1236,27 +1234,28 @@ impl App {
             sources.push(remote.clone());
             items.push(TransferItem::Download { remote, local_dir: PathBuf::from(&dest), name });
         }
-        let verb = if mv { "Déplacer" } else { "Copier" };
+        let verb = tr::transfer_verb(mv);
         let mut detail = String::new();
         if !renamed.is_empty() {
-            detail.push_str(&format!("Renommés (noms interdits sous Windows) :\n{}\n", renamed.join("\n")));
+            detail.push_str(&tr::renamed_detail(&renamed.join("\n")));
         }
         if !refused.is_empty() {
-            detail.push_str(&format!("Refusés (noms dangereux) :\n{}\n", refused.join("\n")));
+            detail.push_str(&tr::refused_detail(&refused.join("\n")));
         }
         if items.is_empty() {
-            self.message("Rien à transférer", detail, true);
+            self.message(tr::nothing_to_transfer(), detail, true);
             return;
         }
-        let mut text = format!("{verb} {} élément(s) vers « {dest} » ?", items.len());
+        let mut text = tr::transfer_question(mv, items.len(), &dest);
         if mv {
-            text.push_str("\nLes sources ne sont supprimées qu'après un transfert réussi.");
+            text.push('\n');
+            text.push_str(tr::move_note());
         }
         let spec = DialogSpec {
-            title: format!("{verb} vers l'autre panneau"),
+            title: tr::transfer_title(mv),
             text,
             detail,
-            buttons: vec![verb.into(), "Annuler".into()],
+            buttons: vec![verb.into(), common::cancel().into()],
             // V4 D : Copier (non destructif, conflits demandés ensuite) garde F5 puis
             // Entrée ; Déplacer (sources supprimées) : Entrée = Annuler.
             default: if mv { None } else { Some(0) },
@@ -1278,9 +1277,9 @@ impl App {
                 Some(ids.map(|v| v.len()).map_err(err_s))
             });
             match res.flatten() {
-                Some(Ok(n)) => app.status(format!("{n} transfert(s) ajouté(s) à la file."), false),
-                Some(Err(e)) => app.message("File de transferts", e, true),
-                None => app.status("SFTP non connecté.", true),
+                Some(Ok(n)) => app.status(tr::transfers_added(n), false),
+                Some(Err(e)) => app.message(tr::transfer_queue_title(), e, true),
+                None => app.status(tr::sftp_not_connected_dot(), true),
             }
             app.refresh_files_views();
         });
@@ -1330,11 +1329,8 @@ impl App {
         }
         if overflow {
             self.message(
-                "Dépôt refusé",
-                format!(
-                    "Plus de {} éléments déposés : rien n'est envoyé. Déposez le dossier parent plutôt que son contenu.",
-                    sshclient_core::limits::MAX_DROP_ITEMS
-                ),
+                tr::drop_refused_title(),
+                tr::drop_too_many(sshclient_core::limits::MAX_DROP_ITEMS),
                 true,
             );
             return;
@@ -1354,25 +1350,26 @@ impl App {
         alias: String,
         plan: sshclient_core::dropfiles::DropPlan,
     ) {
-        let mut detail: Vec<String> = plan.refused.iter().map(|(n, w)| format!("{n} : {w}")).collect();
+        let mut detail: Vec<String> = plan.refused.iter().map(|(n, w)| tr::name_reason(n, w)).collect();
         let more = plan.refused_count.saturating_sub(plan.refused.len());
         if more > 0 {
-            detail.push(format!("… et {more} autre(s) refusé(s)"));
+            detail.push(tr::and_more_refused(more));
         }
         if plan.accepted.is_empty() {
-            self.message("Rien à envoyer", detail.join("\n"), true);
+            self.message(tr::nothing_to_upload(), detail.join("\n"), true);
             return;
         }
         let n = plan.accepted.len();
-        let mut text = format!("Envoyer {n} élément(s) vers « {} » sur « {alias} » ?", display_name(&dir));
+        let mut text = tr::upload_question(n, &display_name(&dir), &alias);
         if plan.refused_count > 0 {
-            text.push_str(&format!("\n{} élément(s) refusé(s), voir le détail.", plan.refused_count));
+            text.push('\n');
+            text.push_str(&tr::upload_refused(plan.refused_count));
         }
         let spec = DialogSpec {
-            title: "Envoyer vers le serveur".into(),
+            title: tr::upload_title().into(),
             text,
             detail: detail.join("\n"),
-            buttons: vec!["Envoyer".into(), "Annuler".into()],
+            buttons: vec![tr::upload().into(), common::cancel().into()],
             owner: Some(tab),
             ..DialogSpec::default()
         };
@@ -1393,9 +1390,9 @@ impl App {
                 })
                 .flatten();
             match res {
-                Some(Ok(n)) => app.status(format!("{n} envoi(s) ajouté(s) à la file."), false),
-                Some(Err(e)) => app.message("File de transferts", e, true),
-                None => app.status("Vue Fichiers fermée ou SFTP déconnecté : rien n'est envoyé.", true),
+                Some(Ok(n)) => app.status(tr::uploads_added(n), false),
+                Some(Err(e)) => app.message(tr::transfer_queue_title(), e, true),
+                None => app.status(tr::drop_nothing_sent(), true),
             }
             app.refresh_files_views();
         });
@@ -1409,10 +1406,10 @@ impl App {
             return;
         }
         let spec = DialogSpec {
-            title: "Nouveau dossier".into(),
-            text: format!("Dans « {dir} »"),
-            input: Some(("Nom du dossier".into(), false, String::new())),
-            buttons: vec!["Créer".into(), "Annuler".into()],
+            title: tr::mkdir_title().into(),
+            text: tr::in_dir(&dir),
+            input: Some((tr::folder_name().into(), false, String::new())),
+            buttons: vec![tr::create().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
@@ -1428,7 +1425,7 @@ impl App {
                 } else {
                     valid_remote_name(&name).map_err(err_s)?;
                     let p = remote_join(&dir, &name).map_err(err_s)?;
-                    let s = sftp.ok_or("SFTP non connecté")?;
+                    let s = sftp.ok_or(tr::sftp_not_connected())?;
                     remote_mkdir(&s, &p).await.map_err(err_s)
                 }
             });
@@ -1446,10 +1443,10 @@ impl App {
     fn rename_dialog(self: &Rc<Self>, tab: u64) {
         let Some((side, dir, entry)) = self.cursor_entry(tab) else { return };
         let spec = DialogSpec {
-            title: "Renommer".into(),
+            title: tr::rename().into(),
             text: display_name(&entry.name),
-            input: Some(("Nouveau nom".into(), false, entry.name.clone())),
-            buttons: vec!["Renommer".into(), "Annuler".into()],
+            input: Some((tr::new_name().into(), false, entry.name.clone())),
+            buttons: vec![tr::rename().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
@@ -1469,7 +1466,7 @@ impl App {
                     valid_remote_name(&new).map_err(err_s)?;
                     let from = remote_join(&dir, &entry.name).map_err(err_s)?;
                     let to = remote_join(&dir, &new).map_err(err_s)?;
-                    let s = sftp.ok_or("SFTP non connecté")?;
+                    let s = sftp.ok_or(tr::sftp_not_connected())?;
                     remote_rename(&s, &from, &to, false).await.map_err(err_s)
                 }
             });
@@ -1487,7 +1484,7 @@ impl App {
             let r = fut.await;
             post(move |app| {
                 if let Err(e) = r {
-                    app.message("Opération impossible", e, true);
+                    app.message(tr::op_failed_title(), e, true);
                 }
                 app.list_side(tab, side);
             });
@@ -1517,7 +1514,7 @@ impl App {
         let sftp = self.with_files(tab, |f| f.sftp.clone()).flatten();
         let token = CancellationToken::new();
         let p2 = paths.clone();
-        self.status("Comptage des éléments à supprimer…", false);
+        self.status(tr::counting_delete(), false);
         self.ctx.rt.spawn(async move {
             let mut total = Count::default();
             let mut err = None;
@@ -1531,7 +1528,7 @@ impl App {
                 } else {
                     match &sftp {
                         Some(s) => remote_count(s, p, &token).await.map_err(err_s),
-                        None => Err("SFTP non connecté".into()),
+                        None => Err(tr::sftp_not_connected().into()),
                     }
                 };
                 match c {
@@ -1547,18 +1544,14 @@ impl App {
                 }
             }
             post(move |app| match err {
-                Some(e) => app.message("Suppression impossible", e, true),
+                Some(e) => app.message(tr::delete_failed_title(), e, true),
                 None => {
                     let spec = DialogSpec {
-                        title: format!("Supprimer {} élément(s) ?", total.total()),
-                        text: format!(
-                            "{} fichier(s), {} dossier(s), {} lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
-                             Cette action est définitive.",
-                            total.files, total.dirs, total.links
-                        ),
+                        title: tr::delete_title(total.total()),
+                        text: tr::delete_text(total.files, total.dirs, total.links),
                         detail: paths.iter().take(10).cloned().collect::<Vec<_>>().join("\n"),
                         danger: true,
-                        buttons: vec!["Supprimer".into(), "Annuler".into()],
+                        buttons: vec![common::delete().into(), common::cancel().into()],
                         ..DialogSpec::default()
                     };
                     app.dialog(spec, move |app, r| {
@@ -1579,9 +1572,9 @@ impl App {
         let owner = self.st.borrow_mut().new_id();
         if show_progress {
             let spec = DialogSpec {
-                title: "Suppression en cours…".into(),
-                text: "Vous pouvez annuler : les éléments déjà supprimés le restent.".into(),
-                buttons: vec!["Annuler".into()],
+                title: tr::deleting_title().into(),
+                text: tr::deleting_text().into(),
+                buttons: vec![common::cancel().into()],
                 owner: Some(owner),
                 ..DialogSpec::default()
             };
@@ -1599,7 +1592,7 @@ impl App {
                 } else {
                     match &sftp {
                         Some(s) => remote_delete(s, &p, &token, |_| {}).await.map(|_| ()).map_err(err_s),
-                        None => Err("SFTP non connecté".into()),
+                        None => Err(tr::sftp_not_connected().into()),
                     }
                 };
                 if let Err(e) = r {
@@ -1610,7 +1603,7 @@ impl App {
             post(move |app| {
                 app.cancel_dialogs_of(owner);
                 if let Some(e) = err {
-                    app.message("Suppression interrompue", e, true);
+                    app.message(tr::delete_interrupted_title(), e, true);
                 }
                 app.list_side(tab, side);
             });
@@ -1621,19 +1614,14 @@ impl App {
     fn props_dialog(self: &Rc<Self>, tab: u64) {
         let Some((side, dir, e)) = self.cursor_entry(tab) else { return };
         let kind = match e.kind {
-            EntryKind::Dir => "dossier",
-            EntryKind::File => "fichier",
-            EntryKind::Symlink { .. } => "lien symbolique",
-            EntryKind::Other => "autre",
+            EntryKind::Dir => tr::kind_dir(),
+            EntryKind::File => tr::kind_file(),
+            EntryKind::Symlink { .. } => tr::kind_symlink(),
+            EntryKind::Other => tr::kind_other(),
         };
-        let info = format!(
-            "Type : {kind}\nTaille : {}\nModifié : {}\nDroits : {}",
-            fmt_size(&e),
-            fmt_time(e.mtime),
-            fmt_perms(&e)
-        );
+        let info = tr::props_info(kind, &fmt_size(&e), &fmt_time(e.mtime), &fmt_perms(&e));
         let ui = &self.ui;
-        ui.set_perms_title(format!("Propriétés de « {} »", display_name(&e.name)).into());
+        ui.set_perms_title(tr::props_title(&display_name(&e.name)).into());
         ui.set_perms_info(info.into());
         // Les droits Unix ne s'appliquent qu'au distant.
         ui.set_perms_editable(side == REMOTE && e.permissions.is_some());
@@ -1651,7 +1639,7 @@ impl App {
         let mode = u32::try_from(self.ui.get_perms_mode()).unwrap_or(0) & 0o777;
         let recursive = self.ui.get_perms_recursive();
         self.run_op(tab, REMOTE, move |sftp| async move {
-            let s = sftp.ok_or("SFTP non connecté")?;
+            let s = sftp.ok_or(tr::sftp_not_connected())?;
             remote_chmod(&s, &path, mode, recursive, &CancellationToken::new())
                 .await
                 .map(|_| ())
@@ -1680,10 +1668,10 @@ impl App {
             return true;
         }
         let spec = DialogSpec {
-            title: "Quitter Sentier ?".into(),
-            text: format!("{active} transfert(s) en cours seront annulés (aucun fichier final tronqué)."),
+            title: tr::quit_title().into(),
+            text: tr::transfers_will_cancel(active),
             danger: true,
-            buttons: vec!["Quitter".into(), "Annuler".into()],
+            buttons: vec![tr::quit().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, |_, r| {
@@ -1759,5 +1747,40 @@ mod tests {
         let huge = format!("{}.txt", "a".repeat(100_000));
         assert_eq!(file_category(&huge), IconName::FileText);
         assert_eq!(file_category(&"\u{202E}.\u{0}".repeat(1000)), IconName::File);
+    }
+
+    /// V5.2 : textes de la vue Fichiers en français (identiques) et en anglais.
+    #[test]
+    fn v52_files_texts_both_languages() {
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
+        assert_eq!(queue_summary(None), "aucun");
+        assert_eq!(tr::items(3), "3 élément(s)");
+        assert_eq!(
+            tr::delete_text(1, 2, 0),
+            "1 fichier(s), 2 dossier(s), 0 lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
+             Cette action est définitive."
+        );
+        assert_eq!(
+            tr::conflict_detail(10, "d1", None, "d2", Some(4)),
+            "Source      : 10 octets — d1\nDestination : (absente) — d2\nFichier partiel (.part) : 4 octets"
+        );
+        assert_eq!(tr::transfer_question(true, 2, "/x"), "Déplacer 2 élément(s) vers « /x » ?");
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        assert_eq!(queue_summary(None), "none");
+        assert_eq!(tr::items(1), "1 item");
+        assert_eq!(tr::items(0), "0 items");
+        assert_eq!(tr::transfer_question(false, 1, "/x"), "Copy 1 item to “/x”?");
+        assert_eq!(tr::job_running(1, 3), "1/3 files");
+        assert_eq!(tr::delete_title(2), "Delete 2 items?");
+        assert_eq!(tr::props_title("a"), "Properties of “a”");
+        assert_eq!(
+            tr::conflict_detail(1, "d1", Some(2), "d2", None),
+            "Source:      1 byte — d1\nDestination: 2 bytes — d2"
+        );
+        assert_eq!(crate::i18n::tabs::paste_title(3), "Paste 3 lines into the terminal?");
+        assert_eq!(crate::i18n::list::favorites(), "Favorites");
+        assert_eq!(crate::i18n::list::reach_label("x"), "Status: x");
+        set_thread_override(None);
     }
 }

@@ -9,9 +9,11 @@
 use std::path::{Path, PathBuf};
 
 use crate::appfile;
+use crate::display::tr;
 use crate::known_hosts::{host_field, rotate_backups, write_backup, HostField};
 use crate::limits::{MAX_KNOWN_HOSTS_BYTES, MAX_KNOWN_HOSTS_SOURCES, MAX_LINE_BYTES};
 use crate::ports::FileReplacer;
+use crate::tr_fmt;
 
 /// Une entrée affichable.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,12 +121,16 @@ pub enum Removal {
 /// les autres lignes sont conservées octet pour octet.
 pub fn remove(bytes: &[u8], line: usize, host: Option<&str>) -> Result<(Vec<u8>, Removal), String> {
     let lines = split_lines(bytes);
-    let target = *lines.get(line).ok_or("ligne introuvable (fichier modifié ?)")?;
+    let target = *lines
+        .get(line)
+        .ok_or(tr("ligne introuvable (fichier modifié ?)", "line not found (file modified?)"))?;
     let text = String::from_utf8_lossy(content_of(target)).into_owned();
-    let e = parse_entry(line, &text).ok_or("cette ligne n'est pas une entrée")?;
+    let e = parse_entry(line, &text)
+        .ok_or(tr("cette ligne n'est pas une entrée", "this line is not an entry"))?;
     if !e.deletable() {
-        return Err(format!(
+        return Err(tr_fmt!(
             "ligne {} protégée ({}) : non supprimable ici",
+            "line {} protected ({}): cannot be deleted here",
             line.saturating_add(1),
             e.marker
         ));
@@ -139,11 +145,11 @@ pub fn remove(bytes: &[u8], line: usize, host: Option<&str>) -> Result<(Vec<u8>,
         if let (Some(h), false, true) = (host, e.hashed, e.hosts.len() > 1) {
             let kept: Vec<&String> = e.hosts.iter().filter(|x| x.as_str() != h).collect();
             if kept.len() == e.hosts.len() {
-                return Err(format!("hôte « {h} » absent de la ligne"));
+                return Err(tr_fmt!("hôte « {h} » absent de la ligne", "host “{h}” not on the line"));
             }
             // Remplace le seul premier champ, le reste de la ligne est inchangé.
             let field = e.hosts.join(",");
-            let start = text.find(&field).ok_or("ligne inattendue")?;
+            let start = text.find(&field).ok_or(tr("ligne inattendue", "unexpected line"))?;
             let new_field = kept.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(",");
             let mut new_line = String::with_capacity(text.len());
             new_line.push_str(text.get(..start).unwrap_or(""));
@@ -222,7 +228,7 @@ pub fn read(path: &Path) -> Result<Vec<u8>, String> {
     match appfile::read_bounded(path, MAX_KNOWN_HOSTS_BYTES) {
         Ok(b) => Ok(b),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(e) => Err(format!("known_hosts illisible : {e}")),
+        Err(e) => Err(tr_fmt!("known_hosts illisible : {e}", "known_hosts unreadable: {e}")),
     }
 }
 
@@ -241,11 +247,17 @@ pub fn remove_in_file(
         .map(|l| String::from_utf8_lossy(content_of(l)).into_owned())
         .unwrap_or_default();
     if current != expected_line_text {
-        return Err("known_hosts a changé depuis l'affichage : actualisez la liste".into());
+        return Err(tr(
+            "known_hosts a changé depuis l'affichage : actualisez la liste",
+            "known_hosts changed since it was displayed: refresh the list",
+        )
+        .into());
     }
     let (out, removal) = remove(&bytes, line, host)?;
-    let backup = write_backup(path, &bytes).map_err(|e| format!("sauvegarde impossible : {e}"))?;
-    appfile::write_atomic(path, &out, replacer).map_err(|e| format!("écriture impossible : {e}"))?;
+    let backup = write_backup(path, &bytes)
+        .map_err(|e| tr_fmt!("sauvegarde impossible : {e}", "could not back up: {e}"))?;
+    appfile::write_atomic(path, &out, replacer)
+        .map_err(|e| tr_fmt!("écriture impossible : {e}", "could not write: {e}"))?;
     rotate_backups(path);
     Ok((removal, backup))
 }

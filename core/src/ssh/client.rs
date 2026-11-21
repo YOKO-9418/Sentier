@@ -2,7 +2,7 @@
 //! (30 s de temps réseau, hors attente de l'utilisateur), canaux.
 
 use std::borrow::Cow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
@@ -16,6 +16,7 @@ use super::{
     ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
 };
 use crate::access::StoredDecision;
+use crate::display::tr;
 use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
@@ -25,6 +26,7 @@ use crate::limits::{
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
 use crate::sftp::{Sftp, SftpOptions};
+use crate::tr_fmt;
 
 /// Nombre d'essais d'une invite (passphrase, mot de passe).
 const PROMPT_ATTEMPTS: u32 = 3;
@@ -72,9 +74,11 @@ impl ClientHandler {
             HostKeyStatus::Changed { expected } => {
                 let expected = expected
                     .iter()
-                    .map(|k| format!("{} {} (ligne {})", k.algorithm, k.fingerprint, k.line))
+                    .map(|k| {
+                        tr_fmt!("{} {} (ligne {})", "{} {} (line {})", k.algorithm, k.fingerprint, k.line)
+                    })
                     .collect::<Vec<_>>()
-                    .join(" ; ");
+                    .join(tr(" ; ", "; "));
                 self.fail(ConnError::HostKeyChanged {
                     host: shown,
                     received: format!("{alg} {fp}"),
@@ -103,7 +107,10 @@ impl ClientHandler {
                 match saved {
                     Ok(_) => Ok(true),
                     // Échec fermé : clé acceptée mais non enregistrée → refus.
-                    Err(e) => self.fail(ConnError::KnownHosts(format!("enregistrement impossible : {e}"))),
+                    Err(e) => self.fail(ConnError::KnownHosts(tr_fmt!(
+                        "enregistrement impossible : {e}",
+                        "could not save: {e}"
+                    ))),
                 }
             }
         }
@@ -136,12 +143,12 @@ impl client::Handler for ClientHandler {
             DisconnectReason::ReceivedDisconnect(info) => {
                 let m: String = info.message.chars().filter(|c| !c.is_control()).take(200).collect();
                 if m.is_empty() {
-                    "Déconnecté par le serveur".to_owned()
+                    tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
                 } else {
-                    format!("Déconnecté par le serveur : {m}")
+                    tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
                 }
             }
-            DisconnectReason::Error(e) => format!("Déconnecté : {e}"),
+            DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
         };
         let _ = self.state.send(ConnState::Disconnected(msg));
         Ok(())
@@ -155,7 +162,11 @@ pub struct Connection {
     state: watch::Receiver<ConnState>,
     pub target: Arc<ConnectTarget>,
     pub host_key_fingerprint: String,
+    /// Méthode d'authentification réussie (affichage, langue du moment de la connexion).
     pub auth_method: String,
+    /// V5.2 : clé IdentityFile qui a réussi (affichage du seul nom de fichier,
+    /// sans dépendre du texte traduit de `auth_method`).
+    auth_key: Option<PathBuf>,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -188,15 +199,20 @@ pub async fn connect(
 ) -> Result<Connection, ConnError> {
     let jumps = std::mem::take(&mut target.jumps);
     if jumps.len() > MAX_PROXY_JUMPS {
-        return Err(ConnError::Other(format!("ProxyJump : {MAX_PROXY_JUMPS} sauts au plus")));
+        return Err(ConnError::Other(tr_fmt!(
+            "ProxyJump : {MAX_PROXY_JUMPS} sauts au plus",
+            "ProxyJump: {MAX_PROXY_JUMPS} jumps at most"
+        )));
     }
     if jumps.iter().any(|j| !j.jumps.is_empty()) {
-        return Err(ConnError::Other("ProxyJump imbriqué non pris en charge".into()));
+        return Err(ConnError::Other(
+            tr("ProxyJump imbriqué non pris en charge", "nested ProxyJump not supported").into(),
+        ));
     }
     // Chaîne : TCP vers le premier saut, puis `direct-tcpip` de saut en saut.
     let mut chain: Vec<Arc<Connection>> = Vec::new();
     for (i, hop) in jumps.into_iter().enumerate() {
-        let label = format!("saut {} ({}:{})", i.saturating_add(1), hop.host, hop.port);
+        let label = tr_fmt!("saut {} ({}:{})", "jump {} ({}:{})", i.saturating_add(1), hop.host, hop.port);
         let conn = match chain.last() {
             None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer)).await,
             Some(prev) => {
@@ -240,7 +256,7 @@ fn hop_error(label: &str, e: ConnError) -> ConnError {
         | ConnError::HostKeyStrict { .. }
         | ConnError::HostKeyNotAccepted
         | ConnError::Cancelled => e,
-        other => ConnError::Other(format!("{label} : {other}")),
+        other => ConnError::Other(tr_fmt!("{label} : {other}", "{label}: {other}")),
     }
 }
 
@@ -263,7 +279,7 @@ async fn connect_tcp(
     {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => return Err(ConnError::Tcp(addr, e.to_string())),
-        Err(_) => return Err(ConnError::Timeout("connexion TCP (10 s)")),
+        Err(_) => return Err(ConnError::Timeout(tr("connexion TCP (10 s)", "TCP connection (10 s)"))),
     };
     let _ = socket.set_nodelay(true);
     connect_over(target, socket, requests, replacer).await
@@ -314,21 +330,32 @@ where
 
     let work = async {
         let mut handle = client::connect_stream(Arc::new(config), socket, handler).await.map_err(|e| {
-            failure
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-                .unwrap_or_else(|| ConnError::Other(format!("échec de la négociation SSH : {e}")))
+            failure.lock().unwrap_or_else(PoisonError::into_inner).take().unwrap_or_else(|| {
+                ConnError::Other(tr_fmt!("échec de la négociation SSH : {e}", "SSH negotiation failed: {e}"))
+            })
         })?;
         let method = authenticate(&mut handle, &target, &interactor).await?;
         Ok::<_, ConnError>((handle, method))
     };
-    let (handle, auth_method) = match budget.run(work).await {
+    let (handle, (auth_method, auth_key)) = match budget.run(work).await {
         Ok(r) => r?,
-        Err(_) => return Err(ConnError::Timeout("négociation et authentification (30 s)")),
+        Err(_) => {
+            return Err(ConnError::Timeout(tr(
+                "négociation et authentification (30 s)",
+                "negotiation and authentication (30 s)",
+            )))
+        }
     };
     let host_key_fingerprint = fp.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
-    Ok(Connection { handle, state: state_rx, target, host_key_fingerprint, auth_method, jumps: Vec::new() })
+    Ok(Connection {
+        handle,
+        state: state_rx,
+        target,
+        host_key_fingerprint,
+        auth_method,
+        auth_key,
+        jumps: Vec::new(),
+    })
 }
 
 fn allowed(methods: &Option<MethodSet>, m: MethodKind) -> bool {
@@ -336,16 +363,22 @@ fn allowed(methods: &Option<MethodSet>, m: MethodKind) -> bool {
 }
 
 /// Ordre : clés IdentityFile (sinon clés par défaut), agent, mot de passe,
-/// keyboard-interactive. Renvoie la méthode qui a réussi.
+/// keyboard-interactive. Renvoie la méthode qui a réussi (texte affiché) et,
+/// pour une clé IdentityFile, son chemin.
 async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     t: &ConnectTarget,
     ui: &Interactor,
-) -> Result<String, ConnError> {
-    let net = |e: russh::Error| ConnError::Other(format!("erreur pendant l'authentification : {e}"));
+) -> Result<(String, Option<PathBuf>), ConnError> {
+    let net = |e: russh::Error| {
+        ConnError::Other(tr_fmt!(
+            "erreur pendant l'authentification : {e}",
+            "error during authentication: {e}"
+        ))
+    };
     let mut tried: Vec<String> = Vec::new();
     let mut methods: Option<MethodSet> = match handle.authenticate_none(&t.user).await.map_err(net)? {
-        client::AuthResult::Success => return Ok("none".into()),
+        client::AuthResult::Success => return Ok(("none".into(), None)),
         client::AuthResult::Failure { remaining_methods, .. } => Some(remaining_methods),
     };
 
@@ -354,7 +387,10 @@ async fn authenticate(
         let files = if t.identity_files.is_empty() { &t.default_identity_files } else { &t.identity_files };
         for path in files {
             match try_key_file(handle, t, ui, path).await? {
-                KeyAttempt::Success => return Ok(format!("clé {}", path.display())),
+                KeyAttempt::Success => {
+                    let m = tr_fmt!("clé {}", "key {}", path.display());
+                    return Ok((m, Some(path.clone())));
+                }
                 KeyAttempt::Rejected(m) => {
                     tried.push(m);
                 }
@@ -362,7 +398,11 @@ async fn authenticate(
             }
             if handle.is_closed() {
                 return Err(ConnError::Other(
-                    "connexion fermée par le serveur pendant l'authentification".into(),
+                    tr(
+                        "connexion fermée par le serveur pendant l'authentification",
+                        "connection closed by the server during authentication",
+                    )
+                    .into(),
                 ));
             }
         }
@@ -372,7 +412,7 @@ async fn authenticate(
     if t.try_pubkey && allowed(&methods, MethodKind::PublicKey) {
         if let Some(pipe) = &t.agent_pipe {
             if let Some(m) = try_agent(handle, t, pipe, &mut tried).await? {
-                return Ok(m);
+                return Ok((m, None));
             }
         }
     }
@@ -384,9 +424,9 @@ async fn authenticate(
                 SecretKind::Password { user: t.user.clone(), host: t.host.clone(), retry: attempt > 0 };
             let Some(pw) = ui.secret(kind).await? else { break };
             match handle.authenticate_password(&t.user, pw.expose()).await.map_err(net)? {
-                client::AuthResult::Success => return Ok("mot de passe".into()),
+                client::AuthResult::Success => return Ok((tr("mot de passe", "password").into(), None)),
                 client::AuthResult::Failure { remaining_methods, .. } => {
-                    tried.push("mot de passe refusé".into());
+                    tried.push(tr("mot de passe refusé", "password rejected").into());
                     methods = Some(remaining_methods);
                     if !allowed(&methods, MethodKind::Password) {
                         break;
@@ -403,15 +443,21 @@ async fn authenticate(
         let mut rounds = 0u32;
         loop {
             match resp {
-                KeyboardInteractiveAuthResponse::Success => return Ok("keyboard-interactive".into()),
+                KeyboardInteractiveAuthResponse::Success => return Ok(("keyboard-interactive".into(), None)),
                 KeyboardInteractiveAuthResponse::Failure { .. } => {
-                    tried.push("keyboard-interactive refusé".into());
+                    tried.push(tr("keyboard-interactive refusé", "keyboard-interactive rejected").into());
                     break;
                 }
                 KeyboardInteractiveAuthResponse::InfoRequest { name, instructions, prompts } => {
                     rounds = rounds.saturating_add(1);
                     if rounds > 10 || prompts.len() > MAX_KBD_INTERACTIVE_PROMPTS {
-                        tried.push("keyboard-interactive : trop de questions".into());
+                        tried.push(
+                            tr(
+                                "keyboard-interactive : trop de questions",
+                                "keyboard-interactive: too many prompts",
+                            )
+                            .into(),
+                        );
                         break;
                     }
                     let clean = |s: &str| crate::sanitize::clean_display(s, 2048);
@@ -437,9 +483,11 @@ async fn authenticate(
     }
 
     if tried.is_empty() {
-        tried.push("aucune méthode d'authentification disponible".into());
+        tried.push(
+            tr("aucune méthode d'authentification disponible", "no authentication method available").into(),
+        );
     }
-    Err(ConnError::Auth(tried.join(" ; ")))
+    Err(ConnError::Auth(tried.join(tr(" ; ", "; "))))
 }
 
 enum KeyAttempt {
@@ -460,25 +508,30 @@ async fn try_key_file(
     let kf = match tokio::task::spawn_blocking(move || read_key_file(&p)).await {
         Ok(Ok(k)) => k,
         Ok(Err(KeyError::NotFound(_))) => {
-            return Ok(KeyAttempt::Failed(format!("{} introuvable", path.display())))
+            return Ok(KeyAttempt::Failed(tr_fmt!("{} introuvable", "{} not found", path.display())))
         }
-        Ok(Err(e)) => return Ok(KeyAttempt::Failed(format!("{} : {e}", path.display()))),
+        Ok(Err(e)) => return Ok(KeyAttempt::Failed(tr_fmt!("{} : {e}", "{}: {e}", path.display()))),
         Err(e) => return Ok(KeyAttempt::Failed(e.to_string())),
     };
     let name = path.display().to_string();
     let key = if !kf.encrypted {
         match kf.decode(None) {
             Ok(k) => k,
-            Err(e) => return Ok(KeyAttempt::Failed(format!("{name} : {e}"))),
+            Err(e) => return Ok(KeyAttempt::Failed(tr_fmt!("{name} : {e}", "{name}: {e}"))),
         }
     } else {
         let mut decoded = None;
         match ui.stored_passphrase(path.to_path_buf()).await? {
             StoredDecision::Use(pp) => match kf.decode(Some(&pp)) {
                 Ok(k) => decoded = Some(k),
-                Err(KeyError::Rsa) => return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa))),
+                Err(KeyError::Rsa) => {
+                    return Ok(KeyAttempt::Failed(tr_fmt!("{name} : {}", "{name}: {}", KeyError::Rsa)))
+                }
                 Err(_) => {
-                    ui.banner(format!("La passphrase stockée de {name} est incorrecte : saisissez-la."));
+                    ui.banner(tr_fmt!(
+                        "La passphrase stockée de {name} est incorrecte : saisissez-la.",
+                        "The stored passphrase for {name} is incorrect: enter it."
+                    ));
                 }
             },
             StoredDecision::PromptInstead => {}
@@ -490,27 +543,40 @@ async fn try_key_file(
             let Some(pp): Option<SecretString> = ui.secret(kind).await? else { break };
             match kf.decode(Some(&pp)) {
                 Ok(k) => decoded = Some(k),
-                Err(KeyError::Rsa) => return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa))),
+                Err(KeyError::Rsa) => {
+                    return Ok(KeyAttempt::Failed(tr_fmt!("{name} : {}", "{name}: {}", KeyError::Rsa)))
+                }
                 Err(_) => {}
             }
             attempt += 1;
         }
         match decoded {
             Some(k) => k,
-            None => return Ok(KeyAttempt::Failed(format!("{name} : clé non déchiffrée"))),
+            None => {
+                return Ok(KeyAttempt::Failed(tr_fmt!(
+                    "{name} : clé non déchiffrée",
+                    "{name}: key not decrypted"
+                )))
+            }
         }
     };
     drop(kf);
     // Défense en profondeur : `read_key_file`/`decode` refusent déjà RSA.
     if key.algorithm().is_rsa() {
-        return Ok(KeyAttempt::Failed(format!("{name} : {}", KeyError::Rsa)));
+        return Ok(KeyAttempt::Failed(tr_fmt!("{name} : {}", "{name}: {}", KeyError::Rsa)));
     }
     let key = PrivateKeyWithHashAlg::new(Arc::new(key), None);
-    let r = handle
-        .authenticate_publickey(&t.user, key)
-        .await
-        .map_err(|e| ConnError::Other(format!("erreur pendant l'authentification : {e}")))?;
-    Ok(if r.success() { KeyAttempt::Success } else { KeyAttempt::Rejected(format!("{name} refusée")) })
+    let r = handle.authenticate_publickey(&t.user, key).await.map_err(|e| {
+        ConnError::Other(tr_fmt!(
+            "erreur pendant l'authentification : {e}",
+            "error during authentication: {e}"
+        ))
+    })?;
+    Ok(if r.success() {
+        KeyAttempt::Success
+    } else {
+        KeyAttempt::Rejected(tr_fmt!("{name} refusée", "{name} rejected"))
+    })
 }
 
 async fn try_agent(
@@ -533,14 +599,22 @@ async fn try_agent(
         let russh::keys::agent::AgentIdentity::PublicKey { key, comment } = id else { continue };
         // V3 : clés RSA de l'agent jamais proposées (aucun algorithme RSA annoncé).
         if key.algorithm().is_rsa() {
-            tried.push("clé RSA de l'agent ignorée (non prise en charge)".into());
+            tried.push(
+                tr(
+                    "clé RSA de l'agent ignorée (non prise en charge)",
+                    "agent RSA key ignored (not supported)",
+                )
+                .into(),
+            );
             continue;
         }
         let fut = handle.authenticate_publickey_with(&t.user, key, None::<HashAlg>, &mut agent);
         match tokio::time::timeout(AGENT_TIMEOUT, fut).await {
             Ok(Ok(r)) if r.success() => return Ok(Some(format!("agent ({comment})"))),
-            Ok(Ok(_)) => tried.push(format!("clé de l'agent {comment} refusée")),
-            _ => tried.push("agent : signature impossible".into()),
+            Ok(Ok(_)) => {
+                tried.push(tr_fmt!("clé de l'agent {comment} refusée", "agent key {comment} rejected"))
+            }
+            _ => tried.push(tr("agent : signature impossible", "agent: could not sign").into()),
         }
     }
     Ok(None)
@@ -566,9 +640,9 @@ impl Connection {
             ch.request_shell(true).await.map_err(|e| ConnError::Channel(e.to_string()))?;
             ShellChannel::start(ch).await
         };
-        tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work)
-            .await
-            .map_err(|_| ConnError::Timeout("ouverture du terminal (30 s)"))?
+        tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work).await.map_err(|_| {
+            ConnError::Timeout(tr("ouverture du terminal (30 s)", "opening the terminal (30 s)"))
+        })?
     }
 
     /// Ouvre le sous-système SFTP (réglages par défaut).
@@ -587,16 +661,24 @@ impl Connection {
                 match ch.wait().await {
                     Some(ChannelMsg::Success) => break,
                     Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
-                        return Err(ConnError::Channel("sous-système SFTP refusé par le serveur".into()))
+                        return Err(ConnError::Channel(
+                            tr(
+                                "sous-système SFTP refusé par le serveur",
+                                "SFTP subsystem refused by the server",
+                            )
+                            .into(),
+                        ))
                     }
                     Some(_) => {}
                 }
             }
-            Sftp::new(ch.into_stream(), opts).await.map_err(|e| ConnError::Channel(format!("SFTP : {e}")))
+            Sftp::new(ch.into_stream(), opts)
+                .await
+                .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
         };
         tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work)
             .await
-            .map_err(|_| ConnError::Timeout("ouverture SFTP (30 s)"))?
+            .map_err(|_| ConnError::Timeout(tr("ouverture SFTP (30 s)", "opening SFTP (30 s)")))?
     }
 
     /// Ouvre un canal « session » brut (exec).
@@ -617,6 +699,19 @@ impl Connection {
         self.jumps.iter().filter(|j| !j.is_closed()).count()
     }
 
+    /// V5.2 : méthode d'authentification pour la barre d'état : pour une clé,
+    /// son seul nom de fichier (« clé id_ed25519 » / « key id_ed25519 »),
+    /// jamais le chemin complet ; sinon `auth_method`.
+    pub fn auth_method_short(&self) -> String {
+        match &self.auth_key {
+            Some(p) => {
+                let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                tr_fmt!("clé {n}", "key {n}")
+            }
+            None => self.auth_method.clone(),
+        }
+    }
+
     /// Nombre de sauts ProxyJump de cette connexion.
     pub fn jump_count(&self) -> usize {
         self.jumps.len()
@@ -627,8 +722,13 @@ impl Connection {
         let open = self.handle.channel_open_direct_tcpip(host, u32::from(port), "127.0.0.1", 0);
         match tokio::time::timeout(PROXY_JUMP_TIMEOUT, open).await {
             Ok(Ok(ch)) => Ok(super::pipe::channel_duplex(ch)),
-            Ok(Err(e)) => Err(ConnError::Channel(format!("direct-tcpip vers {host}:{port} refusé : {e}"))),
-            Err(_) => Err(ConnError::Timeout("ouverture direct-tcpip (30 s)")),
+            Ok(Err(e)) => Err(ConnError::Channel(tr_fmt!(
+                "direct-tcpip vers {host}:{port} refusé : {e}",
+                "direct-tcpip to {host}:{port} refused: {e}"
+            ))),
+            Err(_) => {
+                Err(ConnError::Timeout(tr("ouverture direct-tcpip (30 s)", "opening direct-tcpip (30 s)")))
+            }
         }
     }
 }

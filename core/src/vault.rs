@@ -16,20 +16,42 @@ use crate::limits::{MAX_APP_FILE_BYTES, MAX_PROMPT_INPUT_BYTES, MAX_SECRETS};
 use crate::ports::{FileReplacer, SecretStore};
 use crate::secret::{secret_to_utf16le, SecretBytes, SecretString};
 
+/// Erreur du coffre (message dans la langue courante ; aucun secret).
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
-    #[error("coffre verrouillé : passphrases stockées inaccessibles")]
     Locked,
-    #[error("{0}")]
     Store(#[from] crate::ports::StoreError),
-    #[error("enregistrement du coffre impossible : {0}")]
     Io(String),
-    #[error("passphrase stockée illisible (blob corrompu)")]
     Corrupt,
-    #[error("passphrase vide ou trop longue")]
     Invalid,
-    #[error("trop de passphrases stockées")]
     Full,
+}
+
+impl std::fmt::Display for VaultError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::display::tr;
+        match self {
+            VaultError::Locked => f.write_str(tr(
+                "coffre verrouillé : passphrases stockées inaccessibles",
+                "vault locked: stored passphrases unavailable",
+            )),
+            VaultError::Store(e) => write!(f, "{e}"),
+            VaultError::Io(e) => f.write_str(&crate::tr_fmt!(
+                "enregistrement du coffre impossible : {e}",
+                "could not save the vault: {e}"
+            )),
+            VaultError::Corrupt => f.write_str(tr(
+                "passphrase stockée illisible (blob corrompu)",
+                "stored passphrase unreadable (corrupted blob)",
+            )),
+            VaultError::Invalid => {
+                f.write_str(tr("passphrase vide ou trop longue", "passphrase empty or too long"))
+            }
+            VaultError::Full => {
+                f.write_str(tr("trop de passphrases stockées", "too many stored passphrases"))
+            }
+        }
+    }
 }
 
 /// Normalise un chemin de clé pour l'index du coffre :
@@ -115,9 +137,16 @@ impl Vault {
         entries =
             entries.into_iter().take(MAX_SECRETS).map(|(k, v)| (normalize_key_path(&k, &home), v)).collect();
         if entries.len() != before && warning.is_none() {
-            warning = Some(format!(
-                "{} entrée(s) invalide(s) ignorée(s) dans secrets.json.",
-                before - entries.len()
+            let n = before.saturating_sub(entries.len());
+            let what = crate::display::plural(
+                crate::display::lang(),
+                u64::try_from(n).unwrap_or(u64::MAX),
+                "invalid entry",
+                "invalid entries",
+            );
+            warning = Some(crate::tr_fmt!(
+                "{n} entrée(s) invalide(s) ignorée(s) dans secrets.json.",
+                "{n} {what} ignored in secrets.json."
             ));
         }
         (Vault { path, entries, store, replacer, home, locked: false }, warning)

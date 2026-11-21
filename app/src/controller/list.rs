@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 use super::dialogs::DialogSpec;
 use super::sessions::resolve_ctx;
 use super::{post, App};
+use crate::i18n::list as tr;
 use crate::ui::SessionRow;
 
 /// Clé de section des favoris (ne peut pas être un nom de groupe : contrôle).
@@ -118,12 +119,12 @@ pub fn build_list(
             out.extend(items.into_iter().map(RowRef::Session));
         }
     };
-    section(FAV_KEY, "Favoris".into(), fav, &mut out);
+    section(FAV_KEY, tr::favorites().into(), fav, &mut out);
     for (g, items) in groups {
         let title = g.clone();
         section(&g, title, items, &mut out);
     }
-    section("", "Sans groupe".into(), none, &mut out);
+    section("", tr::no_group().into(), none, &mut out);
     out
 }
 
@@ -182,7 +183,7 @@ impl App {
                     favorite: m.favori,
                     tags: m.tags.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ").into(),
                     reach: reach.code(),
-                    reach_label: format!("Statut : {}", reach.label()).into(),
+                    reach_label: tr::reach_label(reach.label()).into(),
                     collapsed: false,
                     fav_header: false,
                 })
@@ -246,19 +247,14 @@ impl App {
                 m.favori = !m.favori;
                 meta.set(&s.alias, &m)?;
                 meta.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(String::as_str))
-                    .map_err(|e| format!("meta.json non enregistré : {e}"))?;
+                    .map_err(|e| tr::meta_not_saved(&e.to_string()))?;
                 Ok::<_, String>((s.alias, m.favori))
             },
             |app, r| {
                 match r {
-                    Ok((a, fav)) => app.status(
-                        if fav {
-                            format!("« {a} » ajoutée aux favoris.")
-                        } else {
-                            format!("« {a} » retirée des favoris.")
-                        },
-                        false,
-                    ),
+                    Ok((a, fav)) => {
+                        app.status(if fav { tr::favorite_added(&a) } else { tr::favorite_removed(&a) }, false)
+                    }
                     Err(e) => app.status(e, true),
                 }
                 app.refresh_session_list();
@@ -321,7 +317,7 @@ impl App {
             let model = self.st.borrow().list_model.clone();
             if let Some(mut row) = model.row_data(idx) {
                 row.reach = r.code();
-                row.reach_label = format!("Statut : {}", r.label()).into();
+                row.reach_label = tr::reach_label(r.label()).into();
                 model.set_row_data(idx, row);
             }
         }
@@ -417,7 +413,7 @@ impl App {
             move || {
                 sshclient_platform::filedialog::save_file(
                     ctx.window(),
-                    "Exporter la liste",
+                    tr::export_title(),
                     Some(&dir),
                     name,
                     filter,
@@ -428,10 +424,13 @@ impl App {
                 let Some(path) = path else { return };
                 if path.exists() {
                     let spec = DialogSpec {
-                        title: "Remplacer le fichier ?".into(),
-                        text: format!("« {} » existe déjà. Le remplacer ?", path.display()),
+                        title: tr::replace_file_title().into(),
+                        text: tr::replace_file_text(&path.display().to_string()),
                         danger: true,
-                        buttons: vec!["Remplacer".into(), "Annuler".into()],
+                        buttons: vec![
+                            crate::i18n::common::replace().into(),
+                            crate::i18n::common::cancel().into(),
+                        ],
                         ..DialogSpec::default()
                     };
                     app.dialog(spec, move |app, r| {
@@ -453,8 +452,8 @@ impl App {
                 sshclient_core::appfile::write_atomic(&path, &bytes, ctx.replacer.as_ref()).map(|()| path)
             },
             move |app, r| match r {
-                Ok(p) => app.status(format!("{n} session(s) exportée(s) vers « {} ».", p.display()), false),
-                Err(e) => app.message("Export impossible", e.to_string(), true),
+                Ok(p) => app.status(tr::exported(n, &p.display().to_string()), false),
+                Err(e) => app.message(tr::export_failed(), e.to_string(), true),
             },
         );
     }

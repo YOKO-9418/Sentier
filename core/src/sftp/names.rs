@@ -10,32 +10,79 @@ use crate::limits::{MAX_FILE_NAME_BYTES, MAX_PATH_BYTES};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NameError {
-    #[error("nom vide")]
     Empty,
-    #[error("nom « . » ou « .. » refusé")]
     Dot,
-    #[error("nom trop long (> {MAX_FILE_NAME_BYTES} octets)")]
     TooLong,
-    #[error("chemin trop long (> {MAX_PATH_BYTES} octets)")]
     PathTooLong,
-    #[error("nom contenant un séparateur de chemin refusé : {0}")]
     Separator(String),
-    #[error("nom contenant un caractère de contrôle refusé")]
     Control,
-    #[error("caractère « {1} » interdit sous Windows : {0}")]
     Forbidden(String, char),
-    #[error("nom réservé par Windows : {0}")]
     Reserved(String),
-    #[error("nom terminé par un point ou une espace refusé : {0}")]
     Trailing(String),
-    #[error("chemin hors du dossier de destination refusé")]
     Escapes,
-    #[error("nom contenant un caractère invisible de mise en forme (bidi…) refusé : {0}")]
     Format(String),
-    #[error("nom de la forme courte 8.3 (« NOM~1.EXT ») refusé : {0}")]
     ShortName(String),
-    #[error("nom non UTF-8 : opérations impossibles ({0})")]
     NonUtf8(String),
+}
+
+/// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage).
+impl std::fmt::Display for NameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::display::tr;
+        use crate::tr_fmt;
+        let s = match self {
+            Self::Empty => tr("nom vide", "empty name").to_owned(),
+            Self::Dot => tr("nom « . » ou « .. » refusé", "name “.” or “..” rejected").to_owned(),
+            Self::TooLong => tr_fmt!(
+                "nom trop long (> {MAX_FILE_NAME_BYTES} octets)",
+                "name too long (> {MAX_FILE_NAME_BYTES} bytes)"
+            ),
+            Self::PathTooLong => {
+                tr_fmt!(
+                    "chemin trop long (> {MAX_PATH_BYTES} octets)",
+                    "path too long (> {MAX_PATH_BYTES} bytes)"
+                )
+            }
+            Self::Separator(n) => tr_fmt!(
+                "nom contenant un séparateur de chemin refusé : {n}",
+                "name containing a path separator rejected: {n}"
+            ),
+            Self::Control => tr(
+                "nom contenant un caractère de contrôle refusé",
+                "name containing a control character rejected",
+            )
+            .to_owned(),
+            Self::Forbidden(n, c) => {
+                tr_fmt!(
+                    "caractère « {c} » interdit sous Windows : {n}",
+                    "character “{c}” not allowed on Windows: {n}"
+                )
+            }
+            Self::Reserved(n) => tr_fmt!("nom réservé par Windows : {n}", "name reserved by Windows: {n}"),
+            Self::Trailing(n) => tr_fmt!(
+                "nom terminé par un point ou une espace refusé : {n}",
+                "name ending with a period or a space rejected: {n}"
+            ),
+            Self::Escapes => tr(
+                "chemin hors du dossier de destination refusé",
+                "path outside the destination folder rejected",
+            )
+            .to_owned(),
+            Self::Format(n) => tr_fmt!(
+                "nom contenant un caractère invisible de mise en forme (bidi…) refusé : {n}",
+                "name containing an invisible formatting character (bidi…) rejected: {n}"
+            ),
+            Self::ShortName(n) => tr_fmt!(
+                "nom de la forme courte 8.3 (« NOM~1.EXT ») refusé : {n}",
+                "8.3 short name form (“NAME~1.EXT”) rejected: {n}"
+            ),
+            Self::NonUtf8(n) => tr_fmt!(
+                "nom non UTF-8 : opérations impossibles ({n})",
+                "non-UTF-8 name: operations not possible ({n})"
+            ),
+        };
+        f.write_str(&s)
+    }
 }
 
 /// V3 B6 : forme courte 8.3 (`PROGRA~1`, `LONGFI~1.TXT`) : sous NTFS, elle peut

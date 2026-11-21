@@ -6,7 +6,9 @@
 
 use std::ffi::c_void;
 
+use sshclient_core::display::tr;
 use sshclient_core::ports::{Authenticator, PasswordOutcome, VerifyOutcome, WindowId};
+use sshclient_core::tr_fmt;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Security::Credentials::UI::{
     UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
@@ -53,9 +55,9 @@ pub fn hello_activation_check() -> Result<(), String> {
     init_winrt();
     UserConsentVerifier::CheckAvailabilityAsync()
         .and_then(|op| op.join())
-        .map_err(|e| format!("UserConsentVerifier : {e}"))?;
+        .map_err(|e| tr_fmt!("UserConsentVerifier : {e}", "UserConsentVerifier: {e}"))?;
     windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
-        .map_err(|e| format!("IUserConsentVerifierInterop : {e}"))?;
+        .map_err(|e| tr_fmt!("IUserConsentVerifierInterop : {e}", "IUserConsentVerifierInterop: {e}"))?;
     Ok(())
 }
 
@@ -130,7 +132,10 @@ fn same_user(token: HANDLE) -> bool {
 /// Saisie (CredUI, compte courant) et validation du mot de passe Windows.
 pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
     let caption = wide("SshClient");
-    let text = wide(&format!("Saisissez votre mot de passe Windows : {message}"));
+    let text = wide(&tr_fmt!(
+        "Saisissez votre mot de passe Windows : {message}",
+        "Enter your Windows password: {message}"
+    ));
     let info = CREDUI_INFOW {
         cbSize: u32::try_from(std::mem::size_of::<CREDUI_INFOW>()).unwrap_or(0),
         hwndParent: hwnd(window).unwrap_or_default(),
@@ -160,7 +165,10 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
         return PasswordOutcome::Cancelled;
     }
     if r != 0 || out.is_null() {
-        return PasswordOutcome::Failed(format!("boîte de saisie indisponible (code {r})"));
+        return PasswordOutcome::Failed(tr_fmt!(
+            "boîte de saisie indisponible (code {r})",
+            "password dialog unavailable (code {r})"
+        ));
     }
     let mut user = [0u16; CRED_BUF];
     let mut domain = [0u16; CRED_BUF];
@@ -192,7 +200,9 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
     unsafe { CoTaskMemFree(Some(out.cast_const())) };
 
     let outcome = if unpacked.is_err() {
-        PasswordOutcome::Failed("lecture des identifiants impossible".into())
+        PasswordOutcome::Failed(
+            tr("lecture des identifiants impossible", "could not read the credentials").into(),
+        )
     } else if pass.first().copied().unwrap_or(0) == 0 {
         // Compte sans mot de passe : la validation échouerait toujours.
         PasswordOutcome::NoPassword
@@ -247,20 +257,39 @@ fn logon(
             if same {
                 PasswordOutcome::Valid
             } else {
-                PasswordOutcome::Failed("ces identifiants ne sont pas ceux du compte Windows courant".into())
+                PasswordOutcome::Failed(
+                    tr(
+                        "ces identifiants ne sont pas ceux du compte Windows courant",
+                        "these credentials do not belong to the current Windows account",
+                    )
+                    .into(),
+                )
             }
         }
         Err(e) => match e.code().0 & 0xFFFF {
             1326 => PasswordOutcome::Incorrect,
             1327 => PasswordOutcome::NoPassword,
-            1909 => PasswordOutcome::Failed("compte verrouillé".into()),
-            1331 => PasswordOutcome::Failed("compte désactivé".into()),
-            1330 | 1907 => PasswordOutcome::Failed("mot de passe expiré : changez-le dans Windows".into()),
-            1311 => PasswordOutcome::Failed("aucun serveur d'authentification disponible".into()),
-            1385 => {
-                PasswordOutcome::Failed("ouverture de session interactive interdite pour ce compte".into())
-            }
-            c => PasswordOutcome::Failed(format!("vérification impossible (code {c})")),
+            1909 => PasswordOutcome::Failed(tr("compte verrouillé", "account locked").into()),
+            1331 => PasswordOutcome::Failed(tr("compte désactivé", "account disabled").into()),
+            1330 | 1907 => PasswordOutcome::Failed(
+                tr("mot de passe expiré : changez-le dans Windows", "password expired: change it in Windows")
+                    .into(),
+            ),
+            1311 => PasswordOutcome::Failed(
+                tr("aucun serveur d'authentification disponible", "no authentication server available")
+                    .into(),
+            ),
+            1385 => PasswordOutcome::Failed(
+                tr(
+                    "ouverture de session interactive interdite pour ce compte",
+                    "interactive sign-in is not allowed for this account",
+                )
+                .into(),
+            ),
+            c => PasswordOutcome::Failed(tr_fmt!(
+                "vérification impossible (code {c})",
+                "verification failed (code {c})"
+            )),
         },
     }
 }

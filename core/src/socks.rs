@@ -12,8 +12,10 @@ use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::Zeroizing;
 
+use crate::display::tr;
 use crate::limits::{MAX_SOCKS_AUTH_FAILURES, MAX_SOCKS_HANDSHAKE_BYTES, SOCKS_PASS_CHARS, SOCKS_USER_CHARS};
 use crate::secret::SecretString;
+use crate::tr_fmt;
 
 /// Identifiants SOCKS5 d'un tunnel en marche (V3) : aléatoires à chaque
 /// démarrage, jamais écrits sur disque ni au journal, effacés à la
@@ -36,7 +38,8 @@ fn random_alnum(n: usize) -> Result<SecretString, String> {
     let mut out = Zeroizing::new(String::with_capacity(n));
     let mut buf = Zeroizing::new([0u8; 64]);
     while out.len() < n {
-        getrandom::fill(buf.as_mut()).map_err(|_| "aléa système indisponible".to_owned())?;
+        getrandom::fill(buf.as_mut())
+            .map_err(|_| tr("aléa système indisponible", "system randomness unavailable").to_owned())?;
         for b in buf.iter() {
             if out.len() >= n {
                 break;
@@ -112,10 +115,14 @@ struct Budget<'a, S> {
 impl<S: AsyncRead + Unpin> Budget<'_, S> {
     async fn exact(&mut self, buf: &mut [u8]) -> Result<(), String> {
         if buf.len() > self.left {
-            return Err("négociation SOCKS trop longue".into());
+            return Err(tr("négociation SOCKS trop longue", "SOCKS negotiation too long").into());
         }
         self.left = self.left.saturating_sub(buf.len());
-        self.s.read_exact(buf).await.map(|_| ()).map_err(|_| "négociation SOCKS interrompue".to_owned())
+        self.s
+            .read_exact(buf)
+            .await
+            .map(|_| ())
+            .map_err(|_| tr("négociation SOCKS interrompue", "SOCKS negotiation interrupted").to_owned())
     }
     async fn byte(&mut self) -> Result<u8, String> {
         let mut b = [0u8; 1];
@@ -146,7 +153,11 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     loop {
         if r.byte().await? != 1 {
             let _ = r.s.write_all(&[1, 0xFF]).await;
-            return Err("SOCKS : version d'authentification invalide".into());
+            return Err(tr(
+                "SOCKS : version d'authentification invalide",
+                "SOCKS: invalid authentication version",
+            )
+            .into());
         }
         let ulen = usize::from(r.byte().await?);
         let mut user = Zeroizing::new(vec![0u8; ulen]);
@@ -161,7 +172,10 @@ async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
         failures = failures.saturating_add(1);
         let _ = r.s.write_all(&[1, 1]).await;
         if failures >= MAX_SOCKS_AUTH_FAILURES {
-            return Err(format!("SOCKS : identifiants refusés ({failures} échecs)"));
+            return Err(tr_fmt!(
+                "SOCKS : identifiants refusés ({failures} échecs)",
+                "SOCKS: credentials rejected ({failures} failures)"
+            ));
         }
     }
 }
@@ -177,11 +191,17 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     let mut r = Budget { s, left: MAX_SOCKS_HANDSHAKE_BYTES };
     // Salut : VER, NMETHODS, METHODS.
     if r.byte().await? != 5 {
-        return Err("version SOCKS non prise en charge (SOCKS5 seulement)".into());
+        return Err(tr(
+            "version SOCKS non prise en charge (SOCKS5 seulement)",
+            "SOCKS version not supported (SOCKS5 only)",
+        )
+        .into());
     }
     let n = usize::from(r.byte().await?);
     if n == 0 {
-        return Err("aucune méthode d'authentification proposée".into());
+        return Err(
+            tr("aucune méthode d'authentification proposée", "no authentication method offered").into()
+        );
     }
     let mut methods = vec![0u8; n];
     r.exact(&mut methods).await?;
@@ -189,9 +209,17 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     if !methods.contains(&wanted) {
         let _ = r.s.write_all(&[5, METHOD_REFUSED]).await;
         return Err(if auth.is_some() {
-            "SOCKS : authentification nom d'utilisateur/mot de passe exigée".into()
+            tr(
+                "SOCKS : authentification nom d'utilisateur/mot de passe exigée",
+                "SOCKS: username/password authentication required",
+            )
+            .into()
         } else {
-            "SOCKS : seule la méthode sans authentification est acceptée".into()
+            tr(
+                "SOCKS : seule la méthode sans authentification est acceptée",
+                "SOCKS: only the no-authentication method is accepted",
+            )
+            .into()
         });
     }
     r.s.write_all(&[5, wanted]).await.map_err(|e| e.to_string())?;
@@ -204,7 +232,7 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
     let [ver, cmd, _rsv, atyp] = head;
     if ver != 5 {
         let _ = reply(r.s, REP_FAILURE).await;
-        return Err("requête SOCKS invalide".into());
+        return Err(tr("requête SOCKS invalide", "invalid SOCKS request").into());
     }
     let target = match atyp {
         1 => {
@@ -224,26 +252,30 @@ pub async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
                 && !name.starts_with(b"-");
             if !ok {
                 let _ = reply(r.s, REP_ADDRESS_NOT_SUPPORTED).await;
-                return Err("SOCKS : nom de domaine invalide".into());
+                return Err(tr("SOCKS : nom de domaine invalide", "SOCKS: invalid domain name").into());
             }
             Target::Domain(String::from_utf8_lossy(&name).into_owned(), u16::from_be_bytes(p))
         }
         4 => {
             let _ = reply(r.s, REP_ADDRESS_NOT_SUPPORTED).await;
-            return Err("SOCKS : IPv6 non pris en charge".into());
+            return Err(tr("SOCKS : IPv6 non pris en charge", "SOCKS: IPv6 not supported").into());
         }
         _ => {
             let _ = reply(r.s, REP_ADDRESS_NOT_SUPPORTED).await;
-            return Err("SOCKS : type d'adresse inconnu".into());
+            return Err(tr("SOCKS : type d'adresse inconnu", "SOCKS: unknown address type").into());
         }
     };
     if cmd != 1 {
         let _ = reply(r.s, REP_COMMAND_NOT_SUPPORTED).await;
-        return Err("SOCKS : seule la commande CONNECT est acceptée".into());
+        return Err(tr(
+            "SOCKS : seule la commande CONNECT est acceptée",
+            "SOCKS: only the CONNECT command is accepted",
+        )
+        .into());
     }
     if target.port() == 0 {
         let _ = reply(r.s, REP_FAILURE).await;
-        return Err("SOCKS : port 0".into());
+        return Err(tr("SOCKS : port 0", "SOCKS: port 0").into());
     }
     Ok(target)
 }

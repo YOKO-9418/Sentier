@@ -22,6 +22,7 @@ use super::ConfigError;
 use crate::appfile::{read_bounded, timestamp, write_atomic};
 use crate::limits::{CONFIG_BACKUPS_KEPT, MAX_SSH_CONFIG_BYTES};
 use crate::ports::FileReplacer;
+use crate::tr_fmt;
 
 /// Nombre maximal de suffixes `-n` essayés pour une sauvegarde.
 const MAX_BACKUP_SUFFIX: u32 = 1000;
@@ -117,8 +118,9 @@ impl ConfigStore {
         };
 
         // 4. Écriture atomique.
+        let p = self.path.display();
         write_atomic(&self.path, &bytes, self.replacer.as_ref())
-            .map_err(io_err(format!("écriture de {}", self.path.display())))?;
+            .map_err(io_err(tr_fmt!("écriture de {p}", "writing {p}")))?;
 
         // 5. Vérification ; restauration en cas d'écart.
         let verified = matches!(self.read_current(), Ok(Some(ref b)) if *b == bytes);
@@ -138,15 +140,22 @@ impl ConfigStore {
             Ok(b) => Ok(Some(b)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => {
-                Err(ConfigError::Io { context: format!("lecture de {}", self.path.display()), source: e })
+                let p = self.path.display();
+                Err(ConfigError::Io { context: tr_fmt!("lecture de {p}", "reading {p}"), source: e })
             }
         }
     }
 
     fn leaf(&self) -> Result<String, ConfigError> {
-        self.path.file_name().and_then(|n| n.to_str()).map(str::to_owned).ok_or_else(|| ConfigError::Io {
-            context: format!("chemin {}", self.path.display()),
-            source: io::Error::new(io::ErrorKind::InvalidInput, "nom de fichier invalide"),
+        self.path.file_name().and_then(|n| n.to_str()).map(str::to_owned).ok_or_else(|| {
+            let p = self.path.display();
+            ConfigError::Io {
+                context: tr_fmt!("chemin {p}", "path {p}"),
+                source: io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    crate::display::tr("nom de fichier invalide", "invalid file name"),
+                ),
+            }
         })
     }
 
@@ -185,8 +194,9 @@ impl ConfigStore {
                         Ok(()) => Ok(path),
                         Err(e) => {
                             let _ = fs::remove_file(&path);
+                            let p = path.display();
                             Err(ConfigError::Io {
-                                context: format!("sauvegarde {}", path.display()),
+                                context: tr_fmt!("sauvegarde {p}", "backup {p}"),
                                 source: e,
                             })
                         }
@@ -194,18 +204,23 @@ impl ConfigStore {
                 }
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => {
+                    let p = path.display();
                     return Err(ConfigError::Io {
-                        context: format!("sauvegarde {}", path.display()),
+                        context: tr_fmt!("sauvegarde {p}", "backup {p}"),
                         source: e,
-                    })
+                    });
                 }
             }
         }
+        let p = self.path.display();
         Err(ConfigError::Io {
-            context: format!("sauvegarde de {}", self.path.display()),
+            context: tr_fmt!("sauvegarde de {p}", "backup of {p}"),
             source: io::Error::new(
                 io::ErrorKind::AlreadyExists,
-                "trop de sauvegardes portant le même horodatage",
+                crate::display::tr(
+                    "trop de sauvegardes portant le même horodatage",
+                    "too many backups with the same timestamp",
+                ),
             ),
         })
     }

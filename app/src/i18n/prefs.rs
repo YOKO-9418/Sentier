@@ -2,3 +2,24 @@
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
+
+pub fn applied() -> &'static str {
+    t("Réglages appliqués aux vues ouvertes et enregistrés.", "Settings applied to open views and saved.")
+}
+/// Titre de la boîte native d'échec d'enregistrement des réglages.
+pub fn save_error_title() -> &'static str {
+    t("Sentier — réglages", "Sentier — settings")
+}
+/// `e` : message du système, gardé tel quel.
+pub fn save_error_text(e: &str) -> String {
+    match lang() {
+        Lang::Fr => format!(
+            "Enregistrement des réglages impossible ({e}).\nLes changements risquent d'être perdus. \
+             Ce message ne sera plus affiché pendant cette session."
+        ),
+        Lang::EnUs => format!(
+            "Could not save settings ({e}).\nChanges may be lost. \
+             This message will not be shown again during this session."
+        ),
+    }
+}

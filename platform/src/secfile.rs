@@ -30,7 +30,12 @@ pub fn current_user_sid() -> io::Result<String> {
     let buf = token_user(token);
     // SAFETY: handle ouvert ci-dessus, fermé une fois.
     let _ = unsafe { CloseHandle(token) };
-    let buf = buf.ok_or_else(|| io::Error::other("utilisateur courant introuvable"))?;
+    let buf = buf.ok_or_else(|| {
+        io::Error::other(sshclient_core::display::tr(
+            "utilisateur courant introuvable",
+            "current user not found",
+        ))
+    })?;
     let tu = buf.as_ptr().cast::<TOKEN_USER>();
     let mut s = PWSTR::null();
     // SAFETY: `buf` (rempli par GetTokenInformation) reste vivant pendant
@@ -47,7 +52,7 @@ pub fn current_user_sid() -> io::Result<String> {
 pub fn create_private_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let sid = current_user_sid()?;
     if !sid.starts_with("S-1-") || !sid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(io::Error::other("SID inattendu"));
+        return Err(io::Error::other(sshclient_core::display::tr("SID inattendu", "unexpected SID")));
     }
     let sddl: Vec<u16> = format!("D:P(A;;FA;;;{sid})").encode_utf16().chain(std::iter::once(0)).collect();
     let mut sd = PSECURITY_DESCRIPTOR::default();

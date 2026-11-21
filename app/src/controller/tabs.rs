@@ -17,6 +17,7 @@ use tokio::task::JoinHandle;
 use super::dialogs::DialogSpec;
 use super::files::FilesTab;
 use super::{f32_to_u32, post, with_app, App};
+use crate::i18n::tabs as tr;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
@@ -176,7 +177,7 @@ impl App {
             let r = conn.open_shell(size.cols, size.rows).await;
             post(move |app| match r {
                 Ok(shell) => app.attach_shell(tab_id, shell),
-                Err(e) => app.set_tab_banner(tab_id, &format!("Terminal impossible : {e}")),
+                Err(e) => app.set_tab_banner(tab_id, &tr::terminal_failed(&e.to_string())),
             });
         });
     }
@@ -218,15 +219,15 @@ impl App {
             TermEvent::Bell => {}
             TermEvent::Closed(code) => {
                 let m = match code {
-                    Some(c) => format!("Session terminée (code {c})"),
-                    None => "Session terminée".to_owned(),
+                    Some(c) => tr::session_ended_code(c),
+                    None => tr::session_ended().to_owned(),
                 };
                 self.with_term(tab_id, |t| t.tx = None);
                 self.set_tab_banner(tab_id, &m);
             }
             TermEvent::Error(e) => {
                 self.with_term(tab_id, |t| t.tx = None);
-                self.set_tab_banner(tab_id, &format!("Déconnecté : {e}"));
+                self.set_tab_banner(tab_id, &tr::disconnected(&e.to_string()));
             }
         }
     }
@@ -352,7 +353,7 @@ impl App {
         let st = self.st.borrow();
         let live = st.conns.iter().filter(|c| c.is_live()).count();
         let transfers = self.transfers_summary();
-        let mut s = format!("{live} connexion(s)");
+        let mut s = crate::i18n::statusbar::connections(live);
         if !transfers.is_empty() {
             s.push_str(" — ");
             s.push_str(&transfers);
@@ -475,10 +476,10 @@ impl App {
         let active = self.files_active_transfers(id);
         if active > 0 {
             let spec = DialogSpec {
-                title: "Fermer l'onglet ?".into(),
-                text: format!("{active} transfert(s) en cours seront annulés (aucun fichier final tronqué)."),
+                title: tr::close_tab_title().into(),
+                text: crate::i18n::files::transfers_will_cancel(active),
                 danger: true,
-                buttons: vec!["Fermer et annuler".into(), "Garder l'onglet".into()],
+                buttons: vec![tr::close_and_cancel().into(), tr::keep_tab().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
@@ -613,7 +614,7 @@ impl App {
                         let t = self.create_tab(conn_id, &alias, kind, 1);
                         self.start_tab(t, c);
                     }
-                    None => self.status("Connexion non établie : impossible d'ouvrir l'autre vue.", true),
+                    None => self.status(tr::other_view_unavailable(), true),
                 }
             }
         }
@@ -743,7 +744,7 @@ impl App {
                     let text = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
                     if let Some(text) = text {
                         if !sshclient_platform::clipboard::set_text(&text) {
-                            self.status("Presse-papiers indisponible.", true);
+                            self.status(tr::clipboard_unavailable(), true);
                         }
                     }
                 }
@@ -775,13 +776,11 @@ impl App {
         let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
         let preview: String = p.text.replace('\r', "\n").chars().take(600).collect();
         let spec = DialogSpec {
-            title: format!("Coller {lines} lignes dans le terminal ?"),
-            text: "Le programme distant n'a pas activé le collage sécurisé (bracketed paste) : chaque ligne \
-                   sera exécutée comme si vous l'aviez tapée."
-                .into(),
+            title: tr::paste_title(lines),
+            text: tr::paste_text().into(),
             detail: preview,
             danger: true,
-            buttons: vec!["Coller".into(), "Annuler".into()],
+            buttons: vec![tr::paste().into(), crate::i18n::common::cancel().into()],
             ..DialogSpec::default()
         };
         let text = p.text;
@@ -802,7 +801,7 @@ impl App {
             t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)))
         });
         if let Some(Some(Err(_))) = r {
-            self.status("Saisie ignorée : terminal occupé ou fermé.", true);
+            self.status(tr::input_ignored(), true);
         }
     }
 

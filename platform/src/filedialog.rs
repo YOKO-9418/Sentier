@@ -18,7 +18,8 @@ pub fn pick_file(owner: Option<WindowId>, title: &str, initial_dir: Option<&Path
     let mut file = vec![0u16; 4096];
     let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     // Filtre : « Tous les fichiers » (les clés OpenSSH n'ont pas d'extension).
-    let filter: Vec<u16> = "Tous les fichiers\0*.*\0\0".encode_utf16().collect();
+    let all = sshclient_core::display::tr("Tous les fichiers", "All files");
+    let filter: Vec<u16> = format!("{all}\0*.*\0\0").encode_utf16().collect();
     let dir: Option<Vec<u16>> =
         initial_dir.map(|d| d.as_os_str().encode_wide().chain(std::iter::once(0)).collect());
     let mut ofn = OPENFILENAMEW {
@@ -58,8 +59,8 @@ pub fn save_file(
         *slot = c;
     }
     let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-    let filter_w: Vec<u16> =
-        format!("{}\0{}\0Tous les fichiers\0*.*\0\0", filter.0, filter.1).encode_utf16().collect();
+    let all = sshclient_core::display::tr("Tous les fichiers", "All files");
+    let filter_w: Vec<u16> = format!("{}\0{}\0{all}\0*.*\0\0", filter.0, filter.1).encode_utf16().collect();
     let ext_w: Vec<u16> = default_ext.encode_utf16().chain(std::iter::once(0)).collect();
     let dir: Option<Vec<u16>> =
         initial_dir.map(|d| d.as_os_str().encode_wide().chain(std::iter::once(0)).collect());

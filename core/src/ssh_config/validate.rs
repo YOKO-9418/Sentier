@@ -10,6 +10,8 @@
 //! L'existence du fichier de clé n'est PAS vérifiée ici (rôle de l'appelant).
 
 use super::doc::ConfigFile;
+use crate::display::tr;
+use crate::tr_fmt;
 
 /// Saisie d'une session depuis l'interface.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +35,7 @@ pub enum Field {
     IdentityFile,
 }
 
-/// Erreur de validation d'un champ (message en français).
+/// Erreur de validation d'un champ (message dans la langue courante).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FieldError {
     pub field: Field,
@@ -96,7 +98,11 @@ impl ConfigFile {
             push(Field::HostName, m);
         }
         if input.port == 0 {
-            push(Field::Port, "Le port doit être compris entre 1 et 65535.".into());
+            push(
+                Field::Port,
+                tr("Le port doit être compris entre 1 et 65535.", "The port must be between 1 and 65535.")
+                    .into(),
+            );
         }
         if let Some(m) = filled(&input.user).and_then(check_user) {
             push(Field::User, m);
@@ -112,9 +118,12 @@ impl ConfigFile {
             if crate::localpath::check_local(&expanded.replace('\u{1}', "%")).is_err() {
                 push(
                     Field::IdentityFile,
-                    "Le chemin de la clé est refusé : après remplacement de %r ou %h, il désigne un chemin \
-                     réseau."
-                        .into(),
+                    tr(
+                        "Le chemin de la clé est refusé : après remplacement de %r ou %h, il désigne un chemin \
+                         réseau.",
+                        "The key path is refused: after replacing %r or %h, it refers to a network path.",
+                    )
+                    .into(),
                 );
             }
         }
@@ -127,20 +136,29 @@ impl ConfigFile {
 
     fn check_alias(&self, alias: &str, original: Option<&str>) -> Option<String> {
         if alias.is_empty() {
-            return Some("L'alias est obligatoire.".into());
+            return Some(tr("L'alias est obligatoire.", "The alias is required.").into());
         }
-        if let Some(m) = common_checks("L'alias", alias, MAX_ALIAS_BYTES) {
+        if let Some(m) = common_checks(tr("L'alias", "The alias"), alias, MAX_ALIAS_BYTES) {
             return Some(m);
         }
         if !alias_syntax_ok(alias) {
-            return Some("L'alias ne peut contenir que des lettres non accentuées, des chiffres, « . », « _ » et « - ».".into());
+            return Some(
+                tr(
+                    "L'alias ne peut contenir que des lettres non accentuées, des chiffres, « . », « _ » et « - ».",
+                    "The alias can only contain unaccented letters, digits, “.”, “_” and “-”.",
+                )
+                .into(),
+            );
         }
         // Un alias inchangé (à la casse près) n'est pas un doublon de lui-même.
         if original.is_some_and(|o| o.eq_ignore_ascii_case(alias)) {
             return None;
         }
         if self.all_host_patterns().iter().any(|p| p.eq_ignore_ascii_case(alias)) {
-            return Some(format!("L'alias « {alias} » existe déjà dans le fichier de configuration."));
+            return Some(tr_fmt!(
+                "L'alias « {alias} » existe déjà dans le fichier de configuration.",
+                "The alias “{alias}” already exists in the configuration file."
+            ));
         }
         None
     }
@@ -149,24 +167,29 @@ impl ConfigFile {
 /// Règles communes : caractères interdits, `-` initial, longueur.
 fn common_checks(what: &str, v: &str, max: usize) -> Option<String> {
     if v.chars().any(is_forbidden_char) {
-        return Some(format!(
-            "{what} contient un caractère interdit (guillemet, caractère de contrôle ou de mise en forme invisible)."
+        return Some(tr_fmt!(
+            "{what} contient un caractère interdit (guillemet, caractère de contrôle ou de mise en forme invisible).",
+            "{what} contains a forbidden character (quote, control character or invisible formatting character)."
         ));
     }
     if v.starts_with('-') {
-        return Some(format!("{what} ne doit pas commencer par « - »."));
+        return Some(tr_fmt!("{what} ne doit pas commencer par « - ».", "{what} must not start with “-”."));
     }
     if v.len() > max {
-        return Some(format!("{what} est trop long ({} octets, maximum {max}).", v.len()));
+        return Some(tr_fmt!(
+            "{what} est trop long ({} octets, maximum {max}).",
+            "{what} is too long ({} bytes, maximum {max}).",
+            v.len()
+        ));
     }
     None
 }
 
 fn check_host_name(v: &str) -> Option<String> {
     if v.is_empty() {
-        return Some("Le nom d'hôte est obligatoire.".into());
+        return Some(tr("Le nom d'hôte est obligatoire.", "The host name is required.").into());
     }
-    if let Some(m) = common_checks("Le nom d'hôte", v, MAX_HOST_NAME_BYTES) {
+    if let Some(m) = common_checks(tr("Le nom d'hôte", "The host name"), v, MAX_HOST_NAME_BYTES) {
         return Some(m);
     }
     let ok = v
@@ -174,16 +197,22 @@ fn check_host_name(v: &str) -> Option<String> {
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'%' | b'[' | b']' | b'-'));
     if !ok {
         return Some(
-            "Le nom d'hôte ne peut contenir que des lettres non accentuées, des chiffres et « . _ : % [ ] - »."
-                .into(),
+            tr(
+                "Le nom d'hôte ne peut contenir que des lettres non accentuées, des chiffres et « . _ : % [ ] - ».",
+                "The host name can only contain unaccented letters, digits and “. _ : % [ ] -”.",
+            )
+            .into(),
         );
     }
     // OpenSSH développe `%h` et `%%` dans HostName et refuse tout autre jeton
     // (ex. zone IPv6 `fe80::1%eth0` à écrire `fe80::1%%eth0`).
     if !tokens_ok(v, &['h']) {
         return Some(
-            "Le nom d'hôte contient un « % » non suivi de « h » ou « % » : écrivez « %% » pour un « % » littéral."
-                .into(),
+            tr(
+                "Le nom d'hôte contient un « % » non suivi de « h » ou « % » : écrivez « %% » pour un « % » littéral.",
+                "The host name contains a “%” not followed by “h” or “%”: write “%%” for a literal “%”.",
+            )
+            .into(),
         );
     }
     None
@@ -207,17 +236,26 @@ pub(crate) fn tokens_ok(v: &str, allowed: &[char]) -> bool {
 }
 
 fn check_user(v: &str) -> Option<String> {
-    if let Some(m) = common_checks("Le nom d'utilisateur", v, MAX_USER_BYTES) {
+    if let Some(m) = common_checks(tr("Le nom d'utilisateur", "The user name"), v, MAX_USER_BYTES) {
         return Some(m);
     }
     if v.chars().any(char::is_whitespace) {
-        return Some("Le nom d'utilisateur ne doit pas contenir d'espace.".into());
+        return Some(
+            tr(
+                "Le nom d'utilisateur ne doit pas contenir d'espace.",
+                "The user name must not contain spaces.",
+            )
+            .into(),
+        );
     }
     let ok = v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'@' | b'\\' | b'-'));
     if !ok {
         return Some(
-            "Le nom d'utilisateur ne peut contenir que des lettres non accentuées, des chiffres et « . _ @ \\ - »."
-                .into(),
+            tr(
+                "Le nom d'utilisateur ne peut contenir que des lettres non accentuées, des chiffres et « . _ @ \\ - ».",
+                "The user name can only contain unaccented letters, digits and “. _ @ \\ -”.",
+            )
+            .into(),
         );
     }
     None
@@ -226,36 +264,51 @@ fn check_user(v: &str) -> Option<String> {
 fn check_identity_file(v: &str) -> Option<String> {
     if v.chars().any(is_forbidden_char) {
         return Some(
-            "Le chemin de la clé contient un caractère interdit (guillemet, caractère de contrôle ou de mise en forme invisible)."
-                .into(),
+            tr(
+                "Le chemin de la clé contient un caractère interdit (guillemet, caractère de contrôle ou de mise en forme invisible).",
+                "The key path contains a forbidden character (quote, control character or invisible formatting character).",
+            )
+            .into(),
         );
     }
     if v.len() > MAX_IDENTITY_FILE_BYTES {
-        return Some(format!(
+        return Some(tr_fmt!(
             "Le chemin de la clé est trop long ({} octets, maximum {MAX_IDENTITY_FILE_BYTES}).",
+            "The key path is too long ({} bytes, maximum {MAX_IDENTITY_FILE_BYTES}).",
             v.len()
         ));
     }
     // V5 : chemin réseau (UNC, `\\?\`, `\\.\`, `\??\`) refusé, comme à la résolution.
     if crate::localpath::check_local(v).is_err() {
         return Some(
-            "Le chemin de la clé est refusé : chemin réseau (\\\\serveur\\partage…) ou espace en tête. \
-             Copiez la clé sur ce poste."
-                .into(),
+            tr(
+                "Le chemin de la clé est refusé : chemin réseau (\\\\serveur\\partage…) ou espace en tête. \
+                 Copiez la clé sur ce poste.",
+                "The key path is refused: network path (\\\\server\\share…) or leading space. \
+                 Copy the key to this computer.",
+            )
+            .into(),
         );
     }
     if v.to_ascii_lowercase().ends_with(".ppk") {
         return Some(
-            "Les clés au format PuTTY (.ppk) ne sont pas prises en charge : convertissez-la au format OpenSSH \
-             (PuTTYgen, menu Conversions > Export OpenSSH key)."
-                .into(),
+            tr(
+                "Les clés au format PuTTY (.ppk) ne sont pas prises en charge : convertissez-la au format OpenSSH \
+                 (PuTTYgen, menu Conversions > Export OpenSSH key).",
+                "PuTTY keys (.ppk) are not supported: convert the key to OpenSSH format \
+                 (PuTTYgen, Conversions menu > Export OpenSSH key).",
+            )
+            .into(),
         );
     }
     if !tokens_ok(v, &['d', 'u', 'h', 'r']) {
         return Some(
-            "Le chemin de la clé contient un « % » non suivi de d, u, h, r ou % : écrivez « %% » pour un « % » \
-             littéral."
-                .into(),
+            tr(
+                "Le chemin de la clé contient un « % » non suivi de d, u, h, r ou % : écrivez « %% » pour un « % » \
+                 littéral.",
+                "The key path contains a “%” not followed by d, u, h, r or %: write “%%” for a literal “%”.",
+            )
+            .into(),
         );
     }
     None

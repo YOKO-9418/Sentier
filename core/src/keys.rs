@@ -14,21 +14,45 @@ use crate::secret::SecretString;
 
 #[derive(Debug, thiserror::Error)]
 pub enum KeyError {
-    #[error("clé introuvable : {0}")]
     NotFound(String),
-    #[error("lecture de la clé impossible ({0})")]
     Io(String),
-    #[error("format PuTTY (.ppk) non pris en charge : convertissez la clé au format OpenSSH")]
     Putty,
-    #[error("la clé est chiffrée : passphrase requise")]
     Encrypted,
-    #[error("passphrase incorrecte ou clé illisible")]
     WrongPassphrase,
-    #[error("format de clé non reconnu")]
     Invalid,
     /// V3 : RSA retiré (RUSTSEC-2023-0071, aucune version corrigée).
-    #[error("clé RSA non prise en charge, utilise ed25519 (Outils > Générer une clé)")]
     Rsa,
+}
+
+/// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage).
+impl std::fmt::Display for KeyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::display::tr;
+        use crate::tr_fmt;
+        let s = match self {
+            Self::NotFound(p) => tr_fmt!("clé introuvable : {p}", "key not found: {p}"),
+            Self::Io(e) => tr_fmt!("lecture de la clé impossible ({e})", "could not read the key ({e})"),
+            Self::Putty => tr(
+                "format PuTTY (.ppk) non pris en charge : convertissez la clé au format OpenSSH",
+                "PuTTY format (.ppk) not supported: convert the key to the OpenSSH format",
+            )
+            .to_owned(),
+            Self::Encrypted => {
+                tr("la clé est chiffrée : passphrase requise", "the key is encrypted: passphrase required")
+                    .to_owned()
+            }
+            Self::WrongPassphrase => {
+                tr("passphrase incorrecte ou clé illisible", "wrong passphrase or unreadable key").to_owned()
+            }
+            Self::Invalid => tr("format de clé non reconnu", "unrecognized key format").to_owned(),
+            Self::Rsa => tr(
+                "clé RSA non prise en charge, utilise ed25519 (Outils > Générer une clé)",
+                "RSA key not supported, use ed25519 (Tools > Generate SSH key)",
+            )
+            .to_owned(),
+        };
+        f.write_str(&s)
+    }
 }
 
 /// OID `rsaEncryption` (1.2.840.113549.1.1.1), contenu DER (sans étiquette ni longueur).

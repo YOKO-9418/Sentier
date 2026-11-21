@@ -15,6 +15,8 @@ use sshclient_core::ssh_config::{
 
 use super::dialogs::DialogSpec;
 use super::{App, Ctx};
+use crate::i18n::common;
+use crate::i18n::sessions as tx;
 use crate::ui::FormErrors;
 
 /// Contexte du formulaire ouvert.
@@ -56,7 +58,7 @@ impl App {
                 Err(e) => {
                     app.st.borrow_mut().sessions.clear();
                     app.refresh_session_list();
-                    app.message("Configuration SSH illisible", e.to_string(), true);
+                    app.message(tx::config_unreadable(), e.to_string(), true);
                 }
             },
         );
@@ -119,11 +121,7 @@ impl App {
         let start = self.ctx.ssh_dir.clone();
         self.blocking(
             move || {
-                sshclient_platform::filedialog::pick_file(
-                    ctx.window(),
-                    "Choisir la clé privée (format OpenSSH)",
-                    Some(&start),
-                )
+                sshclient_platform::filedialog::pick_file(ctx.window(), tx::pick_private_key(), Some(&start))
             },
             |app, p| {
                 if let Some(p) = p {
@@ -139,7 +137,7 @@ impl App {
         let port = match ui.get_form_port().trim().parse::<u16>() {
             Ok(p) if p > 0 => p,
             _ => {
-                errors.port = "Port invalide (1 à 65535).".into();
+                errors.port = tx::port_invalid().into();
                 0
             }
         };
@@ -161,7 +159,7 @@ impl App {
             return;
         };
         if !pass.is_empty() && input.identity_file.is_none() {
-            errors.identity = "Une passphrase nécessite une clé (IdentityFile).".into();
+            errors.identity = tx::passphrase_needs_key().into();
         }
         // Validation (sans I/O) sur la configuration chargée.
         if let Some(cfg) = self.st.borrow().config.as_ref() {
@@ -214,12 +212,10 @@ impl App {
     pub fn session_delete(self: &Rc<Self>, i: i32) {
         let Some(s) = self.session_at(i) else { return };
         let spec = DialogSpec {
-            title: format!("Supprimer la session « {} » ?", s.alias),
-            text: "Le bloc Host est retiré du fichier config (une sauvegarde horodatée est créée). \
-                   La passphrase de la clé n'est supprimée que si aucune autre session ne l'utilise."
-                .into(),
+            title: tx::delete_title(&s.alias),
+            text: tx::delete_text().into(),
             danger: true,
-            buttons: vec!["Supprimer".into(), "Annuler".into()],
+            buttons: vec![common::delete().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
@@ -233,7 +229,7 @@ impl App {
                 |app, r| {
                     match r {
                         Ok(m) => app.status(m, false),
-                        Err(m) => app.message("Suppression impossible", m, true),
+                        Err(m) => app.message(tx::delete_failed(), m, true),
                     }
                     app.load_sessions();
                 },
@@ -258,50 +254,57 @@ impl App {
             },
             |app, r| match r {
                 Ok((alias, r, chain)) => {
-                    let mut d = format!("HostName : {}\nPort : {}\nUser : {}\n", r.host_name, r.port, r.user);
+                    let line = tx::detail_line;
+                    let mut d = line("HostName", &r.host_name);
+                    d.push_str(&line("Port", &r.port.to_string()));
+                    d.push_str(&line("User", &r.user));
                     for f in &r.identity_files {
-                        d.push_str(&format!("IdentityFile : {}\n", f.display()));
+                        d.push_str(&line("IdentityFile", &f.display().to_string()));
                     }
                     if let Some(k) = &r.user_known_hosts_file {
-                        d.push_str(&format!("UserKnownHostsFile : {}\n", k.display()));
+                        d.push_str(&line("UserKnownHostsFile", &k.display().to_string()));
                     }
                     if let Some(s) = &r.strict_host_key_checking {
-                        d.push_str(&format!("StrictHostKeyChecking : {s:?}\n"));
+                        d.push_str(&line("StrictHostKeyChecking", &format!("{s:?}")));
                     }
                     if let (Some(i), c) = (r.server_alive_interval, r.server_alive_count_max) {
-                        d.push_str(&format!("ServerAliveInterval : {i} (CountMax {})\n", c.unwrap_or(3)));
+                        d.push_str(&line(
+                            "ServerAliveInterval",
+                            &format!("{i} (CountMax {})", c.unwrap_or(3)),
+                        ));
                     }
                     if r.identity_agent != IdentityAgent::Default {
-                        d.push_str(&format!("IdentityAgent : {:?}\n", r.identity_agent));
+                        d.push_str(&line("IdentityAgent", &format!("{:?}", r.identity_agent)));
                     }
                     if let Some(p) = &r.proxy_jump {
                         match &chain {
-                            Ok(c) => d.push_str(&format!("ProxyJump : {p}\n  sauts : {c}\n")),
-                            Err(e) => d.push_str(&format!("ProxyJump : {p}\n  ⚠ {e}\n")),
+                            Ok(c) => d.push_str(&tx::proxy_jump_hops(p, c)),
+                            Err(e) => {
+                                d.push_str(&line("ProxyJump", p));
+                                d.push_str(&format!("  ⚠ {e}\n"));
+                            }
                         }
                     }
                     if let Some(p) = &r.proxy_command {
-                        d.push_str(&format!(
-                            "ProxyCommand : {p} (non pris en charge : Ouvrir dans Windows Terminal)\n"
-                        ));
+                        d.push_str(&tx::proxy_command(p));
                     }
                     let mut text = String::new();
                     for w in &r.warnings {
                         text.push_str(&format!("⚠ {w}\n"));
                     }
                     if !r.ignored_directives.is_empty() {
-                        text.push_str(&format!("Directives ignorées : {}", r.ignored_directives.join(", ")));
+                        text.push_str(&tx::ignored_directives(&r.ignored_directives.join(", ")));
                     }
                     let spec = DialogSpec {
-                        title: format!("Session « {alias} »"),
+                        title: tx::session_title(&alias),
                         text,
                         detail: d,
-                        buttons: vec!["Fermer".into()],
+                        buttons: vec![common::close().into()],
                         ..DialogSpec::default()
                     };
                     app.dialog(spec, |_, _| {});
                 }
-                Err(e) => app.message("Résolution impossible", e.to_string(), true),
+                Err(e) => app.message(tx::resolve_failed(), e.to_string(), true),
             },
         );
     }
@@ -315,7 +318,7 @@ impl App {
     pub fn open_in_wt(self: &Rc<Self>, alias: &str) {
         // Alias géré : validé `^[A-Za-z0-9._-]+$`, sans `-` initial (pas d'injection d'option).
         if !crate::wt::alias_ok(alias) {
-            self.message("Windows Terminal", "Alias non pris en charge.", true);
+            self.message("Windows Terminal", tx::alias_unsupported(), true);
             return;
         }
         // Chemins absolus uniquement (aucune recherche dans le PATH).
@@ -340,8 +343,8 @@ impl App {
         }
         args.push(alias.into());
         match std::process::Command::new(&wt).args(&args).spawn() {
-            Ok(_) => self.status(format!("Session « {alias} » ouverte dans Windows Terminal."), false),
-            Err(e) => self.message("Windows Terminal introuvable", e.to_string(), true),
+            Ok(_) => self.status(tx::opened_in_wt(alias), false),
+            Err(e) => self.message(tx::wt_not_found(), e.to_string(), true),
         }
     }
 }
@@ -402,17 +405,13 @@ pub(crate) fn save_session(
 ) -> Result<String, SaveError> {
     if let Some(id) = &input.identity_file {
         match identity_path(ctx, id) {
-            None => {
-                return Err(SaveError::Identity(
-                    "Chemin de clé refusé (chemin réseau ou hors du profil) : copiez la clé sur ce poste.",
-                ))
-            }
-            Some(p) if !p.is_file() => return Err(SaveError::Identity("Fichier de clé introuvable.")),
+            None => return Err(SaveError::Identity(tx::key_path_refused())),
+            Some(p) if !p.is_file() => return Err(SaveError::Identity(tx::key_file_not_found())),
             Some(_) => {}
         }
     }
     if locked && (!pass.is_empty() || forget) {
-        return Err(SaveError::Other("Mode verrouillé : passphrase non modifiable.".into()));
+        return Err(SaveError::Other(tx::locked_passphrase().into()));
     }
     let st = store(ctx);
     let loaded = st.load().map_err(|e| SaveError::Other(e.to_string()))?;
@@ -429,12 +428,11 @@ pub(crate) fn save_session(
     }
     let report = st.save(&loaded, &new, &changed).map_err(|e| SaveError::Other(e.to_string()))?;
     let mut note = match report.backup {
-        Some(b) => format!(
-            "Session « {} » enregistrée (sauvegarde {}).",
-            input.alias,
-            b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        Some(b) => tx::saved_with_backup(
+            &input.alias,
+            &b.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         ),
-        None => format!("Session « {} » enregistrée.", input.alias),
+        None => tx::saved(&input.alias),
     };
     // Métadonnées (même opération) : renommage suivi, alias disparus purgés.
     let live = new.sessions();
@@ -448,7 +446,7 @@ pub(crate) fn save_session(
         m.set(&input.alias, &meta)
     });
     if let Err(e) = r {
-        note.push_str(&format!(" Attention : {e}"));
+        note.push_str(&tx::warning(&e));
     }
     // Coffre : seulement hors mode verrouillé.
     if !locked {
@@ -456,11 +454,11 @@ pub(crate) fn save_session(
         if let Some(id) = &input.identity_file {
             if !pass.is_empty() {
                 v.set(id, &pass)
-                    .map_err(|e| SaveError::Other(format!("Config enregistrée, mais passphrase : {e}")))?;
-                note.push_str(" Passphrase chiffrée enregistrée.");
+                    .map_err(|e| SaveError::Other(tx::config_saved_but_passphrase(&e.to_string())))?;
+                note.push_str(tx::passphrase_saved());
             } else if forget {
                 let _ = v.remove(id).map_err(|e| SaveError::Other(e.to_string()))?;
-                note.push_str(" Passphrase oubliée.");
+                note.push_str(tx::passphrase_forgotten());
             }
         }
         // Clé changée : l'ancienne passphrase n'est retirée que si plus aucune session n'utilise la clé.
@@ -478,18 +476,18 @@ fn delete_session(ctx: &Ctx, s: &Session, locked: bool) -> Result<String, String
     let mut new = loaded.file.clone();
     new.delete(&s.alias).map_err(|e| e.to_string())?;
     st.save(&loaded, &new, std::slice::from_ref(&s.alias)).map_err(|e| e.to_string())?;
-    let mut note = format!("Session « {} » supprimée.", s.alias);
+    let mut note = tx::deleted(&s.alias);
     if let Err(e) = update_meta(ctx, &new.sessions(), |m| {
         m.remove(&s.alias);
         Ok(())
     }) {
-        note.push_str(&format!(" Attention : {e}"));
+        note.push_str(&tx::warning(&e));
     }
     if let (Some(id), false) = (&s.identity_file, locked) {
         let remaining: Vec<String> = new.sessions().into_iter().filter_map(|x| x.identity_file).collect();
         let mut v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if v.remove_if_unused(id, remaining.iter().map(String::as_str)).unwrap_or(false) {
-            note.push_str(" Passphrase associée supprimée.");
+            note.push_str(tx::passphrase_deleted());
         }
     }
     Ok(note)
@@ -503,9 +501,9 @@ fn update_meta(
     f: impl FnOnce(&mut Meta) -> Result<(), String>,
 ) -> Result<(), String> {
     let mut m = ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    f(&mut m).map_err(|e| format!("métadonnées : {e}"))?;
+    f(&mut m).map_err(|e| tx::metadata(&e))?;
     m.save(&ctx.meta_path(), ctx.replacer.as_ref(), live.iter().map(|s| s.alias.as_str()))
-        .map_err(|e| format!("meta.json non enregistré : {e}"))
+        .map_err(|e| tx::meta_not_saved(&e.to_string()))
 }
 
 #[cfg(test)]

@@ -22,6 +22,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::dialogs::DialogSpec;
 use super::{post, App};
+use crate::i18n::actions as tx;
+use crate::i18n::actions::{combo_label, stored_combo_label};
+use crate::i18n::common;
 use crate::ui::{ActionButton, ActionItem, ShortcutRow};
 
 /// État des actions et raccourcis (thread UI).
@@ -65,8 +68,8 @@ impl ActionsState {
             Owner::Action(id) => self
                 .actions
                 .get(id)
-                .map(|a| format!("action « {} »", a.nom))
-                .unwrap_or_else(|| "action".into()),
+                .map(|a| tx::action_named(&a.nom))
+                .unwrap_or_else(|| tx::action_word().into()),
         }
     }
 
@@ -78,7 +81,7 @@ impl ActionsState {
         for (o, why) in cleared {
             let name = self.owner_name(o);
             self.set_combo(o, None);
-            msgs.push(format!("Raccourci retiré pour {name} ({why})."));
+            msgs.push(tx::shortcut_removed(&name, &why));
         }
         msgs
     }
@@ -161,7 +164,7 @@ impl App {
             },
             |app, r| match r {
                 Ok(fp) => app.set_actions_fingerprint(Some(fp)),
-                Err(e) => app.status(format!("Actions/raccourcis non enregistrés : {e}"), true),
+                Err(e) => app.status(tx::not_saved(&e.to_string()), true),
             },
         );
     }
@@ -202,14 +205,14 @@ impl App {
                 let session_ok =
                     a.kind == ActionKind::Local || st.sessions.iter().any(|s| s.alias == a.session);
                 let mut tip = match a.kind {
-                    ActionKind::Remote => format!("Distante sur « {} »", a.session),
-                    ActionKind::Local => "Locale".to_owned(),
+                    ActionKind::Remote => tx::tip_remote(&a.session),
+                    ActionKind::Local => tx::tip_local().to_owned(),
                 };
                 if !a.raccourci.is_empty() {
-                    tip.push_str(&format!(" — raccourci {}", a.raccourci));
+                    tip.push_str(&tx::tip_shortcut(&stored_combo_label(&a.raccourci)));
                 }
                 if !session_ok {
-                    tip.push_str(" — session introuvable");
+                    tip.push_str(tx::tip_session_missing());
                 }
                 ActionButton {
                     id: i32::try_from(a.id).unwrap_or(0),
@@ -240,18 +243,18 @@ impl App {
             return;
         }
         if a.kind == ActionKind::Remote && !self.st.borrow().sessions.iter().any(|s| s.alias == a.session) {
-            self.status(format!("Action « {} » : session « {} » introuvable.", a.nom, a.session), true);
+            self.status(tx::session_missing(&a.nom, &a.session), true);
             return;
         }
         if a.confirmer {
             let what = match a.kind {
-                ActionKind::Remote => format!("Sur « {} » :\n{}", a.session, a.commande),
+                ActionKind::Remote => tx::confirm_remote(&a.session, &a.commande),
                 ActionKind::Local => format!("{}\n{}", a.commande, a.arguments.join("\n")),
             };
             let spec = DialogSpec {
-                title: format!("Exécuter « {} » ?", a.nom),
+                title: tx::confirm_title(&a.nom),
                 detail: what,
-                buttons: vec!["Exécuter".into(), "Annuler".into()],
+                buttons: vec![tx::run().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
@@ -268,7 +271,7 @@ impl App {
         let cancel = CancellationToken::new();
         self.st.borrow_mut().act.running.push(cancel.clone());
         self.status_segments_refresh();
-        self.status(format!("Action « {} » en cours…", a.nom), false);
+        self.status(tx::running(&a.nom), false);
         let timeout = Duration::from_secs(u64::from(a.delai_s));
         match a.kind {
             ActionKind::Local => {
@@ -329,11 +332,11 @@ impl App {
                     &format!("{name} : code {}", code.map_or("?".into(), |c| c.to_string())),
                 );
                 if !details.is_empty() {
-                    self.st.borrow_mut().act.details = Some((format!("Sortie de « {name} »"), details));
+                    self.st.borrow_mut().act.details = Some((tx::output_of(name), details));
                 }
             }
             Err(e) => {
-                self.status(format!("Action « {name} » : {e}"), true);
+                self.status(tx::action_error(name, &e), true);
                 self.journal("action", alias, &format!("{name} : échec"));
             }
         }
@@ -343,7 +346,8 @@ impl App {
     pub fn status_clicked(self: &Rc<Self>) {
         let d = self.st.borrow().act.details.clone();
         if let Some((title, detail)) = d {
-            let spec = DialogSpec { title, detail, buttons: vec!["Fermer".into()], ..DialogSpec::default() };
+            let spec =
+                DialogSpec { title, detail, buttons: vec![common::close().into()], ..DialogSpec::default() };
             self.dialog(spec, |_, _| {});
         }
     }
@@ -354,7 +358,7 @@ impl App {
         for c in list {
             c.cancel();
         }
-        self.status(format!("{n} action(s) annulée(s)."), false);
+        self.status(tx::canceled(n), false);
         self.status_segments_refresh();
     }
 
@@ -371,8 +375,8 @@ impl App {
                 id: i32::try_from(a.id).unwrap_or(0),
                 name: a.nom.as_str().into(),
                 detail: match a.kind {
-                    ActionKind::Remote => format!("distante · {}", a.session).into(),
-                    ActionKind::Local => "locale".into(),
+                    ActionKind::Remote => tx::item_remote(&a.session).into(),
+                    ActionKind::Local => tx::item_local().into(),
                 },
             })
             .collect();
@@ -390,7 +394,7 @@ impl App {
         ui.set_af_args(a.arguments.join("\n").into());
         ui.set_af_delay(i32::try_from(a.delai_s).unwrap_or(60));
         ui.set_af_confirm(a.confirmer);
-        ui.set_af_shortcut(a.raccourci.as_str().into());
+        ui.set_af_shortcut(stored_combo_label(&a.raccourci).into());
         ui.set_af_error(SharedString::default());
         ui.set_af_editing(a.id != 0);
         ui.set_af_capturing(false);
@@ -401,7 +405,7 @@ impl App {
     }
 
     fn show_form_combo(&self) {
-        let c = self.st.borrow().act.form_combo.map(|c| c.to_string()).unwrap_or_default();
+        let c = self.st.borrow().act.form_combo.map(|c| combo_label(&c)).unwrap_or_default();
         self.ui.set_af_shortcut(c.into());
     }
 
@@ -421,7 +425,7 @@ impl App {
         self.action_form_cancel_capture();
         self.st.borrow_mut().act.form_combo = None;
         self.show_form_combo();
-        self.ui.set_af_error("Raccourci effacé (appliqué à l'enregistrement).".into());
+        self.ui.set_af_error(tx::form_shortcut_cleared().into());
     }
 
     /// Touche pressée pendant la capture du formulaire : règles 1 à 4.
@@ -441,8 +445,9 @@ impl App {
             let st = self.st.borrow();
             c.explain(|o| st.act.owner_name(o))
         };
+        let label = combo_label(&combo);
         if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
-            self.ui.set_af_error(format!("{combo} refusé : {}", explain(c)).into());
+            self.ui.set_af_error(tx::combo_refused(&label, &explain(c)).into());
             return;
         }
         if let Some(Conflict::Assigned(other)) =
@@ -451,12 +456,9 @@ impl App {
             let rest: Vec<Conflict> =
                 conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
             let spec = DialogSpec {
-                title: format!("{combo} est déjà utilisé"),
-                text: format!(
-                    "{} (retiré à l'enregistrement de cette action)",
-                    explain(&Conflict::Assigned(other))
-                ),
-                buttons: vec!["Réaffecter".into(), "Annuler".into()],
+                title: tx::combo_in_use(&label),
+                text: tx::removed_on_save(&explain(&Conflict::Assigned(other))),
+                buttons: vec![tx::reassign().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
@@ -470,9 +472,9 @@ impl App {
         if !conflicts.is_empty() {
             let text: Vec<String> = conflicts.iter().map(&explain).collect();
             let spec = DialogSpec {
-                title: format!("Avertissement pour {combo}"),
+                title: tx::warning_for(&label),
                 text: text.join("\n"),
-                buttons: vec!["Utiliser quand même".into(), "Annuler".into()],
+                buttons: vec![tx::use_anyway().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
@@ -563,8 +565,7 @@ impl App {
                 self.load_action_form(saved.as_ref());
                 let pos = self.st.borrow().act.actions.list.iter().position(|x| x.id == id);
                 self.ui.set_actions_selected(pos.and_then(|p| i32::try_from(p).ok()).unwrap_or(-1));
-                let note = if a.id == 0 { " (confirmation avant exécution activée)" } else { "" };
-                self.status(format!("Action enregistrée{note}."), false);
+                self.status(tx::saved(a.id == 0), false);
             }
             Err(e) => self.ui.set_af_error(e.into()),
         }
@@ -591,9 +592,9 @@ impl App {
             return;
         };
         let spec = DialogSpec {
-            title: format!("Supprimer l'action « {} » ?", a.nom),
+            title: tx::delete_title(&a.nom),
             danger: true,
-            buttons: vec!["Supprimer".into(), "Annuler".into()],
+            buttons: vec![common::delete().into(), common::cancel().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
@@ -638,7 +639,7 @@ impl App {
                 .iter()
                 .map(|o| ShortcutRow {
                     label: st.act.owner_name(*o).into(),
-                    combo: st.act.combo_of(*o).map(|c| c.to_string()).unwrap_or_default().into(),
+                    combo: st.act.combo_of(*o).map(|c| combo_label(&c)).unwrap_or_default().into(),
                 })
                 .collect();
             (rows, owners)
@@ -655,7 +656,7 @@ impl App {
             .ok()
             .and_then(|i| st.act.rows.get(i))
             .and_then(|o| st.act.combo_of(*o))
-            .map(|c| c.to_string())
+            .map(|c| combo_label(&c))
             .unwrap_or_default();
         self.ui.set_shortcuts_combo(combo.into());
     }
@@ -678,7 +679,7 @@ impl App {
     pub fn shortcuts_start(self: &Rc<Self>) {
         let sel = usize::try_from(self.ui.get_shortcuts_selected()).ok();
         let Some(i) = sel.filter(|i| *i < self.st.borrow().act.rows.len()) else {
-            self.ui.set_shortcuts_message("Choisissez d'abord une ligne.".into());
+            self.ui.set_shortcuts_message(tx::choose_row().into());
             return;
         };
         self.st.borrow_mut().act.capturing = Some(i);
@@ -698,7 +699,7 @@ impl App {
             .and_then(|i| self.st.borrow().act.rows.get(i).copied());
         if let Some(o) = o {
             self.st.borrow_mut().act.set_combo(o, None);
-            self.shortcuts_changed("Raccourci effacé.");
+            self.shortcuts_changed(tx::shortcut_cleared());
         }
     }
 
@@ -723,7 +724,7 @@ impl App {
             (classify(&combo, &assigned, owner, probe), assigned)
         };
         drop(assigned);
-        self.ui.set_shortcuts_combo(combo.to_string().into());
+        self.ui.set_shortcuts_combo(combo_label(&combo).into());
         self.assign_with_conflicts(owner, combo, conflicts);
     }
 
@@ -732,9 +733,10 @@ impl App {
             let st = self.st.borrow();
             c.explain(|o| st.act.owner_name(o))
         };
+        let label = combo_label(&combo);
         // (2) fixe bloquant : refus.
         if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
-            let m = format!("{combo} refusé : {}", explain(c));
+            let m = tx::combo_refused(&label, &explain(c));
             self.update_capture_combo(self.ui.get_shortcuts_selected());
             self.ui.set_shortcuts_message(m.into());
             return;
@@ -746,9 +748,9 @@ impl App {
             let rest: Vec<Conflict> =
                 conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
             let spec = DialogSpec {
-                title: format!("{combo} est déjà utilisé"),
+                title: tx::combo_in_use(&label),
                 text: explain(&Conflict::Assigned(other)),
-                buttons: vec!["Réaffecter".into(), "Annuler".into()],
+                buttons: vec![tx::reassign().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
@@ -765,15 +767,15 @@ impl App {
         if !conflicts.is_empty() {
             let text: Vec<String> = conflicts.iter().map(&explain).collect();
             let spec = DialogSpec {
-                title: format!("Avertissement pour {combo}"),
+                title: tx::warning_for(&label),
                 text: text.join("\n"),
-                buttons: vec!["Utiliser quand même".into(), "Annuler".into()],
+                buttons: vec![tx::use_anyway().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
             self.dialog(spec, move |app, r| {
                 if r.button == 0 {
                     app.st.borrow_mut().act.set_combo(owner, Some(combo));
-                    app.shortcuts_changed(&format!("{combo} assigné (avec avertissement)."));
+                    app.shortcuts_changed(&tx::assigned_with_warning(&combo_label(&combo)));
                 } else {
                     app.update_capture_combo(app.ui.get_shortcuts_selected());
                 }
@@ -781,7 +783,7 @@ impl App {
             return;
         }
         self.st.borrow_mut().act.set_combo(owner, Some(combo));
-        self.shortcuts_changed(&format!("{combo} assigné."));
+        self.shortcuts_changed(&tx::assigned(&label));
     }
 
     pub fn shortcuts_close(self: &Rc<Self>) {

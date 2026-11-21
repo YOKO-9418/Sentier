@@ -49,7 +49,7 @@ fn main() {
         .build()
     {
         Ok(rt) => rt,
-        Err(e) => fatal(&format!("démarrage du moteur réseau impossible : {e}")),
+        Err(e) => fatal(&sshclient_app::i18n::app::runtime_failed(&e.to_string())),
     };
 
     // Fichiers de l'application (lecture tolérante, aucune donnée affichée avant déverrouillage).
@@ -77,7 +77,7 @@ fn main() {
 
     let ui = match AppWindow::new() {
         Ok(ui) => ui,
-        Err(e) => fatal(&format!("création de la fenêtre impossible : {e}")),
+        Err(e) => fatal(&sshclient_app::i18n::app::window_failed(&e.to_string())),
     };
     // V5.2 : Slint ne peut choisir sa langue qu'après la création du premier
     // composant ; toujours explicite (même langue que les textes Rust).
@@ -189,7 +189,10 @@ fn main() {
     drop(app);
 
     if let Err(e) = ui.run() {
-        sshclient_platform::msgbox::show_error("Sentier", &format!("Erreur de la boucle d'interface : {e}"));
+        sshclient_platform::msgbox::show_error(
+            "Sentier",
+            &sshclient_app::i18n::app::ui_loop_error(&e.to_string()),
+        );
     }
     if let Some(app) = App::uninstall() {
         app.save_settings_now();

@@ -136,7 +136,10 @@ impl FileReplacer for WinReplacer {
             };
             win32(r)?;
             if dacl_sddl(target)? != before_sddl {
-                return Err(io::Error::other("DACL d'origine impossible à restaurer"));
+                return Err(io::Error::other(sshclient_core::display::tr(
+                    "DACL d'origine impossible à restaurer",
+                    "could not restore the original DACL",
+                )));
             }
         }
         Ok(())

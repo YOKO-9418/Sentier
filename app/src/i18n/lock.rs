@@ -2,3 +2,153 @@
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
+use sshclient_core::display::plural;
+
+fn n64(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Invite Windows Hello.
+pub fn why_hello() -> &'static str {
+    t("Déverrouiller Sentier", "Unlock Sentier")
+}
+/// Invite du mot de passe Windows (insérée dans une phrase : minuscule).
+pub fn why_password() -> &'static str {
+    t("déverrouiller Sentier", "unlock Sentier")
+}
+pub fn app_files() -> &'static str {
+    t("Fichiers de l'application", "Application files")
+}
+pub fn more_warnings(n: usize) -> String {
+    match lang() {
+        Lang::Fr => format!(" (+{n} autre(s))"),
+        Lang::EnUs => format!(" (+{n} more)"),
+    }
+}
+pub fn locked_mode_ready() -> &'static str {
+    t(
+        "Mode verrouillé : passphrases enregistrées inaccessibles.",
+        "Locked mode: saved passphrases unavailable.",
+    )
+}
+pub fn ready() -> &'static str {
+    t("Prêt.", "Ready.")
+}
+pub fn locked_message() -> &'static str {
+    t(
+        "Sentier est verrouillé. Les connexions et transferts continuent.",
+        "Sentier is locked. Connections and transfers continue.",
+    )
+}
+pub fn unlocked() -> &'static str {
+    t("Déverrouillé.", "Unlocked.")
+}
+pub fn journal_info(path: &str, n: usize) -> String {
+    match lang() {
+        Lang::Fr => format!("{path} — {n} dernière(s) ligne(s) (500 au plus)."),
+        Lang::EnUs => {
+            format!("{path} — last {n} {} (500 at most).", plural(Lang::EnUs, n64(n), "line", "lines"))
+        }
+    }
+}
+pub fn journal_dropped(n: u64) -> String {
+    match lang() {
+        Lang::Fr => format!(" {n} événement(s) perdu(s) (file pleine)."),
+        Lang::EnUs => format!(" {n} {} lost (queue full).", plural(Lang::EnUs, n, "event", "events")),
+    }
+}
+pub fn journal_unreadable() -> &'static str {
+    t("Journal illisible", "Unreadable log")
+}
+
+/// V5.2 D.4 : ligne du journal AFFICHÉE dans le panneau. En anglais, types et
+/// résultats CONNUS traduits, le reste brut ; le fichier ne change jamais.
+pub fn journal_line(line: &str) -> String {
+    const WORDS: [(&str, &str); 21] = [
+        ("deconnexion", "disconnection"),
+        ("connexion", "connection"),
+        ("cle-hote", "host key"),
+        ("deverrouillage", "unlock"),
+        ("verrouillage", "lock"),
+        ("sauvegarde", "backup"),
+        ("cle-generee", "key generated"),
+        ("cle-installee", "key installed"),
+        ("échec (Windows Hello refusé)", "failed (Windows Hello refused)"),
+        ("échec (mot de passe Windows incorrect)", "failed (wrong Windows password)"),
+        ("ouverture en mode verrouillé", "opening in locked mode"),
+        ("ouverture", "opening"),
+        ("échec (3 mots de passe incorrects) : fermeture", "failed (3 wrong passwords): exit"),
+        ("ok (mode verrouillé)", "ok (locked mode)"),
+        ("automatique (inactivité)", "automatic (inactivity)"),
+        ("manuel", "manual"),
+        ("échec", "failed"),
+        ("acceptée", "accepted"),
+        ("refusée", "refused"),
+        ("exportée", "exported"),
+        ("importée", "imported"),
+    ];
+    if lang() == Lang::Fr {
+        return line.to_owned();
+    }
+    let word = |w: &str| WORDS.iter().find(|(fr, _)| *fr == w).map_or(w, |(_, en)| *en).to_owned();
+    let parts: Vec<&str> = line.splitn(4, " | ").collect();
+    match parts.as_slice() {
+        [ts, kind, alias, result] => {
+            let known = WORDS.iter().any(|(fr, _)| fr == result);
+            let r = match result.rsplit_once(" : ") {
+                // Tunnels et actions : « nom : démarré (…) », « nom : arrêté », « nom : échec ».
+                Some((name, tail)) if !known => {
+                    format!(
+                        "{name}: {}",
+                        word(tail).replace("démarré", "started").replace("arrêté", "stopped")
+                    )
+                }
+                _ => word(result),
+            };
+            format!("{ts} | {} | {alias} | {r}", word(kind))
+        }
+        _ => line.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_texts() {
+        super::super::actions::tests::english(|| {
+            assert_eq!(ready(), "Ready.");
+            assert_eq!(journal_info("p", 1), "p — last 1 line (500 at most).");
+            assert_eq!(journal_dropped(2), " 2 events lost (queue full).");
+            assert_eq!(why_hello(), "Unlock Sentier");
+        });
+        assert_eq!(ready(), "Prêt.");
+        assert_eq!(journal_info("p", 3), "p — 3 dernière(s) ligne(s) (500 au plus).");
+    }
+
+    /// V5.2 D.4 : journal affiché en anglais (types et résultats connus),
+    /// brut en français et pour l'inconnu ; jamais de panique.
+    #[test]
+    fn v52_journal_line_display() {
+        let fr = "2026-11-21 14:05:09 | connexion | alpha | échec";
+        assert_eq!(journal_line(fr), fr);
+        super::super::actions::tests::english(|| {
+            assert_eq!(journal_line(fr), "2026-11-21 14:05:09 | connection | alpha | failed");
+            assert_eq!(
+                journal_line("t | deverrouillage | - | échec (3 mots de passe incorrects) : fermeture"),
+                "t | unlock | - | failed (3 wrong passwords): exit"
+            );
+            assert_eq!(
+                journal_line("t | tunnel | a | Base : démarré (127.0.0.1:15432)"),
+                "t | tunnel | a | Base: started (127.0.0.1:15432)"
+            );
+            assert_eq!(journal_line("t | action | a | Ping : code 3"), "t | action | a | Ping: code 3");
+            assert_eq!(journal_line("ligne libre"), "ligne libre");
+            assert_eq!(journal_line("a | inconnu | b | autre"), "a | inconnu | b | autre");
+            for s in ["", " | ", "a | b", "a | b | c | d | e", "| | |"] {
+                let _ = journal_line(s);
+            }
+        });
+    }
+}

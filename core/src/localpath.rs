@@ -42,14 +42,17 @@ pub enum PathRefused {
 }
 
 impl PathRefused {
-    /// Message court en français (sans le chemin).
+    /// Message court dans la langue courante (sans le chemin).
     pub fn reason(self) -> &'static str {
+        use crate::display::tr;
         match self {
-            Self::Empty => "chemin vide",
-            Self::TooLong => "chemin trop long",
-            Self::Control => "caractère de contrôle ou espace en tête",
-            Self::Network | Self::NtNamespace => "chemin réseau refusé",
-            Self::OutsideBase => "chemin hors du dossier de base",
+            Self::Empty => tr("chemin vide", "empty path"),
+            Self::TooLong => tr("chemin trop long", "path too long"),
+            Self::Control => {
+                tr("caractère de contrôle ou espace en tête", "control character or leading space")
+            }
+            Self::Network | Self::NtNamespace => tr("chemin réseau refusé", "network path refused"),
+            Self::OutsideBase => tr("chemin hors du dossier de base", "path outside the base folder"),
         }
     }
 }

@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Count, Entry, EntryKind, SftpError};
 use crate::limits::{MAX_DIR_ENTRIES, MAX_RECURSION_DEPTH};
+use crate::tr_fmt;
 
 fn entry_of(name: String, path: &Path, md: &Metadata) -> Entry {
     let ft = md.file_type();
@@ -68,8 +69,9 @@ fn list_counted(path: &Path) -> Result<(Vec<Entry>, usize), SftpError> {
         let md = fs::symlink_metadata(&p).map_err(io(&p))?;
         out.push(entry_of(name, &p, &md));
         if out.len() > MAX_DIR_ENTRIES {
-            return Err(SftpError::Limit(format!(
+            return Err(SftpError::Limit(tr_fmt!(
                 "plus de {MAX_DIR_ENTRIES} entrées dans {}",
+                "more than {MAX_DIR_ENTRIES} entries in {}",
                 path.display()
             )));
         }
@@ -122,17 +124,25 @@ pub(crate) fn walk_local(
             return Err(SftpError::Cancelled);
         }
         if rel.len() >= MAX_RECURSION_DEPTH {
-            return Err(SftpError::Limit(format!(
+            return Err(SftpError::Limit(tr_fmt!(
                 "profondeur maximale ({MAX_RECURSION_DEPTH}) dépassée sous {}",
+                "maximum depth ({MAX_RECURSION_DEPTH}) exceeded under {}",
                 root.display()
             )));
         }
         let (entries, rejected) = list_counted(&dir)?;
         if rejected > 0 {
-            warnings.push(format!("{} : {rejected} nom(s) non Unicode ignoré(s)", dir.display()));
+            warnings.push(tr_fmt!(
+                "{} : {rejected} nom(s) non Unicode ignoré(s)",
+                "{}: {rejected} non-Unicode name(s) ignored",
+                dir.display()
+            ));
         }
         if out.len().saturating_add(entries.len()) > MAX_DIR_ENTRIES {
-            return Err(SftpError::Limit(format!("plus de {MAX_DIR_ENTRIES} entrées")));
+            return Err(SftpError::Limit(tr_fmt!(
+                "plus de {MAX_DIR_ENTRIES} entrées",
+                "more than {MAX_DIR_ENTRIES} entries"
+            )));
         }
         let mut subdirs = Vec::new();
         for e in entries {
@@ -157,7 +167,7 @@ fn check_deletable(path: &Path) -> Result<(), SftpError> {
         || path.file_name().is_none()
         || path.components().any(|c| matches!(c, Component::ParentDir));
     if bad {
-        return Err(SftpError::Refused(format!("suppression de « {} »", path.display())));
+        return Err(SftpError::Refused(tr_fmt!("suppression de « {} »", "deleting “{}”", path.display())));
     }
     Ok(())
 }

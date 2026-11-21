@@ -166,3 +166,32 @@ fn v52_stored_formats_unchanged() {
         assert!(bytes == expected(name), "{name} : sortie différente de la référence");
     }
 }
+
+/// V5.2 D : mêmes sorties, octet pour octet, dans les DEUX langues et pour
+/// toutes les combinaisons de formats d'affichage (formats effectifs du fil
+/// de test ; le chargement et l'enregistrement ne dépendent jamais d'eux).
+#[test]
+fn v52_stored_formats_independent_of_display_settings() {
+    use sshclient_core::display::{
+        set_thread_override, DateFmt, DecimalSep, Lang, LangPref, Prefs, SizeUnits, TimeFmt,
+    };
+    let mut combos = 0;
+    for &lang in &[LangPref::Fr, LangPref::EnUs] {
+        for &date in DateFmt::ALL {
+            for &time in TimeFmt::ALL {
+                for &units in SizeUnits::ALL {
+                    for &sep in DecimalSep::ALL {
+                        let r = Prefs { lang, date, time, units, sep }.resolve(Lang::Fr);
+                        set_thread_override(Some(r));
+                        for (name, bytes) in outputs() {
+                            assert!(bytes == expected(name), "{name} différent avec {r:?}");
+                        }
+                        combos += 1;
+                    }
+                }
+            }
+        }
+    }
+    set_thread_override(None);
+    assert_eq!(combos, 2 * 4 * 3 * 3 * 3);
+}

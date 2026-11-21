@@ -32,7 +32,7 @@ pub fn parse_line(line: &str) -> Parsed {
         .unwrap_or(trimmed.len());
     let key = trimmed.get(..key_len).unwrap_or("");
     if key.is_empty() || !key.starts_with(|c: char| c.is_ascii_alphabetic()) {
-        return Parsed::Invalid("mot-clé invalide".into());
+        return Parsed::Invalid(crate::display::tr("mot-clé invalide", "invalid keyword").into());
     }
     let mut rest = trimmed.get(key_len..).unwrap_or("");
     // Séparateur : blancs, éventuellement un seul `=` entouré de blancs.
@@ -41,7 +41,10 @@ pub fn parse_line(line: &str) -> Parsed {
     if let Some(r) = rest.strip_prefix('=') {
         rest = r.trim_start_matches([' ', '\t']);
     } else if rest.len() == before && !rest.trim_end().is_empty() {
-        return Parsed::Invalid("séparateur manquant après le mot-clé".into());
+        return Parsed::Invalid(
+            crate::display::tr("séparateur manquant après le mot-clé", "missing separator after the keyword")
+                .into(),
+        );
     }
     match split_args(rest) {
         Ok(args) => Parsed::Directive { key: key.to_ascii_lowercase(), args, indent },
@@ -94,7 +97,7 @@ pub fn split_args(s: &str) -> Result<Vec<String>, &'static str> {
             }
         }
         if quote.is_some() {
-            return Err("guillemet non fermé");
+            return Err(crate::display::tr("guillemet non fermé", "unclosed quote"));
         }
         out.push(arg);
     }

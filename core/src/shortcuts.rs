@@ -16,6 +16,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::appfile;
+use crate::display::tr;
 use crate::limits::{MAX_APP_FILE_BYTES, MAX_SHORTCUTS};
 use crate::ports::FileReplacer;
 
@@ -60,6 +61,41 @@ const NAMED: [(Key, &str); 16] = [
     (Key::Left, "Gauche"),
     (Key::Right, "Droite"),
     (Key::Char('+'), "Plus"),
+];
+
+/// V5.2 : noms ANGLAIS (affichage en anglais, et acceptés à la saisie et au
+/// chargement). La forme ENREGISTRÉE reste la française (`NAMED`, `Display`).
+const NAMED_EN: [(Key, &str); 16] = [
+    (Key::Tab, "Tab"),
+    (Key::Escape, "Esc"),
+    (Key::Enter, "Enter"),
+    (Key::Space, "Space"),
+    (Key::Backspace, "Backspace"),
+    (Key::Delete, "Del"),
+    (Key::Insert, "Ins"),
+    (Key::Home, "Home"),
+    (Key::End, "End"),
+    (Key::PageUp, "PgUp"),
+    (Key::PageDown, "PgDn"),
+    (Key::Up, "Up"),
+    (Key::Down, "Down"),
+    (Key::Left, "Left"),
+    (Key::Right, "Right"),
+    (Key::Char('+'), "Plus"),
+];
+
+/// V5.2 : autres écritures acceptées à la saisie (ASCII sans accents, formes longues).
+const ALIASES: [(Key, &str); 10] = [
+    (Key::Escape, "echap"),
+    (Key::Escape, "escape"),
+    (Key::Enter, "entree"),
+    (Key::Delete, "delete"),
+    (Key::Insert, "insert"),
+    (Key::Home, "debut"),
+    (Key::PageUp, "pgprec"),
+    (Key::PageUp, "pageup"),
+    (Key::PageDown, "pagedown"),
+    (Key::Backspace, "retour arriere"),
 ];
 
 /// Combinaison (modificateurs + une touche non modificatrice).
@@ -109,7 +145,9 @@ impl Combo {
     pub fn parse(text: &str) -> Result<Combo, String> {
         let text = text.trim();
         if text.is_empty() || text.len() > 64 {
-            return Err("raccourci vide ou trop long".into());
+            return Err(
+                crate::display::tr("raccourci vide ou trop long", "shortcut empty or too long").into()
+            );
         }
         // `Ctrl++` : la touche « + » écrite telle quelle.
         let (mods_part, key_part) = match text.strip_suffix("++") {
@@ -127,10 +165,15 @@ impl Combo {
                     "alt" => &mut c.alt,
                     "maj" | "shift" => &mut c.shift,
                     "win" => &mut c.win,
-                    other => return Err(format!("modificateur inconnu « {other} »")),
+                    other => {
+                        return Err(crate::tr_fmt!(
+                            "modificateur inconnu « {other} »",
+                            "unknown modifier “{other}”"
+                        ))
+                    }
                 };
                 if *slot {
-                    return Err("modificateur répété".into());
+                    return Err(crate::display::tr("modificateur répété", "repeated modifier").into());
                 }
                 *slot = true;
             }
@@ -183,29 +226,69 @@ impl Combo {
 
 fn parse_key(k: &str) -> Result<Key, String> {
     if k.is_empty() {
-        return Err("touche manquante (au moins une touche non modificatrice)".into());
+        return Err(crate::display::tr(
+            "touche manquante (au moins une touche non modificatrice)",
+            "missing key (at least one non-modifier key)",
+        )
+        .into());
     }
-    for (key, name) in NAMED {
-        if name.eq_ignore_ascii_case(k) || name.to_lowercase() == k.to_lowercase() {
-            return Ok(key);
-        }
-    }
+    // V5.2 : noms français (accents compris), anglais et écritures ASCII sans
+    // accents, casse ignorée : tous désignent la MÊME touche.
     let lower = k.to_lowercase();
-    if lower == "esc" || lower == "echap" {
-        return Ok(Key::Escape);
+    for (key, name) in NAMED.iter().chain(NAMED_EN.iter()).chain(ALIASES.iter()) {
+        if name.to_lowercase() == lower {
+            return Ok(*key);
+        }
     }
     if let Some(n) = lower.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()) {
         if (1..=24).contains(&n) {
             return Ok(Key::F(n));
         }
-        return Err("touche F1 à F24".into());
+        return Err(crate::display::tr("touche F1 à F24", "F1 to F24 key").into());
     }
     let mut it = k.chars();
     match (it.next(), it.next()) {
         (Some(c), None) if !c.is_control() && !c.is_whitespace() => {
             Ok(Key::Char(c.to_uppercase().next().unwrap_or(c)))
         }
-        _ => Err(format!("touche inconnue « {k} »")),
+        _ => Err(crate::tr_fmt!("touche inconnue « {k} »", "unknown key “{k}”")),
+    }
+}
+
+impl Key {
+    /// V5.2 : nom AFFICHÉ dans la langue donnée (la forme enregistrée reste `Display`).
+    pub fn label(&self, lang: crate::display::Lang) -> String {
+        if lang == crate::display::Lang::EnUs {
+            if let Some((_, n)) = NAMED_EN.iter().find(|(k, _)| k == self) {
+                return (*n).to_owned();
+            }
+        }
+        self.to_string()
+    }
+}
+
+impl Combo {
+    /// V5.2 : combinaison AFFICHÉE dans la langue donnée (« Ctrl+Shift+Enter »
+    /// en anglais) ; la forme ENREGISTRÉE reste `Display` (« Ctrl+Maj+Entrée »).
+    pub fn label(&self, lang: crate::display::Lang) -> String {
+        let shift = match lang {
+            crate::display::Lang::Fr => "Maj+",
+            crate::display::Lang::EnUs => "Shift+",
+        };
+        let mut s = String::new();
+        for (on, name) in [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, shift), (self.win, "Win+")]
+        {
+            if on {
+                s.push_str(name);
+            }
+        }
+        s.push_str(&self.key.label(lang));
+        s
+    }
+
+    /// V5.2 : combinaison affichée dans la langue courante.
+    pub fn display_label(&self) -> String {
+        self.label(crate::display::lang())
     }
 }
 
@@ -260,11 +343,11 @@ impl Command {
 
     pub fn label(self) -> &'static str {
         match self {
-            Command::LockNow => "Verrouiller maintenant",
-            Command::RefreshStatuses => "Actualiser les statuts",
-            Command::NewSession => "Nouvelle session",
-            Command::Connect => "Connecter (session sélectionnée)",
-            Command::OpenSftp => "Ouvrir SFTP (session sélectionnée)",
+            Command::LockNow => tr("Verrouiller maintenant", "Lock now"),
+            Command::RefreshStatuses => tr("Actualiser les statuts", "Refresh statuses"),
+            Command::NewSession => tr("Nouvelle session", "New session"),
+            Command::Connect => tr("Connecter (session sélectionnée)", "Connect (selected session)"),
+            Command::OpenSftp => tr("Ouvrir SFTP (session sélectionnée)", "Open SFTP (selected session)"),
         }
     }
 }
@@ -292,25 +375,37 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
     use FixedScope::*;
     use Key::*;
     vec![
-        (Combo::new(true, false, true, Char('T')), "nouveau terminal", Global),
-        (Combo::new(true, false, true, Char('W')), "fermer l'onglet", Global),
-        (Combo::new(true, false, false, Tab), "onglet suivant", Global),
-        (Combo::new(true, false, true, Tab), "onglet précédent", Global),
-        (Combo::new(true, false, true, Char('D')), "côte à côte", Global),
-        (Combo::new(true, false, true, Char('P')), "palette de commandes", Global),
-        (Combo::new(true, false, true, Char('C')), "copier (terminal)", Terminal),
-        (Combo::new(true, false, true, Char('V')), "coller (terminal)", Terminal),
-        (Combo::new(false, false, true, Insert), "coller (terminal)", Terminal),
-        (Combo::new(false, false, false, F(2)), "renommer (Fichiers)", Files),
-        (Combo::new(false, false, false, F(5)), "copier (Fichiers)", Files),
-        (Combo::new(false, false, false, F(6)), "déplacer (Fichiers)", Files),
-        (Combo::new(false, false, false, F(7)), "nouveau dossier (Fichiers)", Files),
-        (Combo::new(false, false, false, F(8)), "supprimer (Fichiers)", Files),
-        (Combo::new(false, false, false, Delete), "supprimer (Fichiers)", Files),
-        (Combo::new(false, true, false, Enter), "propriétés (Fichiers)", Files),
-        (Combo::new(true, true, false, Char('H')), "fichiers cachés (Fichiers)", Files),
-        (Combo::new(true, false, false, Char('A')), "tout sélectionner (Fichiers)", Files),
-        (Combo::new(true, false, false, Char('R')), "actualiser (Fichiers)", Files),
+        (Combo::new(true, false, true, Char('T')), tr("nouveau terminal", "new terminal"), Global),
+        (Combo::new(true, false, true, Char('W')), tr("fermer l'onglet", "close tab"), Global),
+        (Combo::new(true, false, false, Tab), tr("onglet suivant", "next tab"), Global),
+        (Combo::new(true, false, true, Tab), tr("onglet précédent", "previous tab"), Global),
+        (Combo::new(true, false, true, Char('D')), tr("côte à côte", "side by side"), Global),
+        (Combo::new(true, false, true, Char('P')), tr("palette de commandes", "command palette"), Global),
+        (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
+        (Combo::new(true, false, true, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
+        (Combo::new(false, false, true, Insert), tr("coller (terminal)", "paste (terminal)"), Terminal),
+        (Combo::new(false, false, false, F(2)), tr("renommer (Fichiers)", "rename (Files)"), Files),
+        (Combo::new(false, false, false, F(5)), tr("copier (Fichiers)", "copy (Files)"), Files),
+        (Combo::new(false, false, false, F(6)), tr("déplacer (Fichiers)", "move (Files)"), Files),
+        (
+            Combo::new(false, false, false, F(7)),
+            tr("nouveau dossier (Fichiers)", "new folder (Files)"),
+            Files,
+        ),
+        (Combo::new(false, false, false, F(8)), tr("supprimer (Fichiers)", "delete (Files)"), Files),
+        (Combo::new(false, false, false, Delete), tr("supprimer (Fichiers)", "delete (Files)"), Files),
+        (Combo::new(false, true, false, Enter), tr("propriétés (Fichiers)", "properties (Files)"), Files),
+        (
+            Combo::new(true, true, false, Char('H')),
+            tr("fichiers cachés (Fichiers)", "hidden files (Files)"),
+            Files,
+        ),
+        (
+            Combo::new(true, false, false, Char('A')),
+            tr("tout sélectionner (Fichiers)", "select all (Files)"),
+            Files,
+        ),
+        (Combo::new(true, false, false, Char('R')), tr("actualiser (Fichiers)", "refresh (Files)"), Files),
     ]
 }
 
@@ -339,15 +434,30 @@ impl Conflict {
 
     pub fn explain(&self, owner_name: impl Fn(Owner) -> String) -> String {
         match self {
-            Conflict::Assigned(o) => format!("Déjà assigné à « {} ».", owner_name(*o)),
+            Conflict::Assigned(o) => {
+                let who = owner_name(*o);
+                crate::tr_fmt!("Déjà assigné à « {who} ».", "Already assigned to “{who}”.")
+            }
             Conflict::Fixed { what, scope: FixedScope::Files } => {
-                format!("Raccourci fixe de la vue Fichiers ({what}) : il y garde son rôle.")
+                crate::tr_fmt!(
+                    "Raccourci fixe de la vue Fichiers ({what}) : il y garde son rôle.",
+                    "Built-in shortcut of the Files view ({what}): it keeps its role there."
+                )
             }
-            Conflict::Fixed { what, .. } => format!("Raccourci fixe de l'application ({what}) : prioritaire."),
+            Conflict::Fixed { what, .. } => crate::tr_fmt!(
+                "Raccourci fixe de l'application ({what}) : prioritaire.",
+                "Built-in application shortcut ({what}): takes priority."
+            ),
             Conflict::ProducesInput => {
-                "Cette combinaison produit un caractère : elle ne se déclenchera pas dans un terminal ou un champ de saisie.".into()
+                tr(
+                "Cette combinaison produit un caractère : elle ne se déclenchera pas dans un terminal ou un champ de saisie.",
+                "This combination types a character: it will not trigger in a terminal or a text field.",
+            )
+            .into()
             }
-            Conflict::System => "Combinaison réservée par Windows ou par un autre programme.".into(),
+            Conflict::System => {
+                tr("Combinaison réservée par Windows ou par un autre programme.", "Combination reserved by Windows or by another program.").into()
+            }
         }
     }
 }
@@ -435,7 +545,10 @@ impl Bindings {
         }
         rejected = rejected.saturating_add(l.value.raccourcis.len().saturating_sub(MAX_SHORTCUTS));
         if rejected > 0 && warning.is_none() {
-            warning = Some(format!("raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s)."));
+            warning = Some(crate::tr_fmt!(
+                "raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s).",
+                "raccourcis.json: {rejected} invalid shortcut(s) ignored."
+            ));
         }
         (Bindings { map }, warning)
     }
@@ -464,10 +577,13 @@ pub fn recheck(assigned: &mut Vec<(Owner, Combo)>) -> Vec<(Owner, String)> {
     for (o, c) in assigned.drain(..) {
         let conflicts = classify(&c, &kept, o, None);
         if let Some(b) = conflicts.iter().find(|x| x.is_blocking()) {
+            let c = c.display_label();
             let why = match b {
-                Conflict::Assigned(_) => format!("{c} : déjà utilisé"),
-                Conflict::Fixed { what, .. } => format!("{c} : raccourci fixe ({what})"),
-                _ => format!("{c} : conflit"),
+                Conflict::Assigned(_) => crate::tr_fmt!("{c} : déjà utilisé", "{c}: already in use"),
+                Conflict::Fixed { what, .. } => {
+                    crate::tr_fmt!("{c} : raccourci fixe ({what})", "{c}: built-in shortcut ({what})")
+                }
+                _ => crate::tr_fmt!("{c} : conflit", "{c}: conflict"),
             };
             cleared.push((o, why));
         } else {
@@ -632,5 +748,79 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(1)));
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(2)));
+    }
+
+    /// V5.2 : écritures française, anglaise et ASCII sans accents d'une même
+    /// combinaison ; forme ENREGISTRÉE inchangée (française) ; réservé Ctrl+Maj+P
+    /// refusé quelle que soit l'écriture ; affichage par langue ; entrées hostiles.
+    #[test]
+    fn v52_synonyms_same_combo_and_reserved_refused() {
+        use crate::display::Lang;
+        let p = |s: &str| Combo::parse(s).unwrap();
+        for (a, b) in [
+            ("Ctrl+Shift+P", "Ctrl+Maj+P"),
+            ("ctrl+shift+enter", "Ctrl+Maj+Entrée"),
+            ("Ctrl+Entree", "Ctrl+Entrée"),
+            ("Esc", "Échap"),
+            ("ESCAPE", "echap"),
+            ("Ctrl+Del", "Ctrl+Suppr"),
+            ("Shift+Ins", "Maj+Inser"),
+            ("Alt+Home", "Alt+Début"),
+            ("Alt+debut", "Alt+Début"),
+            ("Ctrl+PgUp", "Ctrl+PgPréc"),
+            ("Ctrl+pgprec", "Ctrl+PgPréc"),
+            ("Ctrl+PgDn", "Ctrl+PgSuiv"),
+            ("Ctrl+Backspace", "Ctrl+Retour"),
+            ("Ctrl+Space", "Ctrl+Espace"),
+            ("Win+Up", "Win+Haut"),
+            ("Win+Down", "Win+Bas"),
+            ("Win+Left", "Win+Gauche"),
+            ("Win+Right", "Win+Droite"),
+            ("Ctrl+End", "Ctrl+Fin"),
+        ] {
+            assert_eq!(p(a), p(b), "{a} = {b}");
+            // Forme enregistrée : toujours la française.
+            assert_eq!(p(a).to_string(), p(b).to_string());
+        }
+        assert_eq!(p("Ctrl+Shift+Enter").to_string(), "Ctrl+Maj+Entrée");
+        assert_eq!(p("Ctrl+Maj+Entrée").label(Lang::EnUs), "Ctrl+Shift+Enter");
+        assert_eq!(p("Ctrl+Maj+Entrée").label(Lang::Fr), "Ctrl+Maj+Entrée");
+        assert_eq!(p("Alt+PgSuiv").label(Lang::EnUs), "Alt+PgDn");
+        assert_eq!(p("Ctrl+F9").label(Lang::EnUs), "Ctrl+F9");
+        assert_eq!(p("Ctrl+É").label(Lang::EnUs), "Ctrl+É");
+        // Réservé (palette) : refusé à l'assignation dans les deux écritures.
+        let a1 = Owner::Action(1);
+        for s in ["Ctrl+Shift+P", "Ctrl+Maj+P", "ctrl+SHIFT+p", "Shift+Ctrl+P"] {
+            let c = classify(&p(s), &[], a1, None);
+            assert!(c.iter().any(Conflict::is_blocking), "{s} doit être refusé");
+        }
+        // Chargement : un fichier aux noms anglais donne la même combinaison, réécrite en français.
+        let d = crate::testutil::TempDir::new("shortcuts-v52");
+        let f = d.path().join("raccourcis.json");
+        std::fs::write(
+            &f,
+            r#"{"version":1,"raccourcis":{"verrouiller":"Ctrl+Shift+Enter","connecter":"Ctrl+Alt+Del"}}"#,
+        )
+        .unwrap();
+        let (b, w) = Bindings::load(&f);
+        assert!(w.is_none());
+        assert_eq!(b.map.get(&Command::LockNow), Some(&p("Ctrl+Maj+Entrée")));
+        let text = String::from_utf8(b.to_json()).unwrap();
+        assert!(text.contains("\"Ctrl+Maj+Entrée\"") && text.contains("\"Ctrl+Alt+Suppr\""));
+        // Entrées hostiles : jamais de panique.
+        let mut rng = crate::testutil::Rng::new(52);
+        for bad in
+            ["Shift+", "Maj+Shift+A", "Ctrl+Entrée+", "\u{202E}Esc", "Ctrl+\u{0}", "Ctrl+Retour arrière"]
+        {
+            let _ = Combo::parse(bad);
+        }
+        for _ in 0..2000 {
+            let s =
+                String::from_utf8_lossy(&rng.texty(16, b"CtrlAltShiftMajWinEnterEsc+ \xc3\xa9")).into_owned();
+            if let Ok(c) = Combo::parse(&s) {
+                assert_eq!(Combo::parse(&c.to_string()).ok(), Some(c));
+                assert_eq!(Combo::parse(&c.label(Lang::EnUs)).ok(), Some(c), "{s:?}");
+            }
+        }
     }
 }

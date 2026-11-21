@@ -264,7 +264,7 @@ impl App {
             match h.await {
                 Ok(v) => post(move |app| done(app, v)),
                 Err(e) => {
-                    let m = format!("Erreur interne (tâche interrompue) : {e}");
+                    let m = crate::i18n::app::internal_error(&e.to_string());
                     post(move |app| app.status(m, true));
                 }
             }
@@ -284,12 +284,12 @@ impl App {
         let watch = theme.watch(Box::new(|dark| post(move |app| app.apply_theme(dark))));
         match watch {
             Ok(w) => self.st.borrow_mut().theme_watch = Some(w),
-            Err(e) => self.status(format!("Suivi du thème indisponible : {e}"), false),
+            Err(e) => self.status(crate::i18n::app::theme_watch_unavailable(&e.to_string()), false),
         }
         // Police chargée hors du thread UI.
         self.blocking(FontFace::load_system, |app, r| match r {
             Ok(f) => app.st.borrow_mut().font = Some(f),
-            Err(e) => app.status(format!("Police du terminal : {e}"), true),
+            Err(e) => app.status(crate::i18n::app::terminal_font(&e), true),
         });
         self.lock_start();
     }

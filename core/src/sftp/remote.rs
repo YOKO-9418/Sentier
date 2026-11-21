@@ -7,15 +7,18 @@ use tokio_util::sync::CancellationToken;
 
 use super::names::{self, check_remote_path, remote_join, valid_remote_name};
 use super::{cancellable, close_nowait, Count, Entry, EntryKind, ListSummary, Sftp, SftpError};
+use crate::display::tr;
 use crate::limits::{MAX_DIR_ENTRIES, MAX_LISTING_BYTES, MAX_RECURSION_DEPTH};
+use crate::tr_fmt;
 
 /// V3 B6 : décompte des octets de noms d'un listing ou d'un parcours ;
 /// au-delà de `MAX_LISTING_BYTES`, erreur propre (`Limit`).
 fn charge_listing(total: &mut usize, add: usize, path: &str) -> Result<(), SftpError> {
     *total = total.saturating_add(add);
     if *total > MAX_LISTING_BYTES {
-        return Err(SftpError::Limit(format!(
+        return Err(SftpError::Limit(tr_fmt!(
             "plus de {} Mio de noms sous {}",
+            "more than {} MiB of names under {}",
             MAX_LISTING_BYTES / (1024 * 1024),
             names::display_name(path)
         )));
@@ -79,7 +82,10 @@ pub async fn list_remote(
             }
             sum.entries = sum.entries.saturating_add(out.len());
             if sum.entries > MAX_DIR_ENTRIES {
-                return Err(SftpError::Limit(format!("plus de {MAX_DIR_ENTRIES} entrées dans {path}")));
+                return Err(SftpError::Limit(tr_fmt!(
+                    "plus de {MAX_DIR_ENTRIES} entrées dans {path}",
+                    "more than {MAX_DIR_ENTRIES} entries in {path}"
+                )));
             }
             resolve_links(sftp, path, &mut out, cancel).await?;
             if !out.is_empty() {
@@ -134,12 +140,10 @@ async fn resolve_links(
 pub async fn realpath(sftp: &Sftp, path: &str) -> Result<String, SftpError> {
     check_remote_path(path)?;
     let name = sftp.raw().realpath(path).await.map_err(sftp.err(path))?;
-    let p = name
-        .files
-        .into_iter()
-        .next()
-        .map(|f| f.filename)
-        .ok_or_else(|| SftpError::Protocol("réponse REALPATH vide".into()))?;
+    let p =
+        name.files.into_iter().next().map(|f| f.filename).ok_or_else(|| {
+            SftpError::Protocol(tr("réponse REALPATH vide", "empty REALPATH response").into())
+        })?;
     check_remote_path(&p)?;
     Ok(p)
 }
@@ -176,12 +180,10 @@ pub(crate) async fn remote_exists(sftp: &Sftp, path: &str) -> Result<Option<Entr
 pub async fn remote_readlink(sftp: &Sftp, path: &str) -> Result<String, SftpError> {
     check_remote_path(path)?;
     let n = sftp.raw().readlink(path).await.map_err(sftp.err(path))?;
-    let t = n
-        .files
-        .into_iter()
-        .next()
-        .map(|f| f.filename)
-        .ok_or_else(|| SftpError::Protocol("réponse READLINK vide".into()))?;
+    let t =
+        n.files.into_iter().next().map(|f| f.filename).ok_or_else(|| {
+            SftpError::Protocol(tr("réponse READLINK vide", "empty READLINK response").into())
+        })?;
     check_remote_path(&t)?;
     Ok(t)
 }
@@ -217,7 +219,9 @@ pub async fn remote_rename(sftp: &Sftp, from: &str, to: &str, overwrite: bool) -
                 Ok(())
             }
             russh_sftp::protocol::Packet::Status(s) => Err(sftp.err(from)(s.into())),
-            _ => Err(SftpError::Protocol("réponse inattendue à posix-rename".into())),
+            _ => Err(SftpError::Protocol(
+                tr("réponse inattendue à posix-rename", "unexpected response to posix-rename").into(),
+            )),
         };
     }
     if let Some(e) = existing {
@@ -256,8 +260,9 @@ pub(crate) async fn walk_remote(
     let mut stack: Vec<(String, Vec<String>)> = vec![(root.to_owned(), Vec::new())];
     while let Some((dir, rel)) = stack.pop() {
         if rel.len() >= MAX_RECURSION_DEPTH {
-            return Err(SftpError::Limit(format!(
+            return Err(SftpError::Limit(tr_fmt!(
                 "profondeur maximale ({MAX_RECURSION_DEPTH}) dépassée sous {}",
+                "maximum depth ({MAX_RECURSION_DEPTH}) exceeded under {}",
                 names::display_name(root)
             )));
         }
@@ -266,11 +271,19 @@ pub(crate) async fn walk_remote(
         if sum.rejected > 0 {
             super::transfer::push_bounded(
                 warnings,
-                format!("{} : {} nom(s) invalide(s) ignoré(s)", names::display_name(&dir), sum.rejected),
+                tr_fmt!(
+                    "{} : {} nom(s) invalide(s) ignoré(s)",
+                    "{}: {} invalid name(s) ignored",
+                    names::display_name(&dir),
+                    sum.rejected
+                ),
             );
         }
         if out.len().saturating_add(entries.len()) > MAX_DIR_ENTRIES {
-            return Err(SftpError::Limit(format!("plus de {MAX_DIR_ENTRIES} entrées")));
+            return Err(SftpError::Limit(tr_fmt!(
+                "plus de {MAX_DIR_ENTRIES} entrées",
+                "more than {MAX_DIR_ENTRIES} entries"
+            )));
         }
         // Un dossier est toujours émis avant son contenu (qui n'est listé
         // qu'après) : l'ordre inverse donne « enfants avant parents ».
@@ -281,8 +294,9 @@ pub(crate) async fn walk_remote(
             if e.non_utf8 {
                 super::transfer::push_bounded(
                     warnings,
-                    format!(
+                    tr_fmt!(
                         "{} : nom non UTF-8 ignoré (opérations impossibles)",
+                        "{}: non-UTF-8 name ignored (operations not possible)",
                         super::display_non_utf8(&e.name)
                     ),
                 );
@@ -335,7 +349,11 @@ pub async fn remote_delete(
     mut progress: impl FnMut(Count),
 ) -> Result<Count, SftpError> {
     let Some(path) = names::remote_normalize_for_delete(path) else {
-        return Err(SftpError::Refused(format!("suppression de « {} »", names::display_name(path))));
+        return Err(SftpError::Refused(tr_fmt!(
+            "suppression de « {} »",
+            "deleting “{}”",
+            names::display_name(path)
+        )));
     };
     let root = remote_lstat(sftp, &path).await?;
     let items = if root.is_dir() {

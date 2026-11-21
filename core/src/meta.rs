@@ -13,11 +13,13 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::appfile;
+use crate::display::{lang, plural, tr};
 use crate::limits::{
     MAX_APP_FILE_BYTES, MAX_META_ENTRIES, MAX_NAME_CHARS, MAX_SPLIT_RATIO, MAX_TAGS, MAX_TAG_CHARS,
     MIN_SPLIT_RATIO,
 };
 use crate::ports::FileReplacer;
+use crate::tr_fmt;
 
 /// V4 H : disposition des groupes d'onglets mémorisée pour une session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -140,10 +142,10 @@ fn layout_field_ignored(raw: &serde_json::Value, m: &SessionMeta) -> usize {
 pub fn clean_name(s: &str) -> Result<String, String> {
     let t = s.trim();
     if t.chars().any(char::is_control) {
-        return Err("caractères de contrôle interdits".into());
+        return Err(tr("caractères de contrôle interdits", "control characters not allowed").into());
     }
     if t.chars().count() > MAX_NAME_CHARS {
-        return Err(format!("{MAX_NAME_CHARS} caractères au plus"));
+        return Err(tr_fmt!("{MAX_NAME_CHARS} caractères au plus", "{MAX_NAME_CHARS} characters at most"));
     }
     Ok(t.to_owned())
 }
@@ -152,16 +154,20 @@ pub fn clean_name(s: &str) -> Result<String, String> {
 pub fn clean_tag(s: &str) -> Result<String, String> {
     let t = s.trim().trim_start_matches('#').trim();
     if t.is_empty() {
-        return Err("tag vide".into());
+        return Err(tr("tag vide", "empty tag").into());
     }
     if t.chars().any(|c| c.is_control() || c == ',' || c == '#') {
-        return Err(format!(
+        return Err(tr_fmt!(
             "tag « {} » : caractère interdit",
+            "tag “{}”: forbidden character",
             t.chars().take(MAX_TAG_CHARS).collect::<String>()
         ));
     }
     if t.chars().count() > MAX_TAG_CHARS {
-        return Err(format!("tag trop long ({MAX_TAG_CHARS} caractères au plus)"));
+        return Err(tr_fmt!(
+            "tag trop long ({MAX_TAG_CHARS} caractères au plus)",
+            "tag too long ({MAX_TAG_CHARS} characters at most)"
+        ));
     }
     Ok(t.to_owned())
 }
@@ -178,7 +184,7 @@ pub fn parse_tags(input: &str) -> Result<Vec<String>, String> {
             out.push(t);
         }
         if out.len() > MAX_TAGS {
-            return Err(format!("{MAX_TAGS} tags au plus"));
+            return Err(tr_fmt!("{MAX_TAGS} tags au plus", "{MAX_TAGS} tags at most"));
         }
     }
     Ok(out)
@@ -186,9 +192,9 @@ pub fn parse_tags(input: &str) -> Result<Vec<String>, String> {
 
 /// Valide une entrée complète (groupe, tags) ; renvoie la forme nettoyée.
 pub fn validate(m: &SessionMeta) -> Result<SessionMeta, String> {
-    let groupe = clean_name(&m.groupe).map_err(|e| format!("groupe : {e}"))?;
+    let groupe = clean_name(&m.groupe).map_err(|e| tr_fmt!("groupe : {e}", "group: {e}"))?;
     if m.tags.len() > MAX_TAGS {
-        return Err(format!("{MAX_TAGS} tags au plus"));
+        return Err(tr_fmt!("{MAX_TAGS} tags au plus", "{MAX_TAGS} tags at most"));
     }
     let mut tags: Vec<String> = Vec::new();
     for t in &m.tags {
@@ -220,13 +226,25 @@ struct LoadCounts {
 impl LoadCounts {
     fn warning(&self) -> Option<String> {
         let mut parts = Vec::new();
+        let n = |v: usize| u64::try_from(v).unwrap_or(u64::MAX);
         if self.rejected > 0 {
-            parts.push(format!("{} entrée(s) invalide(s) ou en surnombre ignorée(s)", self.rejected));
+            let what =
+                plural(lang(), n(self.rejected), "invalid or excess entry", "invalid or excess entries");
+            parts.push(tr_fmt!(
+                "{} entrée(s) invalide(s) ou en surnombre ignorée(s)",
+                "{} {what} ignored",
+                self.rejected
+            ));
         }
         if self.layout_ignored > 0 {
-            parts.push(format!("{} disposition(s) invalide(s) ignorée(s)", self.layout_ignored));
+            let what = plural(lang(), n(self.layout_ignored), "invalid layout", "invalid layouts");
+            parts.push(tr_fmt!(
+                "{} disposition(s) invalide(s) ignorée(s)",
+                "{} {what} ignored",
+                self.layout_ignored
+            ));
         }
-        (!parts.is_empty()).then(|| format!("meta.json : {}.", parts.join(", ")))
+        (!parts.is_empty()).then(|| tr_fmt!("meta.json : {}.", "meta.json: {}.", parts.join(", ")))
     }
 }
 
@@ -301,7 +319,7 @@ impl Meta {
     /// Remplace les métadonnées d'un alias (validées). Vide = retrait.
     pub fn set(&mut self, alias: &str, m: &SessionMeta) -> Result<(), String> {
         if !alias_key_ok(alias) {
-            return Err("alias invalide".into());
+            return Err(tr("alias invalide", "invalid alias").into());
         }
         let m = validate(m)?;
         if m.is_empty() {
@@ -309,7 +327,10 @@ impl Meta {
             return Ok(());
         }
         if !self.map.contains_key(alias) && self.map.len() >= MAX_META_ENTRIES {
-            return Err(format!("{MAX_META_ENTRIES} sessions au plus"));
+            return Err(tr_fmt!(
+                "{MAX_META_ENTRIES} sessions au plus",
+                "{MAX_META_ENTRIES} sessions at most"
+            ));
         }
         self.map.insert(alias.to_owned(), m);
         Ok(())
@@ -373,7 +394,10 @@ impl Meta {
         // V4 J : un fichier illisible au chargement (verrou, droits) n'est jamais
         // écrasé par une carte vide ou partielle.
         if self.read_only {
-            return Err(io::Error::other("meta.json était illisible au démarrage : non réécrit"));
+            return Err(io::Error::other(tr(
+                "meta.json était illisible au démarrage : non réécrit",
+                "meta.json was unreadable at startup: not rewritten",
+            )));
         }
         // V4 J : aucune session vivante connue (configuration illisible ou vide) :
         // pas de purge (sinon toutes les métadonnées seraient effacées).

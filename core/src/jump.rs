@@ -6,8 +6,10 @@
 //! - Un saut qui a lui-même un ProxyJump/ProxyCommand est refusé (pas
 //!   d'imbrication : option la plus simple et la plus sûre).
 
+use crate::display::tr;
 use crate::limits::MAX_PROXY_JUMPS;
 use crate::ssh_config::{resolve, ResolveContext, Resolved};
+use crate::tr_fmt;
 
 /// Un saut tel qu'écrit dans `ProxyJump`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,42 +36,73 @@ pub fn parse_proxy_jump(v: &str) -> Result<Vec<JumpSpec>, String> {
     for part in v.split(',') {
         let part = part.trim();
         if part.is_empty() {
-            return Err("ProxyJump : saut vide".into());
+            return Err(tr("ProxyJump : saut vide", "ProxyJump: empty jump").into());
         }
         if part.starts_with("ssh://") {
-            return Err("ProxyJump : forme ssh:// non prise en charge".into());
+            return Err(tr(
+                "ProxyJump : forme ssh:// non prise en charge",
+                "ProxyJump: ssh:// form not supported",
+            )
+            .into());
         }
         let (user, rest) = match part.rsplit_once('@') {
             Some((u, r)) if !u.is_empty() && !u.chars().any(|c| c.is_control() || c.is_whitespace()) => {
                 (Some(u.to_owned()), r)
             }
-            Some(_) => return Err(format!("ProxyJump : utilisateur invalide dans « {part} »")),
+            Some(_) => {
+                return Err(tr_fmt!(
+                    "ProxyJump : utilisateur invalide dans « {part} »",
+                    "ProxyJump: invalid user in “{part}”"
+                ))
+            }
             None => (None, part),
         };
         let (host, port) = if let Some(r) = rest.strip_prefix('[') {
-            let (h, after) =
-                r.split_once(']').ok_or_else(|| format!("ProxyJump : crochet non fermé dans « {part} »"))?;
+            let (h, after) = r.split_once(']').ok_or_else(|| {
+                tr_fmt!(
+                    "ProxyJump : crochet non fermé dans « {part} »",
+                    "ProxyJump: unclosed bracket in “{part}”"
+                )
+            })?;
             let port = match after.strip_prefix(':') {
-                Some(p) => Some(p.parse::<u16>().ok().filter(|p| *p > 0).ok_or("ProxyJump : port invalide")?),
+                Some(p) => Some(
+                    p.parse::<u16>()
+                        .ok()
+                        .filter(|p| *p > 0)
+                        .ok_or(tr("ProxyJump : port invalide", "ProxyJump: invalid port"))?,
+                ),
                 None if after.is_empty() => None,
-                None => return Err(format!("ProxyJump : « {part} » invalide")),
+                None => {
+                    return Err(tr_fmt!("ProxyJump : « {part} » invalide", "ProxyJump: invalid “{part}”"))
+                }
             };
             (h.to_owned(), port)
         } else {
             match rest.rsplit_once(':') {
                 Some((h, p)) => (
                     h.to_owned(),
-                    Some(p.parse::<u16>().ok().filter(|p| *p > 0).ok_or("ProxyJump : port invalide")?),
+                    Some(
+                        p.parse::<u16>()
+                            .ok()
+                            .filter(|p| *p > 0)
+                            .ok_or(tr("ProxyJump : port invalide", "ProxyJump: invalid port"))?,
+                    ),
                 ),
                 None => (rest.to_owned(), None),
             }
         };
         if !host_ok(&host) {
-            return Err(format!("ProxyJump : hôte invalide dans « {part} »"));
+            return Err(tr_fmt!(
+                "ProxyJump : hôte invalide dans « {part} »",
+                "ProxyJump: invalid host in “{part}”"
+            ));
         }
         out.push(JumpSpec { user, host, port });
         if out.len() > MAX_PROXY_JUMPS {
-            return Err(format!("ProxyJump : {MAX_PROXY_JUMPS} sauts au plus"));
+            return Err(tr_fmt!(
+                "ProxyJump : {MAX_PROXY_JUMPS} sauts au plus",
+                "ProxyJump: {MAX_PROXY_JUMPS} jumps at most"
+            ));
         }
     }
     Ok(out)
@@ -80,7 +113,11 @@ pub fn parse_proxy_jump(v: &str) -> Result<Vec<JumpSpec>, String> {
 pub fn resolve_chain(rc: &ResolveContext, alias: &str) -> Result<(Resolved, Vec<Resolved>), String> {
     let target = resolve(rc, alias).map_err(|e| e.to_string())?;
     if target.proxy_command.is_some() {
-        return Err("ProxyCommand non pris en charge : ouvrez la session dans Windows Terminal".into());
+        return Err(tr(
+            "ProxyCommand non pris en charge : ouvrez la session dans Windows Terminal",
+            "ProxyCommand not supported: open the session in Windows Terminal",
+        )
+        .into());
     }
     let Some(pj) = target.proxy_jump.clone() else { return Ok((target, Vec::new())) };
     let specs = parse_proxy_jump(&pj)?;
@@ -88,11 +125,19 @@ pub fn resolve_chain(rc: &ResolveContext, alias: &str) -> Result<(Resolved, Vec<
     let mut seen: Vec<(String, u16)> = vec![(target.host_name.to_lowercase(), target.port)];
     for s in specs {
         if s.host == alias {
-            return Err(format!("ProxyJump : boucle (« {alias} » se désigne lui-même)"));
+            return Err(tr_fmt!(
+                "ProxyJump : boucle (« {alias} » se désigne lui-même)",
+                "ProxyJump: loop (“{alias}” refers to itself)"
+            ));
         }
-        let mut r = resolve(rc, &s.host).map_err(|e| format!("ProxyJump : saut « {} » : {e}", s.host))?;
+        let mut r = resolve(rc, &s.host)
+            .map_err(|e| tr_fmt!("ProxyJump : saut « {} » : {e}", "ProxyJump: jump “{}”: {e}", s.host))?;
         if r.proxy_jump.is_some() || r.proxy_command.is_some() {
-            return Err(format!("ProxyJump : le saut « {} » a lui-même un ProxyJump/ProxyCommand (imbrication non prise en charge)", s.host));
+            return Err(tr_fmt!(
+                "ProxyJump : le saut « {} » a lui-même un ProxyJump/ProxyCommand (imbrication non prise en charge)",
+                "ProxyJump: jump “{}” itself has a ProxyJump/ProxyCommand (nesting not supported)",
+                s.host
+            ));
         }
         if let Some(u) = s.user {
             r.user = u;
@@ -102,7 +147,12 @@ pub fn resolve_chain(rc: &ResolveContext, alias: &str) -> Result<(Resolved, Vec<
         }
         let key = (r.host_name.to_lowercase(), r.port);
         if seen.contains(&key) {
-            return Err(format!("ProxyJump : boucle ({}:{} apparaît deux fois)", key.0, key.1));
+            return Err(tr_fmt!(
+                "ProxyJump : boucle ({}:{} apparaît deux fois)",
+                "ProxyJump: loop ({}:{} appears twice)",
+                key.0,
+                key.1
+            ));
         }
         seen.push(key);
         hops.push(r);

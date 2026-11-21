@@ -70,7 +70,7 @@ impl App {
             title: title.into(),
             text: text.into(),
             danger,
-            buttons: vec!["OK".into()],
+            buttons: vec![crate::i18n::common::ok().into()],
             ..DialogSpec::default()
         };
         self.dialog(spec, |_, _| {});

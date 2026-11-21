@@ -16,12 +16,14 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::appfile;
+use crate::display::{lang, plural, tr};
 use crate::limits::{
     DEFAULT_ACTION_TIMEOUT_S, MAX_ACTIONS, MAX_ACTION_COMMAND_BYTES, MAX_ACTION_OUTPUT_BYTES,
     MAX_ACTION_SUMMARY_CHARS, MAX_ACTION_TIMEOUT_S, MAX_APP_FILE_BYTES, MIN_ACTION_TIMEOUT_S,
 };
 use crate::meta::clean_name;
 use crate::ports::FileReplacer;
+use crate::tr_fmt;
 
 /// Type d'action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -82,19 +84,22 @@ impl Default for Action {
 
 /// Valide et nettoie une action ; message en français sinon.
 pub fn validate(a: &Action) -> Result<Action, String> {
-    let nom = clean_name(&a.nom).map_err(|e| format!("nom : {e}"))?;
+    let nom = clean_name(&a.nom).map_err(|e| tr_fmt!("nom : {e}", "name: {e}"))?;
     if nom.is_empty() {
-        return Err("nom : obligatoire".into());
+        return Err(tr("nom : obligatoire", "name: required").into());
     }
     let commande = a.commande.trim().to_owned();
     if commande.is_empty() {
-        return Err("commande : obligatoire".into());
+        return Err(tr("commande : obligatoire", "command: required").into());
     }
     if commande.len() > MAX_ACTION_COMMAND_BYTES {
-        return Err(format!("commande : {MAX_ACTION_COMMAND_BYTES} octets au plus"));
+        return Err(tr_fmt!(
+            "commande : {MAX_ACTION_COMMAND_BYTES} octets au plus",
+            "command: {MAX_ACTION_COMMAND_BYTES} bytes at most"
+        ));
     }
     if commande.contains('\0') {
-        return Err("commande : caractère nul interdit".into());
+        return Err(tr("commande : caractère nul interdit", "command: null character not allowed").into());
     }
     let mut session = String::new();
     let mut arguments = Vec::new();
@@ -102,19 +107,30 @@ pub fn validate(a: &Action) -> Result<Action, String> {
         ActionKind::Remote => {
             session = a.session.trim().to_owned();
             if session.is_empty() || session.len() > 256 || session.chars().any(char::is_control) {
-                return Err("session : alias invalide".into());
+                return Err(tr("session : alias invalide", "session: invalid alias").into());
             }
         }
         ActionKind::Local => {
             if commande.chars().any(char::is_control) {
-                return Err("exécutable : caractères de contrôle interdits".into());
+                return Err(tr(
+                    "exécutable : caractères de contrôle interdits",
+                    "executable: control characters not allowed",
+                )
+                .into());
             }
             let total: usize = a.arguments.iter().map(String::len).fold(0, usize::saturating_add);
             if total > MAX_ACTION_COMMAND_BYTES || a.arguments.len() > 64 {
-                return Err(format!("arguments : {MAX_ACTION_COMMAND_BYTES} octets et 64 arguments au plus"));
+                return Err(tr_fmt!(
+                    "arguments : {MAX_ACTION_COMMAND_BYTES} octets et 64 arguments au plus",
+                    "arguments: {MAX_ACTION_COMMAND_BYTES} bytes and 64 arguments at most"
+                ));
             }
             if a.arguments.iter().any(|x| x.contains('\0')) {
-                return Err("arguments : caractère nul interdit".into());
+                return Err(tr(
+                    "arguments : caractère nul interdit",
+                    "arguments: null character not allowed",
+                )
+                .into());
             }
             arguments = a.arguments.clone();
         }
@@ -141,8 +157,9 @@ pub fn check_paths(a: &Action) -> Result<(), String> {
         return Ok(());
     }
     crate::localpath::check_local(a.commande.trim()).map_err(|r| {
-        format!(
+        tr_fmt!(
             "exécutable : {r} : « {} »",
+            "executable: {r}: “{}”",
             crate::sanitize::clean_display(a.commande.trim(), crate::limits::MAX_PATH_DISPLAY_BYTES)
         )
     })
@@ -199,17 +216,23 @@ impl Integrity {
         if !self.modified {
             return None;
         }
-        let names: Vec<String> = self.forced.iter().take(16).map(|n| format!("« {n} »")).collect();
+        let names: Vec<String> = self.forced.iter().take(16).map(|n| tr_fmt!("« {n} »", "“{n}”")).collect();
         let more = self.forced.len().saturating_sub(names.len());
+        let joined = names.join(", ");
         let list = if names.is_empty() {
-            "aucune action locale sans confirmation".to_owned()
+            tr("aucune action locale sans confirmation", "no local action without confirmation").to_owned()
         } else if more > 0 {
-            format!("confirmation réactivée pour {} et {more} autre(s)", names.join(", "))
+            let others = plural(lang(), u64::try_from(more).unwrap_or(u64::MAX), "other", "others");
+            tr_fmt!(
+                "confirmation réactivée pour {joined} et {more} autre(s)",
+                "confirmation re-enabled for {joined} and {more} {others}"
+            )
         } else {
-            format!("confirmation réactivée pour {}", names.join(", "))
+            tr_fmt!("confirmation réactivée pour {joined}", "confirmation re-enabled for {joined}")
         };
-        Some(format!(
-            "actions.json a été modifié en dehors de Sentier (ou n'a pas d'empreinte connue) : {list}."
+        Some(tr_fmt!(
+            "actions.json a été modifié en dehors de Sentier (ou n'a pas d'empreinte connue) : {list}.",
+            "actions.json was modified outside Sentier (or has no known fingerprint): {list}."
         ))
     }
 }
@@ -262,20 +285,30 @@ impl Actions {
             }
         }
         if rejected > 0 && warning.is_none() {
-            warning =
-                Some(format!("actions.json : {rejected} action(s) invalide(s) ou en surnombre ignorée(s)."));
+            let what = plural(
+                lang(),
+                u64::try_from(rejected).unwrap_or(u64::MAX),
+                "invalid or excess action",
+                "invalid or excess actions",
+            );
+            warning = Some(tr_fmt!(
+                "actions.json : {rejected} action(s) invalide(s) ou en surnombre ignorée(s).",
+                "actions.json: {rejected} {what} ignored."
+            ));
         }
         // V5 : conservées (fichier et empreinte intacts), refusées à l'exécution.
         let blocked: Vec<String> = list
             .iter()
             .filter(|a| check_paths(a).is_err())
             .take(8)
-            .map(|a| format!("« {} »", a.nom))
+            .map(|a| tr_fmt!("« {} »", "“{}”", a.nom))
             .collect();
         if !blocked.is_empty() {
-            let msg = format!(
+            let msg = tr_fmt!(
                 "actions.json : exécutable sur un chemin réseau refusé, action(s) conservée(s) mais non \
                  exécutable(s) : {}.",
+                "actions.json: executable on a network path refused, action(s) kept but not \
+                 runnable: {}.",
                 blocked.join(", ")
             );
             warning = Some(match warning {
@@ -303,7 +336,7 @@ impl Actions {
             return Ok(a.id);
         }
         if self.list.len() >= MAX_ACTIONS {
-            return Err(format!("{MAX_ACTIONS} actions au plus"));
+            return Err(tr_fmt!("{MAX_ACTIONS} actions au plus", "{MAX_ACTIONS} actions at most"));
         }
         a.id = self.next_id();
         a.confirmer = true;
@@ -313,10 +346,10 @@ impl Actions {
 
     /// Duplique (nouvel id, nom suffixé, raccourci vide, confirmation activée).
     pub fn duplicate(&mut self, id: u64) -> Result<u64, String> {
-        let mut a = self.get(id).cloned().ok_or("action introuvable")?;
+        let mut a = self.get(id).cloned().ok_or(tr("action introuvable", "action not found"))?;
         a.id = 0;
         let base: String = a.nom.chars().take(56).collect();
-        a.nom = format!("{base} (copie)");
+        a.nom = tr_fmt!("{base} (copie)", "{base} (copy)");
         a.raccourci.clear();
         self.upsert(&a)
     }
@@ -380,17 +413,17 @@ pub fn clean_output(raw: &[u8]) -> String {
 /// Résumé pour la barre d'état : code + première ligne non vide, ≤ 200 caractères.
 pub fn summary(name: &str, exit: Option<i64>, details: &str, truncated: bool) -> String {
     let code = match exit {
-        Some(c) => format!("code {c}"),
-        None => "sans code de retour".to_owned(),
+        Some(c) => tr_fmt!("code {c}", "code {c}"),
+        None => tr("sans code de retour", "no exit code").to_owned(),
     };
     let first = details.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let mut s = if first.is_empty() {
-        format!("« {name} » : {code}")
+        tr_fmt!("« {name} » : {code}", "“{name}”: {code}")
     } else {
-        format!("« {name} » : {code} — {first}")
+        tr_fmt!("« {name} » : {code} — {first}", "“{name}”: {code} — {first}")
     };
     if truncated {
-        s.push_str(" (sortie tronquée)");
+        s.push_str(tr(" (sortie tronquée)", " (output truncated)"));
     }
     if s.chars().count() > MAX_ACTION_SUMMARY_CHARS {
         s = s.chars().take(MAX_ACTION_SUMMARY_CHARS.saturating_sub(1)).collect();
@@ -412,14 +445,16 @@ pub async fn run_local(
     // programme homonyme pourrait avoir été déposé.
     // V5 : chemin réseau refusé avant tout lancement (troisième contrôle).
     if let Err(r) = crate::localpath::check_local(exe) {
-        return Err(format!(
+        return Err(tr_fmt!(
             "exécutable refusé ({r}) : « {} »",
+            "executable refused ({r}): “{}”",
             crate::sanitize::clean_display(exe, crate::limits::MAX_PATH_DISPLAY_BYTES)
         ));
     }
     if !Path::new(exe).is_absolute() {
-        return Err(format!(
+        return Err(tr_fmt!(
             "chemin absolu de l'exécutable requis (ex. C:\\Windows\\System32\\{}) : « {} »",
+            "absolute path of the executable required (e.g. C:\\Windows\\System32\\{}): “{}”",
             Path::new(exe).file_name().and_then(|n| n.to_str()).unwrap_or("programme.exe"),
             crate::sftp::names::display_name(exe)
         ));
@@ -432,19 +467,23 @@ pub async fn run_local(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("lancement impossible : {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| tr_fmt!("lancement impossible : {e}", "could not start: {e}"))?;
     tokio::select! {
         biased;
         () = cancel.cancelled() => {
             let _ = child.kill().await;
-            Err("annulée".into())
+            Err(tr("annulée", "canceled").into())
         }
         r = tokio::time::timeout(timeout, child.wait()) => match r {
             Ok(Ok(st)) => Ok(st.code().map(i64::from)),
-            Ok(Err(e)) => Err(format!("attente impossible : {e}")),
+            Ok(Err(e)) => Err(tr_fmt!("attente impossible : {e}", "could not wait: {e}")),
             Err(_) => {
                 let _ = child.kill().await;
-                Err(format!("délai dépassé ({} s) : processus arrêté", timeout.as_secs()))
+                let secs = timeout.as_secs();
+                Err(tr_fmt!(
+                    "délai dépassé ({secs} s) : processus arrêté",
+                    "timeout exceeded ({secs} s): process stopped"
+                ))
             }
         },
     }
