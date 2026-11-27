@@ -257,3 +257,7 @@ stabilisation puis 2 fenêtres de 30 s. Convention : ms de CPU cumulé d'abord, 
 | Banc `ui_headless` : minuteurs au repos 10 s, français et anglais | (5, 5) | (5, 5) → (5, 5) | N → N | OK |
 
 Aucune cible RAM/CPU dépassée.
+
+## V5.2.1 (`url` 2.5.9, correctif de RUSTSEC-2026-0592) — 2026-11-27
+
+V5.2.1 : aucune mesure de mémoire (aucun code changé), exe = 30 626 816 octets.

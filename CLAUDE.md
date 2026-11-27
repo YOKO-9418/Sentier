@@ -8,12 +8,10 @@ RENOMMER sans migration.
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
 1. Robustesse et sécurité ; 2. RAM et CPU minimaux ; 3. Fonctionnalités ; 4. Taille de l'exe.
 Demande contraire à une priorité ou contrainte : le signaler, proposer une alternative.
-
 ## Début de session
 - Lire `REPRISE.md` en entier, puis seulement les fichiers utiles à la tâche.
 - Git Bash : `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo (toolchain rustup stable
   MSVC ; une Rust GNU autonome est en tête du PATH).
-
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
@@ -21,11 +19,10 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
   lancés, impact sécurité/RAM/CPU) ; puis commit git (local, `master`). Tâche non finie
   sans `REPRISE.md` à jour ; tout état étiqueté `[testé]` (test nommé), `[lu]`, `[non vérifié]`.
-
 ## Contraintes permanentes
 - Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
-  `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1`, puis supprimer `_sandbox`
-  et les captures PNG. Aucune installation globale ; seuls téléchargements : crates (cargo).
+  `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1` ; `_sandbox` et captures
+  PNG supprimés au nettoyage final. Aucune installation globale ; seuls téléchargements : crates.
 - Aucun secret dans les messages, journaux, captures ou presse-papiers ; secrets en
   `SecretString`/`SecretBytes` (zeroize, sans `Clone`).
 - La feature `dev-fake-auth` n'est JAMAIS dans l'exe livré (`cargo build --release --locked`
@@ -54,7 +51,10 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   aucune touche vers le terminal sous un modal. Raccourci fixe Ctrl+Maj+P (palette).
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
-## Opérations destructrices ou irréversibles
-Prévenir avant (suppression de fichiers hors `_sandbox`, réécriture d'historique git…).
+## Nettoyage : une seule fois, à la toute fin de chaque tâche (commit et tag faits)
+Inventaire des fichiers inutiles du dépôt (caches `target*`, `_sandbox`, captures, exes de mesure,
+temporaires, anciens prompts) présenté à l'utilisateur par `AskUserQuestion` ; aucune suppression sans
+son accord ; Corbeille par défaut (définitive : caches régénérables) ; sans réponse, rien. Jamais proposés :
+`target\release\sentier.exe`, `.git`, code, vraies données. Réécriture d'historique git : prévenir avant.
 ## Fin de modification
 Rapport ≤ 10 lignes : changements, tests, impact sécurité/RAM/CPU, tests à faire à la main.
