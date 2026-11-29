@@ -147,6 +147,8 @@ pub struct State {
     pub dwm: Option<appearance::DwmState>,
     /// V6 : transparence effective du fond des terminaux.
     pub term_clear: bool,
+    /// V6 : génération du dernier chargement de police (résultats périmés ignorés).
+    pub font_gen: u64,
     pub dark: bool,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,
@@ -293,11 +295,9 @@ impl App {
             Ok(w) => self.st.borrow_mut().theme_watch = Some(w),
             Err(e) => self.status(crate::i18n::app::theme_watch_unavailable(&e.to_string()), false),
         }
-        // Police chargée hors du thread UI.
-        self.blocking(FontFace::load_system, |app, r| match r {
-            Ok(f) => app.st.borrow_mut().font = Some(f),
-            Err(e) => app.status(crate::i18n::app::terminal_font(&e), true),
-        });
+        // Police chargée hors du thread UI (V6 : police réglée, sinon intégrée).
+        let family = self.st.borrow().settings.term_font.clone();
+        self.font_load(family);
         self.lock_start();
     }
 }

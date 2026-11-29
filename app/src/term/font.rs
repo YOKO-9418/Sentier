@@ -13,7 +13,8 @@ const CANDIDATES: &[(&str, &str)] = &[("Cascadia Mono", "CascadiaMono.ttf"), ("C
 
 /// Police chargée, partageable entre terminaux (une seule copie en mémoire).
 pub struct FontFace {
-    pub name: &'static str,
+    /// Famille (police intégrée : Cascadia Mono ou Consolas ; V6 : police choisie).
+    pub name: String,
     font: fontdue::Font,
 }
 
@@ -53,10 +54,30 @@ impl FontFace {
         Err(crate::i18n::app::no_font().into())
     }
 
-    pub fn from_bytes(name: &'static str, bytes: &[u8]) -> Result<FontFace, String> {
+    pub fn from_bytes(name: &str, bytes: &[u8]) -> Result<FontFace, String> {
         let settings = fontdue::FontSettings { scale: 20.0, ..fontdue::FontSettings::default() };
         let font = fontdue::Font::from_bytes(bytes, settings).map_err(|e| e.to_string())?;
-        Ok(FontFace { name, font })
+        Ok(FontFace { name: name.to_owned(), font })
+    }
+
+    /// V6 : police déjà analysée et vérifiée (`fontlist`).
+    pub fn from_font(name: String, font: fontdue::Font) -> FontFace {
+        FontFace { name, font }
+    }
+
+    /// V6 : police réglée (`family`, vide = intégrée) ; introuvable, refusée,
+    /// illisible ou non fixe → police intégrée et raison (message non
+    /// bloquant). Bloquant : hors du fil de l'interface.
+    pub fn load_configured(
+        family: &str,
+    ) -> (Result<Arc<FontFace>, String>, Option<super::fontlist::FontError>) {
+        if family.is_empty() {
+            return (Self::load_system(), None);
+        }
+        match super::fontlist::load_family(family) {
+            Ok((name, font)) => (Ok(Arc::new(Self::from_font(name, font))), None),
+            Err(e) => (Self::load_system(), Some(e)),
+        }
     }
 }
 

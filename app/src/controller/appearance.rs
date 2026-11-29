@@ -250,6 +250,51 @@ impl App {
     }
 }
 
+impl App {
+    /// V6 : charge la police `family` (vide = intégrée) hors du fil de
+    /// l'interface ; échec → police intégrée et message non bloquant. Un seul
+    /// résultat appliqué (le plus récent) ; une seule police en mémoire.
+    pub(crate) fn font_load(self: &Rc<Self>, family: String) {
+        let gen = {
+            let mut st = self.st.borrow_mut();
+            st.font_gen = st.font_gen.wrapping_add(1);
+            st.font_gen
+        };
+        self.blocking(
+            move || crate::term::font::FontFace::load_configured(&family),
+            move |app, (r, err)| {
+                if app.st.borrow().font_gen != gen {
+                    return;
+                }
+                if err.is_some() {
+                    app.status(crate::i18n::prefs::font_fallback(), true);
+                }
+                match r {
+                    Ok(f) => {
+                        app.st.borrow_mut().font = Some(f);
+                        app.refont_terminals();
+                    }
+                    Err(e) => app.status(crate::i18n::app::terminal_font(&e), true),
+                }
+            },
+        );
+    }
+
+    /// Nouvelle police : terminaux visibles recalculés ; vues masquées
+    /// libérées (recréées à leur affichage) pour ne garder qu'une police.
+    fn refont_terminals(self: &Rc<Self>) {
+        let visible: Vec<u64> = (0..2).filter_map(|g| self.active_tab(g)).collect();
+        let ids: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.is_term()).map(|t| t.id).collect();
+        for id in ids {
+            if visible.contains(&id) {
+                self.fit_tab(id);
+            } else {
+                let _ = self.with_term(id, |t| t.view = None);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

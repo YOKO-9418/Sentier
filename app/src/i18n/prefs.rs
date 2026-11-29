@@ -38,3 +38,10 @@ pub fn transparency_refused() -> &'static str {
 pub fn acrylic_refused() -> &'static str {
     t("Matériau acrylique (flou) refusé par Windows.", "Windows refused the acrylic material (blur).")
 }
+/// V6 : police réglée introuvable, refusée ou non fixe : police intégrée.
+pub fn font_fallback() -> &'static str {
+    t(
+        "Police du terminal indisponible (introuvable, refusée ou à chasse variable) : police intégrée utilisée.",
+        "Terminal font unavailable (not found, refused or not monospaced): built-in font used.",
+    )
+}

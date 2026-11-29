@@ -380,7 +380,9 @@ impl App {
         };
         let px = f32::from(font_px) * sf;
         let resized = self.with_term(tab_id, |t| {
-            if t.view.is_none() || (t.px - px).abs() > 0.01 {
+            // V6 : aussi quand la police a changé (une seule police en mémoire).
+            let same_face = t.view.as_ref().is_some_and(|v| Arc::ptr_eq(v.renderer.raster.face(), &font));
+            if !same_face || (t.px - px).abs() > 0.01 {
                 let raster = GlyphRaster::new(Arc::clone(&font), px);
                 let mut renderer = Renderer::new(raster, pal.clone());
                 renderer.clear_bg = clear;

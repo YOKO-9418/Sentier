@@ -110,10 +110,15 @@ pub struct Settings {
     /// Matériau acrylique (flou) derrière le fond translucide (Windows 11 22H2+).
     #[serde(deserialize_with = "lenient_false")]
     pub term_acrylic: bool,
+    /// Police du terminal : famille d'une police à chasse fixe installée
+    /// (≤ `MAX_FONT_FAMILY_BYTES`) ; vide = police intégrée (Cascadia Mono / Consolas).
+    #[serde(deserialize_with = "lenient_font")]
+    pub term_font: String,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import).
-pub const APPEARANCE_KEYS: [&str; 4] = ["term_scheme", "term_bg", "term_opacity", "term_acrylic"];
+pub const APPEARANCE_KEYS: [&str; 5] =
+    ["term_scheme", "term_bg", "term_opacity", "term_acrylic", "term_font"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -203,6 +208,15 @@ fn lenient_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Erro
     })
 }
 
+/// V6 : police : nom de famille valide (borné, sans contrôle ni caractère
+/// invisible), sinon police intégrée.
+fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) if crate::term::fontlist::valid_family(&s) => s,
+        _ => String::new(),
+    })
+}
+
 /// V6 : interrupteur désactivé par défaut : seul `true` l'active.
 fn lenient_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(matches!(scalar_in(d)?, Scalar::Bool(true)))
@@ -243,6 +257,7 @@ impl Default for Settings {
             term_bg: sshclient_core::schemes::BG_SCHEME.to_owned(),
             term_opacity: sshclient_core::limits::MAX_TERM_OPACITY_PCT,
             term_acrylic: false,
+            term_font: String::new(),
         }
     }
 }
@@ -330,6 +345,7 @@ impl Settings {
         self.term_bg.clone_from(&local.term_bg);
         self.term_opacity = local.term_opacity;
         self.term_acrylic = local.term_acrylic;
+        self.term_font.clone_from(&local.term_font);
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -367,6 +383,9 @@ impl Settings {
         }
         self.term_scheme = sshclient_core::schemes::sanitize_id(&self.term_scheme).to_owned();
         self.term_bg = sshclient_core::schemes::sanitize_bg(&self.term_bg).to_owned();
+        if !crate::term::fontlist::valid_family(&self.term_font) {
+            self.term_font.clear();
+        }
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
         self
     }

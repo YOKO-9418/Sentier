@@ -162,7 +162,7 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
 
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts).
 const V6_SETTINGS_TAIL: &str =
-    ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false";
+    ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\"";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]
