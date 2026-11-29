@@ -821,6 +821,34 @@ impl App {
         self.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
+        // V6 : Ctrl+0 = taille de police par défaut (zoom à la molette actif) ;
+        // Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
+        let (zoom_enabled, plain_zoom) = {
+            let s = &self.st.borrow().settings;
+            (s.wheel_zoom, s.wheel_zoom_plain)
+        };
+        if zoom_enabled && ctrl && !alt && !shift && text == "0" {
+            self.zoom_reset();
+            return true;
+        }
+        if zoom_enabled && plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
+            let page = match text {
+                "\u{F72C}" => 1,
+                "\u{F72D}" => -1,
+                _ => 0,
+            };
+            if page != 0 {
+                let rows = i32::from(self.with_term(id, |t| t.shared.lock().size().rows).unwrap_or(24));
+                let cb = self.with_term(id, |t| {
+                    t.shared.lock().scroll_lines(page * rows.saturating_sub(1).max(1));
+                    (Arc::clone(&t.shared), Arc::clone(&t.on_frame))
+                });
+                if let Some((sh, cb)) = cb {
+                    sh.notify(&cb);
+                }
+                return true;
+            }
+        }
         match map_key(text, Mods { ctrl, alt, shift }, mode) {
             // Raccourcis fixes : prioritaires.
             KeyAction::Shortcut(s) => {
@@ -991,13 +1019,31 @@ impl App {
         shift: bool,
     ) {
         let Some(id) = self.active_tab(group) else { return };
+        let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return };
+        // V6 : zoom à la molette (règles : `term::zoom::wheel_use`).
+        let (zoom_enabled, plain_zoom) = {
+            let s = &self.st.borrow().settings;
+            (s.wheel_zoom, s.wheel_zoom_plain)
+        };
+        let wc = crate::term::zoom::WheelCtx {
+            zoom_enabled,
+            plain_zoom,
+            ctrl,
+            shift,
+            alt,
+            mouse_mode: mouse_reporting(mode),
+            alt_screen: mode.contains(TermMode::ALT_SCREEN),
+        };
+        if crate::term::zoom::wheel_use(wc) == crate::term::zoom::WheelUse::Zoom {
+            self.zoom_push(dy);
+            return;
+        }
         let lines = (dy / 40.0).round();
         let lines = if lines == 0.0 && dy != 0.0 { dy.signum() } else { lines };
         let n = super::f32_to_i32(lines).clamp(-20, 20);
         if n == 0 {
             return;
         }
-        let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return };
         if mouse_reporting(mode) && !shift {
             let Some((col, line)) = self.cell_at(id, x, y) else { return };
             let btn = if n > 0 { MouseButton::WheelUp } else { MouseButton::WheelDown };

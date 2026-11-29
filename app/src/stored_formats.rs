@@ -162,13 +162,25 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
 
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts).
 const V6_SETTINGS_TAIL: &str =
-    ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\"";
+    ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\",\n  \
+     \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]
 fn v52_stored_formats_unchanged() {
     for (name, bytes) in outputs() {
-        assert!(bytes == expected(name), "{name} : sortie différente de la référence");
+        let want = expected(name);
+        let at =
+            bytes.iter().zip(want.iter()).position(|(a, b)| a != b).unwrap_or(bytes.len().min(want.len()));
+        let ctx = |v: &[u8]| {
+            String::from_utf8_lossy(&v[at.saturating_sub(60)..(at + 60).min(v.len())]).into_owned()
+        };
+        assert!(
+            bytes == want,
+            "{name} : sortie différente de la référence à l'octet {at} :\n obtenu  : {}\n attendu : {}",
+            ctx(&bytes),
+            ctx(&want)
+        );
     }
 }
 

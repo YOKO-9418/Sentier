@@ -709,3 +709,15 @@ msgstr "Blur what is behind the translucent background"
 
 msgid "Indisponible : Windows 11 version 22H2 ou ultérieure requise"
 msgstr "Unavailable: requires Windows 11 version 22H2 or later"
+
+msgid "Police du terminal"
+msgstr "Terminal font"
+
+msgid "Rechercher les polices installées"
+msgstr "Search installed fonts"
+
+msgid "Zoom à la molette : Ctrl+molette change la taille du texte du terminal, Ctrl+0 la remet par défaut"
+msgstr "Wheel zoom: Ctrl+wheel changes the terminal text size, Ctrl+0 resets it"
+
+msgid "Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)"
+msgstr "Wheel alone = zoom (scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel)"

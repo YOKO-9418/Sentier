@@ -114,11 +114,17 @@ pub struct Settings {
     /// (≤ `MAX_FONT_FAMILY_BYTES`) ; vide = police intégrée (Cascadia Mono / Consolas).
     #[serde(deserialize_with = "lenient_font")]
     pub term_font: String,
+    /// Zoom à la molette (Ctrl+molette, Ctrl+0) : activé par défaut.
+    #[serde(deserialize_with = "lenient_true")]
+    pub wheel_zoom: bool,
+    /// Molette seule = zoom (désactivé par défaut).
+    #[serde(deserialize_with = "lenient_false")]
+    pub wheel_zoom_plain: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import).
-pub const APPEARANCE_KEYS: [&str; 5] =
-    ["term_scheme", "term_bg", "term_opacity", "term_acrylic", "term_font"];
+pub const APPEARANCE_KEYS: [&str; 7] =
+    ["term_scheme", "term_bg", "term_opacity", "term_acrylic", "term_font", "wheel_zoom", "wheel_zoom_plain"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -223,7 +229,6 @@ fn lenient_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Erro
 }
 
 /// V6 : interrupteur activé par défaut : seul `false` le coupe.
-#[allow(dead_code)]
 fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(!matches!(scalar_in(d)?, Scalar::Bool(false)))
 }
@@ -258,6 +263,8 @@ impl Default for Settings {
             term_opacity: sshclient_core::limits::MAX_TERM_OPACITY_PCT,
             term_acrylic: false,
             term_font: String::new(),
+            wheel_zoom: true,
+            wheel_zoom_plain: false,
         }
     }
 }
@@ -346,6 +353,8 @@ impl Settings {
         self.term_opacity = local.term_opacity;
         self.term_acrylic = local.term_acrylic;
         self.term_font.clone_from(&local.term_font);
+        self.wheel_zoom = local.wheel_zoom;
+        self.wheel_zoom_plain = local.wheel_zoom_plain;
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -661,6 +670,38 @@ mod tests {
             let (s, w) = Settings::load(&p);
             assert!(w.is_none());
             assert_eq!((s.term_acrylic, s.font_px), (want, 20), "acrylique {json}");
+        }
+        // Police : nom valide gardé ; contrôle, invisible, trop long, autre type → intégrée.
+        let long_font = format!("\"{}\"", "F".repeat(65));
+        for (json, want) in [
+            (r#""Consolas""#.to_owned(), "Consolas"),
+            (r#""Cascadia Mono""#.to_owned(), "Cascadia Mono"),
+            (r#""Con\u0000solas""#.to_owned(), ""),
+            (r#""\u202EConsolas""#.to_owned(), ""),
+            (long_font, ""),
+            ("7".to_owned(), ""),
+            ("null".to_owned(), ""),
+            ("[\"Consolas\"]".to_owned(), ""),
+        ] {
+            std::fs::write(&p, format!("{{\"term_font\": {json}, \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none());
+            assert_eq!((s.term_font.as_str(), s.font_px), (want, 20), "police {json}");
+        }
+        let s = Settings { term_font: "A\u{7}B".into(), ..Settings::default() }.sanitized();
+        assert!(s.term_font.is_empty());
+        // Zoom : activé sauf `false` explicite ; molette seule désactivée sauf `true`.
+        for (json, zoom, plain) in [
+            ("{}", true, false),
+            ("{\"wheel_zoom\": false, \"wheel_zoom_plain\": true}", false, true),
+            ("{\"wheel_zoom\": \"false\", \"wheel_zoom_plain\": \"true\"}", true, false),
+            ("{\"wheel_zoom\": 0, \"wheel_zoom_plain\": 1}", true, false),
+            ("{\"wheel_zoom\": null, \"wheel_zoom_plain\": [true]}", true, false),
+        ] {
+            std::fs::write(&p, json).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none());
+            assert_eq!((s.wheel_zoom, s.wheel_zoom_plain), (zoom, plain), "zoom {json}");
         }
         // Valeurs rétablies par `sanitized` même construites à la main.
         let s = Settings { term_scheme: "x".repeat(100), term_opacity: 7, ..Settings::default() }.sanitized();

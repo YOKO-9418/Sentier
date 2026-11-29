@@ -9,3 +9,4 @@ pub mod palette;
 pub mod render;
 pub mod session;
 pub mod view;
+pub mod zoom;

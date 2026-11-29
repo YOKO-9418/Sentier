@@ -23,6 +23,14 @@ export component PrefsDialog inherits DialogFrame {
     in property <[color]> scheme-preview;
     // Fond : 0 celui du jeu, 1 celui de Sentier (réglage séparé du jeu).
     in-out property <int> term-bg: 0;
+    // Police : 0 = police intégrée ; liste construite à la demande (« Rechercher »).
+    in property <[string]> font-family-names;
+    in-out property <int> font-family: 0;
+    in property <string> font-family-info;
+    callback font-scan();
+    // Zoom à la molette (Ctrl+molette, Ctrl+0) et molette seule = zoom.
+    in-out property <bool> wheel-zoom: true;
+    in-out property <bool> wheel-plain: false;
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
@@ -139,6 +147,22 @@ export component PrefsDialog inherits DialogFrame {
             }
         }
         Row {
+            FieldLabel { text: @tr("Police du terminal"); vertical-alignment: center; }
+            HorizontalLayout {
+                spacing: 8px;
+                ComboBox {
+                    horizontal-stretch: 1;
+                    model: root.font-family-names;
+                    current-index <=> root.font-family;
+                    selected => { root.appearance-changed(); }
+                }
+                Button {
+                    text: @tr("Rechercher les polices installées");
+                    clicked => { root.font-scan(); }
+                }
+            }
+        }
+        Row {
             FieldLabel { text: @tr("Opacité du fond du terminal"); vertical-alignment: center; }
             HorizontalLayout {
                 spacing: 8px;
@@ -167,6 +191,23 @@ export component PrefsDialog inherits DialogFrame {
                 toggled => { root.appearance-changed(); }
             }
         }
+    }
+    CheckBox {
+        text: @tr("Zoom à la molette : Ctrl+molette change la taille du texte du terminal, Ctrl+0 la remet par défaut");
+        checked <=> root.wheel-zoom;
+        toggled => { root.appearance-changed(); }
+    }
+    CheckBox {
+        text: @tr("Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)");
+        enabled: root.wheel-zoom;
+        checked <=> root.wheel-plain;
+        toggled => { root.appearance-changed(); }
+    }
+    if root.font-family-info != "": Text {
+        text: root.font-family-info;
+        color: Theme.muted;
+        font-size: 11px;
+        wrap: word-wrap;
     }
     Rectangle {
         height: 52px;

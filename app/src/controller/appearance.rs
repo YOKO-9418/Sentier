@@ -27,6 +27,11 @@ pub struct Appearance {
     pub opacity: u8,
     /// Acrylique (flou), visible à travers un fond d'opacité < 100 %.
     pub acrylic: bool,
+    /// Police : famille installée, vide = police intégrée.
+    pub font: String,
+    /// Zoom à la molette (Ctrl+molette, Ctrl+0) ; molette seule = zoom.
+    pub wheel_zoom: bool,
+    pub wheel_plain: bool,
 }
 
 impl Appearance {
@@ -36,6 +41,9 @@ impl Appearance {
             bg: s.term_bg.clone(),
             opacity: s.term_opacity,
             acrylic: s.term_acrylic,
+            font: s.term_font.clone(),
+            wheel_zoom: s.wheel_zoom,
+            wheel_plain: s.wheel_zoom_plain,
         }
     }
 
@@ -44,6 +52,9 @@ impl Appearance {
         s.term_bg.clone_from(&self.bg);
         s.term_acrylic = self.acrylic;
         s.term_opacity = self.opacity;
+        s.term_font.clone_from(&self.font);
+        s.wheel_zoom = self.wheel_zoom;
+        s.wheel_zoom_plain = self.wheel_plain;
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -99,6 +110,9 @@ impl App {
         self.ui.set_prefs_opacity(f32::from(a.opacity));
         self.ui.set_prefs_term_bg(i32::from(a.bg == schemes::BG_SENTIER));
         self.ui.set_prefs_acrylic(a.acrylic);
+        self.font_to_ui(&a.font);
+        self.ui.set_prefs_wheel_zoom(a.wheel_zoom);
+        self.ui.set_prefs_wheel_plain(a.wheel_plain);
         self.appearance_preview_colors(a);
     }
 
@@ -117,6 +131,9 @@ impl App {
                 .to_owned(),
             opacity: bounded_opacity(i64::from(super::f32_to_i32(self.ui.get_prefs_opacity().round()))),
             acrylic: self.ui.get_prefs_acrylic_ok() && self.ui.get_prefs_acrylic(),
+            font: self.font_from_ui(),
+            wheel_zoom: self.ui.get_prefs_wheel_zoom(),
+            wheel_plain: self.ui.get_prefs_wheel_plain(),
         }
     }
 
@@ -152,6 +169,9 @@ impl App {
         if before.opacity != a.opacity || before.acrylic != a.acrylic {
             self.transparency_apply();
         }
+        if before.font != a.font {
+            self.font_load(a.font.clone());
+        }
     }
 
     /// « Appliquer » : l'apparence affichée devient le réglage (enregistré par
@@ -174,6 +194,9 @@ impl App {
     /// Fenêtre fermée : listes et aperçu vidés.
     fn appearance_close(&self) {
         self.st.borrow_mut().appearance_before = None;
+        self.st.borrow_mut().font_choices.clear();
+        self.ui.set_prefs_font_names(ModelRc::default());
+        self.ui.set_prefs_font_info(SharedString::default());
         self.ui.set_prefs_scheme_names(ModelRc::default());
         self.ui.set_prefs_scheme_preview(ModelRc::default());
     }
@@ -280,6 +303,110 @@ impl App {
         );
     }
 
+    /// Liste affichée : police intégrée, puis les familles connues (la police
+    /// réglée y figure toujours, même avant toute recherche) ; `font` choisie.
+    fn font_to_ui(&self, font: &str) {
+        {
+            let mut st = self.st.borrow_mut();
+            if !font.is_empty() && !st.font_choices.iter().any(|f| f == font) {
+                st.font_choices.insert(0, font.to_owned());
+            }
+        }
+        let st = self.st.borrow();
+        let mut names: Vec<SharedString> = vec![crate::i18n::prefs::font_builtin().into()];
+        names.extend(st.font_choices.iter().map(|f| SharedString::from(f.as_str())));
+        let index = st.font_choices.iter().position(|f| f == font).map_or(0, |i| i.saturating_add(1));
+        drop(st);
+        self.ui.set_prefs_font_names(ModelRc::new(VecModel::from(names)));
+        self.ui.set_prefs_font_family(i32::try_from(index).unwrap_or(0));
+    }
+
+    /// Famille choisie dans la liste ; indice hors bornes → police intégrée.
+    fn font_from_ui(&self) -> String {
+        let i = self.ui.get_prefs_font_family();
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| i.checked_sub(1))
+            .and_then(|i| self.st.borrow().font_choices.get(i).cloned())
+            .unwrap_or_default()
+    }
+
+    /// « Rechercher les polices installées » : balayage hors du fil de
+    /// l'interface (registre, en-têtes, mesure des avances) ; résultat ignoré
+    /// si les Réglages ont été fermés entre-temps.
+    pub fn font_scan(self: &Rc<Self>) {
+        if !self.ui.get_prefs_visible() {
+            return;
+        }
+        self.ui.set_prefs_font_info(crate::i18n::prefs::font_scanning().into());
+        self.blocking(crate::term::fontlist::scan_installed, |app, scan| {
+            if !app.ui.get_prefs_visible() {
+                return;
+            }
+            let current = app.font_from_ui();
+            app.st.borrow_mut().font_choices = scan.choices.iter().map(|c| c.family.clone()).collect();
+            app.font_to_ui(&current);
+            app.ui.set_prefs_font_info(
+                crate::i18n::prefs::font_scan_result(scan.choices.len(), scan.excluded).into(),
+            );
+        });
+    }
+
+    /// V6 : un évènement de molette de zoom : crans cumulés, appliqués UNE
+    /// fois par image (un seul minuteur monocoup, jamais répétitif).
+    pub(crate) fn zoom_push(self: &Rc<Self>, dy: f32) {
+        let arm = {
+            let mut st = self.st.borrow_mut();
+            st.zoom.push(dy);
+            let arm = st.zoom.pending() && !st.zoom_armed;
+            if arm {
+                st.zoom_armed = true;
+            }
+            arm
+        };
+        if arm {
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(sshclient_core::limits::FRAME_INTERVAL, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.zoom_fire();
+                }
+            });
+        }
+    }
+
+    /// Applique les crans cumulés : une nouvelle taille, un recalcul de grille
+    /// et un envoi de taille au serveur par terminal visible. La taille est
+    /// gardée en mémoire et enregistrée avec les réglages (fermeture, Réglages).
+    fn zoom_fire(self: &Rc<Self>) {
+        let (steps, cur) = {
+            let mut st = self.st.borrow_mut();
+            st.zoom_armed = false;
+            (st.zoom.take(), st.settings.font_px)
+        };
+        let px = sshclient_core::limits::zoomed_font_px(cur, steps);
+        self.zoom_set(px);
+    }
+
+    /// Ctrl+0 : taille de police par défaut.
+    pub(crate) fn zoom_reset(self: &Rc<Self>) {
+        self.st.borrow_mut().zoom = crate::term::zoom::ZoomAcc::default();
+        self.zoom_set(sshclient_core::limits::DEFAULT_FONT_PX);
+    }
+
+    fn zoom_set(self: &Rc<Self>, px: u16) {
+        if self.st.borrow().settings.font_px == px {
+            return;
+        }
+        self.st.borrow_mut().settings.font_px = px;
+        for g in 0..2 {
+            if let Some(id) = self.active_tab(g) {
+                if self.with_term(id, |_| ()).is_some() {
+                    self.fit_tab(id);
+                }
+            }
+        }
+    }
+
     /// Nouvelle police : terminaux visibles recalculés ; vues masquées
     /// libérées (recréées à leur affichage) pour ne garder qu'une police.
     fn refont_terminals(self: &Rc<Self>) {
@@ -305,6 +432,8 @@ mod tests {
         assert_eq!(d.scheme, schemes::DEFAULT_SCHEME);
         assert_eq!(d.opacity, 100);
         assert!(!d.acrylic);
+        assert!(d.wheel_zoom && !d.wheel_plain, "zoom Ctrl+molette actif, molette seule inactive");
+        assert!(d.font.is_empty(), "police intégrée");
         assert!(
             !Appearance { acrylic: true, ..d.clone() }.wants_clear(),
             "acrylique seul : rien de translucide"

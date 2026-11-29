@@ -390,6 +390,12 @@ export component AppWindow inherits Window {
     in property <[string]> prefs-scheme-names;
     in property <[color]> prefs-scheme-preview;
     in-out property <int> prefs-term-bg: 0;
+    in property <[string]> prefs-font-names;
+    in-out property <int> prefs-font-family: 0;
+    in property <string> prefs-font-info;
+    callback prefs-font-scan();
+    in-out property <bool> prefs-wheel-zoom: true;
+    in-out property <bool> prefs-wheel-plain: false;
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in property <bool> prefs-acrylic-ok;
@@ -1038,6 +1044,12 @@ export component AppWindow inherits Window {
         scheme-names: root.prefs-scheme-names;
         scheme-preview: root.prefs-scheme-preview;
         term-bg <=> root.prefs-term-bg;
+        font-family-names: root.prefs-font-names;
+        font-family <=> root.prefs-font-family;
+        font-family-info: root.prefs-font-info;
+        font-scan => { root.prefs-font-scan(); }
+        wheel-zoom <=> root.prefs-wheel-zoom;
+        wheel-plain <=> root.prefs-wheel-plain;
         bg-opacity <=> root.prefs-opacity;
         acrylic <=> root.prefs-acrylic;
         acrylic-ok: root.prefs-acrylic-ok;

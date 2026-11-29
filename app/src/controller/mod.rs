@@ -149,6 +149,12 @@ pub struct State {
     pub term_clear: bool,
     /// V6 : génération du dernier chargement de police (résultats périmés ignorés).
     pub font_gen: u64,
+    /// V6 : familles proposées dans les Réglages (après « police intégrée »),
+    /// vidées à la fermeture de la fenêtre (aucun cache).
+    pub font_choices: Vec<String>,
+    /// V6 : crans de zoom en attente et minuteur monocoup armé (un par image).
+    pub zoom: crate::term::zoom::ZoomAcc,
+    pub zoom_armed: bool,
     pub dark: bool,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,

@@ -45,3 +45,32 @@ pub fn font_fallback() -> &'static str {
         "Terminal font unavailable (not found, refused or not monospaced): built-in font used.",
     )
 }
+/// V6 : première entrée de la liste des polices.
+pub fn font_builtin() -> &'static str {
+    t("Police intégrée (Cascadia Mono ou Consolas)", "Built-in font (Cascadia Mono or Consolas)")
+}
+/// V6 : balayage des polices en cours.
+pub fn font_scanning() -> &'static str {
+    t("Recherche des polices à chasse fixe installées…", "Searching installed monospaced fonts…")
+}
+/// V6 : résultat du balayage (`found` polices proposées, `excluded` écartées).
+pub fn font_scan_result(found: usize, excluded: usize) -> String {
+    let (f, e) = (u64::try_from(found).unwrap_or(u64::MAX), u64::try_from(excluded).unwrap_or(u64::MAX));
+    let l = lang();
+    match l {
+        Lang::Fr => format!(
+            "{found} {} ; {excluded} {} (chasse variable, fichier refusé ou illisible).",
+            sshclient_core::display::plural(
+                l,
+                f,
+                "police à chasse fixe proposée",
+                "polices à chasse fixe proposées"
+            ),
+            sshclient_core::display::plural(l, e, "écartée", "écartées"),
+        ),
+        Lang::EnUs => format!(
+            "{found} monospaced {} offered; {excluded} excluded (proportional, refused or unreadable file).",
+            sshclient_core::display::plural(l, f, "font", "fonts"),
+        ),
+    }
+}

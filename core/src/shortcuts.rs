@@ -384,6 +384,12 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
         (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
         (Combo::new(true, false, true, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
         (Combo::new(false, false, true, Insert), tr("coller (terminal)", "paste (terminal)"), Terminal),
+        // V6 : taille du texte par défaut (zoom à la molette actif).
+        (
+            Combo::new(true, false, false, Char('0')),
+            tr("taille du texte par défaut (terminal)", "reset text size (terminal)"),
+            Terminal,
+        ),
         (Combo::new(false, false, false, F(2)), tr("renommer (Fichiers)", "rename (Files)"), Files),
         (Combo::new(false, false, false, F(5)), tr("copier (Fichiers)", "copy (Files)"), Files),
         (Combo::new(false, false, false, F(6)), tr("déplacer (Fichiers)", "move (Files)"), Files),
