@@ -5,6 +5,9 @@ import { IconName, ToolButton } from "icons.slint";
 // V6 : apparence du terminal réglée par Rust (jeu de couleurs : fond).
 export global TermLook {
     in-out property <color> bg: #1e1e1e;
+    // Transparence active (opacité < 100 %) et opacité du fond (0,3 à 1).
+    in-out property <bool> clear: false;
+    in-out property <float> opacity: 1.0;
 }
 
 // Vue d'un terminal : image RGBA produite côté Rust (pixels physiques),
@@ -15,6 +18,8 @@ export component TermPane inherits Rectangle {
     // Bandeau d'information (neutre, sans bouton Reconnecter).
     in property <bool> banner-info;
     in property <bool> has-focus-group;
+    // V6 : fond translucide (transparence active et aucun dialogue de sécurité ouvert).
+    in property <bool> see-through;
     // Rapport pixels logiques / physiques : suit le DPI de l'écran.
     out property <float> scale: 1px / 1phx;
     callback key(string, bool, bool, bool) -> bool;
@@ -27,7 +32,7 @@ export component TermPane inherits Rectangle {
     // V4 I : menu contextuel (Maj, position dans la fenêtre) ; vrai = ouvert.
     callback context(bool, length, length) -> bool;
 
-    background: TermLook.bg;
+    background: root.see-through ? TermLook.bg.with-alpha(TermLook.opacity) : TermLook.bg;
     clip: true;
     forward-focus: fs;
     // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).

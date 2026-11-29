@@ -143,6 +143,10 @@ pub struct State {
     pub font: Option<Arc<FontFace>>,
     /// V6 : apparence à l'ouverture des Réglages (rétablie par « Annuler »).
     pub appearance_before: Option<appearance::Appearance>,
+    /// V6 : état DWM appliqué à la fenêtre (None : jamais réglé).
+    pub dwm: Option<appearance::DwmState>,
+    /// V6 : transparence effective du fond des terminaux.
+    pub term_clear: bool,
     pub dark: bool,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,

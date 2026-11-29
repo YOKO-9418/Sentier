@@ -5,11 +5,13 @@
 #![allow(unsafe_code)]
 
 pub mod auth;
+pub mod backdrop;
 pub mod clipboard;
 pub mod dll;
 pub mod dpapi;
 pub mod drives;
 pub mod filedialog;
+pub mod fonts;
 pub mod hotkey;
 pub mod locale;
 pub mod monitors;

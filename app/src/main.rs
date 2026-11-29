@@ -165,6 +165,8 @@ fn main() {
                 if let Some(h) = sshclient_app::controller::window_hwnd(w) {
                     let _ = sshclient_platform::window_icon::apply(h);
                 }
+                // V6 : transparence du terminal (DWM) dès que la fenêtre existe.
+                sshclient_app::controller::with_app(|a| a.transparency_apply());
             }
             // V3 G : dépôt depuis l'Explorateur (OLE géré par le backend winit
             // de Slint, aucun `unsafe` ici) : un évènement par chemin.

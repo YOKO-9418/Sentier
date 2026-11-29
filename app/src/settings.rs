@@ -100,15 +100,27 @@ pub struct Settings {
     /// Jeu de couleurs : identifiant stable de `core::schemes` (≤ 16 octets).
     #[serde(deserialize_with = "lenient_scheme")]
     pub term_scheme: String,
+    /// Opacité du fond du terminal (pour cent, 30 à 100 par pas de 5 ; 100 = opaque).
+    /// Fond du terminal, réglé à part du jeu : « scheme » (celui du jeu) ou
+    /// « sentier » (celui de Sentier, selon le thème de Windows).
+    #[serde(deserialize_with = "lenient_bg")]
+    pub term_bg: String,
+    #[serde(deserialize_with = "lenient_opacity")]
+    pub term_opacity: u8,
+    /// Matériau acrylique (flou) derrière le fond translucide (Windows 11 22H2+).
+    #[serde(deserialize_with = "lenient_false")]
+    pub term_acrylic: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import).
-pub const APPEARANCE_KEYS: [&str; 1] = ["term_scheme"];
+pub const APPEARANCE_KEYS: [&str; 4] = ["term_scheme", "term_bg", "term_opacity", "term_acrylic"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
 enum Scalar {
     Str(String),
+    Bool(bool),
+    Num(f64),
     Other,
 }
 
@@ -127,17 +139,19 @@ fn scalar_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Scalar, D::Error>
                 Scalar::Other
             })
         }
-        fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Scalar, E> {
-            Ok(Scalar::Other)
+        fn visit_bool<E: serde::de::Error>(self, b: bool) -> Result<Scalar, E> {
+            Ok(Scalar::Bool(b))
         }
-        fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Scalar, E> {
-            Ok(Scalar::Other)
+        #[allow(clippy::cast_precision_loss)]
+        fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Scalar, E> {
+            Ok(Scalar::Num(v as f64))
         }
-        fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Scalar, E> {
-            Ok(Scalar::Other)
+        #[allow(clippy::cast_precision_loss)]
+        fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Scalar, E> {
+            Ok(Scalar::Num(v as f64))
         }
-        fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Scalar, E> {
-            Ok(Scalar::Other)
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Scalar, E> {
+            Ok(Scalar::Num(v))
         }
         fn visit_unit<E: serde::de::Error>(self) -> Result<Scalar, E> {
             Ok(Scalar::Other)
@@ -164,8 +178,40 @@ fn scalar_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Scalar, D::Error>
 fn lenient_scheme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match scalar_in(d)? {
         Scalar::Str(s) => sshclient_core::schemes::sanitize_id(&s).to_owned(),
-        Scalar::Other => sshclient_core::schemes::DEFAULT_SCHEME.to_owned(),
+        _ => sshclient_core::schemes::DEFAULT_SCHEME.to_owned(),
     })
+}
+
+/// V6 : fond : `sentier`, sinon celui du jeu.
+fn lenient_bg<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::schemes::sanitize_bg(&s).to_owned(),
+        _ => sshclient_core::schemes::BG_SCHEME.to_owned(),
+    })
+}
+
+/// V6 : opacité : nombre fini → borné et arrondi au pas ; autre → 100 (opaque).
+fn lenient_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    use sshclient_core::limits::{bounded_opacity, MAX_TERM_OPACITY_PCT};
+    Ok(match scalar_in(d)? {
+        Scalar::Num(v) if v.is_finite() => {
+            #[allow(clippy::cast_possible_truncation)]
+            let r = v.round().clamp(-1.0e6, 1.0e6) as i64;
+            bounded_opacity(r)
+        }
+        _ => MAX_TERM_OPACITY_PCT,
+    })
+}
+
+/// V6 : interrupteur désactivé par défaut : seul `true` l'active.
+fn lenient_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(matches!(scalar_in(d)?, Scalar::Bool(true)))
+}
+
+/// V6 : interrupteur activé par défaut : seul `false` le coupe.
+#[allow(dead_code)]
+fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(!matches!(scalar_in(d)?, Scalar::Bool(false)))
 }
 
 impl Default for Settings {
@@ -194,6 +240,9 @@ impl Default for Settings {
             size_units: SizeUnits::Auto,
             decimal_separator: DecimalSep::Auto,
             term_scheme: sshclient_core::schemes::DEFAULT_SCHEME.to_owned(),
+            term_bg: sshclient_core::schemes::BG_SCHEME.to_owned(),
+            term_opacity: sshclient_core::limits::MAX_TERM_OPACITY_PCT,
+            term_acrylic: false,
         }
     }
 }
@@ -278,6 +327,9 @@ impl Settings {
     /// ils restent ceux de ce poste).
     pub fn keep_appearance_of(&mut self, local: &Settings) {
         self.term_scheme.clone_from(&local.term_scheme);
+        self.term_bg.clone_from(&local.term_bg);
+        self.term_opacity = local.term_opacity;
+        self.term_acrylic = local.term_acrylic;
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -314,6 +366,8 @@ impl Settings {
             self.actions_sha256.clear();
         }
         self.term_scheme = sshclient_core::schemes::sanitize_id(&self.term_scheme).to_owned();
+        self.term_bg = sshclient_core::schemes::sanitize_bg(&self.term_bg).to_owned();
+        self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
         self
     }
 
@@ -541,9 +595,59 @@ mod tests {
             assert_eq!(s.font_px, 20, "{what}");
             assert_eq!(s.term_scheme, scheme, "{what}");
         }
-        // Valeur rétablie par `sanitized` même construite à la main.
-        let s = Settings { term_scheme: "x".repeat(100), ..Settings::default() }.sanitized();
-        assert_eq!(s.term_scheme, "sentier");
+        // Opacité : bornes, arrondi au pas, types hostiles.
+        let opacity = [
+            ("absente", String::new(), 100),
+            ("50", "\"term_opacity\": 50,".to_owned(), 50),
+            ("52", "\"term_opacity\": 52,".to_owned(), 50),
+            ("57.6", "\"term_opacity\": 57.6,".to_owned(), 60),
+            ("0", "\"term_opacity\": 0,".to_owned(), 30),
+            ("négative", "\"term_opacity\": -40,".to_owned(), 30),
+            ("énorme", "\"term_opacity\": 1e300,".to_owned(), 100),
+            ("u64", "\"term_opacity\": 18446744073709551615,".to_owned(), 100),
+            ("chaîne", "\"term_opacity\": \"50\",".to_owned(), 100),
+            ("null", "\"term_opacity\": null,".to_owned(), 100),
+            ("imbriquée", format!("\"term_opacity\": {deep},"), 100),
+        ];
+        for (what, field, want) in opacity {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "opacité {what} : quarantaine inattendue");
+            assert_eq!((s.term_opacity, s.font_px), (want, 20), "opacité {what}");
+        }
+        // Fond : seul « sentier » choisit celui de Sentier ; tout le reste → celui du jeu.
+        for (json, want) in [
+            ("\"sentier\"", "sentier"),
+            ("\"scheme\"", "scheme"),
+            ("\"SENTIER\"", "scheme"),
+            ("1", "scheme"),
+            ("null", "scheme"),
+            ("{\"a\": 1}", "scheme"),
+        ] {
+            std::fs::write(&p, format!("{{\"term_bg\": {json}, \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none());
+            assert_eq!((s.term_bg.as_str(), s.font_px), (want, 20), "fond {json}");
+        }
+        // Acrylique : seul `true` l'active.
+        for (json, want) in [
+            ("true", true),
+            ("false", false),
+            ("\"true\"", false),
+            ("1", false),
+            ("null", false),
+            ("[true]", false),
+        ] {
+            std::fs::write(&p, format!("{{\"term_acrylic\": {json}, \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none());
+            assert_eq!((s.term_acrylic, s.font_px), (want, 20), "acrylique {json}");
+        }
+        // Valeurs rétablies par `sanitized` même construites à la main.
+        let s = Settings { term_scheme: "x".repeat(100), term_opacity: 7, ..Settings::default() }.sanitized();
+        assert_eq!((s.term_scheme.as_str(), s.term_opacity), ("sentier", 30));
+        let s = Settings { term_opacity: 255, ..Settings::default() }.sanitized();
+        assert_eq!(s.term_opacity, 100);
         // Aller-retour.
         let s = Settings { term_scheme: "tango-light".into(), ..Settings::default() };
         s.save(&p, &RenameReplacer).unwrap();

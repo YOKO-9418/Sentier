@@ -1,4 +1,4 @@
-import { Button, SpinBox, ComboBox } from "std-widgets.slint";
+import { Button, SpinBox, ComboBox, Slider, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
@@ -21,6 +21,13 @@ export component PrefsDialog inherits DialogFrame {
     in property <[string]> scheme-names;
     // Aperçu : fond, texte, puis les 16 couleurs ANSI.
     in property <[color]> scheme-preview;
+    // Fond : 0 celui du jeu, 1 celui de Sentier (réglage séparé du jeu).
+    in-out property <int> term-bg: 0;
+    // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
+    in-out property <float> bg-opacity: 100;
+    // Acrylique (flou) si Windows le permet (11 22H2+).
+    in-out property <bool> acrylic;
+    in property <bool> acrylic-ok;
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -123,6 +130,43 @@ export component PrefsDialog inherits DialogFrame {
                 selected => { root.appearance-changed(); }
             }
         }
+        Row {
+            FieldLabel { text: @tr("Fond du terminal"); vertical-alignment: center; }
+            ComboBox {
+                model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)")];
+                current-index <=> root.term-bg;
+                selected => { root.appearance-changed(); }
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Opacité du fond du terminal"); vertical-alignment: center; }
+            HorizontalLayout {
+                spacing: 8px;
+                Slider {
+                    minimum: 30;
+                    maximum: 100;
+                    step: 5;
+                    value <=> root.bg-opacity;
+                    accessible-label: @tr("Opacité du fond du terminal");
+                    changed => { root.appearance-changed(); }
+                }
+                Text {
+                    text: @tr("{} %", Math.round(root.bg-opacity));
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    min-width: 40px;
+                }
+            }
+        }
+        Row {
+            FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
+            CheckBox {
+                text: root.acrylic-ok ? @tr("Flouter ce qui est derrière le fond translucide") : @tr("Indisponible : Windows 11 version 22H2 ou ultérieure requise");
+                enabled: root.acrylic-ok;
+                checked <=> root.acrylic;
+                toggled => { root.appearance-changed(); }
+            }
+        }
     }
     Rectangle {
         height: 52px;
@@ -154,6 +198,12 @@ export component PrefsDialog inherits DialogFrame {
             text: @tr("Réinitialiser l'apparence");
             clicked => { root.appearance-reset(); }
         }
+    }
+    Text {
+        text: @tr("Seul le fond du terminal devient translucide : le texte, les onglets, les panneaux et les dialogues restent opaques. Le flou se voit à travers un fond d'opacité inférieure à 100 % et teinte aussi la barre de titre (Windows).");
+        color: Theme.muted;
+        font-size: 11px;
+        wrap: word-wrap;
     }
     Text {
         text: @tr("Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts.");

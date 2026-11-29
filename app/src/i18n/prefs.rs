@@ -27,3 +27,14 @@ pub fn save_error_text(e: &str) -> String {
 pub fn scheme_default_name() -> &'static str {
     t("Sentier (par défaut)", "Sentier (default)")
 }
+/// V6 : Windows a refusé la transparence (fond opaque gardé).
+pub fn transparency_refused() -> &'static str {
+    t(
+        "Transparence du terminal refusée par Windows : fond opaque conservé.",
+        "Windows refused terminal transparency: background kept opaque.",
+    )
+}
+/// V6 : Windows a refusé le matériau acrylique.
+pub fn acrylic_refused() -> &'static str {
+    t("Matériau acrylique (flou) refusé par Windows.", "Windows refused the acrylic material (blur).")
+}

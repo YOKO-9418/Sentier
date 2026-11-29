@@ -103,7 +103,7 @@ impl App {
     /// V6 : palette du jeu de couleurs choisi, selon le thème de Windows.
     pub(crate) fn palette(&self) -> Palette {
         let st = self.st.borrow();
-        Palette::for_scheme(&st.settings.term_scheme, st.dark)
+        Palette::effective(&st.settings.term_scheme, &st.settings.term_bg, st.dark)
     }
 
     /// Crée un onglet dans `group` et l'active. Renvoie son identifiant.
@@ -364,9 +364,9 @@ impl App {
         let Some(g) = self.group_of(tab_id) else { return };
         let (w, h) = self.st.borrow().groups.get(g).map(|g| g.pane).unwrap_or((0.0, 0.0));
         let sf = self.ui.window().scale_factor();
-        let (font, font_px, pal) = {
+        let (font, font_px, pal, clear) = {
             let st = self.st.borrow();
-            (st.font.clone(), st.settings.font_px, self.palette())
+            (st.font.clone(), st.settings.font_px, self.palette(), st.term_clear)
         };
         let Some(font) = font else {
             // Police pas encore chargée : nouvel essai bientôt (unique).
@@ -382,15 +382,14 @@ impl App {
         let resized = self.with_term(tab_id, |t| {
             if t.view.is_none() || (t.px - px).abs() > 0.01 {
                 let raster = GlyphRaster::new(Arc::clone(&font), px);
+                let mut renderer = Renderer::new(raster, pal.clone());
+                renderer.clear_bg = clear;
                 match t.view.as_mut() {
                     Some(v) => {
-                        v.renderer = Renderer::new(raster, pal.clone());
+                        v.renderer = renderer;
                         t.shared.lock().force_full = true;
                     }
-                    None => {
-                        t.view =
-                            Some(TermView::new(Arc::clone(&t.shared), Renderer::new(raster, pal.clone())))
-                    }
+                    None => t.view = Some(TermView::new(Arc::clone(&t.shared), renderer)),
                 }
                 t.px = px;
             }

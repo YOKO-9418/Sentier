@@ -212,6 +212,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_appearance_reset(|| with_app(|a| a.appearance_reset()));
     ui.on_sidebar_toggled(|| with_app(|a| a.settings_changed()));
     ui.on_menu(|cmd| with_app(|a| a.menu(cmd.as_str())));
+    ui.on_main_menu(|i, x, y| with_app(|a| a.main_menu(i, x, y)));
     ui.on_perms_apply(|| with_app(|a| a.perms_apply()));
     ui.on_perms_cancel(|| with_app(|a| a.perms_cancel()));
 

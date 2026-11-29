@@ -118,3 +118,36 @@ export component MenuPopup inherits PopupWindow {
         }
     }
 }
+
+// V6 : barre de menus de la fenêtre, dessinée par Sentier (opaque) : la barre
+// native de Windows (muda) n'a pas de canal alpha et devenait transparente
+// avec le fond translucide du terminal. Un clic sur un titre ouvre le menu
+// (`MenuPopup`, lignes construites par le contrôleur à l'ouverture).
+export component MainMenuBar inherits Rectangle {
+    callback open(int, length, length);
+    height: 28px;
+    background: Theme.surface;
+    HorizontalLayout {
+        padding-left: 4px;
+        spacing: 2px;
+        alignment: start;
+        for title[i] in [@tr("Fichier"), @tr("Affichage"), @tr("Outils")]: Rectangle {
+            width: label.preferred-width + 20px;
+            border-radius: Theme.radius;
+            background: ta.has-hover || ta.pressed ? Theme.hover : transparent;
+            accessible-role: button;
+            accessible-label: title;
+            accessible-action-default => { root.open(i, self.absolute-position.x, self.absolute-position.y + self.height); }
+            label := Text {
+                text: title;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+            }
+            ta := TouchArea {
+                clicked => { root.open(i, parent.absolute-position.x, parent.absolute-position.y + parent.height); }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}

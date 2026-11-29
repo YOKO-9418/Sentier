@@ -27,11 +27,15 @@ windows-future = "0.3"
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
+  # V6 : RtlGetVersion (numéro de build réel : matériau acrylique disponible ?).
+  "Wdk_System_SystemServices",
   "Foundation",
   "Security_Credentials",
   "Security_Credentials_UI",
   "Win32_Foundation",
   "Win32_Globalization",
+  # V6 : transparence du fond et acrylique de la fenêtre (DWM).
+  "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
@@ -43,6 +47,8 @@ features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_ProcessStatus",
+  # V6 : OSVERSIONINFOW (version de Windows, avec Wdk_System_SystemServices).
+  "Win32_System_SystemInformation",
   "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_System_WinRT",

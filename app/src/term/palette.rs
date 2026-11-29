@@ -52,6 +52,11 @@ impl Palette {
         Self::from_colors(&schemes::by_id(id).colors_for(dark_theme))
     }
 
+    /// V6 : palette effective : jeu `id`, fond `bg` (« scheme » ou « sentier »).
+    pub fn effective(id: &str, bg: &str, dark_theme: bool) -> Self {
+        Self::from_colors(&schemes::effective_colors(id, bg, dark_theme))
+    }
+
     /// « Sentier » sombre (palette historique).
     pub fn dark() -> Self {
         Self::for_scheme(schemes::DEFAULT_SCHEME, true)

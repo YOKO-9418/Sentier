@@ -105,6 +105,63 @@ pub fn session_not_found() -> &'static str {
     t("Session introuvable.", "Session not found.")
 }
 
+// --- V6 : barre de menus dessinée par Sentier (remplace le menu natif) ---
+
+pub fn kbd_palette() -> &'static str {
+    t("Ctrl+Maj+P", "Ctrl+Shift+P")
+}
+pub fn main_new_session() -> &'static str {
+    t("Nouvelle session…", "New session…")
+}
+pub fn main_lock() -> &'static str {
+    t("Verrouiller maintenant", "Lock now")
+}
+pub fn main_export_csv() -> &'static str {
+    t("Exporter la liste (CSV)…", "Export list (CSV)…")
+}
+pub fn main_export_json() -> &'static str {
+    t("Exporter la liste (JSON)…", "Export list (JSON)…")
+}
+pub fn main_backup_export() -> &'static str {
+    t("Exporter une sauvegarde chiffrée…", "Export encrypted backup…")
+}
+pub fn main_backup_import() -> &'static str {
+    t("Importer une sauvegarde chiffrée…", "Import encrypted backup…")
+}
+pub fn main_quit() -> &'static str {
+    t("Quitter", "Exit")
+}
+pub fn main_refresh_statuses() -> &'static str {
+    t("Actualiser les statuts", "Refresh statuses")
+}
+pub fn main_palette() -> &'static str {
+    t("Palette de commandes…", "Command palette…")
+}
+pub fn main_prefs() -> &'static str {
+    t("Réglages…", "Settings…")
+}
+pub fn main_actions() -> &'static str {
+    t("Gérer les actions…", "Manage actions…")
+}
+pub fn main_keygen() -> &'static str {
+    t("Générer une clé SSH…", "Generate SSH key…")
+}
+pub fn main_known_hosts() -> &'static str {
+    t("Hôtes connus…", "Known hosts…")
+}
+pub fn main_tunnels() -> &'static str {
+    t("Tunnels…", "Tunnels…")
+}
+pub fn main_shortcuts() -> &'static str {
+    t("Raccourcis clavier…", "Keyboard shortcuts…")
+}
+pub fn main_cancel_actions() -> &'static str {
+    t("Annuler les actions en cours", "Cancel running actions")
+}
+pub fn main_journal() -> &'static str {
+    t("Journal…", "Log…")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

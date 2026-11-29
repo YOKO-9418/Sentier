@@ -5,7 +5,7 @@ import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
-import { MenuPopup, MenuEntry } from "menu.slint";
+import { MenuPopup, MenuEntry, MainMenuBar } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog } from "prefs.slint";
 import { SessionList } from "sessions.slint";
@@ -99,13 +99,17 @@ component TabGroup inherits Rectangle {
     property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
     property <bool> is-files: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 1;
 
-    background: Theme.bg;
+    // V6 : transparence du terminal : fond du groupe transparent SOUS le terminal
+    // seulement (barre d'onglets, vue Fichiers et message restent opaques).
+    in property <bool> see-through;
+    background: root.see-through && root.is-term ? transparent : Theme.bg;
     border-color: root.group-active ? Theme.accent : Theme.border;
     border-width: 1px;
 
     VerticalLayout {
         padding: 1px;
         TabBar {
+            background: Theme.bg;
             tabs: root.tabs;
             active: root.active;
             group-active: root.group-active;
@@ -127,6 +131,7 @@ component TabGroup inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
             if root.is-term: TermPane {
+                see-through: root.see-through;
                 image: root.term-image;
                 banner: root.banner;
                 banner-info: root.banner-info;
@@ -174,7 +179,12 @@ export component AppWindow inherits Window {
     preferred-height: 760px;
     min-width: 640px;
     min-height: 400px;
-    background: Theme.bg;
+    // V6 : fenêtre transparente seulement derrière le terminal translucide ; tout
+    // dialogue autre que les Réglages (aperçu en direct) et le verrouillage la
+    // rendent opaque (dialogues de sécurité jamais sur un fond transparent).
+    property <bool> term-see-through: TermLook.clear && root.unlocked
+        && (!root.modal-open || (root.prefs-visible && !root.dialog-visible));
+    background: root.term-see-through ? transparent : Theme.bg;
     default-font-size: 13px;
 
     in property <bool> dark;
@@ -379,6 +389,10 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-scheme: 0;
     in property <[string]> prefs-scheme-names;
     in property <[color]> prefs-scheme-preview;
+    in-out property <int> prefs-term-bg: 0;
+    in-out property <float> prefs-opacity: 100;
+    in-out property <bool> prefs-acrylic;
+    in property <bool> prefs-acrylic-ok;
 
     // --- Actions (V2-F3) ---
     in property <[ActionButton]> action-buttons;
@@ -514,44 +528,10 @@ export component AppWindow inherits Window {
     // Commandes du menu, identifiées par un nom (« prefs », « quit »…).
     callback menu(string);
 
-    MenuBar {
-        Menu {
-            title: @tr("Fichier");
-            MenuItem { title: @tr("Nouvelle session"); enabled: root.unlocked; activated => { root.menu("session-new"); } }
-            MenuItem { title: @tr("Verrouiller maintenant"); enabled: root.unlocked; activated => { root.lock-now(); } }
-            Menu {
-                title: @tr("Exporter la liste");
-                enabled: root.unlocked;
-                MenuItem { title: @tr("CSV…"); activated => { root.menu("export-csv"); } }
-                MenuItem { title: @tr("JSON…"); activated => { root.menu("export-json"); } }
-            }
-            Menu {
-                title: @tr("Sauvegarde chiffrée");
-                enabled: root.unlocked;
-                MenuItem { title: @tr("Exporter…"); activated => { root.menu("backup-export"); } }
-                MenuItem { title: @tr("Importer…"); activated => { root.menu("backup-import"); } }
-            }
-            MenuSeparator { }
-            MenuItem { title: @tr("Quitter"); activated => { root.menu("quit"); } }
-        }
-        Menu {
-            title: @tr("Affichage");
-            MenuItem { title: @tr("Actualiser les statuts"); enabled: root.unlocked; activated => { root.refresh-statuses(); } }
-            MenuItem { title: @tr("Palette de commandes… (Ctrl+Maj+P)"); enabled: root.unlocked; activated => { root.menu("palette"); } }
-        }
-        Menu {
-            title: @tr("Outils");
-            MenuItem { title: @tr("Réglages…"); enabled: root.unlocked; activated => { root.prefs-open(); } }
-            MenuItem { title: @tr("Gérer les actions…"); enabled: root.unlocked; activated => { root.menu("actions"); } }
-            MenuItem { title: @tr("Générer une clé SSH…"); enabled: root.unlocked; activated => { root.menu("keygen"); } }
-            MenuItem { title: @tr("Hôtes connus…"); enabled: root.unlocked; activated => { root.menu("known-hosts"); } }
-            MenuItem { title: @tr("Tunnels…"); enabled: root.unlocked; activated => { root.menu("tunnels"); } }
-            MenuItem { title: @tr("Raccourcis clavier…"); enabled: root.unlocked; activated => { root.menu("shortcuts"); } }
-            MenuItem { title: @tr("Annuler les actions en cours"); enabled: root.unlocked; activated => { root.menu("actions-cancel"); } }
-            MenuSeparator { }
-            MenuItem { title: @tr("Journal…"); enabled: root.unlocked; activated => { root.menu("journal"); } }
-        }
-    }
+    // V6 : barre de menus dessinée par Sentier (voir `MainMenuBar`) ; la barre
+    // native de Windows, sans canal alpha, devenait transparente avec le fond
+    // translucide du terminal. 0 Fichier, 1 Affichage, 2 Outils.
+    callback main-menu(int, length, length);
 
     in property <bool> perms-visible;
     in property <string> perms-title;
@@ -583,6 +563,9 @@ export component AppWindow inherits Window {
             reject
         }
         VerticalLayout {
+            MainMenuBar {
+                open(i, x, y) => { root.main-menu(i, x, y); }
+            }
             // Barre d'outils.
             Rectangle {
                 height: 40px;
@@ -698,6 +681,7 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     property <length> div: 6px;
                     ga := TabGroup {
+                        see-through: root.term-see-through;
                         x: 0;
                         y: 0;
                         width: root.layout == 1 ? (area.width - area.div) * root.ratio : area.width;
@@ -765,6 +749,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.layout != 0: TabGroup {
+                        see-through: root.term-see-through;
                         x: root.layout == 1 ? ga.width + area.div : 0;
                         y: root.layout == 2 ? ga.height + area.div : 0;
                         width: root.layout == 1 ? area.width - ga.width - area.div : area.width;
@@ -1052,6 +1037,10 @@ export component AppWindow inherits Window {
         scheme <=> root.prefs-scheme;
         scheme-names: root.prefs-scheme-names;
         scheme-preview: root.prefs-scheme-preview;
+        term-bg <=> root.prefs-term-bg;
+        bg-opacity <=> root.prefs-opacity;
+        acrylic <=> root.prefs-acrylic;
+        acrylic-ok: root.prefs-acrylic-ok;
         appearance-changed => { root.prefs-appearance(); }
         appearance-reset => { root.prefs-appearance-reset(); }
         apply => { root.prefs-apply(); }

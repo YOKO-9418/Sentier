@@ -88,26 +88,14 @@ msgstr "File"
 msgid "Nouvelle session"
 msgstr "New session"
 
-msgid "Verrouiller maintenant"
-msgstr "Lock now"
 
-msgid "Exporter la liste"
-msgstr "Export list"
 
-msgid "CSV…"
-msgstr "CSV…"
 
-msgid "JSON…"
-msgstr "JSON…"
 
-msgid "Sauvegarde chiffrée"
-msgstr "Encrypted backup"
 
 msgid "Exporter…"
 msgstr "Export…"
 
-msgid "Importer…"
-msgstr "Import…"
 
 msgid "Quitter"
 msgstr "Exit"
@@ -115,38 +103,18 @@ msgstr "Exit"
 msgid "Affichage"
 msgstr "View"
 
-msgid "Actualiser les statuts"
-msgstr "Refresh statuses"
 
-msgid "Palette de commandes… (Ctrl+Maj+P)"
-msgstr "Command palette… (Ctrl+Shift+P)"
 
 msgid "Outils"
 msgstr "Tools"
 
-msgid "Réglages…"
-msgstr "Settings…"
 
-msgid "Gérer les actions…"
-msgstr "Manage actions…"
 
-msgid "Générer une clé SSH…"
-msgstr "Generate SSH key…"
 
-msgid "Hôtes connus…"
-msgstr "Known hosts…"
 
-msgid "Tunnels…"
-msgstr "Tunnels…"
 
-msgid "Raccourcis clavier…"
-msgstr "Keyboard shortcuts…"
 
-msgid "Annuler les actions en cours"
-msgstr "Cancel running actions"
 
-msgid "Journal…"
-msgstr "Log…"
 
 msgid "Sessions"
 msgstr "Sessions"
@@ -714,3 +682,30 @@ msgstr "user@host:~$ ls --color"
 
 msgid "Réinitialiser l'apparence"
 msgstr "Reset appearance"
+
+msgid "Opacité du fond du terminal"
+msgstr "Terminal background opacity"
+
+msgid "{} %"
+msgstr "{}%"
+
+msgid "Seul le fond du terminal devient translucide : le texte, les onglets, les panneaux et les dialogues restent opaques. Le flou se voit à travers un fond d'opacité inférieure à 100 % et teinte aussi la barre de titre (Windows)."
+msgstr "Only the terminal background becomes translucent: text, tabs, panels and dialogs stay opaque. The blur shows through a background with less than 100% opacity and also tints the title bar (Windows)."
+
+msgid "Fond du terminal"
+msgstr "Terminal background"
+
+msgid "Celui du jeu de couleurs"
+msgstr "From the color scheme"
+
+msgid "Celui de Sentier (clair ou sombre selon Windows)"
+msgstr "Sentier's (light or dark, following Windows)"
+
+msgid "Flou (matériau acrylique)"
+msgstr "Blur (acrylic material)"
+
+msgid "Flouter ce qui est derrière le fond translucide"
+msgstr "Blur what is behind the translucent background"
+
+msgid "Indisponible : Windows 11 version 22H2 ou ultérieure requise"
+msgstr "Unavailable: requires Windows 11 version 22H2 or later"

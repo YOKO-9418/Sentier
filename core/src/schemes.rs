@@ -188,6 +188,31 @@ pub fn sanitize_id(id: &str) -> &'static str {
     by_id(id).id
 }
 
+/// V6 : fond du terminal, réglé À PART du jeu (choix de l'utilisateur) :
+/// celui du jeu (défaut, comme Windows Terminal) ou celui de Sentier (clair ou
+/// sombre selon le thème de Windows). Identifiants stables (`settings.json`).
+pub const BG_SCHEME: &str = "scheme";
+pub const BG_SENTIER: &str = "sentier";
+
+/// Identifiant de fond retenu pour un texte lu : `sentier`, sinon celui du jeu.
+pub fn sanitize_bg(s: &str) -> &'static str {
+    if s == BG_SENTIER {
+        BG_SENTIER
+    } else {
+        BG_SCHEME
+    }
+}
+
+/// Couleurs effectives : jeu `id` selon le thème, fond remplacé par celui de
+/// Sentier si `bg` vaut `sentier` (texte, curseur et sélection du jeu gardés).
+pub fn effective_colors(id: &str, bg: &str, dark_theme: bool) -> SchemeColors {
+    let mut c = by_id(id).colors_for(dark_theme);
+    if sanitize_bg(bg) == BG_SENTIER {
+        c.bg = default_scheme().colors_for(dark_theme).bg;
+    }
+    c
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -279,6 +304,21 @@ mod tests {
         assert_eq!(c.colors_for(true), c.colors_for(false));
         // Sélection absente → voile blanc.
         assert_eq!(c.colors.selection, Selection::Overlay { color: 0xFFFFFF });
+    }
+
+    #[test]
+    fn v6_background_choice_separate_from_scheme() {
+        assert_eq!(sanitize_bg("sentier"), BG_SENTIER);
+        for bad in ["", "scheme", "SENTIER", "jeu", "sentier ", "x"] {
+            assert_eq!(sanitize_bg(bad), BG_SCHEME, "{bad:?}");
+        }
+        let c = effective_colors("campbell-ps", BG_SCHEME, true);
+        assert_eq!(c.bg, 0x012456);
+        let s = effective_colors("campbell-ps", BG_SENTIER, true);
+        assert_eq!(s.bg, 0x1E1E1E);
+        assert_eq!((s.fg, s.ansi, s.cursor), (c.fg, c.ansi, c.cursor), "texte du jeu gardé");
+        assert_eq!(effective_colors("campbell-ps", BG_SENTIER, false).bg, 0xFBFBFB);
+        assert_eq!(effective_colors("inconnu", "inconnu", true), default_scheme().colors);
     }
 
     /// Recoupe la table avec `defaults.json` (fichier de l'utilisateur, NON

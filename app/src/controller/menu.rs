@@ -28,9 +28,18 @@ pub enum MenuTarget {
     Session(String),
     Tab(u64),
     Action(u64),
-    Files { group: usize, tab: u64, side: i32 },
-    Term { group: usize, tab: u64 },
+    Files {
+        group: usize,
+        tab: u64,
+        side: i32,
+    },
+    Term {
+        group: usize,
+        tab: u64,
+    },
     RunningActions,
+    /// V6 : barre de menus de la fenêtre (Fichier, Affichage, Outils).
+    Main,
 }
 
 #[derive(Default)]
@@ -219,6 +228,49 @@ impl App {
         true
     }
 
+    /// V6 : barre de menus dessinée par Sentier (la barre native de Windows,
+    /// sans canal alpha, devenait transparente avec le fond du terminal) :
+    /// 0 Fichier, 1 Affichage, 2 Outils ; mêmes commandes que l'ancien menu.
+    pub fn main_menu(self: &Rc<Self>, which: i32, x: f32, y: f32) {
+        let cmd = |c: Command| self.combo_text(Owner::Command(c));
+        let e = match which {
+            0 => vec![
+                entry("session-new", IconName::Plus, tx::main_new_session(), cmd(Command::NewSession)),
+                entry("lock", IconName::Lock, tx::main_lock(), cmd(Command::LockNow)),
+                separator(),
+                entry("export-csv", IconName::External, tx::main_export_csv(), String::new()),
+                entry("export-json", IconName::External, tx::main_export_json(), String::new()),
+                separator(),
+                entry("backup-export", IconName::Backup, tx::main_backup_export(), String::new()),
+                entry("backup-import", IconName::Backup, tx::main_backup_import(), String::new()),
+                separator(),
+                entry("quit", IconName::Close, tx::main_quit(), String::new()),
+            ],
+            1 => vec![
+                entry(
+                    "refresh-statuses",
+                    IconName::Refresh,
+                    tx::main_refresh_statuses(),
+                    cmd(Command::RefreshStatuses),
+                ),
+                entry("palette", IconName::Palette, tx::main_palette(), tx::kbd_palette().into()),
+            ],
+            2 => vec![
+                entry("prefs", IconName::Settings, tx::main_prefs(), String::new()),
+                entry("actions", IconName::Actions, tx::main_actions(), String::new()),
+                entry("keygen", IconName::Key, tx::main_keygen(), String::new()),
+                entry("known-hosts", IconName::Shield, tx::main_known_hosts(), String::new()),
+                entry("tunnels", IconName::Tunnel, tx::main_tunnels(), String::new()),
+                entry("shortcuts", IconName::Edit, tx::main_shortcuts(), String::new()),
+                entry("actions-cancel", IconName::Cancel, tx::main_cancel_actions(), String::new()),
+                separator(),
+                entry("journal", IconName::Journal, tx::main_journal(), String::new()),
+            ],
+            _ => return,
+        };
+        self.menu_show(MenuTarget::Main, e, x, y);
+    }
+
     /// Barre d'état, segment « actions en cours ».
     pub fn running_actions_menu(self: &Rc<Self>, x: f32, y: f32) {
         let e = vec![entry("cancel", IconName::Cancel, tx::cancel_running(), String::new())];
@@ -311,6 +363,11 @@ impl App {
                     _ => {}
                 }
             }
+            Some(MenuTarget::Main) => match id {
+                "lock" => self.lock_now(),
+                // Mêmes commandes que l'ancien menu natif (confirmations comprises).
+                _ => self.menu(id),
+            },
             Some(MenuTarget::RunningActions) if id == "cancel" => self.actions_cancel_all(),
             Some(MenuTarget::RunningActions) | None => {}
         }
