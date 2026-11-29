@@ -39,16 +39,16 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Tunnels : 127.0.0.1 seulement, démarrage manuel, ≤ 64 connexions ; tout flux
   `direct-tcpip` passe par `core::ssh::pipe` (jamais `into_stream`, fuite russh 0.65).
 - ProxyJump : ≤ 4 sauts, chaque saut vérifié comme la cible ; ProxyCommand refusé.
-- Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ;
-  raccourcis jamais globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié par
-  défaut ; dépôt depuis l'Explorateur seulement après confirmation.
+- Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ; raccourcis jamais
+  globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié ; dépôt Explorateur après confirmation.
 - Interface : icônes `Icon` (`ui/icons.slint`, un `Path`), aucune crate d'icônes/d'images,
   aucune animation ni minuteur répétitif (repos N → N ; sauf curseur clignotant focalisé).
   Icône de fenêtre = ressource de l'exe (`platform::window_icon`), jamais la propriété `icon`.
-- Panneaux latéraux, palette et menus : instanciés seulement ouverts, fermés et VIDÉS au
-  verrouillage ; ils appellent les fonctions existantes (aucune confirmation contournée).
-- Dialogues : défaut sûr (Entrée = dernier bouton, annuler/refuser), Échap = annuler,
-  aucune touche vers le terminal sous un modal. Raccourci fixe Ctrl+Maj+P (palette).
+- Panneaux, palette, menus (barre de menus comprise) : instanciés ouverts seulement, VIDÉS au
+  verrouillage, appellent les fonctions existantes. V6 : polices système = entrée non fiable.
+- Dialogues : défaut sûr (Entrée = dernier bouton), Échap = annuler, aucune touche au terminal
+  sous un modal, JAMAIS sur fond transparent (V6 : seul le fond du terminal l'est). Palettes
+  figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Ctrl+Maj+P fixe.
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
 ## Nettoyage : une seule fois, à la toute fin de chaque tâche (commit et tag faits)
