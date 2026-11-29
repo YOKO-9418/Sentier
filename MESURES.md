@@ -261,3 +261,15 @@ Aucune cible RAM/CPU dépassée.
 ## V5.2.1 (`url` 2.5.9, correctif de RUSTSEC-2026-0592) — 2026-11-27
 
 V5.2.1 : aucune mesure de mémoire (aucun code changé), exe = 30 626 816 octets.
+
+## V6 (apparence du terminal) — mesures du 2026-11-29
+
+Bac à sable `_sandbox`, boucle locale uniquement. Base = build `measure` de l'état
+`v5-2-1-final` (`_sandbox\measure-base.exe`), serveur de test externe (`test_server`),
+session `mesure` ouverte par `SSHCLIENT_AUTOOPEN`, dossier de données neuf par lancement,
+25 s de stabilisation puis 2 fenêtres de 30 s. Convention : ms de CPU cumulé, puis % d'UN cœur.
+
+| Scénario | Résultat | Cible | Verdict |
+|---|---|---|---|
+| Base A, session ouverte au repos (2 lancements) | CPU 0 / 0 / 0 / 15,6 ms (0,05 % d'un cœur, 1 quantum) ; privée 19,24–19,45 Mio ; WS 38,2–38,3 Mio | référence | — |
+| Spike B (exe jetable, 20 s × 2, 2 lancements chacun) : opaque / transparent (50 %) | CPU 0 ms partout ; privée 4,79–4,89 / 5,02–5,12 Mio | CPU ≈ 0 ; écart faible | OK (+0,2 Mio) |
