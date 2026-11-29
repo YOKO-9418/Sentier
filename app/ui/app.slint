@@ -1,6 +1,6 @@
 import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
 import { Theme, SessionRow, TabRow } from "theme.slint";
-import { TermPane } from "term.slint";
+import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
@@ -17,7 +17,7 @@ import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
-export { IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { TermLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
 component StatusSegment inherits Rectangle {
@@ -375,6 +375,10 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-time: 0;
     in-out property <int> prefs-units: 0;
     in-out property <int> prefs-sep: 0;
+    // V6 : apparence du terminal.
+    in-out property <int> prefs-scheme: 0;
+    in property <[string]> prefs-scheme-names;
+    in property <[color]> prefs-scheme-preview;
 
     // --- Actions (V2-F3) ---
     in property <[ActionButton]> action-buttons;
@@ -502,6 +506,8 @@ export component AppWindow inherits Window {
     callback prefs-open();
     callback prefs-apply();
     callback prefs-cancel();
+    callback prefs-appearance();
+    callback prefs-appearance-reset();
     callback sidebar-toggled();
 
     // --- Menu ---
@@ -1043,6 +1049,11 @@ export component AppWindow inherits Window {
         time-fmt <=> root.prefs-time;
         units <=> root.prefs-units;
         sep <=> root.prefs-sep;
+        scheme <=> root.prefs-scheme;
+        scheme-names: root.prefs-scheme-names;
+        scheme-preview: root.prefs-scheme-preview;
+        appearance-changed => { root.prefs-appearance(); }
+        appearance-reset => { root.prefs-appearance-reset(); }
         apply => { root.prefs-apply(); }
         cancel => { root.prefs-cancel(); }
     }

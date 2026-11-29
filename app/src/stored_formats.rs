@@ -142,7 +142,8 @@ fn generate_reference_outputs() {
 
 /// Référence attendue : celle de l'état de départ, sauf `settings.json` qui
 /// reçoit en FIN les 5 réglages d'affichage V5.2 (valeurs « auto » de la
-/// fixture V5.1) ; tout le reste du fichier est identique octet pour octet.
+/// fixture V5.1), puis (V6) les réglages d'apparence du terminal à leur
+/// valeur par défaut ; tout le reste du fichier est identique octet pour octet.
 pub(crate) fn expected(name: &str) -> Vec<u8> {
     let base = std::fs::read(fixtures().join(format!("out-{name}"))).unwrap();
     if name != "settings.json" {
@@ -154,10 +155,13 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
     let head = text.strip_suffix(tail).unwrap();
     format!(
         "{head},\n  \"lang\": \"auto\",\n  \"date_format\": \"auto\",\n  \"time_format\": \"auto\",\n  \
-         \"size_units\": \"auto\",\n  \"decimal_separator\": \"auto\"{tail}"
+         \"size_units\": \"auto\",\n  \"decimal_separator\": \"auto\"{V6_SETTINGS_TAIL}{tail}"
     )
     .into_bytes()
 }
+
+/// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts).
+const V6_SETTINGS_TAIL: &str = ",\n  \"term_scheme\": \"sentier\"";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]

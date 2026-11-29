@@ -196,11 +196,13 @@ impl App {
         self.ui.set_prefs_time(d.time.index());
         self.ui.set_prefs_units(d.units.index());
         self.ui.set_prefs_sep(d.sep.index());
+        self.appearance_open();
         self.ui.set_prefs_visible(true);
     }
 
     pub fn prefs_cancel(self: &Rc<Self>) {
         self.ui.set_prefs_visible(false);
+        self.appearance_cancel();
     }
 
     /// Applique les valeurs saisies (bornées ici, quelle que soit l'UI).
@@ -220,6 +222,7 @@ impl App {
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
         self.ui.set_prefs_visible(false);
+        self.appearance_commit();
         self.apply_prefs(p);
         self.apply_display_prefs(d);
         self.settings_changed();

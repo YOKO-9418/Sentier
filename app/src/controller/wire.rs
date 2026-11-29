@@ -208,6 +208,8 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_open(|| with_app(|a| a.prefs_open()));
     ui.on_prefs_apply(|| with_app(|a| a.prefs_apply()));
     ui.on_prefs_cancel(|| with_app(|a| a.prefs_cancel()));
+    ui.on_prefs_appearance(|| with_app(|a| a.appearance_preview()));
+    ui.on_prefs_appearance_reset(|| with_app(|a| a.appearance_reset()));
     ui.on_sidebar_toggled(|| with_app(|a| a.settings_changed()));
     ui.on_menu(|cmd| with_app(|a| a.menu(cmd.as_str())));
     ui.on_perms_apply(|| with_app(|a| a.perms_apply()));

@@ -94,6 +94,78 @@ pub struct Settings {
     pub size_units: SizeUnits,
     #[serde(serialize_with = "pref_out", deserialize_with = "pref_in")]
     pub decimal_separator: DecimalSep,
+    /// V6 : apparence du terminal (lecture TOLÉRANTE champ par champ : absent,
+    /// d'un autre type, inconnu ou hors bornes → défaut, jamais la quarantaine ;
+    /// EXCLUS de la sauvegarde chiffrée, propres à ce poste).
+    /// Jeu de couleurs : identifiant stable de `core::schemes` (≤ 16 octets).
+    #[serde(deserialize_with = "lenient_scheme")]
+    pub term_scheme: String,
+}
+
+/// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import).
+pub const APPEARANCE_KEYS: [&str; 1] = ["term_scheme"];
+
+/// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
+/// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
+enum Scalar {
+    Str(String),
+    Other,
+}
+
+fn scalar_in<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Scalar, D::Error> {
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+    struct V;
+    impl<'de> Visitor<'de> for V {
+        type Value = Scalar;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("setting value")
+        }
+        fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Scalar, E> {
+            Ok(if s.len() <= sshclient_core::limits::MAX_FONT_FAMILY_BYTES {
+                Scalar::Str(s.to_owned())
+            } else {
+                Scalar::Other
+            })
+        }
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_none<E: serde::de::Error>(self) -> Result<Scalar, E> {
+            Ok(Scalar::Other)
+        }
+        fn visit_some<D2: serde::Deserializer<'de>>(self, d: D2) -> Result<Scalar, D2::Error> {
+            d.deserialize_any(self)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Scalar, A::Error> {
+            while a.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(Scalar::Other)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Scalar, A::Error> {
+            while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+            Ok(Scalar::Other)
+        }
+    }
+    d.deserialize_any(V)
+}
+
+/// V6 : jeu de couleurs : identifiant connu, sinon « Sentier ».
+fn lenient_scheme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::schemes::sanitize_id(&s).to_owned(),
+        Scalar::Other => sshclient_core::schemes::DEFAULT_SCHEME.to_owned(),
+    })
 }
 
 impl Default for Settings {
@@ -121,6 +193,7 @@ impl Default for Settings {
             time_format: TimeFmt::Auto,
             size_units: SizeUnits::Auto,
             decimal_separator: DecimalSep::Auto,
+            term_scheme: sshclient_core::schemes::DEFAULT_SCHEME.to_owned(),
         }
     }
 }
@@ -201,6 +274,12 @@ impl Settings {
         }
     }
 
+    /// V6 : recopie les réglages d'apparence de `local` (import d'une sauvegarde :
+    /// ils restent ceux de ce poste).
+    pub fn keep_appearance_of(&mut self, local: &Settings) {
+        self.term_scheme.clone_from(&local.term_scheme);
+    }
+
     /// V5.2 : enregistre les 5 réglages d'affichage.
     pub fn set_display_prefs(&mut self, p: DisplayPrefs) {
         self.lang = p.lang;
@@ -234,6 +313,7 @@ impl Settings {
         if !sshclient_core::actions::fingerprint_ok(&self.actions_sha256) {
             self.actions_sha256.clear();
         }
+        self.term_scheme = sshclient_core::schemes::sanitize_id(&self.term_scheme).to_owned();
         self
     }
 
@@ -430,5 +510,43 @@ mod tests {
         assert_eq!(s.font_px, 20);
         let s = Settings { panel_ratio: f32::NAN, ..Settings::default() }.sanitized();
         assert!((s.panel_ratio - 0.3).abs() < f32::EPSILON);
+    }
+
+    /// V6 : réglages d'apparence : absents, d'un autre type, inconnus, trop
+    /// longs, imbriqués ou hors bornes → défaut, champ par champ, sans
+    /// quarantaine du fichier (les autres réglages sont gardés).
+    #[test]
+    fn v6_appearance_settings_lenient() {
+        let d = TempDir::new("settings-v6");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let long = format!("\"{}\"", "c".repeat(500_000));
+        let cases = [
+            ("absent", String::new(), "sentier"),
+            ("connu", "\"term_scheme\": \"campbell\",".to_owned(), "campbell"),
+            ("inconnu", "\"term_scheme\": \"klingon\",".to_owned(), "sentier"),
+            ("casse", "\"term_scheme\": \"CAMPBELL\",".to_owned(), "sentier"),
+            ("nombre", "\"term_scheme\": 7,".to_owned(), "sentier"),
+            ("null", "\"term_scheme\": null,".to_owned(), "sentier"),
+            ("objet", "\"term_scheme\": {\"a\": [1, 2]},".to_owned(), "sentier"),
+            ("imbriqué", format!("\"term_scheme\": {deep},"), "sentier"),
+            ("long", format!("\"term_scheme\": {long},"), "sentier"),
+            ("NUL", r#""term_scheme": "cga\u0000","#.to_owned(), "sentier"),
+            ("bidi", r#""term_scheme": "\u202Ecga","#.to_owned(), "sentier"),
+        ];
+        for (what, field, scheme) in cases {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!(s.font_px, 20, "{what}");
+            assert_eq!(s.term_scheme, scheme, "{what}");
+        }
+        // Valeur rétablie par `sanitized` même construite à la main.
+        let s = Settings { term_scheme: "x".repeat(100), ..Settings::default() }.sanitized();
+        assert_eq!(s.term_scheme, "sentier");
+        // Aller-retour.
+        let s = Settings { term_scheme: "tango-light".into(), ..Settings::default() };
+        s.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0.term_scheme, "tango-light");
     }
 }

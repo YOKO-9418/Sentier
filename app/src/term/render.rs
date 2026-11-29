@@ -10,7 +10,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{point_to_viewport, TermDamage, TermMode};
-use alacritty_terminal::vte::ansi::{CursorShape, Rgb};
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use super::emu::Emulator;
 use super::font::GlyphRaster;
@@ -36,6 +36,12 @@ impl Frame {
     }
 
     fn fill_rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
+        self.fill_rect_a(x, y, w, h, c, 255);
+    }
+
+    /// Remplit un rectangle d'une couleur d'opacité `alpha` (V6 : 0 = fond
+    /// transparent, laissé au fond translucide du terminal dans l'interface).
+    fn fill_rect_a(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb, alpha: u8) {
         let x_end = x.saturating_add(w).min(self.width);
         let y_end = y.saturating_add(h).min(self.height);
         if x >= x_end {
@@ -46,14 +52,17 @@ impl Frame {
             if let Some(row) = self.row_mut(yy) {
                 if let Some(span) = row.get_mut(a * 4..b * 4) {
                     for px in span.chunks_exact_mut(4) {
-                        px.copy_from_slice(&[c.r, c.g, c.b, 255]);
+                        px.copy_from_slice(&[c.r, c.g, c.b, alpha]);
                     }
                 }
             }
         }
     }
 
-    /// Mélange une couverture 8 bits de couleur `fg` au pixel (x, y).
+    /// Mélange une couverture 8 bits de couleur `fg` au pixel (x, y). Pixel
+    /// opaque : mélange des couleurs (comme avant la V6). Pixel transparent ou
+    /// translucide (V6) : composition « par-dessus » non prémultipliée ; un
+    /// pixel entièrement couvert devient opaque (le texte reste opaque).
     fn blend(&mut self, x: i64, y: i64, alpha: u8, fg: Rgb) {
         if alpha == 0 || x < 0 || y < 0 || x >= i64::from(self.width) || y >= i64::from(self.height) {
             return;
@@ -61,12 +70,27 @@ impl Frame {
         let (Ok(xu), Ok(yu)) = (u32::try_from(x), u32::try_from(y)) else { return };
         let Some(row) = self.row_mut(yu) else { return };
         let Ok(xi) = usize::try_from(xu) else { return };
-        let Some(px) = row.get_mut(xi * 4..xi * 4 + 3) else { return };
-        let a = u16::from(alpha);
-        for (dst, src) in px.iter_mut().zip([fg.r, fg.g, fg.b]) {
-            let v = (u16::from(src) * a + u16::from(*dst) * (255 - a) + 127) / 255;
+        let Some([r, g, b, da]) = row.get_mut(xi * 4..xi * 4 + 4) else { return };
+        let a = u32::from(alpha);
+        let d = u32::from(*da);
+        if d == 255 {
+            for (dst, src) in [r, g, b].into_iter().zip([fg.r, fg.g, fg.b]) {
+                let v = (u32::from(src) * a + u32::from(*dst) * (255 - a) + 127) / 255;
+                *dst = u8::try_from(v).unwrap_or(255);
+            }
+            return;
+        }
+        // out_a = a + d (1 − a) ; out = (src·a + dst·d (1 − a)) / out_a.
+        let dw = d * (255 - a) / 255;
+        let out_a = a + dw;
+        if out_a == 0 {
+            return;
+        }
+        for (dst, src) in [r, g, b].into_iter().zip([fg.r, fg.g, fg.b]) {
+            let v = (u32::from(src) * a + u32::from(*dst) * dw + out_a / 2) / out_a;
             *dst = u8::try_from(v).unwrap_or(255);
         }
+        *da = u8::try_from(out_a).unwrap_or(255);
     }
 }
 
@@ -75,6 +99,9 @@ pub struct Renderer {
     pub raster: GlyphRaster,
     pub frame: Frame,
     pub palette: Palette,
+    /// V6 : fond par défaut transparent (alpha 0) : la transparence du
+    /// terminal est active, le fond (translucide) est dessiné par l'interface.
+    pub clear_bg: bool,
     /// Ligne et colonne du curseur au dernier rendu (pour l'effacer).
     last_cursor_line: Option<usize>,
     /// Statistique : nombre de lignes redessinées au dernier rendu.
@@ -83,7 +110,14 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(raster: GlyphRaster, palette: Palette) -> Self {
-        Self { raster, frame: Frame::new(1, 1), palette, last_cursor_line: None, last_rows_drawn: 0 }
+        Self {
+            raster,
+            frame: Frame::new(1, 1),
+            palette,
+            clear_bg: false,
+            last_cursor_line: None,
+            last_rows_drawn: 0,
+        }
     }
 
     /// Taille du tampon pour une grille donnée.
@@ -169,31 +203,38 @@ impl Renderer {
                 let bold = flags.contains(Flags::BOLD);
                 let mut fg = pal.resolve(cell.fg, colors, bold);
                 let mut bg = pal.resolve(cell.bg, colors, false);
+                // V6 : fond PAR DÉFAUT (non redéfini par OSC 11) d'une cellule
+                // ordinaire : seul candidat à la transparence.
+                let mut default_bg = cell.bg == Color::Named(NamedColor::Background)
+                    && colors[NamedColor::Background].is_none();
                 if flags.contains(Flags::DIM) {
                     fg = dim(fg);
                 }
                 if flags.contains(Flags::INVERSE) {
                     std::mem::swap(&mut fg, &mut bg);
+                    default_bg = false;
                 }
                 let point = Point::new(line, Column(col));
                 if selection.is_some_and(|s| s.contains(point)) {
-                    fg = pal.selection_fg;
-                    bg = pal.selection_bg;
+                    (fg, bg) = pal.selected(fg, bg);
+                    default_bg = false;
                 }
                 let is_cursor = cursor_vp.is_some_and(|p| p.line == vl && p.column.0 == col);
                 if is_cursor && focused && cursor_shape == CursorShape::Block {
                     fg = bg;
                     bg = pal.cursor;
+                    default_bg = false;
                 }
-                if flags.contains(Flags::HIDDEN) {
-                    fg = bg;
-                }
+                let hidden = flags.contains(Flags::HIDDEN);
                 let x0 = u32::try_from(col).unwrap_or(0).saturating_mul(m.width);
-                self.frame.fill_rect(x0, y0, m.width, m.height, bg);
+                let alpha = if self.clear_bg && default_bg { 0 } else { 255 };
+                self.frame.fill_rect_a(x0, y0, m.width, m.height, bg, alpha);
                 if is_cursor && !(focused && cursor_shape == CursorShape::Block) {
                     self.draw_cursor_outline(x0, y0, cursor_shape, focused);
                 }
-                if !flags.contains(Flags::WIDE_CHAR_SPACER) {
+                // Texte masqué : rien n'est dessiné (avant la V6 : dessiné dans
+                // la couleur du fond, même rendu sur fond opaque).
+                if !flags.contains(Flags::WIDE_CHAR_SPACER) && !hidden {
                     glyphs.push((x0, cell.c, bold, fg, flags));
                 }
             }

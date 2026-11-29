@@ -702,3 +702,15 @@ msgstr "server.example.com"
 
 msgid "Alt+Entrée"
 msgstr "Alt+Enter"
+
+msgid "Apparence du terminal"
+msgstr "Terminal appearance"
+
+msgid "Jeu de couleurs"
+msgstr "Color scheme"
+
+msgid "utilisateur@hôte:~$ ls --color"
+msgstr "user@host:~$ ls --color"
+
+msgid "Réinitialiser l'apparence"
+msgstr "Reset appearance"

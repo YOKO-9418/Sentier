@@ -125,12 +125,13 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
 /// inchangé depuis la V5.1 ; préférence propre à ce poste).
 const DISPLAY_KEYS: [&str; 5] = ["lang", "date_format", "time_format", "size_units", "decimal_separator"];
 
-/// Réglages tels qu'écrits dans la sauvegarde (sans les champs d'affichage).
+/// Réglages tels qu'écrits dans la sauvegarde (sans les champs d'affichage ni,
+/// V6, ceux d'apparence : clair de la sauvegarde inchangé).
 fn settings_for_backup(s: &Settings) -> serde_json::Value {
     let mut v = serde_json::to_value(s).unwrap_or(serde_json::Value::Null);
     if let Some(o) = v.as_object_mut() {
-        for k in DISPLAY_KEYS {
-            o.remove(k);
+        for k in DISPLAY_KEYS.iter().chain(crate::settings::APPEARANCE_KEYS.iter()) {
+            o.remove(*k);
         }
     }
     v
@@ -382,6 +383,8 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
                 ..s
             };
             s.set_display_prefs(local.display_prefs());
+            // V6 : apparence (jeu, transparence, police, zoom) propre à ce poste.
+            s.keep_appearance_of(&local);
             let s = s.sanitized();
             s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
             report.push(tx::report_settings().into());

@@ -23,3 +23,7 @@ pub fn save_error_text(e: &str) -> String {
         ),
     }
 }
+/// V6 : nom affiché du jeu de couleurs par défaut.
+pub fn scheme_default_name() -> &'static str {
+    t("Sentier (par défaut)", "Sentier (default)")
+}

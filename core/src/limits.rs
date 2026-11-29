@@ -214,6 +214,54 @@ pub const MAX_PALETTE_ITEMS: usize = 5000;
 /// (`settings.json`) ; au-delà, la valeur est ignorée (« Automatique »).
 pub const MAX_DISPLAY_PREF_BYTES: usize = 16;
 
+/// V6 : opacité du fond du terminal (pour cent, pas de 5) : en dessous de 30 %,
+/// le fond ne sépare plus assez le texte de ce qui est derrière la fenêtre.
+pub const MIN_TERM_OPACITY_PCT: u8 = 30;
+pub const MAX_TERM_OPACITY_PCT: u8 = 100;
+pub const TERM_OPACITY_STEP_PCT: u8 = 5;
+
+/// V6 : opacité bornée et arrondie au pas ; toute valeur hors bornes (négative,
+/// énorme) ramenée dans `[MIN, MAX]`.
+#[must_use]
+pub fn bounded_opacity(v: i64) -> u8 {
+    let step = i64::from(TERM_OPACITY_STEP_PCT);
+    let c = v.clamp(i64::from(MIN_TERM_OPACITY_PCT), i64::from(MAX_TERM_OPACITY_PCT));
+    let rounded = (c + step / 2) / step * step;
+    u8::try_from(rounded.clamp(i64::from(MIN_TERM_OPACITY_PCT), i64::from(MAX_TERM_OPACITY_PCT)))
+        .unwrap_or(MAX_TERM_OPACITY_PCT)
+}
+
+/// V6 : nom de famille de police enregistré (`settings.json`) ; au-delà : police intégrée.
+pub const MAX_FONT_FAMILY_BYTES: usize = 64;
+/// V6 : fichier de police système lu au plus (au-delà : refusé, police intégrée).
+pub const MAX_FONT_FILE_BYTES: u64 = 32 * 1024 * 1024;
+/// V6 : valeurs du registre des polices examinées au plus (HKLM + HKCU).
+pub const MAX_FONT_REGISTRY_VALUES: usize = 4096;
+/// V6 : polices proposées au plus dans le sélecteur.
+pub const MAX_FONT_CHOICES: usize = 256;
+/// V6 : faces examinées dans une collection `.ttc`, tables d'un en-tête de police.
+pub const MAX_FONT_COLLECTION_FACES: u32 = 16;
+pub const MAX_FONT_TABLES: u16 = 128;
+/// V6 : écart d'avance toléré entre glyphes d'une police « à chasse fixe »
+/// (fraction de la taille en pixels).
+pub const FONT_FIXED_PITCH_TOLERANCE: f32 = 0.02;
+
+/// V6 : zoom à la molette : pas (pixels de police par cran), crans comptés au
+/// plus par image affichée, défilement d'un cran de molette (pixels logiques
+/// de Slint : 60 par ligne de winit).
+pub const ZOOM_STEP_PX: u16 = 1;
+pub const MAX_ZOOM_STEPS_PER_FRAME: i32 = 40;
+pub const ZOOM_WHEEL_NOTCH: f32 = 60.0;
+
+/// V6 : taille de police après `steps` crans de zoom, bornée à
+/// `[MIN_FONT_PX, MAX_FONT_PX]` (crans bornés à `±MAX_ZOOM_STEPS_PER_FRAME`).
+#[must_use]
+pub fn zoomed_font_px(current: u16, steps: i32) -> u16 {
+    let s = steps.clamp(-MAX_ZOOM_STEPS_PER_FRAME, MAX_ZOOM_STEPS_PER_FRAME);
+    let v = i64::from(current).saturating_add(i64::from(s).saturating_mul(i64::from(ZOOM_STEP_PX)));
+    u16::try_from(v.clamp(i64::from(MIN_FONT_PX), i64::from(MAX_FONT_PX))).unwrap_or(DEFAULT_FONT_PX)
+}
+
 /// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
 #[must_use]
 pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
@@ -246,6 +294,39 @@ pub const DEFAULT_ARGON2_PAR: u32 = 1;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V6 : opacité et zoom : bornes, valeurs hostiles (négatives, énormes),
+    /// arrondi au pas, accumulation démesurée de crans.
+    #[test]
+    fn v6_opacity_and_zoom_bounded() {
+        assert_eq!(bounded_opacity(100), 100);
+        assert_eq!(bounded_opacity(30), 30);
+        assert_eq!(bounded_opacity(29), MIN_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(0), MIN_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(-5), MIN_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(i64::MIN), MIN_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(101), MAX_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(i64::MAX), MAX_TERM_OPACITY_PCT);
+        assert_eq!(bounded_opacity(52), 50);
+        assert_eq!(bounded_opacity(53), 55);
+        assert_eq!(bounded_opacity(98), 100);
+        for v in -300..300 {
+            let o = bounded_opacity(v);
+            assert!((MIN_TERM_OPACITY_PCT..=MAX_TERM_OPACITY_PCT).contains(&o));
+            assert_eq!(o % TERM_OPACITY_STEP_PCT, 0);
+        }
+        assert_eq!(zoomed_font_px(14, 1), 15);
+        assert_eq!(zoomed_font_px(14, -1), 13);
+        assert_eq!(zoomed_font_px(14, 0), 14);
+        assert_eq!(zoomed_font_px(MAX_FONT_PX, 1), MAX_FONT_PX);
+        assert_eq!(zoomed_font_px(MIN_FONT_PX, -1), MIN_FONT_PX);
+        assert_eq!(zoomed_font_px(14, i32::MAX), MAX_FONT_PX);
+        assert_eq!(zoomed_font_px(14, i32::MIN), MIN_FONT_PX);
+        assert_eq!(zoomed_font_px(0, 0), MIN_FONT_PX);
+        assert_eq!(zoomed_font_px(u16::MAX, 0), MAX_FONT_PX);
+        // Crans bornés par image : 1 000 crans = au plus MAX_ZOOM_STEPS_PER_FRAME.
+        assert_eq!(zoomed_font_px(8, 1000), 8 + u16::try_from(MAX_ZOOM_STEPS_PER_FRAME).unwrap());
+    }
 
     /// V4 : ratios de disposition (panneau, partage des groupes) : bornes,
     /// valeurs hostiles (NaN, infinis, négatifs, énormes, aléatoires).

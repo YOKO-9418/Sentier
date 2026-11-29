@@ -16,8 +16,15 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> time-fmt: 0;
     in-out property <int> units: 0;
     in-out property <int> sep: 0;
+    // V6 : apparence du terminal, appliquée EN DIRECT (Annuler rétablit).
+    in-out property <int> scheme: 0;
+    in property <[string]> scheme-names;
+    // Aperçu : fond, texte, puis les 16 couleurs ANSI.
+    in property <[color]> scheme-preview;
     callback apply();
     callback cancel();
+    callback appearance-changed();
+    callback appearance-reset();
 
     title: @tr("Réglages");
     icon: IconName.settings;
@@ -98,6 +105,54 @@ export component PrefsDialog inherits DialogFrame {
                 model: [@tr("Automatique"), @tr("Virgule (1,5)"), @tr("Point (1.5)")];
                 current-index <=> root.sep;
             }
+        }
+    }
+    // V6 : apparence du terminal (le reste de l'interface ne change pas).
+    Text {
+        text: @tr("Apparence du terminal");
+        color: Theme.text;
+        font-weight: 600;
+    }
+    GridLayout {
+        spacing: 8px;
+        Row {
+            FieldLabel { text: @tr("Jeu de couleurs"); vertical-alignment: center; }
+            ComboBox {
+                model: root.scheme-names;
+                current-index <=> root.scheme;
+                selected => { root.appearance-changed(); }
+            }
+        }
+    }
+    Rectangle {
+        height: 52px;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: root.scheme-preview[0];
+        accessible-role: none;
+        VerticalLayout {
+            padding: 6px;
+            spacing: 4px;
+            Text {
+                text: @tr("utilisateur@hôte:~$ ls --color");
+                color: root.scheme-preview[1];
+                font-family: "Consolas";
+            }
+            HorizontalLayout {
+                spacing: 2px;
+                for i in 16: Rectangle {
+                    height: 14px;
+                    background: root.scheme-preview[i + 2];
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("Réinitialiser l'apparence");
+            clicked => { root.appearance-reset(); }
         }
     }
     Text {

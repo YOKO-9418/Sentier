@@ -1,0 +1,43 @@
+Sentier — avis de tiers (NOTICE)
+================================
+
+Jeux de couleurs du terminal (core/src/schemes.rs)
+--------------------------------------------------
+
+Les 16 jeux de couleurs « CGA », « Campbell », « Campbell Powershell »,
+« Dark+ », « Dimidium », « IBM 5153 », « One Half Dark », « One Half Light »,
+« Ottosson », « Solarized Dark », « Solarized Light », « Tango Dark »,
+« Tango Light », « VSCode Dark Modern », « VSCode Light Modern » et « Vintage »
+sont les valeurs de couleurs relevées dans le fichier defaults.json de
+Windows Terminal 1.25.3131.0 (Microsoft Corporation,
+https://github.com/microsoft/terminal). Ce fichier n'est ni livré ni lu par
+Sentier : seules les valeurs de couleurs sont reprises, figées dans le code.
+
+Windows Terminal est distribué par Microsoft Corporation sous licence MIT
+[À VÉRIFIER : le fichier LICENSE du dépôt microsoft/terminal n'était pas
+disponible sur la machine de développement et n'a pas été téléchargé ; le
+texte ci-dessous est le texte standard de la licence MIT, tel qu'il figure
+dans le fichier NOTICE.html installé avec Windows Terminal pour d'autres
+composants]. Certains de ces jeux reprennent des palettes publiées par
+d'autres auteurs (Solarized, One Half, Tango, Visual Studio Code…) dont les
+licences propres restent à vérifier.
+
+Copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

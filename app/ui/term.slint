@@ -2,6 +2,11 @@ import { Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconName, ToolButton } from "icons.slint";
 
+// V6 : apparence du terminal réglée par Rust (jeu de couleurs : fond).
+export global TermLook {
+    in-out property <color> bg: #1e1e1e;
+}
+
 // Vue d'un terminal : image RGBA produite côté Rust (pixels physiques),
 // clavier et souris transmis au Rust. Aucun minuteur ici.
 export component TermPane inherits Rectangle {
@@ -22,7 +27,7 @@ export component TermPane inherits Rectangle {
     // V4 I : menu contextuel (Maj, position dans la fenêtre) ; vrai = ouvert.
     callback context(bool, length, length) -> bool;
 
-    background: Theme.term-bg;
+    background: TermLook.bg;
     clip: true;
     forward-focus: fs;
     // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).

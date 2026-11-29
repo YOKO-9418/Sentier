@@ -8,6 +8,7 @@
 //!   rappeler le contrôleur (emprunts courts, données copiées).
 
 pub mod actions;
+pub mod appearance;
 pub mod backup;
 pub mod conns;
 pub mod dialogs;
@@ -140,6 +141,8 @@ pub struct State {
     /// surgissant pendant la frappe ne prend pas le focus).
     pub last_term_key: Option<std::time::Instant>,
     pub font: Option<Arc<FontFace>>,
+    /// V6 : apparence à l'ouverture des Réglages (rétablie par « Annuler »).
+    pub appearance_before: Option<appearance::Appearance>,
     pub dark: bool,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,
@@ -274,7 +277,7 @@ impl App {
     pub fn apply_theme(self: &Rc<Self>, dark: bool) {
         self.st.borrow_mut().dark = dark;
         self.ui.set_dark(dark);
-        self.retheme_terminals(dark);
+        self.retheme_terminals();
     }
 
     /// Démarre l'application : écran de verrouillage, thème, police.

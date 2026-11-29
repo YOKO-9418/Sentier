@@ -100,12 +100,10 @@ pub struct Group {
 const DOUBLE_CLICK: Duration = Duration::from_millis(450);
 
 impl App {
-    fn palette(&self) -> Palette {
-        if self.st.borrow().dark {
-            Palette::dark()
-        } else {
-            Palette::light()
-        }
+    /// V6 : palette du jeu de couleurs choisi, selon le thème de Windows.
+    pub(crate) fn palette(&self) -> Palette {
+        let st = self.st.borrow();
+        Palette::for_scheme(&st.settings.term_scheme, st.dark)
     }
 
     /// Crée un onglet dans `group` et l'active. Renvoie son identifiant.
@@ -436,8 +434,13 @@ impl App {
         }
     }
 
-    pub fn retheme_terminals(self: &Rc<Self>, dark: bool) {
-        let pal = if dark { Palette::dark() } else { Palette::light() };
+    /// Applique la palette courante (thème de Windows, V6 : jeu de couleurs) à
+    /// tous les terminaux ouverts : un seul rendu chacun, sans reconstruire la grille.
+    pub fn retheme_terminals(self: &Rc<Self>) {
+        let pal = self.palette();
+        self.ui
+            .global::<crate::ui::TermLook>()
+            .set_bg(slint::Color::from_rgb_u8(pal.bg.r, pal.bg.g, pal.bg.b));
         let ids: Vec<u64> = self.st.borrow().tabs.iter().filter(|t| t.is_term()).map(|t| t.id).collect();
         for id in ids {
             let cb = self.with_term(id, |t| {
