@@ -273,3 +273,4 @@ session `mesure` ouverte par `SSHCLIENT_AUTOOPEN`, dossier de données neuf par 
 |---|---|---|---|
 | Base A, session ouverte au repos (2 lancements) | CPU 0 / 0 / 0 / 15,6 ms (0,05 % d'un cœur, 1 quantum) ; privée 19,24–19,45 Mio ; WS 38,2–38,3 Mio | référence | — |
 | Spike B (exe jetable, 20 s × 2, 2 lancements chacun) : opaque / transparent (50 %) | CPU 0 ms partout ; privée 4,79–4,89 / 5,02–5,12 Mio | CPU ≈ 0 ; écart faible | OK (+0,2 Mio) |
+| V6 étape D (build `measure` = commit `1e80792`), mesures alternées base / V6 opaque / V6 transparent 60 % + flou, 2 couples, session ouverte au repos | base : 0 ms ; 19,29–19,42 Mio ; WS 38,3–38,4 Mio — V6 opaque : 0 ms ; 18,90–19,00 Mio ; WS 37,0–37,1 Mio — V6 transparent + flou : 0 ms ; 18,85–19,05 Mio ; WS 37,0–37,1 Mio | CPU ≈ 0 ; privée ≤ base + 2 Mo | OK (−0,3 à −0,4 Mio : barre de menus native retirée ; transparence sans écart mesurable) |
