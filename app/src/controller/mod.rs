@@ -21,6 +21,7 @@ pub mod menu;
 pub mod palette;
 pub mod panel;
 pub mod prefs;
+pub mod security;
 pub mod sessions;
 pub mod statusbar;
 pub mod taborder;
@@ -152,6 +153,8 @@ pub struct State {
     /// V6 : familles proposées dans les Réglages (après « police intégrée »),
     /// vidées à la fermeture de la fenêtre (aucun cache).
     pub font_choices: Vec<String>,
+    /// V6.1 : onglet Sécurité des Réglages (génération du calcul, compteur).
+    pub security: security::SecurityState,
     /// V6 : crans de zoom en attente et minuteur monocoup armé (un par image).
     pub zoom: crate::term::zoom::ZoomAcc,
     pub zoom_armed: bool,

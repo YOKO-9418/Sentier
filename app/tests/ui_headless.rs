@@ -538,9 +538,15 @@ fn socks_shots(bench: &Bench, app: &Rc<App>, name: &str) {
 fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     use slint::platform::WindowEvent;
     let shots = |tag: &str| {
-        app.prefs_open();
-        bench.capture(&format!("50-{tag}-reglages"));
-        app.prefs_cancel();
+        // V6.1 : chaque onglet des Réglages (Sécurité : bilan calculé).
+        for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
+            ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
+            app.prefs_open();
+            bench.pump(400);
+            bench.capture(&format!("50-{tag}-reglages-{n}"));
+            app.prefs_cancel();
+        }
+        ui.set_prefs_tab(0);
         let first = app.st.borrow().act.actions.list.first().map(|a| a.id);
         app.actions_open(first);
         bench.capture(&format!("51-{tag}-actions"));
@@ -788,9 +794,14 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.apply_theme(dark);
         bench.pump(200);
         bench.capture(&format!("20-principale-v2-{s}"));
-        app.prefs_open();
-        bench.capture(&format!("21-reglages-{s}"));
-        app.prefs_cancel();
+        for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
+            ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
+            app.prefs_open();
+            bench.pump(400);
+            bench.capture(&format!("21-reglages-{s}-{n}"));
+            app.prefs_cancel();
+        }
+        ui.set_prefs_tab(0);
         let first = app.st.borrow().act.actions.list.first().map(|a| a.id);
         app.actions_open(first);
         bench.capture(&format!("22-actions-{s}"));

@@ -3,7 +3,24 @@ import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
 
+// V6.1 : un constat du bilan de sécurité (textes mis en forme par Rust).
+export struct SecFinding {
+    title: string,
+    // État en TEXTE (OK, À améliorer, Non évalué) ; `kind` ne sert qu'à la couleur.
+    state: string,
+    kind: int,
+    points: string,
+    detail: string,
+    // Réglage à ouvrir ("" = aucun dans les Réglages) ; seul "autolock" existe.
+    fix: string,
+}
+
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
+// V6.1 : 4 onglets (Général, Terminal, Apparence, Sécurité) ; une seule page
+// construite à la fois ; toutes les valeurs vivent dans la fenêtre principale
+// (`prefs-*`), donc rien n'est perdu en changeant d'onglet. « Annuler » et
+// « Appliquer » valent pour TOUS les onglets. Le choix de l'onglet garde sa
+// valeur pendant la session (jamais enregistré).
 export component PrefsDialog inherits DialogFrame {
     in-out property <int> font: 14;
     in-out property <int> scrollback: 2000;
@@ -36,6 +53,19 @@ export component PrefsDialog inherits DialogFrame {
     // Acrylique (flou) si Windows le permet (11 22H2+).
     in-out property <bool> acrylic;
     in property <bool> acrylic-ok;
+    // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
+    // et sur « Recalculer », jamais ailleurs).
+    in property <bool> sec-busy;
+    in property <bool> sec-has-score;
+    in property <int> sec-score;
+    in property <string> sec-level;
+    // 0 faible, 1 moyen, 2 bon, 3 très bon (couleur de la barre seulement).
+    in property <int> sec-level-kind;
+    in property <string> sec-cap;
+    in property <string> sec-summary;
+    in property <[SecFinding]> sec-findings;
+    callback sec-open();
+    callback sec-recompute();
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -44,6 +74,8 @@ export component PrefsDialog inherits DialogFrame {
     title: @tr("Réglages");
     icon: IconName.settings;
     card-width: 600px;
+    card-height: 600px;
+    tabs: [@tr("Général"), @tr("Terminal"), @tr("Apparence"), @tr("Sécurité")];
     close => { root.cancel(); }
     buttons: [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
@@ -55,7 +87,73 @@ export component PrefsDialog inherits DialogFrame {
         if id == "apply" { root.apply(); } else { root.cancel(); }
     }
 
-    GridLayout {
+    // ── Général ──
+    if root.current-tab == 0: VerticalLayout {
+        spacing: 10px;
+        // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
+        Text {
+            text: @tr("Langue et formats");
+            color: Theme.text;
+            font-weight: 600;
+        }
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Langue"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Automatique (langue de Windows)"), "Français", "English (United States)"];
+                    current-index <=> root.lang;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Format de date"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Automatique"), @tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ (ISO)")];
+                    current-index <=> root.date-fmt;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Format d'heure"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Automatique"), @tr("24 h"), @tr("12 h (AM/PM)")];
+                    current-index <=> root.time-fmt;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Unités de taille"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Automatique"), @tr("Binaires (Kio, Mio, Gio)"), @tr("Décimales (Ko, Mo, Go)")];
+                    current-index <=> root.units;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Séparateur décimal"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Automatique"), @tr("Virgule (1,5)"), @tr("Point (1.5)")];
+                    current-index <=> root.sep;
+                }
+            }
+        }
+        Text {
+            text: @tr("Sessions et transferts");
+            color: Theme.text;
+            font-weight: 600;
+        }
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Actualisation automatique des statuts (minutes, 0 = jamais)"); vertical-alignment: center; }
+                SpinBox { minimum: 0; maximum: 1440; value <=> root.refresh; }
+            }
+            Row {
+                FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
+                SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
+            }
+        }
+    }
+
+    // ── Terminal ──
+    if root.current-tab == 1: GridLayout {
         spacing: 8px;
         Row {
             FieldLabel { text: @tr("Taille de police du terminal (8 à 48)"); vertical-alignment: center; }
@@ -65,191 +163,255 @@ export component PrefsDialog inherits DialogFrame {
             FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
             SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
         }
-        Row {
-            FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
-            SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
-        }
-        Row {
-            FieldLabel { text: @tr("Actualisation automatique des statuts (minutes, 0 = jamais)"); vertical-alignment: center; }
-            SpinBox { minimum: 0; maximum: 1440; value <=> root.refresh; }
-        }
-        Row {
-            FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
-            SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
-        }
     }
-    // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
-    Text {
-        text: @tr("Langue et formats");
-        color: Theme.text;
-        font-weight: 600;
-    }
-    GridLayout {
-        spacing: 8px;
-        Row {
-            FieldLabel { text: @tr("Langue"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Automatique (langue de Windows)"), "Français", "English (United States)"];
-                current-index <=> root.lang;
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Format de date"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Automatique"), @tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ (ISO)")];
-                current-index <=> root.date-fmt;
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Format d'heure"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Automatique"), @tr("24 h"), @tr("12 h (AM/PM)")];
-                current-index <=> root.time-fmt;
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Unités de taille"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Automatique"), @tr("Binaires (Kio, Mio, Gio)"), @tr("Décimales (Ko, Mo, Go)")];
-                current-index <=> root.units;
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Séparateur décimal"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Automatique"), @tr("Virgule (1,5)"), @tr("Point (1.5)")];
-                current-index <=> root.sep;
-            }
-        }
-    }
-    // V6 : apparence du terminal (le reste de l'interface ne change pas).
-    Text {
-        text: @tr("Apparence du terminal");
-        color: Theme.text;
-        font-weight: 600;
-    }
-    GridLayout {
-        spacing: 8px;
-        Row {
-            FieldLabel { text: @tr("Jeu de couleurs"); vertical-alignment: center; }
-            ComboBox {
-                model: root.scheme-names;
-                current-index <=> root.scheme;
-                selected => { root.appearance-changed(); }
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Fond du terminal"); vertical-alignment: center; }
-            ComboBox {
-                model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)")];
-                current-index <=> root.term-bg;
-                selected => { root.appearance-changed(); }
-            }
-        }
-        Row {
-            FieldLabel { text: @tr("Police du terminal"); vertical-alignment: center; }
-            HorizontalLayout {
-                spacing: 8px;
+
+    // ── Apparence (V6 : appliquée en direct) ──
+    if root.current-tab == 2: VerticalLayout {
+        spacing: 10px;
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Jeu de couleurs"); vertical-alignment: center; }
                 ComboBox {
-                    horizontal-stretch: 1;
-                    model: root.font-family-names;
-                    current-index <=> root.font-family;
+                    model: root.scheme-names;
+                    current-index <=> root.scheme;
                     selected => { root.appearance-changed(); }
                 }
-                Button {
-                    text: @tr("Rechercher les polices installées");
-                    clicked => { root.font-scan(); }
+            }
+            Row {
+                FieldLabel { text: @tr("Fond du terminal"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)")];
+                    current-index <=> root.term-bg;
+                    selected => { root.appearance-changed(); }
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Police du terminal"); vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.font-family-names;
+                        current-index <=> root.font-family;
+                        selected => { root.appearance-changed(); }
+                    }
+                    Button {
+                        text: @tr("Rechercher les polices installées");
+                        clicked => { root.font-scan(); }
+                    }
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Opacité du fond du terminal"); vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Slider {
+                        minimum: 30;
+                        maximum: 100;
+                        step: 5;
+                        value <=> root.bg-opacity;
+                        accessible-label: @tr("Opacité du fond du terminal");
+                        changed => { root.appearance-changed(); }
+                    }
+                    Text {
+                        text: @tr("{} %", Math.round(root.bg-opacity));
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        min-width: 40px;
+                    }
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
+                CheckBox {
+                    text: root.acrylic-ok ? @tr("Flouter ce qui est derrière le fond translucide") : @tr("Indisponible : Windows 11 version 22H2 ou ultérieure requise");
+                    enabled: root.acrylic-ok;
+                    checked <=> root.acrylic;
+                    toggled => { root.appearance-changed(); }
                 }
             }
         }
-        Row {
-            FieldLabel { text: @tr("Opacité du fond du terminal"); vertical-alignment: center; }
-            HorizontalLayout {
-                spacing: 8px;
-                Slider {
-                    minimum: 30;
-                    maximum: 100;
-                    step: 5;
-                    value <=> root.bg-opacity;
-                    accessible-label: @tr("Opacité du fond du terminal");
-                    changed => { root.appearance-changed(); }
+        CheckBox {
+            text: @tr("Zoom à la molette : Ctrl+molette change la taille du texte du terminal, Ctrl+0 la remet par défaut");
+            checked <=> root.wheel-zoom;
+            toggled => { root.appearance-changed(); }
+        }
+        CheckBox {
+            text: @tr("Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)");
+            enabled: root.wheel-zoom;
+            checked <=> root.wheel-plain;
+            toggled => { root.appearance-changed(); }
+        }
+        if root.font-family-info != "": Text {
+            text: root.font-family-info;
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 52px;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: root.scheme-preview[0];
+            accessible-role: none;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 4px;
+                Text {
+                    text: @tr("utilisateur@hôte:~$ ls --color");
+                    color: root.scheme-preview[1];
+                    font-family: "Consolas";
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    for i in 16: Rectangle {
+                        height: 14px;
+                        background: root.scheme-preview[i + 2];
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Réinitialiser l'apparence");
+                clicked => { root.appearance-reset(); }
+            }
+        }
+        Text {
+            text: @tr("Seul le fond du terminal devient translucide : le texte, les onglets, les panneaux et les dialogues restent opaques. Le flou se voit à travers un fond d'opacité inférieure à 100 % et teinte aussi la barre de titre (Windows).");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+
+    // ── Sécurité (V6.1) ──
+    if root.current-tab == 3: VerticalLayout {
+        spacing: 10px;
+        // Calcul à la construction de la page (ouverture de l'onglet) seulement.
+        init => { root.sec-open(); }
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
+                autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
+            }
+        }
+        Text {
+            text: @tr("Bilan de sécurité");
+            color: Theme.text;
+            font-weight: 600;
+        }
+        Text {
+            text: @tr("Ce score ne mesure que la configuration locale de Sentier et de ses fichiers (clés référencées, réglages, coffre) : ni la sécurité du serveur distant, ni celle de ce PC, ni celle du réseau. 100 ne veut pas dire « sûr » : c'est un indicateur d'hygiène.");
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: root.sec-has-score ? "\{root.sec-score} / 100" : "—";
+                    color: Theme.text;
+                    font-size: 26px;
+                    font-weight: 700;
+                    accessible-label: root.sec-has-score ? @tr("Score de sécurité : {} sur 100, {}", root.sec-score, root.sec-level) : root.sec-summary;
                 }
                 Text {
-                    text: @tr("{} %", Math.round(root.bg-opacity));
+                    text: root.sec-level;
+                    color: Theme.text;
+                    font-weight: 600;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Rectangle {
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.border;
+                    accessible-role: none;
+                    Rectangle {
+                        x: 0;
+                        width: root.sec-has-score ? parent.width * clamp(root.sec-score, 0, 100) / 100 : 0;
+                        border-radius: 6px;
+                        background: root.sec-level-kind <= 0 ? Theme.danger : (root.sec-level-kind == 1 ? Theme.warning-text : (root.sec-level-kind == 2 ? Theme.accent : Theme.ok));
+                    }
+                }
+                if root.sec-cap != "": Text {
+                    text: root.sec-cap;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.sec-summary;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+            }
+            Button {
+                text: @tr("Recalculer");
+                enabled: !root.sec-busy;
+                clicked => { root.sec-recompute(); }
+            }
+        }
+        for f in root.sec-findings: Rectangle {
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: f.title;
+                            color: Theme.text;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: f.state;
+                            color: f.kind == 0 ? Theme.ok : (f.kind == 1 ? Theme.danger : Theme.muted);
+                            font-weight: 600;
+                        }
+                    }
+                    Text {
+                        text: f.detail;
+                        color: Theme.muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                Text {
+                    text: f.points;
                     color: Theme.text;
                     vertical-alignment: center;
-                    min-width: 40px;
+                    min-width: 64px;
+                    horizontal-alignment: right;
+                }
+                if f.fix == "autolock": Button {
+                    text: @tr("Régler");
+                    clicked => { autolock-spin.focus(); }
                 }
             }
         }
-        Row {
-            FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
-            CheckBox {
-                text: root.acrylic-ok ? @tr("Flouter ce qui est derrière le fond translucide") : @tr("Indisponible : Windows 11 version 22H2 ou ultérieure requise");
-                enabled: root.acrylic-ok;
-                checked <=> root.acrylic;
-                toggled => { root.appearance-changed(); }
-            }
-        }
-    }
-    CheckBox {
-        text: @tr("Zoom à la molette : Ctrl+molette change la taille du texte du terminal, Ctrl+0 la remet par défaut");
-        checked <=> root.wheel-zoom;
-        toggled => { root.appearance-changed(); }
-    }
-    CheckBox {
-        text: @tr("Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)");
-        enabled: root.wheel-zoom;
-        checked <=> root.wheel-plain;
-        toggled => { root.appearance-changed(); }
-    }
-    if root.font-family-info != "": Text {
-        text: root.font-family-info;
-        color: Theme.muted;
-        font-size: 11px;
-        wrap: word-wrap;
-    }
-    Rectangle {
-        height: 52px;
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.border;
-        background: root.scheme-preview[0];
-        accessible-role: none;
-        VerticalLayout {
-            padding: 6px;
-            spacing: 4px;
-            Text {
-                text: @tr("utilisateur@hôte:~$ ls --color");
-                color: root.scheme-preview[1];
-                font-family: "Consolas";
-            }
-            HorizontalLayout {
-                spacing: 2px;
-                for i in 16: Rectangle {
-                    height: 14px;
-                    background: root.scheme-preview[i + 2];
-                }
-            }
-        }
-    }
-    HorizontalLayout {
-        alignment: start;
-        Button {
-            text: @tr("Réinitialiser l'apparence");
-            clicked => { root.appearance-reset(); }
-        }
-    }
-    Text {
-        text: @tr("Seul le fond du terminal devient translucide : le texte, les onglets, les panneaux et les dialogues restent opaques. Le flou se voit à travers un fond d'opacité inférieure à 100 % et teinte aussi la barre de titre (Windows).");
-        color: Theme.muted;
-        font-size: 11px;
-        wrap: word-wrap;
-    }
-    Text {
-        text: @tr("Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts.");
-        color: Theme.muted;
-        font-size: 11px;
-        wrap: word-wrap;
     }
 }

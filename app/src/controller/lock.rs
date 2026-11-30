@@ -192,6 +192,8 @@ impl App {
         self.palette_close();
         // V4 I : menu contextuel fermé et vidé.
         self.menu_close();
+        // V6.1 : bilan de sécurité vidé (recalculé à la réouverture de l'onglet).
+        self.security_clear();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -381,6 +383,12 @@ impl App {
                         "actions" => app.panel_open(Panel::Actions),
                         "hotes" => app.panel_open(Panel::KnownHosts),
                         "palette" => app.palette_open(),
+                        // V6.1 : Réglages ouverts sur l'onglet N (`prefs0` … `prefs3`).
+                        p if p.starts_with("prefs") => {
+                            let tab = p.get(5..).and_then(|n| n.parse::<i32>().ok()).unwrap_or(0);
+                            app.ui.set_prefs_tab(crate::prefs_tabs::bounded_tab(tab));
+                            app.prefs_open();
+                        }
                         _ => {}
                     }
                 }

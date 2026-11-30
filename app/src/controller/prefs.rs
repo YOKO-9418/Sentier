@@ -202,6 +202,7 @@ impl App {
 
     pub fn prefs_cancel(self: &Rc<Self>) {
         self.ui.set_prefs_visible(false);
+        self.security_clear();
         self.appearance_cancel();
     }
 
@@ -222,6 +223,7 @@ impl App {
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
         self.ui.set_prefs_visible(false);
+        self.security_clear();
         self.appearance_commit();
         self.apply_prefs(p);
         self.apply_display_prefs(d);

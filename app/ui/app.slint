@@ -7,7 +7,7 @@ import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
 import { MenuPopup, MenuEntry, MainMenuBar } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
-import { PrefsDialog } from "prefs.slint";
+import { PrefsDialog, SecFinding } from "prefs.slint";
 import { SessionList } from "sessions.slint";
 import { JournalPanel } from "journal.slint";
 import { ActionBar, ActionsPanel, ActionButton, ActionItem } from "actions.slint";
@@ -399,6 +399,21 @@ export component AppWindow inherits Window {
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in property <bool> prefs-acrylic-ok;
+    // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
+    // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
+    in-out property <int> prefs-tab: 0;
+    callback prefs-tab-changed(int);
+    changed prefs-tab => { root.prefs-tab-changed(root.prefs-tab); }
+    in property <bool> prefs-sec-busy;
+    in property <bool> prefs-sec-has-score;
+    in property <int> prefs-sec-score;
+    in property <string> prefs-sec-level;
+    in property <int> prefs-sec-level-kind;
+    in property <string> prefs-sec-cap;
+    in property <string> prefs-sec-summary;
+    in property <[SecFinding]> prefs-sec-findings;
+    callback prefs-sec-open();
+    callback prefs-sec-recompute();
 
     // --- Actions (V2-F3) ---
     in property <[ActionButton]> action-buttons;
@@ -1053,6 +1068,17 @@ export component AppWindow inherits Window {
         bg-opacity <=> root.prefs-opacity;
         acrylic <=> root.prefs-acrylic;
         acrylic-ok: root.prefs-acrylic-ok;
+        current-tab <=> root.prefs-tab;
+        sec-busy: root.prefs-sec-busy;
+        sec-has-score: root.prefs-sec-has-score;
+        sec-score: root.prefs-sec-score;
+        sec-level: root.prefs-sec-level;
+        sec-level-kind: root.prefs-sec-level-kind;
+        sec-cap: root.prefs-sec-cap;
+        sec-summary: root.prefs-sec-summary;
+        sec-findings: root.prefs-sec-findings;
+        sec-open => { root.prefs-sec-open(); }
+        sec-recompute => { root.prefs-sec-recompute(); }
         appearance-changed => { root.prefs-appearance(); }
         appearance-reset => { root.prefs-appearance-reset(); }
         apply => { root.prefs-apply(); }

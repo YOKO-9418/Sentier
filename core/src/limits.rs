@@ -272,6 +272,21 @@ pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
     }
 }
 
+/// V6.1 : bilan de sécurité. Octets lus au plus au DÉBUT d'un fichier de clé
+/// (en-tête seul : magie, chiffrement, type ; jamais la clé entière).
+pub const MAX_KEY_HEADER_BYTES: u64 = 4096;
+/// V6.1 : caractères base64 décodés au plus dans cet en-tête (multiple de 4 :
+/// 1 368 caractères = 1 026 octets, assez pour le type de toute clé).
+pub const MAX_KEY_HEADER_B64_CHARS: usize = 1368;
+/// V6.1 : chaîne d'en-tête (nom du chiffrement, de la KDF, du type de clé).
+pub const MAX_KEY_HEADER_FIELD_BYTES: usize = 64;
+/// V6.1 : clés évaluées au plus (au-delà : comptées « non évaluées »).
+pub const MAX_SECURITY_KEYS: usize = 64;
+/// V6.1 : sessions résolues au plus pour le bilan (au-delà : non évaluées).
+pub const MAX_SECURITY_SESSIONS: usize = 512;
+/// V6.1 : DACL (texte SDDL) analysée au plus ; au-delà : non évaluée.
+pub const MAX_SDDL_BYTES: usize = 64 * 1024;
+
 /// Sauvegarde chiffrée : fichier, mot de passe, paramètres Argon2id.
 pub const MAX_BACKUP_BYTES: u64 = 8 * 1024 * 1024;
 pub const MIN_BACKUP_PASSWORD_BYTES: usize = 12;

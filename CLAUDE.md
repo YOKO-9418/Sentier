@@ -9,9 +9,8 @@ RENOMMER sans migration.
 1. Robustesse et sécurité ; 2. RAM et CPU minimaux ; 3. Fonctionnalités ; 4. Taille de l'exe.
 Demande contraire à une priorité ou contrainte : le signaler, proposer une alternative.
 ## Début de session
-- Lire `REPRISE.md` en entier, puis seulement les fichiers utiles à la tâche.
-- Git Bash : `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo (toolchain rustup stable
-  MSVC ; une Rust GNU autonome est en tête du PATH).
+- Lire `REPRISE.md` en entier, puis les seuls fichiers utiles. Git Bash : `export PATH="$HOME/.cargo/bin:$PATH"`
+  avant cargo (toolchain rustup stable MSVC ; une Rust GNU autonome est en tête du PATH).
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
@@ -33,12 +32,11 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   toute nouvelle dépendance est justifiée dans `REPRISE.md` (version, licence, raison).
 - Chemins venant d'un fichier ou d'un import : refus des chemins réseau (UNC) par la
   fonction commune (`core::localpath`), AVANT tout accès disque.
-- Interdits : PuTTY, Pageant, `.ppk` ; format de clé OpenSSH uniquement.
 - Fichiers de données (`meta`, `actions`, `raccourcis`, `tunnels`.json, `journal.log`) : via
   `core::appfile` et bornes de `limits.rs` ; le journal ne reçoit que type/alias/résultat.
 - Tunnels : 127.0.0.1 seulement, démarrage manuel, ≤ 64 connexions ; tout flux
   `direct-tcpip` passe par `core::ssh::pipe` (jamais `into_stream`, fuite russh 0.65).
-- ProxyJump : ≤ 4 sauts, chaque saut vérifié comme la cible ; ProxyCommand refusé.
+- ProxyJump : ≤ 4 sauts, chacun vérifié comme la cible ; ProxyCommand refusé. Interdits : PuTTY, Pageant, `.ppk`.
 - Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ; raccourcis jamais
   globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié ; dépôt Explorateur après confirmation.
 - Interface : icônes `Icon` (`ui/icons.slint`, un `Path`), aucune crate d'icônes/d'images,
@@ -51,6 +49,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Ctrl+Maj+P fixe.
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
+- V6.1 : score de sécurité = fonction PURE (`core::security::score`) ; d'une clé, seul l'EN-TÊTE est lu (`core::keyinfo`,
+  borné) ; calcul seulement à l'ouverture de l'onglet Sécurité des Réglages ou sur « Recalculer ».
 ## Nettoyage : une seule fois, à la toute fin de chaque tâche (commit et tag faits)
 Inventaire des fichiers inutiles du dépôt (caches `target*`, `_sandbox`, captures, exes de mesure,
 temporaires, anciens prompts) présenté à l'utilisateur par `AskUserQuestion` ; aucune suppression sans

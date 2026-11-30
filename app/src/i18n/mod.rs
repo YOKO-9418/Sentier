@@ -55,6 +55,7 @@ pub mod lock;
 pub mod menu;
 pub mod palette;
 pub mod prefs;
+pub mod security;
 pub mod sessions;
 pub mod statusbar;
 pub mod tabs;

@@ -671,8 +671,8 @@ msgstr "server.example.com"
 msgid "Alt+Entrée"
 msgstr "Alt+Enter"
 
-msgid "Apparence du terminal"
-msgstr "Terminal appearance"
+msgid "Apparence"
+msgstr "Appearance"
 
 msgid "Jeu de couleurs"
 msgstr "Color scheme"
@@ -721,3 +721,27 @@ msgstr "Wheel zoom: Ctrl+wheel changes the terminal text size, Ctrl+0 resets it"
 
 msgid "Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)"
 msgstr "Wheel alone = zoom (scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel)"
+
+msgid "Général"
+msgstr "General"
+
+msgid "Sécurité"
+msgstr "Security"
+
+msgid "Sessions et transferts"
+msgstr "Sessions and transfers"
+
+msgid "Bilan de sécurité"
+msgstr "Security review"
+
+msgid "Ce score ne mesure que la configuration locale de Sentier et de ses fichiers (clés référencées, réglages, coffre) : ni la sécurité du serveur distant, ni celle de ce PC, ni celle du réseau. 100 ne veut pas dire « sûr » : c'est un indicateur d'hygiène."
+msgstr "This score only measures the local configuration of Sentier and its files (referenced keys, settings, vault): not the security of the remote server, of this PC or of the network. 100 does not mean “safe”: it is a hygiene indicator."
+
+msgid "Score de sécurité : {} sur 100, {}"
+msgstr "Security score: {} out of 100, {}"
+
+msgid "Recalculer"
+msgstr "Recalculate"
+
+msgid "Régler"
+msgstr "Set"

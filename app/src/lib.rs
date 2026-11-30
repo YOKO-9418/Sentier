@@ -7,6 +7,7 @@ pub mod controller;
 pub mod datafiles;
 pub mod i18n;
 pub mod png;
+pub mod prefs_tabs;
 pub mod settings;
 #[cfg(test)]
 mod stored_formats;
