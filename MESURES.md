@@ -277,3 +277,26 @@ session `mesure` ouverte par `SSHCLIENT_AUTOOPEN`, dossier de données neuf par 
 | V6 clôture : base / police intégrée / « Lucida Console » / transparent 60 % + flou (Campbell Powershell), 2 couples alternés, session ouverte au repos | base : 0–15,6 ms ; 19,27–19,38 Mio — intégrée : 0 ms ; 19,04–19,16 Mio — Lucida Console : 0–15,6 ms ; 16,43–16,56 Mio — transparent : 0 ms ; 18,87–19,31 Mio | CPU ≈ 0 ; privée ≤ base + 2 Mo | OK |
 | Banc `ui_headless` : minuteurs au repos 10 s | (5, 5) → (5, 5) | N → N | OK |
 | Exe livré (`cargo build --release --locked`, sans feature) | 30 977 024 o (base 30 626 816 o, +350 208 o) | écart > 64 Kio expliqué dans `REPRISE.md` section 5 | Écart (dernière priorité) |
+
+## V6.1 (Réglages en onglets, onglet Sécurité) — mesures du 2026-11-30
+
+Bac à sable `_sandbox\m61`, boucle locale uniquement. Base = build `measure` de `v6-final`
+(worktree `_sandbox\wt-v6`, `measure-base.exe`) ; V6.1 = build `measure` du commit `6bf4166`
++ automatisation `SSHCLIENT_AUTOUI=prefsN` (Réglages ouverts sur l'onglet N après 6 s ; build
+`measure` seulement). Serveur de test externe, session `mesure` connectée (`SSHCLIENT_AUTOOPEN`,
+journal : 9/9 « connexion ok »), dossier de données neuf par lancement, 25 s de stabilisation
+puis 2 fenêtres de 30 s ; mémoire privée relevée à 25, 55 et 85 s. Un premier jeu (session NON
+connectée : `IdentityFile` relatif écrit par le serveur lancé avec une racine relative) a été
+écarté.
+
+| Scénario | Résultat (2 lancements alternés quand indiqué) | Cible | Verdict |
+|---|---|---|---|
+| Base `v6-final`, Réglages fermés (×2) | CPU 0 / 0 ms ; privée 19,06–19,18 et 19,33–19,45 Mio ; WS 37,0–37,2 Mio | référence | — |
+| V6.1, Réglages fermés (×2) | CPU 0 / 0 ms ; privée 19,36–19,48 et 19,13–19,24 Mio ; WS 37,1–37,3 Mio | ≈ base | OK (écart dans le bruit) |
+| V6.1, onglet Sécurité ouvert et CALCULÉ (×2) | CPU 0 / 0 ms ; privée 19,54–19,67 et 19,95–20,06 Mio ; WS 38,6–38,9 Mio | ≤ base + 1 Mo | OK (+0,2 à +0,9 Mio) |
+| V6.1, onglet Général ouvert | CPU 0 / 0 ms ; privée 19,39–19,51 Mio | ≤ base + 1 Mo | OK |
+| V6.1, onglet Terminal ouvert | CPU 0 / 0 ms ; privée 19,11–19,22 Mio | ≤ base + 1 Mo | OK |
+| V6.1, onglet Apparence ouvert | CPU 0 / 0 ms ; privée 19,68–19,80 Mio | ≤ base + 1 Mo | OK |
+| Banc `ui_headless` : minuteurs au repos 10 s | (5, 5) → (5, 5) | N → N | OK |
+| Bilan dans le banc `ui_headless` (sessions du banc, 1 clé) | ~100 ms entre l'ouverture de l'onglet et l'affichage | — | — |
+| Exe livré (`cargo build --release --locked`, sans feature) | 32 180 736 o (base V6 30 977 024 o, +1 203 712 o) | écart > 64 Kio expliqué (`REPRISE.md` section 5) | Écart (dernière priorité) |

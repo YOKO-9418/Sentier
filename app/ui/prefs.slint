@@ -89,6 +89,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Général ──
     if root.current-tab == 0: VerticalLayout {
+        alignment: start;
         spacing: 10px;
         // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
         Text {
@@ -153,20 +154,24 @@ export component PrefsDialog inherits DialogFrame {
     }
 
     // ── Terminal ──
-    if root.current-tab == 1: GridLayout {
-        spacing: 8px;
-        Row {
-            FieldLabel { text: @tr("Taille de police du terminal (8 à 48)"); vertical-alignment: center; }
-            SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
-        }
-        Row {
-            FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
-            SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
+    if root.current-tab == 1: VerticalLayout {
+        alignment: start;
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Taille de police du terminal (8 à 48)"); vertical-alignment: center; }
+                SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
+            }
+            Row {
+                FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
+                SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
+            }
         }
     }
 
     // ── Apparence (V6 : appliquée en direct) ──
     if root.current-tab == 2: VerticalLayout {
+        alignment: start;
         spacing: 10px;
         GridLayout {
             spacing: 8px;
@@ -296,6 +301,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Sécurité (V6.1) ──
     if root.current-tab == 3: VerticalLayout {
+        alignment: start;
         spacing: 10px;
         // Calcul à la construction de la page (ouverture de l'onglet) seulement.
         init => { root.sec-open(); }

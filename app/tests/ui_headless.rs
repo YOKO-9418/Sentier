@@ -542,7 +542,15 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
             ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
             app.prefs_open();
-            bench.pump(400);
+            // Rendu réel : instancie la page (le `pump` du banc ne rend pas).
+            bench.capture("tmp-instanciation");
+            let t0 = std::time::Instant::now();
+            while ui.get_prefs_sec_busy() && t0.elapsed() < std::time::Duration::from_secs(8) {
+                bench.pump(100);
+            }
+            if *n == "securite" {
+                eprintln!("bilan : {} ms, occupé {}", t0.elapsed().as_millis(), ui.get_prefs_sec_busy());
+            }
             bench.capture(&format!("50-{tag}-reglages-{n}"));
             app.prefs_cancel();
         }
@@ -797,7 +805,15 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
             ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
             app.prefs_open();
-            bench.pump(400);
+            // Rendu réel : instancie la page (le `pump` du banc ne rend pas).
+            bench.capture("tmp-instanciation");
+            let t0 = std::time::Instant::now();
+            while ui.get_prefs_sec_busy() && t0.elapsed() < std::time::Duration::from_secs(8) {
+                bench.pump(100);
+            }
+            if *n == "securite" {
+                eprintln!("bilan : {} ms, occupé {}", t0.elapsed().as_millis(), ui.get_prefs_sec_busy());
+            }
             bench.capture(&format!("21-reglages-{s}-{n}"));
             app.prefs_cancel();
         }
