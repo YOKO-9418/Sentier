@@ -16,7 +16,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 
 use sshclient_core::limits::{
-    FONT_FIXED_PITCH_TOLERANCE, MAX_FONT_CHOICES, MAX_FONT_FAMILY_BYTES, MAX_FONT_FILE_BYTES,
+    FONT_FIXED_PITCH_TOLERANCE, FONT_MAX_ADVANCE_EM, FONT_MAX_GLYPH_EM, FONT_MAX_LINE_EM,
+    FONT_MIN_ADVANCE_EM, FONT_MIN_LINE_EM, MAX_FONT_CHOICES, MAX_FONT_FAMILY_BYTES, MAX_FONT_FILE_BYTES,
 };
 
 /// Police proposée : famille, fichier, rang de la face dans une collection.
@@ -94,7 +95,10 @@ fn allowed_extension(p: &Path) -> bool {
 }
 
 /// Dossiers de polices autorisés : `%WINDIR%\Fonts` et
-/// `%LOCALAPPDATA%\Microsoft\Windows\Fonts`.
+/// `%LOCALAPPDATA%\Microsoft\Windows\Fonts`. V7 (audit) : ces variables
+/// d'environnement sont contrôlées comme tout chemin venant de l'extérieur
+/// (`localpath`) : une valeur réseau (chemin UNC) écarte le dossier AVANT
+/// tout accès disque (sinon `canonicalize` ouvrirait une connexion SMB).
 pub fn font_dirs() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(w) = std::env::var_os("WINDIR") {
@@ -103,6 +107,7 @@ pub fn font_dirs() -> Vec<PathBuf> {
     if let Some(l) = std::env::var_os("LOCALAPPDATA") {
         v.push(PathBuf::from(l).join("Microsoft").join("Windows").join("Fonts"));
     }
+    v.retain(|d| d.to_str().is_some_and(|s| sshclient_core::localpath::check_local(s).is_ok()));
     v
 }
 
@@ -126,8 +131,14 @@ pub fn checked_font_path(file: &str, allowed: &[PathBuf]) -> Option<PathBuf> {
     if !allowed_extension(&full) {
         return None;
     }
+    // V7 (audit) : chemin JOINT et dossiers recontrôlés avant tout accès disque.
+    let local = |p: &Path| p.to_str().is_some_and(|s| sshclient_core::localpath::check_local(s).is_ok());
+    if !local(&full) {
+        return None;
+    }
     let canon = std::fs::canonicalize(&full).ok()?;
-    let inside = allowed.iter().any(|d| std::fs::canonicalize(d).is_ok_and(|d| canon.starts_with(&d)));
+    let inside =
+        allowed.iter().any(|d| local(d) && std::fs::canonicalize(d).is_ok_and(|d| canon.starts_with(&d)));
     (inside && allowed_extension(&canon)).then_some(canon)
 }
 
@@ -154,6 +165,11 @@ pub enum FontError {
 /// Analyse `bytes` (face `index`) sous `catch_unwind` et vérifie la chasse
 /// fixe par mesure des avances. Aucune panique ne remonte.
 pub fn parse_monospace(bytes: &[u8], index: u32) -> Result<fontdue::Font, FontError> {
+    // V7 (audit) : `catch_unwind` ne rattrape ni une boucle ni un épuisement
+    // mémoire (arrêt du processus) : coût de tracé borné AVANT `fontdue`.
+    if !sshclient_core::fontfile::outline_work_ok(bytes, index) {
+        return Err(FontError::Refused);
+    }
     let settings = fontdue::FontSettings { collection_index: index, scale: 20.0, load_substitutions: false };
     let parsed =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fontdue::Font::from_bytes(bytes, settings)));
@@ -173,20 +189,39 @@ pub fn parse_monospace(bytes: &[u8], index: u32) -> Result<fontdue::Font, FontEr
 pub fn is_monospace(font: &fontdue::Font) -> bool {
     const SAMPLE: [char; 6] = ['i', 'W', 'M', '.', '0', ' '];
     const PX: f32 = 20.0;
+    // V7 (audit) : dimensions bornées (une avance, une ligne ou une boîte de
+    // glyphe démesurée ferait allouer des Gio au rendu).
+    let Some(line) = font.horizontal_line_metrics(PX) else { return false };
+    let lh = line.new_line_size;
+    if !lh.is_finite() || !(FONT_MIN_LINE_EM * PX..=FONT_MAX_LINE_EM * PX).contains(&lh) {
+        return false;
+    }
     let mut min = f32::MAX;
     let mut max = 0.0f32;
     for c in SAMPLE {
         if c != ' ' && font.lookup_glyph_index(c) == 0 {
             return false;
         }
-        let a = font.metrics(c, PX).advance_width;
-        if !a.is_finite() || a <= 0.0 {
+        let m = font.metrics(c, PX);
+        let a = m.advance_width;
+        if !a.is_finite() || !(FONT_MIN_ADVANCE_EM * PX..=FONT_MAX_ADVANCE_EM * PX).contains(&a) {
+            return false;
+        }
+        let biggest = usize::max(m.width, m.height);
+        if !glyph_box_ok(biggest, PX) {
             return false;
         }
         min = min.min(a);
         max = max.max(a);
     }
     max - min <= FONT_FIXED_PITCH_TOLERANCE * PX
+}
+
+/// V7 (audit) : côté (pixels) d'une boîte de glyphe acceptable à la taille `px`.
+pub fn glyph_box_ok(side: usize, px: f32) -> bool {
+    let max = (FONT_MAX_GLYPH_EM * px.max(1.0)).ceil();
+    let s = side as f32;
+    s <= max
 }
 
 /// Polices à chasse fixe installées (registre HKLM puis HKCU), sans doublon
@@ -326,11 +361,26 @@ mod tests {
         assert!(checked_font_path("ok.ttf", &[]).is_none());
     }
 
+    /// V7 (audit) : un dossier de polices réseau (variable d'environnement
+    /// `WINDIR`/`LOCALAPPDATA` piégée) est refusé SANS accès disque : avant V7,
+    /// le chemin joint réseau partait vers `canonicalize` (connexion SMB).
+    #[test]
+    fn v7_network_font_dirs_refused_without_disk_access() {
+        let t = std::time::Instant::now();
+        for d in
+            [r"\\hote-inexistant-v7\p\Fonts", r"\\?\UNC\hote-inexistant-v7\p\Fonts", "//hote-inexistant-v7/p"]
+        {
+            assert!(checked_font_path("consola.ttf", &[PathBuf::from(d)]).is_none(), "{d}");
+        }
+        assert!(t.elapsed() < std::time::Duration::from_millis(500), "aucune tentative réseau");
+    }
+
     #[test]
     fn v6_font_parse_corrupt_oversized_and_proportional() {
         // Corrompue / aléatoire : erreur propre, jamais de panique.
-        assert_eq!(parse_monospace(b"", 0).err(), Some(FontError::Unreadable));
-        assert_eq!(parse_monospace(&[0u8; 64], 0).err(), Some(FontError::Unreadable));
+        // V7 : refusées dès le pré-contrôle du coût de tracé (avant V7 : Unreadable).
+        assert_eq!(parse_monospace(b"", 0).err(), Some(FontError::Refused));
+        assert_eq!(parse_monospace(&[0u8; 64], 0).err(), Some(FontError::Refused));
         let mut rng = sshclient_core::testutil::Rng::new(6);
         for _ in 0..200 {
             let n = usize::try_from(rng.below(2048)).unwrap();
@@ -383,5 +433,115 @@ mod tests {
             assert!(!fams.iter().any(|f| f == "arial"));
             assert!(s.excluded > 0);
         }
+    }
+
+    // ------------------------------------------------------------ V7 (audit)
+
+    fn be16(v: &mut Vec<u8>, x: u16) {
+        v.extend_from_slice(&x.to_be_bytes());
+    }
+
+    /// Police TrueType COMPLÈTE (head, hhea, maxp, cmap, hmtx, loca, glyf) dont
+    /// les glyphes de `i W M . 0 espace` pointent vers un composé en cascade :
+    /// `levels` niveaux, chacun référençant 2 fois le suivant (2^levels tracés),
+    /// feuille simple d'un point complétée à `leaf` octets. Avance unique 600/1000.
+    fn bomb_font(levels: u16, leaf: usize) -> Vec<u8> {
+        let mut glyphs: Vec<Vec<u8>> = vec![Vec::new()];
+        for i in 0..levels {
+            let mut g = vec![0xFF, 0xFF];
+            g.extend_from_slice(&[0; 8]);
+            for k in 0..2u16 {
+                be16(&mut g, if k == 0 { 0x0021 } else { 0x0001 });
+                be16(&mut g, i + 2);
+                g.extend_from_slice(&[0; 4]);
+            }
+            glyphs.push(g);
+        }
+        let mut l = vec![0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0, 0];
+        l.resize(leaf.max(l.len()), 0);
+        glyphs.push(l);
+        let n = u16::try_from(glyphs.len()).unwrap();
+        let mut head = vec![0u8; 54];
+        head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+        head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+        head[50..52].copy_from_slice(&1u16.to_be_bytes());
+        let mut hhea = vec![0u8; 36];
+        hhea[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        hhea[4..6].copy_from_slice(&800i16.to_be_bytes());
+        hhea[6..8].copy_from_slice(&(-200i16).to_be_bytes());
+        hhea[34..36].copy_from_slice(&1u16.to_be_bytes());
+        let mut maxp = vec![0, 0, 0x50, 0];
+        be16(&mut maxp, n);
+        let mut hmtx = Vec::new();
+        be16(&mut hmtx, 600);
+        be16(&mut hmtx, 0);
+        hmtx.resize(4 + 2 * usize::from(n - 1), 0);
+        // cmap format 4 : un segment par caractère → glyphe 1, puis 0xFFFF.
+        let chars: [u16; 6] = [0x20, 0x2E, 0x30, 0x4D, 0x57, 0x69];
+        let seg = u16::try_from(chars.len() + 1).unwrap();
+        let mut sub = Vec::new();
+        be16(&mut sub, 4);
+        be16(&mut sub, 16 + 8 * seg);
+        be16(&mut sub, 0);
+        be16(&mut sub, seg * 2);
+        sub.extend_from_slice(&[0; 6]);
+        for c in chars {
+            be16(&mut sub, c);
+        }
+        be16(&mut sub, 0xFFFF);
+        be16(&mut sub, 0);
+        for c in chars {
+            be16(&mut sub, c);
+        }
+        be16(&mut sub, 0xFFFF);
+        for c in chars {
+            be16(&mut sub, 1u16.wrapping_sub(c));
+        }
+        be16(&mut sub, 1);
+        sub.extend(std::iter::repeat_n(0u8, 2 * usize::from(seg)));
+        let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12];
+        cmap.extend_from_slice(&sub);
+        let (mut glyf, mut loca) = (Vec::new(), Vec::new());
+        for g in &glyphs {
+            loca.extend_from_slice(&u32::try_from(glyf.len()).unwrap().to_be_bytes());
+            glyf.extend_from_slice(g);
+        }
+        loca.extend_from_slice(&u32::try_from(glyf.len()).unwrap().to_be_bytes());
+        let tables: [(&[u8; 4], Vec<u8>); 7] = [
+            (b"cmap", cmap),
+            (b"glyf", glyf),
+            (b"head", head),
+            (b"hhea", hhea),
+            (b"hmtx", hmtx),
+            (b"loca", loca),
+            (b"maxp", maxp),
+        ];
+        let mut v = vec![0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0];
+        let mut at = 12 + 16 * tables.len();
+        for (tag, data) in &tables {
+            v.extend_from_slice(*tag);
+            v.extend_from_slice(&[0; 4]);
+            v.extend_from_slice(&u32::try_from(at).unwrap().to_be_bytes());
+            v.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            at += data.len();
+        }
+        for (_, data) in &tables {
+            v.extend_from_slice(data);
+        }
+        v
+    }
+
+    /// V7 (audit, constat « police piégée ») : une police à glyphes composés en
+    /// cascade est REFUSÉE avant `fontdue` (avant V7 : `parse_monospace`
+    /// l'acceptait comme police à chasse fixe ; le pré-contrôle n'existait pas).
+    #[test]
+    fn v7_bomb_font_refused_before_fontdue() {
+        let t = std::time::Instant::now();
+        assert_eq!(parse_monospace(&bomb_font(21, 200), 0).err(), Some(FontError::Refused));
+        assert_eq!(parse_monospace(&bomb_font(31, 200), 0).err(), Some(FontError::Refused));
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "refus rapide");
+        // Témoin : la même police SANS cascade est une police valide à chasse fixe.
+        assert!(parse_monospace(&bomb_font(1, 200), 0).is_ok());
     }
 }

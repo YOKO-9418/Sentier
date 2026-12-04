@@ -107,6 +107,185 @@ pub fn fixed_pitch_faces_in(bytes: &[u8]) -> Vec<bool> {
     fixed_pitch_faces(&mut r, len)
 }
 
+// ---------------------------------------------------------------- V7 (audit)
+
+/// Tables d'une face (étiquette → tranche du fichier), répertoire contrôlé.
+fn face_tables(bytes: &[u8], offset: usize) -> Option<Vec<([u8; 4], &[u8])>> {
+    let version = be_u32(bytes, offset)?;
+    if !matches!(version, 0x0001_0000 | 0x4F54_544F | 0x7472_7565) {
+        return None;
+    }
+    let n = be_u16(bytes, offset.checked_add(4)?)?;
+    if n == 0 || n > MAX_FONT_TABLES {
+        return None;
+    }
+    let mut out = Vec::with_capacity(usize::from(n));
+    for i in 0..usize::from(n) {
+        let rec = offset.checked_add(12)?.checked_add(i.checked_mul(16)?)?;
+        let tag = bytes.get(rec..rec.checked_add(4)?)?;
+        let t_off = usize::try_from(be_u32(bytes, rec.checked_add(8)?)?).ok()?;
+        let t_len = usize::try_from(be_u32(bytes, rec.checked_add(12)?)?).ok()?;
+        let data = bytes.get(t_off..t_off.checked_add(t_len)?)?;
+        out.push(([*tag.first()?, *tag.get(1)?, *tag.get(2)?, *tag.get(3)?], data));
+    }
+    Some(out)
+}
+
+/// Début de la face `index` (0 hors collection).
+fn face_offset(bytes: &[u8], index: u32) -> Option<usize> {
+    if bytes.get(0..4) != Some(b"ttcf".as_slice()) {
+        return (index == 0).then_some(0);
+    }
+    let n = be_u32(bytes, 8)?;
+    if index >= n || index >= MAX_FONT_COLLECTION_FACES {
+        return None;
+    }
+    let at = 12usize.checked_add(usize::try_from(index).ok()?.checked_mul(4)?)?;
+    usize::try_from(be_u32(bytes, at)?).ok()
+}
+
+/// Contours TrueType (`glyf`/`loca`) d'une face, pour le calcul du coût.
+struct Glyf<'a> {
+    loca: &'a [u8],
+    glyf: &'a [u8],
+    long: bool,
+    num_glyphs: u16,
+}
+
+impl<'a> Glyf<'a> {
+    /// Données du glyphe `g` (vide = glyphe sans contour) ; `None` = loca invalide.
+    fn data(&self, g: u16) -> Option<&'a [u8]> {
+        if g >= self.num_glyphs {
+            // Composant hors bornes : ignoré par `ttf-parser`, coût nul.
+            return Some(&[]);
+        }
+        let i = usize::from(g);
+        let (a, b) = if self.long {
+            let at = i.checked_mul(4)?;
+            (be_u32(self.loca, at)?, be_u32(self.loca, at.checked_add(4)?)?)
+        } else {
+            let at = i.checked_mul(2)?;
+            (
+                u32::from(be_u16(self.loca, at)?).checked_mul(2)?,
+                u32::from(be_u16(self.loca, at.checked_add(2)?)?).checked_mul(2)?,
+            )
+        };
+        let (a, b) = (usize::try_from(a).ok()?, usize::try_from(b).ok()?);
+        if a >= b {
+            return Some(&[]);
+        }
+        self.glyf.get(a..b)
+    }
+}
+
+/// Index des composants d'un glyphe composé (données après l'en-tête de 10 octets).
+fn components(data: &[u8]) -> Option<Vec<u16>> {
+    let mut out = Vec::new();
+    let mut at = 10usize;
+    loop {
+        let flags = be_u16(data, at)?;
+        out.push(be_u16(data, at.checked_add(2)?)?);
+        let args = if flags & 0x0001 != 0 { 4 } else { 2 };
+        let scale = if flags & 0x0008 != 0 {
+            2
+        } else if flags & 0x0040 != 0 {
+            4
+        } else if flags & 0x0080 != 0 {
+            8
+        } else {
+            0
+        };
+        at = at.checked_add(4 + args + scale)?;
+        if flags & 0x0020 == 0 {
+            return Some(out);
+        }
+    }
+}
+
+/// Coût développé du glyphe `g` (mémoïsé) ; `None` = cycle, profondeur ou
+/// budget dépassés, données invalides.
+fn glyph_work(t: &Glyf<'_>, g: u16, depth: u8, memo: &mut [Option<u64>], busy: &mut [bool]) -> Option<u64> {
+    if depth > crate::limits::MAX_FONT_COMPONENT_DEPTH {
+        return None;
+    }
+    let i = usize::from(g);
+    if let Some(Some(w)) = memo.get(i) {
+        return Some(*w);
+    }
+    let data = t.data(g)?;
+    if data.is_empty() {
+        return Some(0);
+    }
+    let contours = i16::from_be_bytes(data.get(0..2)?.try_into().ok()?);
+    let work = if contours >= 0 {
+        u64::try_from(data.len()).ok()?
+    } else {
+        if *busy.get(i)? {
+            return None; // cycle de composants
+        }
+        *busy.get_mut(i)? = true;
+        let mut sum = u64::try_from(data.len()).ok()?;
+        for c in components(data)? {
+            sum = sum.checked_add(glyph_work(t, c, depth.checked_add(1)?, memo, busy)?)?;
+            if sum > crate::limits::MAX_FONT_OUTLINE_WORK_BYTES {
+                return None;
+            }
+        }
+        *busy.get_mut(i)? = false;
+        sum
+    };
+    if let Some(m) = memo.get_mut(i) {
+        *m = Some(work);
+    }
+    Some(work)
+}
+
+/// V7 (audit) : la face `index` peut-elle être confiée à `fontdue`/`ttf-parser`
+/// sans risque d'explosion du temps ou de la mémoire ? Pur, borné, jamais de
+/// panique. Refus : en-tête invalide, `unitsPerEm` hors norme, contours CFF
+/// (sous-routines imbriquées : coût non borné par `ttf-parser`), absence de
+/// `glyf`/`loca`, composants en cycle ou trop profonds, travail total de tracé
+/// (somme sur TOUS les glyphes, composites développés) au-delà de
+/// `MAX_FONT_OUTLINE_WORK_BYTES`.
+pub fn outline_work_ok(bytes: &[u8], index: u32) -> bool {
+    use crate::limits::{MAX_FONT_OUTLINE_WORK_BYTES, MAX_FONT_UNITS_PER_EM, MIN_FONT_UNITS_PER_EM};
+    if u64::try_from(bytes.len()).map_or(true, |l| l > MAX_FONT_FILE_BYTES) {
+        return false;
+    }
+    let Some(tables) = face_offset(bytes, index).and_then(|o| face_tables(bytes, o)) else { return false };
+    let find = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, d)| *d);
+    if find(b"CFF ").is_some() || find(b"CFF2").is_some() {
+        return false;
+    }
+    let (Some(head), Some(maxp), Some(loca), Some(glyf)) =
+        (find(b"head"), find(b"maxp"), find(b"loca"), find(b"glyf"))
+    else {
+        return false;
+    };
+    let Some(upem) = be_u16(head, 18) else { return false };
+    if !(MIN_FONT_UNITS_PER_EM..=MAX_FONT_UNITS_PER_EM).contains(&upem) {
+        return false;
+    }
+    let long = match be_u16(head, 50) {
+        Some(0) => false,
+        Some(1) => true,
+        _ => return false,
+    };
+    let Some(num_glyphs) = be_u16(maxp, 4) else { return false };
+    let t = Glyf { loca, glyf, long, num_glyphs };
+    let mut memo = vec![None; usize::from(num_glyphs)];
+    let mut busy = vec![false; usize::from(num_glyphs)];
+    let mut total = 0u64;
+    for g in 0..num_glyphs {
+        let Some(w) = glyph_work(&t, g, 0, &mut memo, &mut busy) else { return false };
+        total = total.saturating_add(w);
+        if total > MAX_FONT_OUTLINE_WORK_BYTES {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +411,123 @@ mod tests {
         assert_eq!(reads, 0);
         let mut r2 = |_: u64, _: &mut [u8]| false;
         assert!(fixed_pitch_faces(&mut r2, 1000).is_empty());
+    }
+
+    // ------------------------------------------------------------ V7 (audit)
+
+    /// Glyphe simple (1 contour) de `pad` octets de données après l'en-tête.
+    fn simple(pad: usize) -> Vec<u8> {
+        let mut g = vec![0u8, 1];
+        g.extend_from_slice(&[0; 8]);
+        g.extend(std::iter::repeat_n(0u8, pad));
+        g
+    }
+
+    /// Glyphe composé : chaque élément de `parts` est un composant (index).
+    fn composite(parts: &[u16]) -> Vec<u8> {
+        let mut g = vec![0xFF, 0xFF];
+        g.extend_from_slice(&[0; 8]);
+        for (i, p) in parts.iter().enumerate() {
+            let more = if i + 1 < parts.len() { 0x0020u16 } else { 0 };
+            g.extend_from_slice(&(0x0001u16 | more).to_be_bytes());
+            g.extend_from_slice(&p.to_be_bytes());
+            g.extend_from_slice(&[0; 4]);
+        }
+        g
+    }
+
+    /// Face TrueType minimale : head, maxp, loca (longue), glyf (+ tables vides `extra`).
+    fn tt_face(glyphs: &[Vec<u8>], upem: u16, extra: &[&[u8; 4]]) -> Vec<u8> {
+        let mut head = vec![0u8; 54];
+        head[18..20].copy_from_slice(&upem.to_be_bytes());
+        head[50..52].copy_from_slice(&1u16.to_be_bytes());
+        let mut maxp = vec![0u8; 6];
+        maxp[4..6].copy_from_slice(&u16::try_from(glyphs.len()).unwrap().to_be_bytes());
+        let mut glyf = Vec::new();
+        let mut loca = Vec::new();
+        for g in glyphs {
+            loca.extend_from_slice(&u32::try_from(glyf.len()).unwrap().to_be_bytes());
+            glyf.extend_from_slice(g);
+        }
+        loca.extend_from_slice(&u32::try_from(glyf.len()).unwrap().to_be_bytes());
+        let mut tables: Vec<([u8; 4], Vec<u8>)> =
+            vec![(*b"head", head), (*b"maxp", maxp), (*b"loca", loca), (*b"glyf", glyf)];
+        for t in extra {
+            tables.push((**t, vec![0u8; 4]));
+        }
+        let n = tables.len();
+        let mut v = Vec::new();
+        v.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        v.extend_from_slice(&u16::try_from(n).unwrap().to_be_bytes());
+        v.extend_from_slice(&[0; 6]);
+        let mut at = 12 + 16 * n;
+        for (tag, data) in &tables {
+            v.extend_from_slice(tag);
+            v.extend_from_slice(&[0; 4]);
+            v.extend_from_slice(&u32::try_from(at).unwrap().to_be_bytes());
+            v.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+            at += data.len();
+        }
+        for (_, data) in &tables {
+            v.extend_from_slice(data);
+        }
+        v
+    }
+
+    #[test]
+    fn v7_outline_work_valid_fonts_accepted() {
+        assert!(outline_work_ok(&tt_face(&[simple(20), composite(&[0, 0]), Vec::new()], 2048, &[]), 0));
+        // Composant hors bornes : ignoré (comme `ttf-parser`).
+        assert!(outline_work_ok(&tt_face(&[simple(4), composite(&[60_000])], 1000, &[]), 0));
+        // Collection : face 0 seulement ; index hors bornes refusé.
+        let one = tt_face(&[simple(4)], 1000, &[]);
+        assert!(outline_work_ok(&one, 0));
+        assert!(!outline_work_ok(&one, 1));
+    }
+
+    #[test]
+    fn v7_hostile_outlines_refused() {
+        // Cycle de composants (A → A, A → B → A).
+        assert!(!outline_work_ok(&tt_face(&[simple(4), composite(&[1])], 1000, &[]), 0));
+        assert!(!outline_work_ok(&tt_face(&[composite(&[1]), composite(&[0])], 1000, &[]), 0));
+        // Cascade exponentielle : 30 niveaux, chacun 2 fois le suivant → 2^30 tracés.
+        let mut gs: Vec<Vec<u8>> = (0..30u16).map(|i| composite(&[i + 1, i + 1])).collect();
+        gs.push(simple(200));
+        let t = std::time::Instant::now();
+        assert!(!outline_work_ok(&tt_face(&gs, 1000, &[]), 0));
+        assert!(t.elapsed() < std::time::Duration::from_secs(1), "contrôle lui-même borné");
+        // Profondeur > 32 (chaîne simple, travail faible).
+        let mut deep: Vec<Vec<u8>> = (0..40u16).map(|i| composite(&[i + 1])).collect();
+        deep.push(simple(1));
+        assert!(!outline_work_ok(&tt_face(&deep, 1000, &[]), 0));
+        // Contours CFF, unitsPerEm hors norme, tables absentes, loca invalide.
+        assert!(!outline_work_ok(&tt_face(&[simple(4)], 1000, &[b"CFF "]), 0));
+        assert!(!outline_work_ok(&tt_face(&[simple(4)], 1000, &[b"CFF2"]), 0));
+        assert!(!outline_work_ok(&tt_face(&[simple(4)], 1, &[]), 0));
+        assert!(!outline_work_ok(&tt_face(&[simple(4)], 16_385, &[]), 0));
+        assert!(!outline_work_ok(&sfnt(Some(1), 2), 0));
+        let mut bad_loca = tt_face(&[simple(4)], 1000, &[]);
+        let head_at = usize::try_from(u32::from_be_bytes(bad_loca[20..24].try_into().unwrap())).unwrap();
+        bad_loca[head_at + 50..head_at + 52].copy_from_slice(&2u16.to_be_bytes());
+        assert!(!outline_work_ok(&bad_loca, 0));
+        assert!(!outline_work_ok(&[], 0));
+    }
+
+    #[test]
+    fn v7_outline_work_random_never_panics() {
+        let mut gs: Vec<Vec<u8>> = (0..8u16).map(|i| composite(&[i + 1, (i + 2) % 9])).collect();
+        gs.push(simple(16));
+        let base = tt_face(&gs, 1000, &[]);
+        let mut rng = Rng::new(77);
+        for _ in 0..3000 {
+            let mut v = base.clone();
+            for _ in 0..rng.below(8) + 1 {
+                let i = usize::try_from(rng.below(u64::try_from(v.len()).unwrap())).unwrap();
+                v[i] = u8::try_from(rng.below(256)).unwrap();
+            }
+            let cut = usize::try_from(rng.below(u64::try_from(v.len()).unwrap() + 1)).unwrap();
+            v.truncate(cut.max(v.len() / 2));
+            let _ = outline_work_ok(&v, 0);
+        }
     }
 }

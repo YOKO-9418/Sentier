@@ -157,6 +157,14 @@ impl GlyphRaster {
             // Cache plein : on repart de zéro (simple et borné).
             self.cache.clear();
         }
+        // V7 (audit) : boîte du glyphe mesurée AVANT de rastériser (une police
+        // piégée pourrait réclamer w × h octets démesurés) ; trop grande → vide.
+        let pre = self.face.font.metrics(c, self.px);
+        if !super::fontlist::glyph_box_ok(usize::max(pre.width, pre.height), self.px) {
+            let g = Arc::new(Glyph { left: 0, top: 0, width: 0, height: 0, coverage: Vec::new() });
+            self.cache.insert((c, bold), Arc::clone(&g));
+            return g;
+        }
         let (m, mut cov) = self.face.font.rasterize(c, self.px);
         let mut width = u32::try_from(m.width).unwrap_or(0);
         let height = u32::try_from(m.height).unwrap_or(0);

@@ -245,6 +245,22 @@ pub const MAX_FONT_TABLES: u16 = 128;
 /// V6 : écart d'avance toléré entre glyphes d'une police « à chasse fixe »
 /// (fraction de la taille en pixels).
 pub const FONT_FIXED_PITCH_TOLERANCE: f32 = 0.02;
+/// V7 (audit) : travail de tracé d'une face (octets de contours simples
+/// parcourus, composites développés, somme sur tous les glyphes) au plus :
+/// une police piégée (glyphes composés en cascade) est refusée AVANT `fontdue`.
+pub const MAX_FONT_OUTLINE_WORK_BYTES: u64 = 128 * 1024 * 1024;
+/// V7 : profondeur des glyphes composés (= limite interne de `ttf-parser`).
+pub const MAX_FONT_COMPONENT_DEPTH: u8 = 32;
+/// V7 : `unitsPerEm` permis (bornes de la norme OpenType).
+pub const MIN_FONT_UNITS_PER_EM: u16 = 16;
+pub const MAX_FONT_UNITS_PER_EM: u16 = 16_384;
+/// V7 : dimensions d'une police choisie, en fraction de la taille (em) :
+/// avance des glyphes, hauteur de ligne, boîte d'un glyphe rastérisé.
+pub const FONT_MIN_ADVANCE_EM: f32 = 0.25;
+pub const FONT_MAX_ADVANCE_EM: f32 = 1.5;
+pub const FONT_MIN_LINE_EM: f32 = 0.8;
+pub const FONT_MAX_LINE_EM: f32 = 3.0;
+pub const FONT_MAX_GLYPH_EM: f32 = 4.0;
 
 /// V6 : zoom à la molette : pas (pixels de police par cran), crans comptés au
 /// plus par image affichée, défilement d'un cran de molette (pixels logiques
