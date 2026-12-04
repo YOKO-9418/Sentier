@@ -18,7 +18,7 @@ yanked = "deny"
 # rencontrés par cargo deny ne sont pas compilés sous Windows mais restent
 # utiles à `cargo audit` (qui lit tout Cargo.lock).
 ignore = [
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25 non maintenu, tiré par fontdue (imposé) ; aucune version de remplacement compatible ; polices système seulement (Cascadia Mono/Consolas)" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser 0.25 non maintenu (pas de faille connue), tiré par fontdue (imposé) ; aucune version de remplacement compatible ; lit les polices INSTALLÉES (V6 : choix de l'utilisateur) : contrôles préalables bornés dans core::fontfile (V7), voir REPRISE.md section 5" },
   { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1 non maintenu, tiré par spin_on (Slint) ; macro de pin sans état, remplacée en amont par std::pin::pin!" },
   { id = "RUSTSEC-2025-0141", reason = "bincode non maintenu (fin volontaire du projet) ; dans Cargo.lock via typed-index-collections mais non compilé (`cargo tree -i bincode --target all` : vide)" },
   { id = "RUSTSEC-2026-0370", reason = "zvariant non maintenu ; D-Bus (Linux) seulement, absent du graphe Windows" },
