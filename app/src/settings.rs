@@ -120,11 +120,25 @@ pub struct Settings {
     /// Molette seule = zoom (désactivé par défaut).
     #[serde(deserialize_with = "lenient_false")]
     pub wheel_zoom_plain: bool,
+    /// V7 : opacité du fond de la VUE FICHIERS (« console GUI », comme le fond du terminal ;
+    /// pour cent, 30 à 100 par pas de 5 ; 100 = opaque). Lecture tolérante
+    /// comme `term_opacity` ; EXCLUE de la sauvegarde chiffrée.
+    #[serde(deserialize_with = "lenient_ui_opacity")]
+    pub ui_opacity: u8,
 }
 
-/// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import).
-pub const APPEARANCE_KEYS: [&str; 7] =
-    ["term_scheme", "term_bg", "term_opacity", "term_acrylic", "term_font", "wheel_zoom", "wheel_zoom_plain"];
+/// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
+/// V7 : + `ui_opacity`.
+pub const APPEARANCE_KEYS: [&str; 8] = [
+    "term_scheme",
+    "term_bg",
+    "term_opacity",
+    "term_acrylic",
+    "term_font",
+    "wheel_zoom",
+    "wheel_zoom_plain",
+    "ui_opacity",
+];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -214,6 +228,20 @@ fn lenient_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Erro
     })
 }
 
+/// V7 : opacité de l'interface : nombre fini → borné (50–100) et arrondi au
+/// pas ; autre → 100 (opaque).
+fn lenient_ui_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    use sshclient_core::limits::{bounded_ui_opacity, MAX_UI_OPACITY_PCT};
+    Ok(match scalar_in(d)? {
+        Scalar::Num(v) if v.is_finite() => {
+            #[allow(clippy::cast_possible_truncation)]
+            let r = v.round().clamp(-1.0e6, 1.0e6) as i64;
+            bounded_ui_opacity(r)
+        }
+        _ => MAX_UI_OPACITY_PCT,
+    })
+}
+
 /// V6 : police : nom de famille valide (borné, sans contrôle ni caractère
 /// invisible), sinon police intégrée.
 fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -265,6 +293,7 @@ impl Default for Settings {
             term_font: String::new(),
             wheel_zoom: true,
             wheel_zoom_plain: false,
+            ui_opacity: sshclient_core::limits::MAX_UI_OPACITY_PCT,
         }
     }
 }
@@ -355,6 +384,7 @@ impl Settings {
         self.term_font.clone_from(&local.term_font);
         self.wheel_zoom = local.wheel_zoom;
         self.wheel_zoom_plain = local.wheel_zoom_plain;
+        self.ui_opacity = local.ui_opacity;
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -396,6 +426,7 @@ impl Settings {
             self.term_font.clear();
         }
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
+        self.ui_opacity = sshclient_core::limits::bounded_ui_opacity(i64::from(self.ui_opacity));
         self
     }
 
@@ -712,5 +743,41 @@ mod tests {
         let s = Settings { term_scheme: "tango-light".into(), ..Settings::default() };
         s.save(&p, &RenameReplacer).unwrap();
         assert_eq!(Settings::load(&p).0.term_scheme, "tango-light");
+    }
+
+    /// V7 : `ui_opacity` : absente (fichier V6.1) → 100 ; bornes 30–100, pas
+    /// de 5 ; valeur corrompue ou d'un autre type → 100, sans quarantaine ;
+    /// recopiée à l'import (propre au poste) ; `sanitized` la borne.
+    #[test]
+    fn v7_ui_opacity_lenient() {
+        let d = TempDir::new("settings-ui-opacity");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        for (what, field, want) in [
+            ("absente (V6.1)", String::new(), 100),
+            ("70", "\"ui_opacity\": 70,".to_owned(), 70),
+            ("72", "\"ui_opacity\": 72,".to_owned(), 70),
+            ("30 (minimum)", "\"ui_opacity\": 30,".to_owned(), 30),
+            ("0", "\"ui_opacity\": 0,".to_owned(), 30),
+            ("négative", "\"ui_opacity\": -40,".to_owned(), 30),
+            ("énorme", "\"ui_opacity\": 1e300,".to_owned(), 100),
+            ("u64", "\"ui_opacity\": 18446744073709551615,".to_owned(), 100),
+            ("chaîne", "\"ui_opacity\": \"60\",".to_owned(), 100),
+            ("booléen", "\"ui_opacity\": true,".to_owned(), 100),
+            ("null", "\"ui_opacity\": null,".to_owned(), 100),
+            ("imbriquée", format!("\"ui_opacity\": {deep},"), 100),
+        ] {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!((s.ui_opacity, s.font_px), (want, 20), "{what}");
+        }
+        for (v, want) in [(0_u8, 30_u8), (29, 30), (51, 50), (99, 100), (255, 100)] {
+            assert_eq!(Settings { ui_opacity: v, ..Settings::default() }.sanitized().ui_opacity, want);
+        }
+        let mut imported = Settings { ui_opacity: 100, ..Settings::default() };
+        imported.keep_appearance_of(&Settings { ui_opacity: 60, ..Settings::default() });
+        assert_eq!(imported.ui_opacity, 60, "réglage local gardé à l'import");
+        assert!(APPEARANCE_KEYS.contains(&"ui_opacity"), "exclue de la sauvegarde");
     }
 }

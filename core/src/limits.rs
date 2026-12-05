@@ -240,6 +240,25 @@ pub fn bounded_opacity(v: i64) -> u8 {
         .unwrap_or(MAX_TERM_OPACITY_PCT)
 }
 
+/// V7 : opacité du fond de la vue Fichiers (« console GUI », réglage de
+/// l'onglet Interface ; pour cent, pas de 5 ; 100 = opaque, comportement
+/// d'avant la V7). Mêmes bornes que la console (demande de l'utilisateur :
+/// transparence EXACTEMENT comme celle du terminal ; le texte reste opaque).
+pub const MIN_UI_OPACITY_PCT: u8 = 30;
+pub const MAX_UI_OPACITY_PCT: u8 = 100;
+pub const UI_OPACITY_STEP_PCT: u8 = 5;
+
+/// V7 : opacité de l'interface bornée et arrondie au pas ; toute valeur hors
+/// bornes (négative, énorme) ramenée dans `[MIN, MAX]`.
+#[must_use]
+pub fn bounded_ui_opacity(v: i64) -> u8 {
+    let step = i64::from(UI_OPACITY_STEP_PCT);
+    let c = v.clamp(i64::from(MIN_UI_OPACITY_PCT), i64::from(MAX_UI_OPACITY_PCT));
+    let rounded = (c + step / 2) / step * step;
+    u8::try_from(rounded.clamp(i64::from(MIN_UI_OPACITY_PCT), i64::from(MAX_UI_OPACITY_PCT)))
+        .unwrap_or(MAX_UI_OPACITY_PCT)
+}
+
 /// V6 : nom de famille de police enregistré (`settings.json`) ; au-delà : police intégrée.
 pub const MAX_FONT_FAMILY_BYTES: usize = 64;
 /// V6 : fichier de police système lu au plus (au-delà : refusé, police intégrée).
@@ -334,6 +353,31 @@ pub const DEFAULT_ARGON2_PAR: u32 = 1;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V7 : opacité de la vue Fichiers : bornes (30–100, comme la console),
+    /// valeurs hostiles, pas de 5.
+    #[test]
+    fn v7_ui_opacity_bounded() {
+        assert_eq!(bounded_ui_opacity(100), 100);
+        assert_eq!(bounded_ui_opacity(50), 50);
+        assert_eq!(bounded_ui_opacity(30), 30);
+        assert_eq!(bounded_ui_opacity(29), MIN_UI_OPACITY_PCT);
+        for v in -300..300 {
+            assert_eq!(bounded_ui_opacity(v), bounded_opacity(v), "mêmes bornes et pas que la console");
+        }
+        assert_eq!(bounded_ui_opacity(0), MIN_UI_OPACITY_PCT);
+        assert_eq!(bounded_ui_opacity(-5), MIN_UI_OPACITY_PCT);
+        assert_eq!(bounded_ui_opacity(i64::MIN), MIN_UI_OPACITY_PCT);
+        assert_eq!(bounded_ui_opacity(101), MAX_UI_OPACITY_PCT);
+        assert_eq!(bounded_ui_opacity(i64::MAX), MAX_UI_OPACITY_PCT);
+        assert_eq!(bounded_ui_opacity(72), 70);
+        assert_eq!(bounded_ui_opacity(73), 75);
+        for v in -300..300 {
+            let o = bounded_ui_opacity(v);
+            assert!((MIN_UI_OPACITY_PCT..=MAX_UI_OPACITY_PCT).contains(&o));
+            assert_eq!(o % UI_OPACITY_STEP_PCT, 0);
+        }
+    }
 
     /// V6 : opacité et zoom : bornes, valeurs hostiles (négatives, énormes),
     /// arrondi au pas, accumulation démesurée de crans.

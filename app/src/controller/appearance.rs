@@ -15,7 +15,7 @@
 use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
-use sshclient_core::limits::{bounded_opacity, MAX_TERM_OPACITY_PCT};
+use sshclient_core::limits::{bounded_opacity, bounded_ui_opacity, MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT};
 use sshclient_core::schemes;
 
 use super::App;
@@ -34,6 +34,8 @@ pub struct Appearance {
     /// Zoom à la molette (Ctrl+molette, Ctrl+0) ; molette seule = zoom.
     pub wheel_zoom: bool,
     pub wheel_plain: bool,
+    /// V7 : opacité du fond de la vue Fichiers (« console GUI »).
+    pub ui_opacity: u8,
 }
 
 impl Appearance {
@@ -46,6 +48,7 @@ impl Appearance {
             font: s.term_font.clone(),
             wheel_zoom: s.wheel_zoom,
             wheel_plain: s.wheel_zoom_plain,
+            ui_opacity: s.ui_opacity,
         }
     }
 
@@ -57,6 +60,7 @@ impl Appearance {
         s.term_font.clone_from(&self.font);
         s.wheel_zoom = self.wheel_zoom;
         s.wheel_zoom_plain = self.wheel_plain;
+        s.ui_opacity = self.ui_opacity;
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -64,10 +68,11 @@ impl Appearance {
         Self::of(&crate::settings::Settings::default())
     }
 
-    /// Transparence demandée (opacité < 100 % ; l'acrylique n'est visible qu'à
-    /// travers un fond translucide).
+    /// Transparence de la fenêtre demandée : fond de la console OU fonds de
+    /// la vue Fichiers d'opacité < 100 % (V7) ; l'acrylique n'est visible qu'à
+    /// travers un fond translucide.
     pub fn wants_clear(&self) -> bool {
-        self.opacity < MAX_TERM_OPACITY_PCT
+        self.opacity < MAX_TERM_OPACITY_PCT || self.ui_opacity < MAX_UI_OPACITY_PCT
     }
 }
 
@@ -115,6 +120,7 @@ impl App {
         self.font_to_ui(&a.font);
         self.ui.set_prefs_wheel_zoom(a.wheel_zoom);
         self.ui.set_prefs_wheel_plain(a.wheel_plain);
+        self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
         self.appearance_preview_colors(a);
     }
 
@@ -136,6 +142,9 @@ impl App {
             font: self.font_from_ui(),
             wheel_zoom: self.ui.get_prefs_wheel_zoom(),
             wheel_plain: self.ui.get_prefs_wheel_plain(),
+            ui_opacity: bounded_ui_opacity(i64::from(super::f32_to_i32(
+                self.ui.get_prefs_ui_opacity().round(),
+            ))),
         }
     }
 
@@ -145,8 +154,9 @@ impl App {
             return;
         }
         let a = self.appearance_from_ui();
-        // Valeur arrondie au pas affichée telle qu'appliquée.
+        // Valeurs arrondies au pas affichées telles qu'appliquées.
         self.ui.set_prefs_opacity(f32::from(a.opacity));
+        self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
         self.appearance_preview_colors(&a);
         self.appearance_apply(&a);
     }
@@ -169,10 +179,11 @@ impl App {
         self.appearance_apply(&a);
     }
 
-    /// V7 : « Réinitialiser l'apparence de l'interface » : acrylique (réglage
-    /// de fenêtre) aux défauts, le reste gardé.
+    /// V7 : « Réinitialiser l'apparence de l'interface » : opacité du fond de
+    /// la vue Fichiers et acrylique (réglage de fenêtre) aux défauts, le reste gardé.
     pub fn appearance_reset_ui(self: &Rc<Self>) {
-        let a = Appearance { acrylic: Appearance::defaults().acrylic, ..self.appearance_from_ui() };
+        let d = Appearance::defaults();
+        let a = Appearance { acrylic: d.acrylic, ui_opacity: d.ui_opacity, ..self.appearance_from_ui() };
         self.appearance_to_ui(&a);
         self.appearance_apply(&a);
     }
@@ -187,7 +198,7 @@ impl App {
         if before.scheme != a.scheme || before.bg != a.bg {
             self.retheme_terminals();
         }
-        if before.opacity != a.opacity || before.acrylic != a.acrylic {
+        if before.opacity != a.opacity || before.acrylic != a.acrylic || before.ui_opacity != a.ui_opacity {
             self.transparency_apply();
         }
         if before.font != a.font {
@@ -234,6 +245,9 @@ impl App {
             if applied == Some(want) { want } else { self.dwm_sync(want, applied.unwrap_or_default()) };
         let look = self.ui.global::<crate::ui::TermLook>();
         look.set_opacity(f32::from(a.opacity) / 100.0);
+        // V7 : opacité du fond de la vue Fichiers (appliquée par Slint seulement
+        // quand la fenêtre est réellement translucide : `UiLook.alpha`).
+        self.ui.global::<crate::ui::UiLook>().set_opacity(f32::from(a.ui_opacity) / 100.0);
         look.set_clear(effective.clear);
         let changed = {
             let mut st = self.st.borrow_mut();
@@ -461,6 +475,10 @@ mod tests {
         );
         assert!(!d.wants_clear(), "défaut : opaque, comme avant la V6");
         assert!(Appearance { opacity: 95, ..d.clone() }.wants_clear());
+        // V7 : la vue Fichiers translucide suffit à rendre la fenêtre transparente.
+        assert_eq!(d.ui_opacity, 100, "défaut : vue Fichiers opaque, comme avant la V7");
+        assert!(Appearance { ui_opacity: 95, ..d.clone() }.wants_clear());
+        assert!(!Appearance { ui_opacity: 100, acrylic: true, ..d.clone() }.wants_clear());
         assert_eq!(scheme_names().len(), schemes::SCHEMES.len());
         assert_eq!(color(0x12_34_56), Color::from_rgb_u8(0x12, 0x34, 0x56));
     }

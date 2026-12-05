@@ -1,5 +1,5 @@
 import { Button, LineEdit, ListView, CheckBox, SpinBox } from "std-widgets.slint";
-import { Theme } from "theme.slint";
+import { Theme, UiLook } from "theme.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
 export struct FileRow {
@@ -79,7 +79,8 @@ component Panel inherits Rectangle {
     property <length> drag-x;
     property <length> drag-y;
 
-    background: Theme.surface;
+    // V7 : vue Fichiers translucide : son fond (alpha) se voit à travers.
+    background: UiLook.see-through ? transparent : Theme.surface;
     border-color: root.active ? Theme.accent : Theme.border;
     border-width: 1px;
 
@@ -116,7 +117,7 @@ component Panel inherits Rectangle {
         // contrainte de largeur ne remonte vers la mise en page.
         hdr := Rectangle {
             height: 24px;
-            background: Theme.surface-alt;
+            background: Theme.surface-alt.with-alpha(UiLook.alpha);
             property <length> name-w: max(40px, self.width - root.c-size - root.c-date - root.c-perm - 16px);
             for h[i] in [@tr("Nom"), @tr("Taille"), @tr("Modifié"), @tr("Droits")]: Rectangle {
                 x: i == 0 ? 6px : i == 1 ? 6px + hdr.name-w : i == 2 ? 6px + hdr.name-w + root.c-size
@@ -225,7 +226,7 @@ component Panel inherits Rectangle {
         }
         Rectangle {
             height: 22px;
-            background: Theme.surface-alt;
+            background: Theme.surface-alt.with-alpha(UiLook.alpha);
             Text {
                 x: 6px;
                 text: root.loading ? @tr("Lecture en cours…") : root.info;
@@ -257,7 +258,8 @@ export component FilesPane inherits Rectangle {
     // V4 I : menu contextuel d'une ligne (côté, ligne, sélectionnée, position).
     callback row-menu(int, int, bool, length, length);
 
-    background: Theme.bg;
+    // V7 : fond de la vue Fichiers à l'opacité réglée (`ui_opacity` ; 1 hors transparence).
+    background: Theme.bg.with-alpha(UiLook.alpha);
     forward-focus: fs;
     // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).
     in property <int> refocus-tick;
@@ -364,7 +366,7 @@ export component FilesPane inherits Rectangle {
             // File de transferts (repliable).
             Rectangle {
                 height: root.state.queue-visible ? 170px : 28px;
-                background: Theme.surface;
+                background: UiLook.see-through ? transparent : Theme.surface;
                 VerticalLayout {
                     Flickable {
                     height: 28px;
@@ -472,7 +474,7 @@ export component FilesPane inherits Rectangle {
             // Barre de touches.
             Rectangle {
                 height: 24px;
-                background: Theme.surface-alt;
+                background: Theme.surface-alt.with-alpha(UiLook.alpha);
                 Flickable {
                 content-width: kb.preferred-width;
                 kb := HorizontalLayout {

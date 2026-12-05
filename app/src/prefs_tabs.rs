@@ -27,8 +27,9 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 17 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3).
-pub const WINDOW_SETTINGS: [TabSetting; 17] = [
+/// Les 18 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// V7 : + `ui_opacity`).
+pub const WINDOW_SETTINGS: [TabSetting; 18] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -36,6 +37,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 17] = [
     s("decimal_separator", "sep", TAB_UI_GENERAL),
     s("status_refresh_min", "refresh", TAB_UI_GENERAL),
     s("parallel_transfers", "parallel", TAB_UI_GENERAL),
+    s("ui_opacity", "ui-opacity", TAB_UI_APPEARANCE),
     s("term_acrylic", "acrylic", TAB_UI_APPEARANCE),
     s("term_scheme", "scheme", TAB_CONSOLE_APPEARANCE),
     s("term_bg", "term-bg", TAB_CONSOLE_APPEARANCE),
@@ -70,7 +72,7 @@ mod tests {
     use crate::settings::Settings;
     use std::collections::BTreeSet;
 
-    /// Les 17 identifiants de l'inventaire = l'union des onglets, chacun dans
+    /// Les 18 identifiants de l'inventaire (V7 : + `ui_opacity`) = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
     fn v7_every_setting_in_exactly_one_tab() {
@@ -92,6 +94,7 @@ mod tests {
             "wheel_zoom",
             "wheel_zoom_plain",
             "autolock_min",
+            "ui_opacity",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -106,7 +109,7 @@ mod tests {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 1, 5, 3, 1], "aucun onglet vide");
+        assert_eq!(per_tab, [7, 2, 5, 3, 1], "aucun onglet vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -201,6 +204,11 @@ mod tests {
                 .keys()
                 .cloned()
                 .collect();
-        assert_eq!(keys, v6_keys, "mêmes champs qu'en V6");
+        // V7 : toutes les clés de la V6/V6.1 gardées telles quelles ; une seule
+        // AJOUTÉE (`ui_opacity`, défaut 100 = comportement d'avant).
+        let added: BTreeSet<String> = keys.difference(&v6_keys).cloned().collect();
+        assert!(v6_keys.is_subset(&keys), "aucune clé renommée ni retirée");
+        assert_eq!(added, BTreeSet::from(["ui_opacity".to_owned()]));
+        assert_eq!(s.ui_opacity, 100);
     }
 }

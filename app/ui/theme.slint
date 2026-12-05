@@ -1,4 +1,20 @@
 // Couleurs de l'application (clair/sombre), suivies en direct depuis Windows.
+// V7 : transparence de la VUE FICHIERS (« console GUI »), EXACTEMENT comme le
+// fond du terminal : seul son fond est translucide ; barres, menus, panneau
+// latéral, onglets, texte, icônes et dialogues restent opaques. `opacity` est
+// réglée par Rust (`ui_opacity`, 0,3 à 1) ; `active` suit la fenêtre
+// (`AppWindow.term-see-through` : faux sous tout dialogue autre que les
+// Réglages et au verrouillage) ; `alpha` = 1 dès qu'elle n'est pas translucide.
+export global UiLook {
+    in-out property <float> opacity: 1.0;
+    in-out property <bool> active: false;
+    out property <float> alpha: root.active ? clamp(root.opacity, 0.3, 1.0) : 1.0;
+    // Fonds internes de la vue Fichiers (listes, file) : transparents quand la
+    // transparence est effective (le fond de la vue, à `alpha`, se voit à travers ;
+    // sinon couleur pleine, comme avant la V7).
+    out property <bool> see-through: root.alpha < 1.0;
+}
+
 export global Theme {
     in-out property <bool> dark: false;
     out property <color> bg: dark ? #1c1c1c : #f3f3f3;

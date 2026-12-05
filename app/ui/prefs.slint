@@ -54,6 +54,8 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
     in-out property <bool> acrylic;
+    // V7 : opacité du fond de la vue Fichiers (30 à 100 %, pas de 5 ; 100 = opaque).
+    in-out property <float> ui-opacity: 100;
     in property <bool> acrylic-ok;
     // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
     // et sur « Recalculer », jamais ailleurs).
@@ -166,6 +168,26 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
+                FieldLabel { text: @tr("Opacité du fond de la vue Fichiers"); vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Slider {
+                        minimum: 30;
+                        maximum: 100;
+                        step: 5;
+                        value <=> root.ui-opacity;
+                        accessible-label: @tr("Opacité du fond de la vue Fichiers");
+                        changed => { root.appearance-changed(); }
+                    }
+                    Text {
+                        text: @tr("{} %", Math.round(root.ui-opacity));
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        min-width: 40px;
+                    }
+                }
+            }
+            Row {
                 FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
                 CheckBox {
                     text: @tr("Activer le flou");
@@ -176,8 +198,14 @@ export component PrefsDialog inherits DialogFrame {
             }
         }
         Text {
+            text: @tr("Seul le fond de la vue Fichiers devient translucide, comme celui de la console (onglet Console · Apparence) ; barres, panneaux, onglets et texte restent opaques.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Text {
             text: root.acrylic-ok
-                ? @tr("Réglage de la fenêtre : le flou se voit à travers les parties translucides (fond de la console d'opacité inférieure à 100 %) et teinte aussi la barre de titre (Windows).")
+                ? @tr("Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows).")
                 : @tr("Flou indisponible : Windows 11 version 22H2 ou ultérieure requise.");
             color: Theme.muted;
             font-size: 11px;

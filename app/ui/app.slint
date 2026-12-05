@@ -1,5 +1,5 @@
 import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
-import { Theme, SessionRow, TabRow } from "theme.slint";
+import { Theme, UiLook, SessionRow, TabRow } from "theme.slint";
 import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
@@ -17,7 +17,7 @@ import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
-export { TermLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
 component StatusSegment inherits Rectangle {
@@ -102,7 +102,7 @@ component TabGroup inherits Rectangle {
     // V6 : transparence du terminal : fond du groupe transparent SOUS le terminal
     // seulement (barre d'onglets, vue Fichiers et message restent opaques).
     in property <bool> see-through;
-    background: root.see-through && root.is-term ? transparent : Theme.bg;
+    background: root.see-through && (root.is-term || (root.is-files && UiLook.see-through)) ? transparent : Theme.bg;
     border-color: root.group-active ? Theme.accent : Theme.border;
     border-width: 1px;
 
@@ -190,6 +190,9 @@ export component AppWindow inherits Window {
             && !root.perms-visible && !root.shortcuts-visible && !root.keygen-visible
             && !root.backup-visible && !root.import-visible && !root.palette-visible));
     background: root.term-see-through ? transparent : Theme.bg;
+    // V7 : la transparence de l'interface suit EXACTEMENT celle de la fenêtre :
+    // opaque (alpha 1) sous tout dialogue autre que les Réglages et verrouillé.
+    changed term-see-through => { UiLook.active = root.term-see-through; }
     default-font-size: 13px;
 
     in property <bool> dark;
@@ -200,6 +203,7 @@ export component AppWindow inherits Window {
     init => {
         Theme.dark = self.dark;
         Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light;
+        UiLook.active = root.term-see-through;
     }
 
     // --- Écran de verrouillage ---
@@ -403,6 +407,7 @@ export component AppWindow inherits Window {
     in-out property <bool> prefs-wheel-plain: false;
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
+    in-out property <float> prefs-ui-opacity: 100;
     in property <bool> prefs-acrylic-ok;
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
@@ -1074,6 +1079,7 @@ export component AppWindow inherits Window {
         wheel-plain <=> root.prefs-wheel-plain;
         bg-opacity <=> root.prefs-opacity;
         acrylic <=> root.prefs-acrylic;
+        ui-opacity <=> root.prefs-ui-opacity;
         acrylic-ok: root.prefs-acrylic-ok;
         current-tab <=> root.prefs-tab;
         sec-busy: root.prefs-sec-busy;

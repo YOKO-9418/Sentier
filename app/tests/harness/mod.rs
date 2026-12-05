@@ -178,6 +178,24 @@ impl Harness {
         }
     }
 
+    /// V7 : rendu complet dans un tampon RGBA PRÉMULTIPLIÉ initialement
+    /// transparent (alpha 0), comme le tampon de la vraie fenêtre translucide
+    /// (`i-slint-backend-winit`, `renderer/sw.rs`) : l'alpha de chaque pixel est
+    /// celui que DWM composerait avec ce qui est derrière la fenêtre.
+    pub fn render_rgba(
+        &self,
+    ) -> (usize, usize, Vec<slint::platform::software_renderer::PremultipliedRgbaColor>) {
+        self.pump(30);
+        self.window.request_redraw();
+        let size = self.window.size();
+        let (w, h) = (size.width as usize, size.height as usize);
+        let mut buf = vec![slint::platform::software_renderer::PremultipliedRgbaColor::default(); w * h];
+        self.window.draw_if_needed(|r| {
+            r.render(&mut buf, w);
+        });
+        (w, h, buf)
+    }
+
     pub fn wait_for(&self, ms: u64, mut cond: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         while Instant::now() < end {

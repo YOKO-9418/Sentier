@@ -118,6 +118,33 @@ impl Bench {
         false
     }
 
+    /// V7 : capture d'une fenêtre TRANSLUCIDE : rendu prémultiplié (fond
+    /// initial transparent, comme la vraie fenêtre) composé sur un damier gris
+    /// (ce que DWM montrerait derrière) : un « trou » ou un texte translucide
+    /// se voient à l'œil.
+    fn capture_over_checker(&self, name: &str) {
+        use slint::platform::software_renderer::PremultipliedRgbaColor;
+        self.pump(100);
+        self.window.request_redraw();
+        let size = self.window.size();
+        let (w, h) = (size.width as usize, size.height as usize);
+        let mut buf = vec![PremultipliedRgbaColor::default(); w * h];
+        self.window.draw_if_needed(|r| {
+            r.render(&mut buf, w);
+        });
+        let mut rgba = Vec::with_capacity(w * h * 4);
+        for (i, p) in buf.iter().enumerate() {
+            let (x, y) = (i % w, i / w);
+            let back: u16 = if (x / 12 + y / 12) % 2 == 0 { 0x60 } else { 0xC8 };
+            let inv = 255 - u16::from(p.alpha);
+            let mix = |c: u8| u8::try_from((u16::from(c) + back * inv / 255).min(255)).unwrap_or(255);
+            rgba.extend_from_slice(&[mix(p.red), mix(p.green), mix(p.blue), 255]);
+        }
+        let png = sshclient_app::png::encode_rgba(size.width, size.height, &rgba).unwrap();
+        std::fs::create_dir_all(&self.out).unwrap();
+        std::fs::write(self.out.join(format!("{name}.png")), png).unwrap();
+    }
+
     fn capture(&self, name: &str) {
         self.pump(100);
         self.window.request_redraw();
@@ -318,6 +345,18 @@ fn headless_screens() {
     app.files_action(1, "cd", 0, &local.to_string_lossy());
     assert!(bench.wait_for(10_000, || ui.get_remote_b().row_count() >= 4), "liste distante attendue");
     bench.capture("06-cote-a-cote-sombre");
+    // V7 : terminal (console à 50 %) et vue Fichiers (70 %) côte à côte.
+    {
+        use sshclient_app::ui::{TermLook, UiLook};
+        ui.global::<UiLook>().set_opacity(0.7);
+        ui.global::<TermLook>().set_opacity(0.5);
+        ui.global::<TermLook>().set_clear(true);
+        bench.capture_over_checker("06-cote-a-cote-translucide-sombre");
+        ui.global::<UiLook>().set_opacity(1.0);
+        ui.global::<TermLook>().set_opacity(1.0);
+        ui.global::<TermLook>().set_clear(false);
+        bench.pump(50);
+    }
 
     // Copie d'un fichier distant vers le local (F5) : confirmation puis file de transferts.
     let row = (0..ui.get_remote_b().row_count())
@@ -802,6 +841,18 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.apply_theme(dark);
         bench.pump(200);
         bench.capture(&format!("20-principale-v2-{s}"));
+        // V7 : vue Fichiers à 60 % et console à 50 % (DWM simulé), sur un damier.
+        {
+            use sshclient_app::ui::{TermLook, UiLook};
+            ui.global::<UiLook>().set_opacity(0.6);
+            ui.global::<TermLook>().set_opacity(0.5);
+            ui.global::<TermLook>().set_clear(true);
+            bench.capture_over_checker(&format!("22-translucide-{s}"));
+            ui.global::<UiLook>().set_opacity(1.0);
+            ui.global::<TermLook>().set_opacity(1.0);
+            ui.global::<TermLook>().set_clear(false);
+            bench.pump(50);
+        }
         for (t, n) in ["general", "interface", "console", "comportement", "securite"].iter().enumerate() {
             ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
             app.prefs_open();

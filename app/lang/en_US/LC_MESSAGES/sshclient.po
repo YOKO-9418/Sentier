@@ -725,9 +725,6 @@ msgstr "Console (CLI)"
 msgid "Activer le flou"
 msgstr "Enable blur"
 
-msgid "Réglage de la fenêtre : le flou se voit à travers les parties translucides (fond de la console d'opacité inférieure à 100 %) et teinte aussi la barre de titre (Windows)."
-msgstr "Window setting: the blur shows through translucent parts (console background with less than 100% opacity) and also tints the title bar (Windows)."
-
 msgid "Flou indisponible : Windows 11 version 22H2 ou ultérieure requise."
 msgstr "Blur unavailable: requires Windows 11 version 22H2 or later."
 
@@ -766,3 +763,12 @@ msgstr "Wheel alone = zoom"
 
 msgid "L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette."
 msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel."
+
+msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
+msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."
+
+msgid "Opacité du fond de la vue Fichiers"
+msgstr "Files view background opacity"
+
+msgid "Seul le fond de la vue Fichiers devient translucide, comme celui de la console (onglet Console · Apparence) ; barres, panneaux, onglets et texte restent opaques."
+msgstr "Only the Files view background becomes translucent, like the console's (Console · Appearance tab); bars, panels, tabs and text stay opaque."
