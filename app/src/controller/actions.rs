@@ -871,6 +871,7 @@ impl App {
             Owner::Command(Command::RefreshStatuses) => self.refresh_statuses(),
             Owner::Command(Command::NewSession) => self.session_new(),
             Owner::Command(Command::ToggleFullscreen) => self.fullscreen_toggle(),
+            Owner::Command(Command::ToggleCleanView) => self.clean_view_toggle(),
             Owner::Command(Command::Connect) => {
                 let i = self.ui.get_selected_session();
                 if let Some(s) = self.session_at(i) {

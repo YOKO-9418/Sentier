@@ -114,7 +114,7 @@ slint::slint! {
             IconName.side-by-side, IconName.stacked, IconName.more, IconName.sort-asc, IconName.sort-desc,
             IconName.cancel, IconName.retry, IconName.palette, IconName.up, IconName.external,
             IconName.move-group, IconName.status-ok, IconName.status-down, IconName.status-unknown, IconName.status-busy,
-            IconName.fullscreen,
+            IconName.fullscreen, IconName.clean-view,
         ];
         for n[i] in root.all: Rectangle {
             x: 8px + mod(i, 10) * 76px;

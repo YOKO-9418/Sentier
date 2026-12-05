@@ -160,14 +160,25 @@ impl App {
     /// V7 : plein écran (bascule ; F11 par défaut, réassignable ; menu
     /// Affichage ; palette). Jamais enregistré : chaque démarrage est fenêtré.
     /// Échap ne le quitte pas (Échap appartient au terminal et aux dialogues).
+    /// Refusé verrouillé ou sous une fenêtre modale.
     /// Avant d'entrer, la géométrie fenêtrée est copiée dans les réglages (le
     /// prochain enregistrement la garde, `settings_snapshot`).
     pub fn fullscreen_toggle(self: &Rc<Self>) {
-        if !self.can_run_background() {
+        if !self.can_run_background() || self.modal_open() {
             return;
         }
+        // F11 reprend la main : la sortie du mode épuré ne touchera plus au
+        // plein écran.
+        self.st.borrow_mut().clean_set_fullscreen = false;
+        self.fullscreen_set(!self.ui.window().is_fullscreen());
+    }
+
+    /// Entre (géométrie fenêtrée copiée d'abord) ou sort du plein écran.
+    fn fullscreen_set(self: &Rc<Self>, enter: bool) {
         let w = self.ui.window();
-        let enter = !w.is_fullscreen();
+        if enter == w.is_fullscreen() {
+            return;
+        }
         if enter {
             let snap = self.settings_snapshot();
             let mut st = self.st.borrow_mut();
@@ -178,6 +189,33 @@ impl App {
             st.settings.window_y = snap.window_y;
         }
         w.set_fullscreen(enter);
+    }
+
+    /// V7 : mode épuré (bascule ; Ctrl+Maj+F11 par défaut, réassignable ; menu
+    /// Affichage ; palette) : UN seul raccourci pour tout (demande de
+    /// l'utilisateur) : à l'entrée, plein écran ET seules les sessions
+    /// affichées ; à la sortie, retour à l'état d'avant (le plein écran n'est
+    /// quitté que s'il a été mis par le mode épuré et que F11 n'a pas servi
+    /// entre-temps). Jamais enregistré. Refusé verrouillé ou sous une fenêtre
+    /// modale ; les menus contextuels ouverts sont fermés (leur ancre peut
+    /// disparaître).
+    pub fn clean_view_toggle(self: &Rc<Self>) {
+        if !self.can_run_background() || self.modal_open() {
+            return;
+        }
+        self.menu_close();
+        let enter = !self.ui.get_clean_view();
+        if enter {
+            let set_fs = !self.ui.window().is_fullscreen();
+            self.st.borrow_mut().clean_set_fullscreen = set_fs;
+            self.fullscreen_set(true);
+        } else {
+            let leave_fs = std::mem::take(&mut self.st.borrow_mut().clean_set_fullscreen);
+            if leave_fs {
+                self.fullscreen_set(false);
+            }
+        }
+        self.ui.set_clean_view(enter);
     }
 
     /// Commande du menu principal.
@@ -209,6 +247,7 @@ impl App {
             "refresh-statuses" => self.refresh_statuses(),
             "palette" => self.palette_open(),
             "fullscreen" => self.fullscreen_toggle(),
+            "clean-view" => self.clean_view_toggle(),
             _ => {}
         }
     }

@@ -43,6 +43,8 @@ pub enum AppCmd {
     CancelActions,
     /// V7 : plein écran (bascule).
     Fullscreen,
+    /// V7 : mode épuré (bascule).
+    CleanView,
 }
 
 /// Ce que fait un élément de la palette.
@@ -122,6 +124,12 @@ impl App {
             IconName::Fullscreen,
             combo(Owner::Command(Command::ToggleFullscreen)),
             AppCmd::Fullscreen,
+        ));
+        out.push(app(
+            tx::clean_view(),
+            IconName::CleanView,
+            combo(Owner::Command(Command::ToggleCleanView)),
+            AppCmd::CleanView,
         ));
         for a in &st.act.actions.list {
             out.push(PItem {
@@ -291,6 +299,7 @@ impl App {
                 AppCmd::Shortcuts => self.shortcuts_open(),
                 AppCmd::CancelActions => self.actions_cancel_all(),
                 AppCmd::Fullscreen => self.fullscreen_toggle(),
+                AppCmd::CleanView => self.clean_view_toggle(),
             },
         }
     }

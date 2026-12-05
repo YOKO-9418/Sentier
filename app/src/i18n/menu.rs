@@ -169,6 +169,11 @@ pub fn main_fullscreen() -> &'static str {
 pub fn main_fullscreen_leave() -> &'static str {
     t("Quitter le plein écran", "Leave full screen")
 }
+/// V7 : menu Affichage, mode épuré (le menu est masqué dans ce mode).
+pub fn main_clean_view() -> &'static str {
+    t("Mode épuré", "Clean view")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

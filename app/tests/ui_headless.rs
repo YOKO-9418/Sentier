@@ -555,6 +555,10 @@ fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     app.main_menu(1, 76.0, 28.0);
     bench.capture("71-menu-affichage-sombre");
     app.menu_close();
+    // V7 : mode épuré (sessions seules, onglets gardés).
+    app.clean_view_toggle();
+    bench.capture("72-mode-epure-sombre");
+    app.clean_view_toggle();
     app.st.borrow_mut().act.running.clear();
     app.status_segments_refresh();
     app.apply_theme(false);

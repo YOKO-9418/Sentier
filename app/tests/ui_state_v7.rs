@@ -18,6 +18,7 @@ fn v7_ui_state() {
     let h = Harness::new("ui-state-v7");
     ui_translucency_composes_and_never_under_dialogs(&h);
     fullscreen_toggle_keys_and_safety(&h);
+    clean_view_toggle_and_safety(&h);
 }
 
 /// Histogramme des alphas d'un rendu (prémultiplié, fond initial transparent).
@@ -218,16 +219,18 @@ fn fullscreen_toggle_keys_and_safety(h: &Harness) {
     assert!(!h.ui.get_palette_visible(), "Ctrl puis Maj : pas de palette");
     assert_eq!(tabs(h), before_tabs, "Ctrl+Maj puis Win : aucun onglet fermé");
 
-    // Réassignable : Ctrl+Maj+F11 ; F11 ne bascule plus (et n'est plus consommé).
+    // Réassignable : Maj+F11 (Ctrl+Maj+F11 = mode épuré ; Ctrl+Alt+F11 : le
+    // banc ne fournit pas le texte sans modificateurs, Slint y voit AltGr) ; F11 ne
+    // bascule plus (et n'est plus consommé).
     {
         use sshclient_core::shortcuts::{Combo, Command, Owner};
         let o = Owner::Command(Command::ToggleFullscreen);
-        h.app.st.borrow_mut().act.set_combo(o, Combo::parse("Ctrl+Maj+F11").ok());
+        h.app.st.borrow_mut().act.set_combo(o, Combo::parse("Maj+F11").ok());
         h.key(Key::F11);
         assert!(!fs(h), "F11 libéré");
-        h.chord(&[Key::Control, Key::Shift], Key::F11);
+        h.chord(&[Key::Shift], Key::F11);
         assert!(fs(h), "nouveau raccourci");
-        h.chord(&[Key::Control, Key::Shift], Key::F11);
+        h.chord(&[Key::Shift], Key::F11);
         assert!(!fs(h));
         h.app.st.borrow_mut().act.set_combo(o, Combo::parse("F11").ok());
     }
@@ -260,6 +263,7 @@ fn fullscreen_toggle_keys_and_safety(h: &Harness) {
     h.app.lock_hello();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()));
 
+    close_pending_dialogs(h);
     // Menu Affichage : même bascule.
     h.app.menu("fullscreen");
     h.pump(30);
@@ -274,6 +278,7 @@ fn fullscreen_toggle_keys_and_safety(h: &Harness) {
     let s = h.app.settings_snapshot();
     let json = serde_json::to_string(&s).unwrap();
     assert!(!json.contains("full") && !json.contains("plein"), "plein écran jamais enregistré");
+    close_pending_dialogs(h);
     // Témoin du correctif : Ctrl+Maj+P tapé (lettre) ouvre toujours la palette.
     assert!(h.app.global_key("P", true, false, true, false));
     h.pump(40);
@@ -301,4 +306,159 @@ fn fullscreen_toggle_keys_and_safety(h: &Harness) {
     assert_eq!(h.ui.get_shortcuts_message(), "");
     h.app.shortcuts_close();
     h.pump(30);
+}
+
+/// Touche F11 telle que Slint la transmet à `global-key`.
+fn f11() -> String {
+    char::from(slint::platform::Key::F11).to_string()
+}
+
+/// Demande de l'utilisateur (porte E) : mode épuré (Ctrl+Maj+F11 par défaut,
+/// réassignable) = UN seul raccourci pour tout : plein écran ET seules les
+/// sessions ; le même raccourci rétablit l'état d'avant (fenêtré si le plein
+/// écran venait de lui, plein écran gardé s'il était déjà là ; F11 entre-temps
+/// reprend la main). Palette accessible ; rien sous un dialogue ni
+/// verrouillé ; quitté au verrouillage (le plein écran reste, comme en E) ;
+/// jamais enregistré. Les touches passent par `global_key` (gestionnaire du
+/// `FocusScope` principal) : le focus du banc est perdu après un
+/// déverrouillage (section 8 de `REPRISE.md`).
+fn clean_view_toggle_and_safety(h: &Harness) {
+    use sshclient_core::shortcuts::{Command, Owner};
+    let csf11 = |h: &Harness| {
+        let r = h.app.global_key(&f11(), true, false, true, false);
+        h.pump(30);
+        r
+    };
+    let plain_f11 = |h: &Harness| {
+        let r = h.app.global_key(&f11(), false, false, false, false);
+        h.pump(30);
+        r
+    };
+    let state = |h: &Harness| (h.ui.get_clean_view(), fs(h));
+    close_pending_dialogs(h);
+    assert_eq!(state(h), (false, false), "démarrage : interface complète, fenêtrée");
+    let before = h.app.settings_snapshot();
+    let (w, _, full) = render(h);
+
+    // Un seul raccourci : plein écran + sessions seules ; puis retour.
+    assert!(csf11(h), "Ctrl+Maj+F11 consommé");
+    assert_eq!(state(h), (true, true), "Ctrl+Maj+F11 : mode épuré EN plein écran");
+    let (w2, _, clean) = render(h);
+    let top = |px: &[PremultipliedRgbaColor], w: usize| {
+        px[w * 10..w * 12].iter().map(|p| (p.red, p.green, p.blue)).collect::<Vec<_>>()
+    };
+    assert_ne!(top(&full, w), top(&clean, w2), "haut de fenêtre différent (barre de menus absente)");
+    // La palette reste accessible.
+    assert!(h.app.global_key("P", true, false, true, false));
+    h.pump(40);
+    assert!(h.ui.get_palette_visible(), "palette en mode épuré");
+    h.app.palette_close();
+    h.pump(30);
+    assert!(csf11(h));
+    assert_eq!(state(h), (false, false), "même raccourci : tout comme avant");
+    let snap = h.app.settings_snapshot();
+    assert_eq!(
+        (snap.window_width, snap.window_height, snap.window_x, snap.window_y, snap.maximized),
+        (before.window_width, before.window_height, before.window_x, before.window_y, before.maximized),
+        "géométrie fenêtrée intacte"
+    );
+
+    // Déjà en plein écran (F11) : la sortie du mode épuré le garde.
+    assert!(plain_f11(h));
+    assert!(csf11(h));
+    assert_eq!(state(h), (true, true));
+    assert!(csf11(h));
+    assert_eq!(state(h), (false, true), "plein écran d'avant gardé");
+    assert!(plain_f11(h));
+    assert_eq!(state(h), (false, false));
+
+    // F11 pendant le mode épuré reprend la main sur le plein écran.
+    assert!(csf11(h));
+    assert!(plain_f11(h));
+    assert_eq!(state(h), (true, false), "F11 : fenêtré, toujours épuré");
+    assert!(plain_f11(h));
+    assert!(csf11(h));
+    assert_eq!(state(h), (false, true), "F11 a repris la main : plein écran gardé");
+    assert!(plain_f11(h));
+    assert_eq!(state(h), (false, false));
+
+    // Sous un dialogue : aucune bascule (raccourci ni commande).
+    assert!(csf11(h));
+    let _ = h.open_dialog(DialogSpec {
+        title: "Confirmation".into(),
+        text: "x".into(),
+        buttons: vec!["Annuler".into()],
+        ..DialogSpec::default()
+    });
+    let _ = csf11(h);
+    h.app.clean_view_toggle();
+    assert_eq!(state(h), (true, true), "sous un dialogue : aucune bascule");
+    h.app.dialog_button(0);
+    h.pump(30);
+    assert!(!h.ui.get_dialog_visible());
+    // Menu Affichage : même bascule (sortie complète).
+    h.app.menu("clean-view");
+    h.pump(30);
+    assert_eq!(state(h), (false, false), "menu : sortie complète");
+    h.app.main_menu(1, 0.0, 0.0);
+    h.pump(30);
+    {
+        use slint::Model;
+        assert!(h.ui.get_ctx_menu_entries().iter().any(|x| x.id == "clean-view"), "entrée du menu Affichage");
+    }
+    h.app.menu_close();
+
+    // Verrouillage : mode épuré quitté, plein écran gardé (Hello au-dessus) ;
+    // verrouillé, aucune bascule ; après déverrouillage, le raccourci ne
+    // quitte plus ce plein écran (F11 seul le fait).
+    h.app.clean_view_toggle();
+    assert_eq!(state(h), (true, true));
+    h.app.lock_now();
+    h.pump(60);
+    assert_eq!(state(h), (false, true), "verrouillé : mode épuré quitté, plein écran gardé");
+    h.app.clean_view_toggle();
+    assert!(!h.ui.get_clean_view(), "verrouillé : aucune bascule");
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+    close_pending_dialogs(h);
+    assert_eq!(state(h), (false, true), "déverrouillage : interface complète");
+    h.app.clean_view_toggle();
+    h.app.clean_view_toggle();
+    assert_eq!(state(h), (false, true));
+    h.app.fullscreen_toggle();
+    assert_eq!(state(h), (false, false));
+
+    // Jamais enregistré.
+    h.app.clean_view_toggle();
+    assert_eq!(state(h), (true, true));
+    let json = serde_json::to_string(&h.app.settings_snapshot()).unwrap();
+    assert!(
+        !json.contains("clean") && !json.contains("epure") && !json.contains("full"),
+        "jamais enregistré"
+    );
+    h.app.clean_view_toggle();
+    assert_eq!(state(h), (false, false));
+    // Fenêtre « Raccourcis » : remarque (comment en sortir).
+    h.app.shortcuts_open();
+    h.pump(40);
+    let row = h.app.st.borrow().act.rows.iter().position(|o| *o == Owner::Command(Command::ToggleCleanView));
+    h.app.shortcuts_select(i32::try_from(row.unwrap()).unwrap());
+    assert!(h.ui.get_shortcuts_message().contains("Ctrl+Maj+P"), "remarque : sortie par la palette");
+    h.app.shortcuts_close();
+    h.pump(30);
+}
+
+/// Ferme les dialogues d'erreur asynchrones du banc (la session « demo »
+/// pointe vers 127.0.0.1:1 : connexion refusée), qui bloquent à juste titre
+/// tout raccourci.
+fn close_pending_dialogs(h: &Harness) {
+    h.pump(60);
+    for _ in 0..5 {
+        if !h.ui.get_dialog_visible() {
+            return;
+        }
+        h.app.dialog_button(0);
+        h.pump(60);
+    }
+    assert!(!h.ui.get_dialog_visible());
 }

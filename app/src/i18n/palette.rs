@@ -90,6 +90,14 @@ pub fn session_not_found() -> &'static str {
 pub fn fullscreen() -> &'static str {
     t("Plein écran (activer / quitter)", "Full screen (enter / leave)")
 }
+/// V7 : mode épuré (bascule).
+pub fn clean_view() -> &'static str {
+    t(
+        "Mode épuré : plein écran, sessions seules (activer / quitter)",
+        "Clean view: full screen, sessions only (enter / leave)",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

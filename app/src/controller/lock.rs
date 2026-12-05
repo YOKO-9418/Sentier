@@ -20,6 +20,10 @@ use crate::i18n::lock as tx;
 impl App {
     pub fn lock_start(self: &Rc<Self>) {
         self.ui.set_unlocked(false);
+        // V7 : le mode épuré ne survit pas au verrouillage (déverrouillage =
+        // interface complète, barre d'état comprise).
+        self.ui.set_clean_view(false);
+        self.st.borrow_mut().clean_set_fullscreen = false;
         self.ui.set_lock_mode(0);
         // Hello a besoin de la fenêtre affichée (HWND) : léger différé.
         let weak = Rc::downgrade(self);
@@ -200,6 +204,9 @@ impl App {
         self.ui.set_lock_message(tx::locked_message().into());
         self.ui.set_lock_password_allowed(true);
         self.ui.set_unlocked(false);
+        // V7 : mode épuré quitté (déverrouillage = interface complète).
+        self.ui.set_clean_view(false);
+        self.st.borrow_mut().clean_set_fullscreen = false;
         self.journal("verrouillage", "-", reason);
     }
 
@@ -364,25 +371,34 @@ impl App {
         // toutes les 300 ms à partir de 8 s (N pair : fin en fenêtré) ; mémoire
         // privée après la 2e et la dernière bascule écrite dans
         // `<data>\autofs.txt` (mesures seulement, jamais livré).
-        if let Some(n) = std::env::var("SSHCLIENT_AUTOFS").ok().and_then(|s| s.parse::<u32>().ok()) {
-            fn step(weak: std::rc::Weak<App>, i: u32, n: u32) {
-                let Some(app) = weak.upgrade() else { return };
-                app.fullscreen_toggle();
-                let done = i.saturating_add(1);
-                if done == 2 || done == n {
-                    let p = sshclient_platform::process::memory().map_or(0, |m| m.private);
-                    let line = format!("bascule {done} private {p}\n");
-                    let path = app.ctx.data_dir.join("autofs.txt");
-                    let mut old = std::fs::read_to_string(&path).unwrap_or_default();
-                    old.push_str(&line);
-                    let _ = std::fs::write(path, old);
-                }
-                if done < n {
-                    slint::Timer::single_shot(Duration::from_millis(300), move || step(weak, done, n));
-                }
+        // V7 E+ : `SSHCLIENT_AUTOCLEAN=N` : idem avec le mode épuré
+        // (`<data>\autoclean.txt` ; N impair : fin en mode épuré, plein écran).
+        fn step(weak: std::rc::Weak<App>, i: u32, n: u32, act: fn(&Rc<App>), file: &'static str) {
+            let Some(app) = weak.upgrade() else { return };
+            act(&app);
+            let done = i.saturating_add(1);
+            if done == 2 || done == n {
+                let p = sshclient_platform::process::memory().map_or(0, |m| m.private);
+                let line = format!("bascule {done} private {p}\n");
+                let path = app.ctx.data_dir.join(file);
+                let mut old = std::fs::read_to_string(&path).unwrap_or_default();
+                old.push_str(&line);
+                let _ = std::fs::write(path, old);
             }
-            let weak = Rc::downgrade(self);
-            slint::Timer::single_shot(Duration::from_secs(8), move || step(weak, 0, n));
+            if done < n {
+                slint::Timer::single_shot(Duration::from_millis(300), move || step(weak, done, n, act, file));
+            }
+        }
+        type Auto = (&'static str, fn(&Rc<App>), &'static str);
+        let autos: [Auto; 2] = [
+            ("SSHCLIENT_AUTOFS", App::fullscreen_toggle, "autofs.txt"),
+            ("SSHCLIENT_AUTOCLEAN", App::clean_view_toggle, "autoclean.txt"),
+        ];
+        for (var, act, file) in autos {
+            if let Some(n) = std::env::var(var).ok().and_then(|s| s.parse::<u32>().ok()) {
+                let weak = Rc::downgrade(self);
+                slint::Timer::single_shot(Duration::from_secs(8), move || step(weak, 0, n, act, file));
+            }
         }
         if let Ok(cmd) = std::env::var("SSHCLIENT_AUTOCMD") {
             let weak = Rc::downgrade(self);

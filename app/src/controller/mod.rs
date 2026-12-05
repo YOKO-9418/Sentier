@@ -171,6 +171,9 @@ pub struct State {
     pub reach: list::ReachState,
     /// Verrouillage manuel/automatique en cours (vues masquées, saisies suspendues).
     pub locked_now: bool,
+    /// V7 : le plein écran a été mis PAR le mode épuré (à sa sortie, la
+    /// fenêtre revient alors à l'état d'avant ; F11 entre-temps l'efface).
+    pub clean_set_fullscreen: bool,
     /// Automate d'inactivité et SON minuteur monocoup (un seul).
     pub idle: IdleLock,
     pub idle_timer: slint::Timer,

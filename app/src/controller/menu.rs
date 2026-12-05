@@ -265,6 +265,12 @@ impl App {
                     },
                     cmd(Command::ToggleFullscreen),
                 ),
+                entry(
+                    "clean-view",
+                    IconName::CleanView,
+                    tx::main_clean_view(),
+                    cmd(Command::ToggleCleanView),
+                ),
             ],
             2 => vec![
                 entry("prefs", IconName::Settings, tx::main_prefs(), String::new()),

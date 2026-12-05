@@ -94,6 +94,34 @@ mod tests {
         }
     }
 
+    /// V7 : sonde des combinaisons par défaut des commandes V7 (plein écran,
+    /// mode épuré, sessions) sur CE poste ; résultat affiché (`--nocapture`)
+    /// et consigné dans `REPRISE.md`. Pas d'assertion sur la disponibilité :
+    /// un autre programme peut les prendre ; seulement : jamais de panique,
+    /// et la sonde rend une réponse pour chaque combinaison.
+    #[test]
+    fn v7_probe_default_combinations() {
+        for s in [
+            "F11",
+            "Win+F11",
+            "Maj+F11",
+            "Ctrl+F11",
+            "Alt+F11",
+            "Ctrl+Maj+F11",
+            "Ctrl+Tab",
+            "Ctrl+Maj+Tab",
+            "Ctrl+F1",
+            "Ctrl+F9",
+            "Ctrl+F12",
+            "Ctrl+Maj+F12",
+        ] {
+            let c = Combo::parse(s).unwrap();
+            let r = probe(&c);
+            eprintln!("sonde {s} : {r:?}");
+            assert!(r.is_some(), "{s} : sonde sans réponse");
+        }
+    }
+
     #[test]
     fn probe_detects_registered_combination() {
         // Combinaison improbable.

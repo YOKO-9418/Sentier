@@ -338,16 +338,23 @@ pub enum Command {
     /// V7 : plein écran (bascule ; F11 par défaut ; jamais enregistré).
     #[serde(rename = "plein-ecran")]
     ToggleFullscreen,
+    /// V7 : mode épuré (bascule ; Ctrl+Maj+F11 par défaut, choix de
+    /// l'utilisateur ; jamais enregistré) : seules les sessions (consoles CLI
+    /// et vues Fichiers GUI, avec leurs onglets) restent affichées, en plein
+    /// écran (un seul raccourci pour tout) ; la sortie rétablit l'état d'avant.
+    #[serde(rename = "mode-epure")]
+    ToggleCleanView,
 }
 
 impl Command {
-    pub const ALL: [Command; 6] = [
+    pub const ALL: [Command; 7] = [
         Command::LockNow,
         Command::RefreshStatuses,
         Command::NewSession,
         Command::Connect,
         Command::OpenSftp,
         Command::ToggleFullscreen,
+        Command::ToggleCleanView,
     ];
 
     pub fn label(self) -> &'static str {
@@ -358,6 +365,10 @@ impl Command {
             Command::Connect => tr("Connecter (session sélectionnée)", "Connect (selected session)"),
             Command::OpenSftp => tr("Ouvrir SFTP (session sélectionnée)", "Open SFTP (selected session)"),
             Command::ToggleFullscreen => tr("Plein écran (activer / quitter)", "Full screen (enter / leave)"),
+            Command::ToggleCleanView => tr(
+                "Mode épuré : plein écran, sessions seules (activer / quitter)",
+                "Clean view: full screen, sessions only (enter / leave)",
+            ),
         }
     }
 
@@ -367,6 +378,7 @@ impl Command {
         match self {
             Command::RefreshStatuses => Some(Combo::new(false, false, false, Key::F(5))),
             Command::ToggleFullscreen => Some(Combo::new(false, false, false, Key::F(11))),
+            Command::ToggleCleanView => Some(Combo::new(true, false, true, Key::F(11))),
             Command::LockNow | Command::NewSession | Command::Connect | Command::OpenSftp => None,
         }
     }
@@ -379,6 +391,10 @@ impl Command {
             Command::ToggleFullscreen => Some(tr(
                 "Cette touche est consommée par Sentier, y compris dans un terminal : elle n'est plus envoyée aux programmes du distant (F11 par défaut). Échap ne quitte pas le plein écran. Le plein écran n'est pas enregistré : Sentier démarre toujours en fenêtre.",
                 "This key is consumed by Sentier, including in a terminal: it is no longer sent to remote programs (F11 by default). Esc does not leave full screen. Full screen is not saved: Sentier always starts windowed.",
+            )),
+            Command::ToggleCleanView => Some(tr(
+                "Un seul raccourci pour tout : plein écran ET seules les sessions (consoles et vues Fichiers, avec leurs onglets) ; menu, barre d'outils, liste des sessions, panneaux, barre d'actions, barre d'état et icônes masqués. Le même raccourci (Ctrl+Maj+F11 par défaut) ou la palette (Ctrl+Maj+P) rétablit tout comme avant. Touche consommée par Sentier, y compris dans un terminal. Non enregistré.",
+                "One shortcut for everything: full screen AND only sessions (consoles and Files views, with their tabs); menu, toolbar, session list, panels, action bar, status bar and icons hidden. The same shortcut (Ctrl+Shift+F11 by default) or the palette (Ctrl+Shift+P) restores everything as before. Key consumed by Sentier, including in a terminal. Not saved.",
             )),
             _ => None,
         }
@@ -825,9 +841,12 @@ mod tests {
         )
         .unwrap();
         let (b, w) = Bindings::load(&path);
-        // « connecter » + V7 : défauts des clés absentes (F5, F11).
-        assert_eq!(b.map.len(), 3);
-        assert_eq!(b.defaulted, [Command::RefreshStatuses, Command::ToggleFullscreen].into());
+        // « connecter » + V7 : défauts des clés absentes (F5, F11, Ctrl+Maj+F11).
+        assert_eq!(b.map.len(), 4);
+        assert_eq!(
+            b.defaulted,
+            [Command::RefreshStatuses, Command::ToggleFullscreen, Command::ToggleCleanView].into()
+        );
         assert!(w.unwrap().contains("2 raccourci"));
         // Revérification : doublon et fixe global vidés, le reste gardé.
         let p = |s: &str| Combo::parse(s).unwrap();
@@ -859,16 +878,18 @@ mod tests {
                 "nouvelle-session",
                 "connecter",
                 "ouvrir-sftp",
-                "plein-ecran"
+                "plein-ecran",
+                "mode-epure"
             ]
         );
         let d = TempDir::new("shortcuts-v7");
         let path = d.path().join("raccourcis.json");
         let f11 = Combo::parse("F11").unwrap();
-        // Fichier absent : défauts (F5, F11), tous « par défaut ».
+        // Fichier absent : défauts (F5, F11, Ctrl+Maj+F11), tous « par défaut ».
         let (b, _) = Bindings::load(&path);
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11));
-        assert_eq!(b.defaulted.len(), 2);
+        assert_eq!(b.defaulted.len(), 3);
+        assert_eq!(b.map.get(&Command::ToggleCleanView), Combo::parse("Ctrl+Maj+F11").ok().as_ref());
         assert_eq!(b, Bindings::default());
         // Fichier écrit par la V6.1 (5 clés, F5 retiré par l'utilisateur).
         std::fs::write(
@@ -880,7 +901,7 @@ mod tests {
         assert!(w.is_none());
         assert_eq!(b.map.get(&Command::RefreshStatuses), None, "\"\" = non assigné, gardé");
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11), "clé absente → défaut");
-        assert_eq!(b.defaulted, [Command::ToggleFullscreen].into());
+        assert_eq!(b.defaulted, [Command::ToggleFullscreen, Command::ToggleCleanView].into());
         assert_eq!(b.map.get(&Command::NewSession), Combo::parse("Ctrl+Alt+N").ok().as_ref());
         // Réécrit : toutes les clés, F11 explicite ; relu : plus « par défaut ».
         let text = String::from_utf8(b.to_json()).unwrap();
@@ -906,9 +927,15 @@ mod tests {
         assert_eq!(b, Bindings::default());
         // Remarque de la fenêtre « Raccourcis » : seulement pour le plein écran.
         assert!(Command::ToggleFullscreen.note().is_some_and(|n| n.contains("F11")));
+        assert!(Command::ToggleCleanView.note().is_some_and(|n| n.contains("Ctrl+Maj+P")));
         assert!(Command::LockNow.note().is_none());
         // F11 n'est pas un raccourci fixe : réassignable, aucun conflit bloquant.
         assert!(classify(&f11, &[], Owner::Command(Command::LockNow), None).iter().all(|c| !c.is_blocking()));
+        let csf11 = Combo::parse("Ctrl+Maj+F11").unwrap();
+        assert!(
+            classify(&csf11, &[], Owner::Command(Command::LockNow), None).is_empty(),
+            "libre, ne produit rien"
+        );
     }
 
     /// V5.2 : écritures française, anglaise et ASCII sans accents d'une même
