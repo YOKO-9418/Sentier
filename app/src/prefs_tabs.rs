@@ -1,16 +1,19 @@
-//! V6.1 : onglets de la fenêtre « Réglages » (regroupement validé par
-//! l'utilisateur le 2026-11-30). Table PURE qui sert de preuve qu'aucun
-//! réglage n'est perdu : chaque réglage de la fenêtre est dans un onglet et
-//! un seul, et `ui/prefs.slint` le place bien dans la page de cet onglet
-//! (tests ci-dessous). Les identifiants sont ceux de `settings.json`
-//! (inchangés : aucune migration).
+//! Onglets de la fenêtre « Réglages ». V6.1 : 4 onglets ; V7 : 5 onglets
+//! (regroupement Console (CLI) / Interface (GUI) validé par l'utilisateur le
+//! 2026-12-05). Table PURE qui sert de preuve qu'aucun réglage n'est perdu :
+//! chaque réglage de la fenêtre est dans un onglet et un seul, et
+//! `ui/prefs.slint` le place bien dans la page de cet onglet (tests
+//! ci-dessous). Les identifiants sont ceux de `settings.json` (inchangés :
+//! aucune migration ; `term_acrylic` garde son nom bien qu'il soit un réglage
+//! de FENÊTRE).
 
 /// Indices des onglets (= `current-tab` de `PrefsDialog`).
-pub const TAB_GENERAL: i32 = 0;
-pub const TAB_TERMINAL: i32 = 1;
-pub const TAB_APPEARANCE: i32 = 2;
-pub const TAB_SECURITY: i32 = 3;
-pub const TAB_COUNT: i32 = 4;
+pub const TAB_UI_GENERAL: i32 = 0;
+pub const TAB_UI_APPEARANCE: i32 = 1;
+pub const TAB_CONSOLE_APPEARANCE: i32 = 2;
+pub const TAB_CONSOLE_BEHAVIOUR: i32 = 3;
+pub const TAB_SECURITY: i32 = 4;
+pub const TAB_COUNT: i32 = 5;
 
 /// Réglage de la fenêtre : identifiant stocké, propriété de `PrefsDialog`,
 /// onglet.
@@ -26,22 +29,22 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
 
 /// Les 17 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3).
 pub const WINDOW_SETTINGS: [TabSetting; 17] = [
-    s("lang", "lang", TAB_GENERAL),
-    s("date_format", "date-fmt", TAB_GENERAL),
-    s("time_format", "time-fmt", TAB_GENERAL),
-    s("size_units", "units", TAB_GENERAL),
-    s("decimal_separator", "sep", TAB_GENERAL),
-    s("status_refresh_min", "refresh", TAB_GENERAL),
-    s("parallel_transfers", "parallel", TAB_GENERAL),
-    s("font_px", "font", TAB_TERMINAL),
-    s("scrollback", "scrollback", TAB_TERMINAL),
-    s("term_scheme", "scheme", TAB_APPEARANCE),
-    s("term_bg", "term-bg", TAB_APPEARANCE),
-    s("term_font", "font-family", TAB_APPEARANCE),
-    s("term_opacity", "bg-opacity", TAB_APPEARANCE),
-    s("term_acrylic", "acrylic", TAB_APPEARANCE),
-    s("wheel_zoom", "wheel-zoom", TAB_APPEARANCE),
-    s("wheel_zoom_plain", "wheel-plain", TAB_APPEARANCE),
+    s("lang", "lang", TAB_UI_GENERAL),
+    s("date_format", "date-fmt", TAB_UI_GENERAL),
+    s("time_format", "time-fmt", TAB_UI_GENERAL),
+    s("size_units", "units", TAB_UI_GENERAL),
+    s("decimal_separator", "sep", TAB_UI_GENERAL),
+    s("status_refresh_min", "refresh", TAB_UI_GENERAL),
+    s("parallel_transfers", "parallel", TAB_UI_GENERAL),
+    s("term_acrylic", "acrylic", TAB_UI_APPEARANCE),
+    s("term_scheme", "scheme", TAB_CONSOLE_APPEARANCE),
+    s("term_bg", "term-bg", TAB_CONSOLE_APPEARANCE),
+    s("term_font", "font-family", TAB_CONSOLE_APPEARANCE),
+    s("font_px", "font", TAB_CONSOLE_APPEARANCE),
+    s("term_opacity", "bg-opacity", TAB_CONSOLE_APPEARANCE),
+    s("scrollback", "scrollback", TAB_CONSOLE_BEHAVIOUR),
+    s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
+    s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
 ];
 
@@ -57,7 +60,7 @@ pub fn bounded_tab(i: i32) -> i32 {
     if (0..TAB_COUNT).contains(&i) {
         i
     } else {
-        TAB_GENERAL
+        TAB_UI_GENERAL
     }
 }
 
@@ -70,7 +73,7 @@ mod tests {
     /// Les 17 identifiants de l'inventaire = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
-    fn v61_every_setting_in_exactly_one_tab() {
+    fn v7_every_setting_in_exactly_one_tab() {
         let inventory = [
             "lang",
             "date_format",
@@ -98,19 +101,19 @@ mod tests {
             inventory.iter().copied().collect::<BTreeSet<_>>(),
             "union des onglets = inventaire"
         );
-        let mut per_tab = [0usize; 4];
+        let mut per_tab = [0usize; 5];
         for x in &WINDOW_SETTINGS {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 2, 7, 1], "aucun onglet vide");
+        assert_eq!(per_tab, [7, 1, 5, 3, 1], "aucun onglet vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
             assert!(tab_of(id).is_some());
         }
         assert_eq!(tab_of("window_width"), None);
-        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 0), (i32::MAX, 0), (i32::MIN, 0)] {
+        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 0), (i32::MAX, 0), (i32::MIN, 0)] {
             assert_eq!(bounded_tab(i), want);
         }
     }
@@ -118,7 +121,7 @@ mod tests {
     /// `ui/prefs.slint` : chaque propriété est liée UNE fois, dans la page de
     /// son onglet (`if root.current-tab == N`), et le titre de l'onglet existe.
     #[test]
-    fn v61_slint_pages_match_the_table() {
+    fn v7_slint_pages_match_the_table() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("prefs.slint");
         let text = std::fs::read_to_string(path).unwrap();
         let marker = |n: i32| format!("if root.current-tab == {n}:");
@@ -135,16 +138,23 @@ mod tests {
             let page = pages[usize::try_from(x.tab).unwrap()];
             assert!(page.contains(&bind), "{} dans la page {}", x.id, x.tab);
         }
-        for title in ["@tr(\"Général\")", "@tr(\"Terminal\")", "@tr(\"Apparence\")", "@tr(\"Sécurité\")"]
-        {
-            assert!(text.contains(title), "{title}");
-        }
+        // V7 : titres et groupes des 5 onglets, dans l'ordre des indices.
+        assert!(text.contains(
+            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Sécurité\")];"
+        ));
+        assert!(text.contains(
+            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), \"\"];"
+        ));
+        // Deux réinitialisations distinctes, chacune dans sa page.
+        assert!(pages[usize::try_from(TAB_UI_APPEARANCE).unwrap()].contains("root.ui-reset();"));
+        assert!(pages[usize::try_from(TAB_CONSOLE_APPEARANCE).unwrap()].contains("root.appearance-reset();"));
     }
 
-    /// Un `settings.json` écrit par la V6 (tous les réglages hors défaut) se
+    /// Un `settings.json` écrit par la V6 ou la V6.1 (mêmes clés : la V6.1 n'en
+    /// a ajouté aucune ; tous les réglages hors défaut) se
     /// relit sans avertissement ni migration, à l'identique.
     #[test]
-    fn v61_v6_settings_file_reads_without_migration() {
+    fn v7_v6_and_v61_settings_files_read_without_migration() {
         let d = sshclient_core::testutil::TempDir::new("v61-settings");
         let p = d.path().join("settings.json");
         let v6 = r#"{

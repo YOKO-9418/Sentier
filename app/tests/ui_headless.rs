@@ -539,7 +539,7 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     use slint::platform::WindowEvent;
     let shots = |tag: &str| {
         // V6.1 : chaque onglet des Réglages (Sécurité : bilan calculé).
-        for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
+        for (t, n) in ["general", "interface", "console", "comportement", "securite"].iter().enumerate() {
             ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
             app.prefs_open();
             // Rendu réel : instancie la page (le `pump` du banc ne rend pas).
@@ -802,7 +802,7 @@ fn v2_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.apply_theme(dark);
         bench.pump(200);
         bench.capture(&format!("20-principale-v2-{s}"));
-        for (t, n) in ["general", "terminal", "apparence", "securite"].iter().enumerate() {
+        for (t, n) in ["general", "interface", "console", "comportement", "securite"].iter().enumerate() {
             ui.set_prefs_tab(i32::try_from(t).unwrap_or(0));
             app.prefs_open();
             // Rendu réel : instancie la page (le `pump` du banc ne rend pas).

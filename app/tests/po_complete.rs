@@ -25,6 +25,8 @@ const SAME: &[&str] = &[
     "Production",
     "linux, web",
     "Local",
+    "Interface (GUI)",
+    "Console (CLI)",
 ];
 
 /// Une entrée du `.po` : (contexte, msgid, pluriel) → (msgstr…, fuzzy).

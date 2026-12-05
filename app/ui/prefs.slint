@@ -16,11 +16,13 @@ export struct SecFinding {
 }
 
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
-// V6.1 : 4 onglets (Général, Terminal, Apparence, Sécurité) ; une seule page
-// construite à la fois ; toutes les valeurs vivent dans la fenêtre principale
-// (`prefs-*`), donc rien n'est perdu en changeant d'onglet. « Annuler » et
-// « Appliquer » valent pour TOUS les onglets. Le choix de l'onglet garde sa
-// valeur pendant la session (jamais enregistré).
+// V7 : 5 onglets (regroupement validé par l'utilisateur) : Interface (GUI) ·
+// Général, Interface (GUI) · Apparence, Console (CLI) · Apparence, Console
+// (CLI) · Comportement, Sécurité (table : `app/src/prefs_tabs.rs`). Une seule
+// page construite à la fois ; toutes les valeurs vivent dans la fenêtre
+// principale (`prefs-*`), donc rien n'est perdu en changeant d'onglet.
+// « Annuler » et « Appliquer » valent pour TOUS les onglets. Le choix de
+// l'onglet garde sa valeur pendant la session (jamais enregistré).
 export component PrefsDialog inherits DialogFrame {
     in-out property <int> font: 14;
     in-out property <int> scrollback: 2000;
@@ -69,13 +71,17 @@ export component PrefsDialog inherits DialogFrame {
     callback apply();
     callback cancel();
     callback appearance-changed();
+    // Réinitialisation de l'apparence de la CONSOLE (jeu, fond, police,
+    // taille, opacité du fond) et de l'INTERFACE (acrylique…), séparément.
     callback appearance-reset();
+    callback ui-reset();
 
     title: @tr("Réglages");
     icon: IconName.settings;
     card-width: 600px;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Terminal"), @tr("Apparence"), @tr("Sécurité")];
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
     close => { root.cancel(); }
     buttons: [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
@@ -87,7 +93,7 @@ export component PrefsDialog inherits DialogFrame {
         if id == "apply" { root.apply(); } else { root.cancel(); }
     }
 
-    // ── Général ──
+    // ── Interface (GUI) · Général ──
     if root.current-tab == 0: VerticalLayout {
         alignment: start;
         spacing: 10px;
@@ -153,23 +159,46 @@ export component PrefsDialog inherits DialogFrame {
         }
     }
 
-    // ── Terminal ──
+    // ── Interface (GUI) · Apparence (V7) ──
     if root.current-tab == 1: VerticalLayout {
         alignment: start;
+        spacing: 10px;
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Taille de police du terminal (8 à 48)"); vertical-alignment: center; }
-                SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
+                FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
+                CheckBox {
+                    text: @tr("Activer le flou");
+                    enabled: root.acrylic-ok;
+                    checked <=> root.acrylic;
+                    toggled => { root.appearance-changed(); }
+                }
             }
-            Row {
-                FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
-                SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
+        }
+        Text {
+            text: root.acrylic-ok
+                ? @tr("Réglage de la fenêtre : le flou se voit à travers les parties translucides (fond de la console d'opacité inférieure à 100 %) et teinte aussi la barre de titre (Windows).")
+                : @tr("Flou indisponible : Windows 11 version 22H2 ou ultérieure requise.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                text: @tr("Réinitialiser l'apparence de l'interface");
+                clicked => { root.ui-reset(); }
             }
+        }
+        Text {
+            text: @tr("Le texte, les dialogues de sécurité (clé d'hôte, mot de passe, confirmations) et l'écran de verrouillage restent toujours opaques.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
         }
     }
 
-    // ── Apparence (V6 : appliquée en direct) ──
+    // ── Console (CLI) · Apparence (V6 : appliquée en direct) ──
     if root.current-tab == 2: VerticalLayout {
         alignment: start;
         spacing: 10px;
@@ -184,7 +213,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Fond du terminal"); vertical-alignment: center; }
+                FieldLabel { text: @tr("Fond de la console"); vertical-alignment: center; }
                 ComboBox {
                     model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)")];
                     current-index <=> root.term-bg;
@@ -192,7 +221,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Police du terminal"); vertical-alignment: center; }
+                FieldLabel { text: @tr("Police"); vertical-alignment: center; }
                 HorizontalLayout {
                     spacing: 8px;
                     ComboBox {
@@ -208,7 +237,11 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Opacité du fond du terminal"); vertical-alignment: center; }
+                FieldLabel { text: @tr("Taille de police (8 à 48)"); vertical-alignment: center; }
+                SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
+            }
+            Row {
+                FieldLabel { text: @tr("Opacité du fond de la console"); vertical-alignment: center; }
                 HorizontalLayout {
                     spacing: 8px;
                     Slider {
@@ -216,7 +249,7 @@ export component PrefsDialog inherits DialogFrame {
                         maximum: 100;
                         step: 5;
                         value <=> root.bg-opacity;
-                        accessible-label: @tr("Opacité du fond du terminal");
+                        accessible-label: @tr("Opacité du fond de la console");
                         changed => { root.appearance-changed(); }
                     }
                     Text {
@@ -227,26 +260,6 @@ export component PrefsDialog inherits DialogFrame {
                     }
                 }
             }
-            Row {
-                FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
-                CheckBox {
-                    text: root.acrylic-ok ? @tr("Flouter ce qui est derrière le fond translucide") : @tr("Indisponible : Windows 11 version 22H2 ou ultérieure requise");
-                    enabled: root.acrylic-ok;
-                    checked <=> root.acrylic;
-                    toggled => { root.appearance-changed(); }
-                }
-            }
-        }
-        CheckBox {
-            text: @tr("Zoom à la molette : Ctrl+molette change la taille du texte du terminal, Ctrl+0 la remet par défaut");
-            checked <=> root.wheel-zoom;
-            toggled => { root.appearance-changed(); }
-        }
-        CheckBox {
-            text: @tr("Molette seule = zoom (l'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette)");
-            enabled: root.wheel-zoom;
-            checked <=> root.wheel-plain;
-            toggled => { root.appearance-changed(); }
         }
         if root.font-family-info != "": Text {
             text: root.font-family-info;
@@ -281,18 +294,48 @@ export component PrefsDialog inherits DialogFrame {
         HorizontalLayout {
             alignment: start;
             Button {
-                text: @tr("Réinitialiser l'apparence");
+                text: @tr("Réinitialiser l'apparence de la console");
                 clicked => { root.appearance-reset(); }
             }
         }
         Text {
-            text: @tr("Seul le fond du terminal devient translucide : le texte, les onglets, les panneaux et les dialogues restent opaques. Le flou se voit à travers un fond d'opacité inférieure à 100 % et teinte aussi la barre de titre (Windows).");
+            text: @tr("Seul le fond de la console devient translucide : le texte reste opaque. Couleurs, fond, police et opacité s'appliquent immédiatement aux consoles et aux vues Fichiers ouvertes ; la taille de police, à « Appliquer ».");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
         }
+    }
+
+    // ── Console (CLI) · Comportement ──
+    if root.current-tab == 3: VerticalLayout {
+        alignment: start;
+        spacing: 10px;
+        GridLayout {
+            spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
+                SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
+            }
+        }
+        CheckBox {
+            text: @tr("Zoom à la molette");
+            checked <=> root.wheel-zoom;
+            toggled => { root.appearance-changed(); }
+        }
         Text {
-            text: @tr("Appliqué immédiatement aux terminaux et aux vues Fichiers ouverts.");
+            text: @tr("Ctrl+molette change la taille du texte de la console ; Ctrl+0 la remet par défaut.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Molette seule = zoom");
+            enabled: root.wheel-zoom;
+            checked <=> root.wheel-plain;
+            toggled => { root.appearance-changed(); }
+        }
+        Text {
+            text: @tr("L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette.");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
@@ -300,7 +343,7 @@ export component PrefsDialog inherits DialogFrame {
     }
 
     // ── Sécurité (V6.1) ──
-    if root.current-tab == 3: VerticalLayout {
+    if root.current-tab == 4: VerticalLayout {
         alignment: start;
         spacing: 10px;
         // Calcul à la construction de la page (ouverture de l'onglet) seulement.

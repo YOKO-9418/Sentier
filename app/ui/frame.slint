@@ -60,12 +60,16 @@ export component DialogFrame inherits Rectangle {
     // précédent partout dans le cadre (jamais vers l'interface du dessous) ;
     // flèches, Début et Fin quand la barre d'onglets a le focus.
     in property <[string]> tabs;
+    // V7 : groupe de chaque onglet, affiché en petit au-dessus de son nom
+    // (« Interface (GUI) », « Console (CLI) » ; "" ou absent = aucun).
+    in property <[string]> tab-groups;
     in-out property <int> current-tab: 0;
     callback close();
     callback button(string);
 
     // Demande de focus du dernier bouton du pied (Maj+Tab depuis le début).
     property <int> focus-last-req;
+    property <length> tab-bar-height: root.tab-groups.length > 0 ? 44px : 36px;
 
     function step-tab(d: int) {
         if root.tabs.length > 0 {
@@ -109,7 +113,7 @@ export component DialogFrame inherits Rectangle {
         card := Rectangle {
             width: min(root.card-width, root.width * 0.9);
             height: min(root.card-height > 0 ? root.card-height
-                : hdr.preferred-height + (root.tabs.length > 0 ? 36px : 0px) + body.preferred-height + ftr.preferred-height + 2px,
+                : hdr.preferred-height + (root.tabs.length > 0 ? root.tab-bar-height : 0px) + body.preferred-height + ftr.preferred-height + 2px,
                 root.height - 32px);
             x: (root.width - self.width) / 2;
             y: max(16px, (root.height - self.height) / 4);
@@ -159,7 +163,7 @@ export component DialogFrame inherits Rectangle {
                 }
                 // V6.1 : barre d'onglets (fixe : ne défile pas avec le corps).
                 if root.tabs.length > 0: tabbar := FocusScope {
-                    height: 36px;
+                    height: root.tab-bar-height;
                     accessible-role: tab-list;
                     key-pressed(e) => {
                         if e.text == Key.RightArrow {
@@ -187,19 +191,33 @@ export component DialogFrame inherits Rectangle {
                         alignment: start;
                         for t[i] in root.tabs: Rectangle {
                             accessible-role: tab;
-                            accessible-label: t;
+                            accessible-label: root.tab-groups[i] != "" ? root.tab-groups[i] + " — " + t : t;
                             accessible-item-selected: i == root.current-tab;
-                            min-width: tab-text.preferred-width + 24px;
+                            min-width: max(tab-text.preferred-width, tab-group.preferred-width) + 24px;
                             border-radius: Theme.radius;
                             border-width: tabbar.has-focus && i == root.current-tab ? 2px : 0px;
                             border-color: Theme.accent;
                             background: tab-touch.has-hover ? Theme.hover : transparent;
-                            tab-text := Text {
-                                text: t;
-                                color: i == root.current-tab ? Theme.text : Theme.muted;
-                                font-weight: i == root.current-tab ? 700 : 400;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                padding-bottom: 3px;
+                                tab-group := Text {
+                                    text: root.tab-groups[i];
+                                    visible: self.text != "";
+                                    height: self.text != "" ? self.preferred-height : 0px;
+                                    color: Theme.muted;
+                                    font-size: 10px;
+                                    horizontal-alignment: center;
+                                    accessible-role: none;
+                                }
+                                tab-text := Text {
+                                    text: t;
+                                    color: i == root.current-tab ? Theme.text : Theme.muted;
+                                    font-weight: i == root.current-tab ? 700 : 400;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    accessible-role: none;
+                                }
                             }
                             // Onglet choisi : souligné (en plus du gras), jamais la couleur seule.
                             Rectangle {

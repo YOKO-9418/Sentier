@@ -9,7 +9,9 @@ mod harness;
 use harness::Harness;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
-use sshclient_app::prefs_tabs::{TAB_APPEARANCE, TAB_GENERAL, TAB_SECURITY, TAB_TERMINAL};
+use sshclient_app::prefs_tabs::{
+    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_UI_APPEARANCE, TAB_UI_GENERAL,
+};
 
 #[test]
 fn v61_ui_state() {
@@ -68,22 +70,22 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     h.app.prefs_open();
     h.pump(60);
     assert!(h.ui.get_prefs_visible());
-    assert_eq!(h.ui.get_prefs_tab(), TAB_GENERAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     let before_runs = runs(h);
     chord(h, &[Key::Control], key_of(Key::Tab));
-    assert_eq!(h.ui.get_prefs_tab(), TAB_TERMINAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_UI_APPEARANCE);
     chord(h, &[Key::Control], key_of(Key::Tab));
-    assert_eq!(h.ui.get_prefs_tab(), TAB_APPEARANCE);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_CONSOLE_APPEARANCE);
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
-    assert_eq!(h.ui.get_prefs_tab(), TAB_TERMINAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_UI_APPEARANCE);
     // Forme Maj+Tab = Backtab (winit) avec Ctrl.
     chord(h, &[Key::Control], key_of(Key::Backtab));
-    assert_eq!(h.ui.get_prefs_tab(), TAB_GENERAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     // Bouclage : précédent depuis Général = Sécurité.
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SECURITY);
     chord(h, &[Key::Control], key_of(Key::Tab));
-    assert_eq!(h.ui.get_prefs_tab(), TAB_GENERAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     assert_eq!(active_term_tab(h), Some(101), "jamais l'onglet de terminal sous les Réglages");
     // Même si la touche atteignait le gestionnaire global : consommée sans effet.
     assert!(h.app.global_key("\t", true, false, false, false));
@@ -92,16 +94,16 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     assert!(runs(h) > before_runs, "le passage par Sécurité a construit la page (calcul)");
 
     // Valeurs saisies dans un onglet, aperçu d'apparence dans un autre : gardés.
-    h.ui.set_prefs_tab(TAB_TERMINAL);
+    h.ui.set_prefs_tab(TAB_CONSOLE_BEHAVIOUR);
     h.pump(40);
     h.ui.set_prefs_scrollback(7000);
-    h.ui.set_prefs_tab(TAB_APPEARANCE);
+    h.ui.set_prefs_tab(TAB_CONSOLE_APPEARANCE);
     h.pump(40);
     h.ui.set_prefs_scheme(i32::try_from(sshclient_core::schemes::index_of("campbell")).unwrap());
     h.app.appearance_preview();
-    h.ui.set_prefs_tab(TAB_GENERAL);
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
     h.pump(40);
-    h.ui.set_prefs_tab(TAB_TERMINAL);
+    h.ui.set_prefs_tab(TAB_CONSOLE_BEHAVIOUR);
     h.pump(40);
     assert_eq!(h.ui.get_prefs_scrollback(), 7000, "saisie gardée au changement d'onglet");
     assert!(h.app.st.borrow().appearance_before.is_some(), "copie d'ouverture gardée");
@@ -111,10 +113,10 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     assert!(!h.ui.get_prefs_visible());
     let s = h.app.settings_snapshot();
     assert_eq!((s.scrollback, s.term_scheme.as_str()), (2000, "sentier"));
-    // Onglet mémorisé pour la session : réouverture sur « Terminal ».
+    // Onglet mémorisé pour la session : réouverture sur « Console · Comportement ».
     h.app.prefs_open();
     h.pump(60);
-    assert_eq!(h.ui.get_prefs_tab(), TAB_TERMINAL);
+    assert_eq!(h.ui.get_prefs_tab(), TAB_CONSOLE_BEHAVIOUR);
     // Appliquer : vaut aussi pour un onglet non affiché.
     h.ui.set_prefs_autolock(20);
     h.app.prefs_apply();
@@ -125,7 +127,7 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     h.pump(30);
     h.ui.set_prefs_tab(99);
     h.pump(30);
-    h.ui.set_prefs_tab(TAB_GENERAL);
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
     h.pump(30);
     h.app.prefs_cancel();
     h.pump(30);
@@ -141,7 +143,9 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     let r0 = runs(h);
     h.app.prefs_open();
     h.pump(60);
-    for t in [TAB_GENERAL, TAB_TERMINAL, TAB_APPEARANCE, TAB_GENERAL] {
+    for t in
+        [TAB_UI_GENERAL, TAB_UI_APPEARANCE, TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_UI_GENERAL]
+    {
         h.ui.set_prefs_tab(t);
         h.pump(40);
     }
@@ -156,7 +160,7 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     assert!(h.wait_for(5000, || !h.ui.get_prefs_sec_busy()));
     assert_eq!(runs(h), r0 + 2);
     // Quitter l'onglet : vidé.
-    h.ui.set_prefs_tab(TAB_GENERAL);
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
     h.pump(40);
     assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0);
     assert!(!h.ui.get_prefs_sec_has_score());

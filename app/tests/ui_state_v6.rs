@@ -71,12 +71,25 @@ fn appearance_live_cancel_apply_reset(h: &Harness) {
     assert!((look.get_opacity() - 0.5).abs() < 1e-6);
     // Headless : pas de fenêtre Windows → DWM non réglé → fond opaque (repli sûr).
     assert!(!look.get_clear(), "jamais transparent sans accord de DWM");
-    // Réinitialiser : défauts (= comportement d'avant la V6).
+    // V7 : « Réinitialiser l'apparence de la console » : jeu, fond, police,
+    // opacité, taille aux défauts ; acrylique (fenêtre) et molette
+    // (Comportement) gardés ; puis « … de l'interface » : acrylique.
     h.app.prefs_open();
     h.pump(30);
+    h.ui.set_prefs_acrylic_ok(true);
+    h.ui.set_prefs_acrylic(true);
+    h.ui.set_prefs_font(20);
     h.app.appearance_reset();
     assert_eq!(h.ui.get_prefs_scheme(), 0);
     assert!((h.ui.get_prefs_opacity() - 100.0).abs() < f32::EPSILON);
+    assert_eq!(h.ui.get_prefs_font(), 14, "taille de police par défaut");
+    assert!(h.ui.get_prefs_acrylic(), "acrylique : réglage de l'interface, gardé");
+    assert!(h.ui.get_prefs_wheel_plain(), "molette : Comportement, gardée");
+    h.app.appearance_reset_ui();
+    assert!(!h.ui.get_prefs_acrylic(), "interface réinitialisée");
+    assert_eq!(h.ui.get_prefs_scheme(), 0, "console inchangée par la réinitialisation de l'interface");
+    h.ui.set_prefs_wheel_plain(false);
+    h.app.appearance_preview();
     h.app.prefs_apply();
     h.pump(30);
     let s = h.app.settings_snapshot();

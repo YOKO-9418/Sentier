@@ -548,6 +548,8 @@ export component AppWindow inherits Window {
     callback prefs-cancel();
     callback prefs-appearance();
     callback prefs-appearance-reset();
+    // V7 : réinitialisation de l'apparence de l'INTERFACE (onglet Interface · Apparence).
+    callback prefs-ui-reset();
     callback sidebar-toggled();
 
     // --- Menu ---
@@ -1086,6 +1088,7 @@ export component AppWindow inherits Window {
         sec-recompute => { root.prefs-sec-recompute(); }
         appearance-changed => { root.prefs-appearance(); }
         appearance-reset => { root.prefs-appearance-reset(); }
+        ui-reset => { root.prefs-ui-reset(); }
         apply => { root.prefs-apply(); }
         cancel => { root.prefs-cancel(); }
     }

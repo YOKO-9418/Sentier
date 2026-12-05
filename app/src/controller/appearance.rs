@@ -1,4 +1,6 @@
-//! V6 : apparence du terminal (section « Apparence » des Réglages) : jeu de
+//! V6 : apparence du terminal (V7 : onglets « Console (CLI) · Apparence » et
+//! « Interface (GUI) · Apparence » des Réglages ; l'acrylique est un réglage
+//! de FENÊTRE, clé `term_acrylic` inchangée) : jeu de
 //! couleurs et transparence du fond, appliqués EN DIRECT pendant
 //! que la fenêtre est ouverte ; « Appliquer » enregistre, « Annuler » rétablit
 //! l'état d'ouverture. Aucune donnée retenue fenêtre fermée (aperçu et listes
@@ -149,11 +151,30 @@ impl App {
         self.appearance_apply(&a);
     }
 
-    /// « Réinitialiser l'apparence » : défauts dans l'interface ET appliqués.
+    /// « Réinitialiser l'apparence de la console » (V7 ; V6 : tout) : jeu,
+    /// fond, police, opacité du fond (appliqués) et taille de police (champ,
+    /// appliquée à « Appliquer ») aux défauts ; l'acrylique (réglage de
+    /// fenêtre) et les options de molette (Comportement) sont gardés.
     pub fn appearance_reset(self: &Rc<Self>) {
         let d = Appearance::defaults();
-        self.appearance_to_ui(&d);
-        self.appearance_apply(&d);
+        let a = Appearance {
+            scheme: d.scheme,
+            bg: d.bg,
+            opacity: d.opacity,
+            font: d.font,
+            ..self.appearance_from_ui()
+        };
+        self.ui.set_prefs_font(i32::from(sshclient_core::limits::DEFAULT_FONT_PX));
+        self.appearance_to_ui(&a);
+        self.appearance_apply(&a);
+    }
+
+    /// V7 : « Réinitialiser l'apparence de l'interface » : acrylique (réglage
+    /// de fenêtre) aux défauts, le reste gardé.
+    pub fn appearance_reset_ui(self: &Rc<Self>) {
+        let a = Appearance { acrylic: Appearance::defaults().acrylic, ..self.appearance_from_ui() };
+        self.appearance_to_ui(&a);
+        self.appearance_apply(&a);
     }
 
     /// Applique `a` aux terminaux ouverts (seulement ce qui change).
