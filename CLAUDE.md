@@ -21,6 +21,9 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1` ; `_sandbox` et captures
   PNG supprimés au nettoyage final. Aucune installation globale ; seuls téléchargements : crates.
 - Aucun secret dans messages, journaux, captures, presse-papiers ; `SecretString`/`SecretBytes` (zeroize, sans `Clone`).
+- Ne jamais écrire d'information personnelle (e-mail, nom, nom d'utilisateur, chemin de profil, nom de machine, IP)
+  dans le code, les commentaires, les tests, les commits ou les PR ; valeurs neutres (`user@example.com`, `%USERPROFILE%`).
+  Auteur des commits : `Sentier <user@example.com>` en config LOCALE (adresse noreply GitHub si publication).
 - La feature `dev-fake-auth` n'est JAMAIS dans l'exe livré (`cargo build --release --locked`
   sans feature) ; vérifier l'absence de `SSHCLIENT_FAKE_AUTH` dans l'exe.
 - `unsafe` uniquement dans `platform` (`core` est `#![forbid(unsafe_code)]`) ; pas de
