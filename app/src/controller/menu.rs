@@ -302,6 +302,8 @@ impl App {
                 entry("actions-cancel", IconName::Cancel, tx::main_cancel_actions(), String::new()),
                 separator(),
                 entry("journal", IconName::Journal, tx::main_journal(), String::new()),
+                separator(),
+                entry("about", IconName::Info, tx::main_about(), String::new()),
             ],
             _ => return,
         };

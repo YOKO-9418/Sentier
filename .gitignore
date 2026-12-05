@@ -2,9 +2,11 @@ target/
 # V7 : tout dossier de build (target-*, target_*) et fichiers de travail non versionnés
 target*/
 _sandbox/
+# Archives de livraison produites par tools/package-release.ps1 (jamais versionnées)
+dist/
 _a_supprimer/
 *.png
 .claude/
 NETTOYAGE-VALIDE.txt
-# V7 : fichier de Windows Terminal fourni par l'utilisateur (licence à vérifier) : jamais publié
+# V7 : fichier de Windows Terminal fourni par l'utilisateur (MIT, voir NOTICE) : jamais publié
 defaults.json

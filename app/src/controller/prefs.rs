@@ -251,6 +251,7 @@ impl App {
             "session-next" => self.session_step(true),
             "session-prev" => self.session_step(false),
             "console-files" => self.session_toggle_view(),
+            "about" => self.about_open(),
             _ => {}
         }
     }

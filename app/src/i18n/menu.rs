@@ -183,6 +183,10 @@ pub fn main_prev_session() -> &'static str {
 pub fn main_toggle_console_files() -> &'static str {
     t("Console / Fichiers", "Console / Files")
 }
+/// Menu Outils : avis de licence (`App::about_open`).
+pub fn main_about() -> &'static str {
+    t("À propos de Sentier…", "About Sentier…")
+}
 
 #[cfg(test)]
 mod tests {
@@ -197,7 +201,9 @@ mod tests {
             assert_eq!(close_tab(), "Close tab");
             assert_eq!(main_prev_session(), "Previous session");
             assert_eq!(main_toggle_console_files(), "Console / Files");
+            assert_eq!(main_about(), "About Sentier…");
         });
+        assert_eq!(main_about(), "À propos de Sentier…");
         assert_eq!(kbd_new_terminal(), "Ctrl+Maj+T");
         assert_eq!(close_tab(), "Fermer l'onglet");
     }

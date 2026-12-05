@@ -37,16 +37,17 @@ Windows Terminal 1.25.3131.0 (Microsoft Corporation,
 https://github.com/microsoft/terminal). Ce fichier n'est ni livré ni lu par
 Sentier : seules les valeurs de couleurs sont reprises, figées dans le code.
 
-Windows Terminal est distribué par Microsoft Corporation sous licence MIT
-[À VÉRIFIER : le fichier LICENSE du dépôt microsoft/terminal n'était pas
-disponible sur la machine de développement et n'a pas été téléchargé ; le
-texte ci-dessous est le texte standard de la licence MIT, tel qu'il figure
-dans le fichier NOTICE.html installé avec Windows Terminal pour d'autres
-composants]. Certains de ces jeux reprennent des palettes publiées par
-d'autres auteurs (Solarized, One Half, Tango, Visual Studio Code…) dont les
-licences propres restent à vérifier.
+Windows Terminal est distribué par Microsoft Corporation sous licence MIT. Le
+texte ci-dessous est la copie exacte du fichier LICENSE du dépôt
+microsoft/terminal (branche main, lu le 2026-12-06 ; seules les fins de ligne
+sont normalisées). Certains de ces jeux reprennent des palettes publiées par
+d'autres auteurs (Solarized, One Half, Tango, Visual Studio Code…) : seules
+les valeurs de couleurs, telles que Windows Terminal les livre sous cette
+licence, sont reprises.
 
-Copyright (c) Microsoft Corporation.
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -58,7 +59,7 @@ furnished to do so, subject to the following conditions:
 The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER

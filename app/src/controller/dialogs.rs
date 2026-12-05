@@ -52,6 +52,19 @@ pub fn safe_default(spec: &DialogSpec) -> usize {
     spec.default.filter(|d| *d <= last).unwrap_or(last)
 }
 
+/// « À propos de Sentier » : avis de licence (GPL-3.0 §0) ; un seul bouton « OK »
+/// (Entrée et Échap ferment), aucune donnée lue : textes fixes et version de l'exe.
+pub fn about_spec() -> DialogSpec {
+    use crate::i18n::app as tx;
+    DialogSpec {
+        title: tx::about_title().into(),
+        text: tx::about_text(env!("CARGO_PKG_VERSION")),
+        detail: tx::about_files().into(),
+        buttons: vec![crate::i18n::common::ok().into()],
+        ..DialogSpec::default()
+    }
+}
+
 pub struct Pending {
     pub spec: DialogSpec,
     pub done: DialogDone,
@@ -62,6 +75,12 @@ impl App {
     pub fn dialog(self: &Rc<Self>, spec: DialogSpec, done: impl FnOnce(&Rc<App>, DialogResult) + 'static) {
         self.st.borrow_mut().dialogs.push_back(Pending { spec, done: Box::new(done) });
         self.show_next_dialog();
+    }
+
+    /// Menu Outils › « À propos de Sentier… » (file de dialogues : modal opaque,
+    /// Échap = fermer, aucune touche envoyée au terminal).
+    pub fn about_open(self: &Rc<Self>) {
+        self.dialog(about_spec(), |_, _| {});
     }
 
     /// Message simple avec un bouton « OK ».
@@ -171,5 +190,42 @@ impl App {
             self.ui.set_dialog_visible(false);
             self.show_next_dialog();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{about_spec, safe_default};
+
+    /// GPL-3.0 §0 : copyright, absence de garantie, licence et accès à son texte,
+    /// dans les deux langues ; un seul bouton (Entrée/Échap = OK).
+    #[test]
+    fn about_dialog_shows_legal_notices() {
+        let check = |no_warranty: &str, version3: &str| {
+            let s = about_spec();
+            assert!(!s.title.is_empty());
+            assert!(s.text.contains(env!("CARGO_PKG_VERSION")));
+            assert!(s.text.contains("Copyright (C) 2026 Sentier contributors"));
+            assert!(s.text.contains("GNU"));
+            assert!(s.text.contains(no_warranty), "{}", s.text);
+            assert!(s.text.contains(version3), "{}", s.text);
+            for f in
+                ["LICENSE", "THIRD-PARTY-NOTICES.txt", "NOTICE", "https://www.gnu.org/licenses/gpl-3.0.html"]
+            {
+                assert!(s.detail.contains(f), "{f}");
+            }
+            assert_eq!(s.buttons.len(), 1);
+            assert_eq!(safe_default(&s), 0);
+            assert!(!s.danger && s.input.is_none() && s.check.is_none() && s.owner.is_none());
+        };
+        crate::i18n::actions::tests::english(|| check("WITHOUT ANY WARRANTY", "version 3 only"));
+        check("SANS AUCUNE GARANTIE", "version 3 uniquement");
+    }
+
+    /// Le copyright affiché est celui de `NOTICE` (même titulaire, même année).
+    #[test]
+    fn about_copyright_matches_notice() {
+        let notice = include_str!("../../../NOTICE");
+        assert!(notice.contains(crate::i18n::app::COPYRIGHT));
     }
 }
