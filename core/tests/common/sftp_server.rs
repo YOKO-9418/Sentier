@@ -40,6 +40,8 @@ pub struct HooksInner {
     fuzz: Mutex<Option<u64>>,
     /// V3 E : chemins virtuels dont l'OPEN répond « permission denied ».
     denied: Mutex<std::collections::HashSet<String>>,
+    /// V7 : taille ANNONCÉE de tout fichier ordinaire (mensonge du serveur).
+    lie_size: Mutex<Option<u64>>,
 }
 
 /// Crochets partagés entre le test et le serveur.
@@ -67,6 +69,10 @@ impl Hooks {
     }
     /// Fuzzing : les prochains canaux SFTP voient les octets du serveur altérés
     /// (graine déterministe).
+    /// V7 : le serveur annonce cette taille pour tout fichier ordinaire.
+    pub fn set_lie_size(&self, size: Option<u64>) {
+        *self.0.lie_size.lock().unwrap() = size;
+    }
     pub fn set_fuzz(&self, seed: Option<u64>) {
         *self.0.fuzz.lock().unwrap() = seed;
     }
@@ -312,7 +318,11 @@ impl FsHandler {
         });
         let kind = if md.is_dir() { 0o040_000 } else { 0o100_000 };
         FileAttributes {
-            size: Some(if md.is_dir() { 0 } else { md.len() }),
+            size: Some(if md.is_dir() {
+                0
+            } else {
+                self.hooks.0.lie_size.lock().unwrap().unwrap_or(md.len())
+            }),
             uid: Some(1000),
             gid: Some(1000),
             permissions: Some(kind | perm),

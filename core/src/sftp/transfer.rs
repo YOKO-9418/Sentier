@@ -802,7 +802,7 @@ async fn download_file(
     // EXCLUSIVE (deux travaux parallèles sur `A`/`a` ne partagent jamais un `.part`).
     let fresh = offset == 0 && local_lstat(&part_path)?.is_none();
     ctx.progress.discount(offset);
-    match fetch(ctx, &src, &part_path, offset, mtime, fresh).await {
+    match fetch(ctx, &src, &part_path, offset, mtime, fresh, size).await {
         Ok(()) => {}
         Err(SftpError::Cancelled) => {
             let _ = tokio::fs::remove_file(&part_path).await;
@@ -813,6 +813,24 @@ async fn download_file(
     finalize_local(&part_path, &final_path, overwrite).await?;
     ctx.progress.file_done();
     Ok((Outcome::Done, Vec::new()))
+}
+
+/// V7 (audit) : marque « provenance Internet » (flux NTFS `Zone.Identifier`,
+/// `ZoneId=3`, comme un navigateur) sur le fichier reçu, AVANT la date et le renommage
+/// final (le flux suit le fichier) : SmartScreen et le mode protégé d'Office
+/// contrôlent un exécutable ou un document venu d'un serveur. Aucun nom
+/// d'hôte écrit. Volume sans flux (FAT, exFAT, partage) : ignoré.
+pub const ZONE_IDENTIFIER: &[u8] = b"[ZoneTransfer]\r\nZoneId=3\r\n";
+
+async fn mark_internet_zone(part: &Path) {
+    #[cfg(windows)]
+    {
+        let mut s = part.as_os_str().to_owned();
+        s.push(":Zone.Identifier");
+        let _ = tokio::fs::write(PathBuf::from(s), ZONE_IDENTIFIER).await;
+    }
+    #[cfg(not(windows))]
+    let _ = part;
 }
 
 /// Renommage final `.part` → fichier. Sans écrasement autorisé : lien dur
@@ -846,6 +864,7 @@ async fn fetch(
     offset: u64,
     mtime: Option<u64>,
     fresh: bool,
+    announced: u64,
 ) -> Result<(), SftpError> {
     let sftp = ctx.sftp;
     let handle = cancellable(ctx.cancel, async {
@@ -885,9 +904,13 @@ async fn fetch(
             f.set_len(offset).await.map_err(lerr)?;
             f.seek(std::io::SeekFrom::Start(offset)).await.map_err(lerr)?;
         }
-        pull(ctx, &handle, src, &mut f, offset).await?;
+        // V7 (audit) : plafond = taille annoncée + marge (`MAX_DOWNLOAD_OVERRUN_BYTES`).
+        let limit = announced.saturating_add(ctx.sftp.info().max_download_overrun);
+        pull(ctx, &handle, src, &mut f, offset, limit).await?;
         f.flush().await.map_err(lerr)?;
         f.sync_all().await.map_err(lerr)?;
+        // V7 : marque écrite AVANT la date de modification (écrire un flux la change).
+        mark_internet_zone(part).await;
         if let (true, Some(t)) = (ctx.opts.preserve_mtime, mtime) {
             let std = f.into_std().await;
             let t = UNIX_EPOCH + Duration::from_secs(t);
@@ -916,6 +939,7 @@ async fn pull(
     src: &str,
     f: &mut tokio::fs::File,
     start: u64,
+    limit: u64,
 ) -> Result<(), SftpError> {
     let raw = ctx.sftp.raw();
     let err = ctx.sftp.err(src);
@@ -923,6 +947,15 @@ async fn pull(
     let chunk = info.read_chunk;
     let read_at = |off: u64, len: u32| async move { (off, len, raw.read(handle, off, len).await) };
     let overflow = || SftpError::Protocol(tr("position hors limites", "position out of bounds").into());
+    let too_big = || {
+        SftpError::Local(
+            tr(
+                "fichier plus gros que la taille annoncée par le serveur : téléchargement arrêté",
+                "file larger than the size announced by the server: download stopped",
+            )
+            .into(),
+        )
+    };
     let mut q = FuturesOrdered::new();
     let (mut next, mut pos) = (start, start);
     loop {
@@ -953,6 +986,9 @@ async fn pull(
         }
         write_local(f, &data, ctx).await?;
         pos = pos.checked_add(n).ok_or_else(overflow)?;
+        if pos > limit {
+            return Err(too_big());
+        }
         // Lecture courte : on complète le trou avant de continuer (rare).
         let end = off.checked_add(u64::from(len)).ok_or_else(overflow)?;
         while pos < end {
@@ -974,6 +1010,9 @@ async fn pull(
             }
             write_local(f, &d, ctx).await?;
             pos = pos.checked_add(m).ok_or_else(overflow)?;
+            if pos > limit {
+                return Err(too_big());
+            }
         }
     }
 }

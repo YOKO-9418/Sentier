@@ -238,11 +238,18 @@ pub struct SftpOptions {
     pub request_timeout: Duration,
     /// Requêtes en vol par transfert (borné à `MAX_SFTP_IN_FLIGHT`).
     pub in_flight: usize,
+    /// V7 (audit) : octets reçus au-delà de la taille ANNONCÉE au-delà desquels
+    /// un téléchargement est arrêté (`MAX_DOWNLOAD_OVERRUN_BYTES`).
+    pub max_download_overrun: u64,
 }
 
 impl Default for SftpOptions {
     fn default() -> Self {
-        Self { request_timeout: SFTP_NO_PROGRESS_TIMEOUT, in_flight: DEFAULT_SFTP_IN_FLIGHT }
+        Self {
+            request_timeout: SFTP_NO_PROGRESS_TIMEOUT,
+            in_flight: DEFAULT_SFTP_IN_FLIGHT,
+            max_download_overrun: crate::limits::MAX_DOWNLOAD_OVERRUN_BYTES,
+        }
     }
 }
 
@@ -265,6 +272,8 @@ pub struct SftpInfo {
     pub read_chunk: u32,
     pub write_chunk: u32,
     pub in_flight: usize,
+    /// V7 : voir `SftpOptions::max_download_overrun`.
+    pub max_download_overrun: u64,
 }
 
 struct Inner {
@@ -350,6 +359,7 @@ impl Sftp {
             // Écriture : la requête WRITE doit tenir dans les paquets du serveur.
             write_chunk: chunk_from(limits.and_then(|l| l.max_write_len), theirs),
             in_flight: opts.in_flight.clamp(1, MAX_SFTP_IN_FLIGHT),
+            max_download_overrun: opts.max_download_overrun,
         };
         Ok(Self(Arc::new(Inner { raw, info, timeout })))
     }

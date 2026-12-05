@@ -37,6 +37,10 @@ pub const DEFAULT_SFTP_CHUNK: u32 = 32 * 1024;
 pub const DEFAULT_SFTP_IN_FLIGHT: usize = 16;
 /// Plafond de requêtes en vol, quelle que soit l'annonce du serveur.
 pub const MAX_SFTP_IN_FLIGHT: usize = 64;
+/// V7 (audit) : un téléchargement qui reçoit plus que la taille annoncée par le
+/// serveur + cette marge est arrêté (un serveur hostile ne remplit plus le disque
+/// avec un « fichier de 1 Ko » ; marge large pour un fichier qui grossit).
+pub const MAX_DOWNLOAD_OVERRUN_BYTES: u64 = 1024 * 1024 * 1024;
 /// Longueur maximale d'un chemin (local ou distant), en octets.
 pub const MAX_PATH_BYTES: usize = 4096;
 /// V5 : extrait d'un chemin refusé cité dans un message (nettoyé, borné).

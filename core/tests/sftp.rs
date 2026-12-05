@@ -1043,3 +1043,41 @@ async fn fuzzed_sftp_replies_never_panic_or_hang() {
     assert_eq!(s.entries, 31);
     assert_eq!(n, 31);
 }
+
+/// V7 (audit, Faibles) : (1) fichier téléchargé marqué « provenance Internet »
+/// (`Zone.Identifier`, `ZoneId=3`) ; (2) un serveur qui envoie plus que la taille
+/// annoncée + la marge voit le téléchargement arrêté (avant V7 : lu jusqu'à la
+/// fin, disque rempli possible) ; (3) nom bidi masqué à l'affichage.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v7_download_marked_internet_zone_and_overrun_stopped() {
+    let env = setup("sftp-v7", false, Hooks::default()).await;
+    let q = TransferQueue::new(env.sftp().await, None, TransferOptions::default());
+    write_rand(&env.root.join("outil.exe"), 4096, 11);
+    let (ids, s, _) = run(&q, vec![down("/outil.exe", &env.local)]).await;
+    assert!(matches!(s.job(ids[0]).unwrap().state, JobState::Done), "{:?}", s.job(ids[0]).unwrap().state);
+    let mut ads = env.local.join("outil.exe").into_os_string();
+    ads.push(":Zone.Identifier");
+    let zone = std::fs::read(PathBuf::from(ads)).expect("flux Zone.Identifier présent");
+    assert_eq!(zone, sshclient_core::sftp::transfer::ZONE_IDENTIFIER);
+
+    // Taille annoncée 1 Kio, 2 Mio envoyés, marge réglée à 64 Kio : arrêt.
+    write_rand(&env.root.join("gros.bin"), 2 * MB, 12);
+    env.hooks.set_lie_size(Some(1024));
+    let sftp = env
+        .conn
+        .open_sftp_with(SftpOptions { max_download_overrun: 64 * 1024, ..Default::default() })
+        .await
+        .unwrap();
+    let q2 = TransferQueue::new(sftp, None, TransferOptions::default());
+    let (ids, s, _) = run(&q2, vec![down("/gros.bin", &env.local)]).await;
+    match &s.job(ids[0]).unwrap().state {
+        JobState::Failed(m) => assert!(m.contains("plus gros que la taille annoncée"), "{m}"),
+        other => panic!("attendu un échec, obtenu {other:?}"),
+    }
+    assert!(!env.local.join("gros.bin").exists());
+    let part = env.local.join("gros.bin.part");
+    assert!(std::fs::metadata(&part).map_or(0, |m| m.len()) <= 1024 + 64 * 1024 + 64 * 1024);
+    env.hooks.set_lie_size(None);
+
+    assert!(!sshclient_core::sftp::names::display_name("\u{202E}gpj.exe").contains('\u{202E}'));
+}

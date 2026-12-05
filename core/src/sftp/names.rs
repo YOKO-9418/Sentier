@@ -111,7 +111,13 @@ const RESERVED: &[&str] = &[
 
 /// Affichage sûr d'un nom hostile dans un message (contrôles masqués, tronqué).
 pub fn display_name(name: &str) -> String {
-    let mut s: String = name.chars().take(80).map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect();
+    // V7 (audit) : caractères bidi/invisibles masqués aussi (« \u{202E}gpj.exe »
+    // s'affichait « exe.jpg » dans le volet distant et les messages).
+    let mut s: String = name
+        .chars()
+        .take(80)
+        .map(|c| if c.is_control() || crate::sanitize::is_format_char(c) { '\u{FFFD}' } else { c })
+        .collect();
     if name.chars().count() > 80 {
         s.push('…');
     }
