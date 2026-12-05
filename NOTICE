@@ -1,5 +1,29 @@
-Sentier — avis de tiers (NOTICE)
-================================
+Sentier — avis de licence et avis de tiers (NOTICE)
+====================================================
+
+Sentier (client SSH et SFTP pour Windows)
+-----------------------------------------
+
+Sentier
+Copyright (C) 2026 Sentier contributors
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, version 3 of the License only
+(SPDX-License-Identifier: GPL-3.0-only).
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program (file LICENSE).  If not, see
+<https://www.gnu.org/licenses/>.
+
+La bibliothèque d'interface Slint est utilisée sous sa licence GPL-3.0-only.
+Les licences de toutes les dépendances (Cargo.lock) sont vérifiées compatibles
+par `cargo deny check licenses` (liste autorisée : deny.toml).
 
 Jeux de couleurs du terminal (core/src/schemes.rs)
 --------------------------------------------------

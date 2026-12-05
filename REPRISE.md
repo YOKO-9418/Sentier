@@ -58,7 +58,7 @@ code, le code a gagné et l'écart est signalé (section 9).
   `v2-final` (fin V2, `bf51136`), `v3-final` (fin V3, `c2feb38`), `v4-final` (fin V4,
   `54f31b8`), `v5-final` (fin V5), `v5-1-final` (fin V5.1), `v5-2-final` (fin V5.2) et `v5-2-1-final` (V5.2.1 : `url` 2.5.9), `v6-final` (V6 : apparence du terminal) ; commits « Étape A » à « Étape I » pour la V2,
   « V3 Étape A » à « V3 Étape H », « V4 Étape A » à « V4 Étape K », « V5 Étape A » à
-  « V5 Étape J », « V5.1 Étape A » à « V5.1 Étape E », « V5.2 Étape A » à « V5.2 Étape G », « V5.2.1 » ; version Cargo 0.1.0 ; licence `GPL-3.0-only` (imposée par Slint).
+  « V5 Étape J », « V5.1 Étape A » à « V5.1 Étape E », « V5.2 Étape A » à « V5.2 Étape G », « V5.2.1 » ; version Cargo 0.1.0 ; licence `GPL-3.0-only` (imposée par Slint) : texte intégral dans `LICENSE` (copie exacte, 35 147 octets), avis de copyright « Sentier contributors » en tête de `NOTICE`.
   Retour arrière : `git revert` d'une étape (V5.2.1 : `git revert` du commit `V5.2.1`, retour à l'état `v5-2-final` ; V5.2 : `git revert` des commits `V5.2`) ou tag `v5-1-final`.
 - **Toolchain** : rustc/cargo 1.100.0 stable MSVC (rustup). Une Rust GNU 1.98 autonome
   est en tête du PATH : en Git Bash, `export PATH="$HOME/.cargo/bin:$PATH"` avant cargo.
@@ -1132,6 +1132,14 @@ Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 
 
 ## 8. Limites connues
 
+### Licence : à faire AVANT toute distribution de l'exe (2026-12-05) `[lu]`
+Le dépôt source est conforme (LICENSE, NOTICE, `cargo deny check licenses` ok). Distribuer `sentier.exe` (release GitHub, copie à un tiers) demande en plus :
+1. Joindre les avis de licence des dépendances compilées (MIT, Apache-2.0, BSD… exigent leur texte et leur copyright avec le binaire) : fichier d'avis tiers à générer depuis `Cargo.lock` (sans installation globale).
+2. Fournir la source correspondante (GPL-3.0 §6) : tag du dépôt public, ou offre écrite.
+3. Avis de licence visible dans l'interface (« À propos » : copyright, absence de garantie, lien vers la licence ; GPL-3.0 §0/§5d, recommandé par la FSF pour un programme interactif).
+4. Lever le « À VÉRIFIER » de `NOTICE` (texte exact de la licence MIT de microsoft/terminal, non téléchargé).
+5. Exe sans chemin de profil embarqué (section 5, « Données personnelles du dépôt »).
+
 ### ssh_config `[testé]` `resolve::*` / `[lu]` `resolve.rs:216-365`
 - Prises en compte (première valeur gagnante) : `Host` (`*` `?` `!`), `Include` (relatif au dossier ssh, `~`, jokers, profondeur 16, 256 fichiers), `HostName` (`%h`), `Port`, `User`, `IdentityFile` (cumulatif ≤ 32 ; `~ %d %u %h %r %%`), `ServerAliveInterval`, `ServerAliveCountMax`, `UserKnownHostsFile` (1er chemin), `StrictHostKeyChecking`, `IdentitiesOnly`, `IdentityAgent` (`none`/défaut ; autre chemin → agent non utilisé), `HostKeyAlias`, `PasswordAuthentication`, `PubkeyAuthentication`, `KbdInteractiveAuthentication`.
 - **`Match` : non pris en charge**, bloc ignoré avec avertissement (y compris un `Include` dans un `Match`).
@@ -1553,6 +1561,7 @@ Points d'appui : `core::ssh::Connection` (`exec`, `direct_tcpip`, `connect` en c
 ## 13. Journal des modifications
 
 ### Entrées détaillées
+- **2026-12-05 — Fichier `LICENSE` (GPL-3.0-only).** Résumé : texte intégral de la GPL v3 copié tel quel depuis le registre cargo local (`hidapi` 2.6.7, `etc/hidapi/LICENSE-gpl3.txt`, 35 147 octets, mise en page ASCII de la FSF) ; identique mot pour mot au `GPL-3.0-only.txt` livré par Slint 1.18.1 (0 différence sur 5 644 mots après normalisation typographique) `[testé]` ; aucun téléchargement. `NOTICE` : avis de copyright et de licence (modèle FSF « How to Apply », version 3 uniquement, titulaire « Sentier contributors »). Reste avant distribution de l'exe : section 8 « Licence ». Fichiers : `LICENSE`, `NOTICE`, `REPRISE.md`. Tests lancés : `cargo deny check licenses` (ok), `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`. Impact sécurité/RAM/CPU : aucun (aucun code modifié).
 - **2026-12-05 — Branche `master` renommée `main`, publication privée sur GitHub.** Choix de l'utilisateur : auteur `Sentier <user@example.com>` conservé, dépôt PRIVÉ créé par l'utilisateur (`gh` absent, installation globale interdite), push de `main` et des 12 tags (rien d'autre : `target`, `_sandbox`, `defaults.json` ignorés ; `PROMPT-V5-2-1/V6-1/V7.md` non suivis). Fichiers : `CLAUDE.md`, `REPRISE.md`. Aucun code modifié ; tests non relancés (documentation seule). Impact sécurité/RAM/CPU : aucun.
 - **2026-12-05 — Anonymisation du dépôt (hors V7).** Résumé : détection des données personnelles (fichiers, noms, historique complet, PC/réseau) ; seules trouvées : auteur/committer des 133 commits et un ancien prompt non suivi (corrigé hors dépôt) ; historique réécrit (`Sentier <user@example.com>`, contenus et tags identiques), règle ajoutée à `CLAUDE.md` ; `trim-paths` indisponible en stable (section 5). Fichiers : `CLAUDE.md`, `REPRISE.md`. Aucun code modifié. Tests lancés : `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings` (0), `cargo test --locked` (390 OK, 0 échec), `cargo build --release --locked` (sans `SSHCLIENT_FAKE_AUTH`). Impact sécurité : confidentialité améliorée ; RAM/CPU : aucun.
 - **2026-12-05 — V7 Étapes H (nettoyage final) et I (rapport).** Inventaire en lecture seule présenté par `AskUserQuestion` (2 questions : caches `target` en suppression définitive ; `_sandbox`, anciens prompts et `NETTOYAGE-VALIDE.txt` à la Corbeille). **Décision de l'utilisateur : « Ne rien supprimer » pour les deux questions** ; rien n'a été supprimé ni déplacé. Gardés : `target\debug` (69,2 Gio), `target\measure` + `target\measure-v61` (6,9 Gio), `target\release` (3,6 Gio hors `sentier.exe`), `_sandbox` (2,3 Gio), anciens prompts (7 suivis, 2 non suivis), `NETTOYAGE-VALIDE.txt` (réécrit avec la décision V7, non suivi) ; signalé hors du dépôt : worktree `wt-v6`. Vérifications : `git status` sans fichier suivi modifié, `git describe --tags` = `v7-final`, `target\release\sentier.exe` présent (32 678 400 o). Fichiers : `REPRISE.md` (ce journal, sections 0 et 2). Impact : aucun.
