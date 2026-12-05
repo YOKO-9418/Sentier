@@ -14,7 +14,7 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
 - `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
-  lancés, impact sécurité/RAM/CPU) ; puis commit git (local, `master`). Tâche non finie
+  lancés, impact sécurité/RAM/CPU) ; puis commit git (`main` ; push seulement sur demande). Tâche non finie
   sans `REPRISE.md` à jour ; tout état étiqueté `[testé]` (test nommé), `[lu]`, `[non vérifié]`.
 ## Contraintes permanentes
 - Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
