@@ -150,7 +150,7 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     let esc = SharedString::from(Key::Escape);
 
     // Ctrl+Maj+P (raccourci fixe global) ouvre la palette.
-    assert!(app.global_key("\u{10}", true, false, true, false));
+    assert!(app.global_key("P", true, false, true, false));
     h.pump(60);
     assert!(ui.get_palette_visible());
     assert!(ui.get_palette_rows().row_count() > 0);
@@ -252,7 +252,7 @@ fn palette_keyboard_confirmation_and_lock(h: &Harness) {
     assert_eq!(ui.get_palette_rows().row_count(), 0);
     assert!(app.st.borrow().pal.items.is_empty());
     // Verrouillée : ni ouverture (raccourci, menu), ni exécution par Entrée.
-    assert!(app.global_key("\u{10}", true, false, true, false));
+    assert!(app.global_key("P", true, false, true, false));
     app.palette_open();
     app.menu("palette");
     assert!(!ui.get_palette_visible());
@@ -471,7 +471,7 @@ fn keys_blocked_under_modal_and_escape_closes_frames(h: &Harness) {
     let got = h.open_dialog(two("Supprimer", true));
     assert!(h.app.term_key(0, "a", false, false, false));
     assert!(h.app.files_key(0, "\u{F708}", false, false, false));
-    assert!(h.app.global_key("\u{14}", true, false, true, false));
+    assert!(h.app.global_key("T", true, false, true, false));
     assert!(h.app.st.borrow().tabs.is_empty());
     h.key(esc.clone());
     assert_eq!(got.get(), Some(1));

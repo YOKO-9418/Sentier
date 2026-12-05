@@ -86,6 +86,10 @@ pub fn session_not_found() -> &'static str {
     t("Session introuvable.", "Session not found.")
 }
 
+/// V7 : plein écran (bascule).
+pub fn fullscreen() -> &'static str {
+    t("Plein écran (activer / quitter)", "Full screen (enter / leave)")
+}
 #[cfg(test)]
 mod tests {
     use super::*;

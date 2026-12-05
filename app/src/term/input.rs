@@ -76,16 +76,25 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
     let Some(c) = chars.next() else { return KeyAction::Ignore };
     let single = chars.next().is_none();
 
+    // V7 : une touche de modificateur SEULE (codes Slint U+0010 à U+0018 :
+    // Maj, Ctrl, Alt, AltGr, Verr. Maj, Maj/Ctrl droits, Win) n'est JAMAIS un
+    // raccourci : vérifié AVANT les raccourcis (avant : Ctrl tenu puis Maj =
+    // U+0010 = « Ctrl+Maj+P » ouvrait la palette ; Ctrl+Maj puis Ctrl droit =
+    // U+0016 = « coller » dans le terminal ; Ctrl+Maj puis Win = U+0017 =
+    // fermeture de l'onglet). Les Ctrl+lettre arrivent sous forme de lettre.
+    if single && is_modifier_key(c) {
+        return KeyAction::Ignore;
+    }
     // Raccourcis de l'application.
     if single {
         if m.ctrl && m.shift && !m.alt {
             match c.to_ascii_lowercase() {
                 'c' | '\u{3}' => return KeyAction::Shortcut(Shortcut::Copy),
-                'v' | '\u{16}' => return KeyAction::Shortcut(Shortcut::Paste),
-                't' | '\u{14}' => return KeyAction::Shortcut(Shortcut::NewTerminal),
-                'w' | '\u{17}' => return KeyAction::Shortcut(Shortcut::CloseTab),
+                'v' => return KeyAction::Shortcut(Shortcut::Paste),
+                't' => return KeyAction::Shortcut(Shortcut::NewTerminal),
+                'w' => return KeyAction::Shortcut(Shortcut::CloseTab),
                 'd' | '\u{4}' => return KeyAction::Shortcut(Shortcut::SideBySide),
-                'p' | '\u{10}' => return KeyAction::Shortcut(Shortcut::Palette),
+                'p' => return KeyAction::Shortcut(Shortcut::Palette),
                 _ => {}
             }
             if c == K_TAB || c == K_BACKTAB {
@@ -102,9 +111,6 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
     if !single {
         // Texte composé (touches mortes, IME basique) : envoyé tel quel.
         return KeyAction::Send(text.as_bytes().to_vec());
-    }
-    if is_modifier_key(c) {
-        return KeyAction::Ignore;
     }
     let app_cursor = mode.contains(TermMode::APP_CURSOR);
     let csi = |s: &str| KeyAction::Send(format!("\x1b[{s}").into_bytes());
@@ -378,7 +384,18 @@ mod tests {
         assert_eq!(map_key("W", CS, n), KeyAction::Shortcut(Shortcut::CloseTab));
         assert_eq!(map_key("D", CS, n), KeyAction::Shortcut(Shortcut::SideBySide));
         assert_eq!(map_key("P", CS, n), KeyAction::Shortcut(Shortcut::Palette));
-        assert_eq!(map_key("\u{10}", CS, n), KeyAction::Shortcut(Shortcut::Palette));
+        // V7 : touches de modificateur SEULES (U+0010 à U+0018), sous toute
+        // combinaison de modificateurs : jamais un raccourci, rien envoyé.
+        for code in 0x10_u32..=0x18 {
+            let k = char::from_u32(code).unwrap().to_string();
+            for ctrl in [false, true] {
+                for alt in [false, true] {
+                    for shift in [false, true] {
+                        assert_eq!(map_key(&k, Mods { ctrl, alt, shift }, n), KeyAction::Ignore, "{code:#x}");
+                    }
+                }
+            }
+        }
         // Ctrl+P et Ctrl+K (sans Maj) restent au distant (readline, shell).
         assert_eq!(map_key("p", C, n), KeyAction::Send(vec![0x10]));
         assert_eq!(map_key("k", C, n), KeyAction::Send(vec![0x0b]));

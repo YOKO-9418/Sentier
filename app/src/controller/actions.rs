@@ -75,9 +75,28 @@ impl ActionsState {
 
     /// Revérification au chargement : conflits bloquants vidés (messages).
     pub fn recheck_all(&mut self) -> Vec<String> {
+        let mut msgs = Vec::new();
+        // V7 : un raccourci venu du DÉFAUT (clé absente) s'efface devant une
+        // assignation de l'utilisateur : jamais l'inverse.
+        let defaulted: Vec<Command> = self.bindings.defaulted.iter().copied().collect();
+        for cmd in defaulted {
+            let Some(combo) = self.bindings.map.get(&cmd).copied() else { continue };
+            let taken = self.assigned().into_iter().find(|(o, c)| {
+                *c == combo
+                    && match o {
+                        Owner::Command(x) => *x != cmd && !self.bindings.defaulted.contains(x),
+                        Owner::Action(_) => true,
+                    }
+            });
+            if let Some((o, _)) = taken {
+                let who = self.owner_name(o);
+                self.bindings.map.remove(&cmd);
+                self.bindings.defaulted.remove(&cmd);
+                msgs.push(tx::shortcut_default_skipped(cmd.label(), &combo.display_label(), &who));
+            }
+        }
         let mut assigned = self.assigned();
         let cleared = recheck(&mut assigned);
-        let mut msgs = Vec::new();
         for (o, why) in cleared {
             let name = self.owner_name(o);
             self.set_combo(o, None);
@@ -88,14 +107,18 @@ impl ActionsState {
 
     pub fn set_combo(&mut self, o: Owner, c: Option<Combo>) {
         match o {
-            Owner::Command(cmd) => match c {
-                Some(c) => {
-                    self.bindings.map.insert(cmd, c);
+            Owner::Command(cmd) => {
+                // V7 : choix explicite : ce n'est plus un défaut.
+                self.bindings.defaulted.remove(&cmd);
+                match c {
+                    Some(c) => {
+                        self.bindings.map.insert(cmd, c);
+                    }
+                    None => {
+                        self.bindings.map.remove(&cmd);
+                    }
                 }
-                None => {
-                    self.bindings.map.remove(&cmd);
-                }
-            },
+            }
             Owner::Action(id) => {
                 if let Some(a) = self.actions.list.iter_mut().find(|a| a.id == id) {
                     a.raccourci = c.map(|c| c.to_string()).unwrap_or_default();
@@ -674,6 +697,16 @@ impl App {
         self.shortcuts_cancel_capture();
         self.ui.set_shortcuts_selected(i);
         self.update_capture_combo(i);
+        // V7 : remarque propre à la commande (ex. plein écran : touche consommée).
+        let note = usize::try_from(i)
+            .ok()
+            .and_then(|r| self.st.borrow().act.rows.get(r).copied())
+            .and_then(|o| match o {
+                Owner::Command(c) => c.note(),
+                Owner::Action(_) => None,
+            })
+            .unwrap_or_default();
+        self.ui.set_shortcuts_message(note.into());
     }
 
     pub fn shortcuts_start(self: &Rc<Self>) {
@@ -837,6 +870,7 @@ impl App {
             Owner::Command(Command::LockNow) => self.lock_now(),
             Owner::Command(Command::RefreshStatuses) => self.refresh_statuses(),
             Owner::Command(Command::NewSession) => self.session_new(),
+            Owner::Command(Command::ToggleFullscreen) => self.fullscreen_toggle(),
             Owner::Command(Command::Connect) => {
                 let i = self.ui.get_selected_session();
                 if let Some(s) = self.session_at(i) {
@@ -941,11 +975,31 @@ mod tests {
                 ..Action::default()
             })
             .unwrap();
-        // F5 : défaut de « Actualiser les statuts » ET de l'action → doublon vidé au chargement.
+        // F5 : défaut de « Actualiser les statuts » ET assignation de l'action.
+        // V7 : l'assignation de l'utilisateur l'emporte sur un DÉFAUT (avant :
+        // l'action perdait F5) ; un seul message.
         let msgs = s.recheck_all();
         assert_eq!(msgs.len(), 1, "{msgs:?}");
-        assert!(s.combo_of(Owner::Command(Command::RefreshStatuses)).is_some());
-        assert!(s.combo_of(Owner::Action(id)).is_none());
+        assert!(msgs[0].contains("F5"), "{msgs:?}");
+        assert!(s.combo_of(Owner::Command(Command::RefreshStatuses)).is_none());
+        assert_eq!(s.combo_of(Owner::Action(id)), Combo::parse("F5").ok());
+        assert!(!s.bindings.defaulted.contains(&Command::RefreshStatuses));
+        // V7 : plein écran (défaut F11, aucun conflit) gardé.
+        assert_eq!(s.combo_of(Owner::Command(Command::ToggleFullscreen)), Combo::parse("F11").ok());
+        assert!(s.recheck_all().is_empty(), "stable");
+        // Un défaut n'efface JAMAIS une commande assignée explicitement.
+        let mut t = ActionsState::default();
+        t.set_combo(Owner::Command(Command::LockNow), Combo::parse("F11").ok());
+        assert_eq!(t.recheck_all().len(), 1);
+        assert_eq!(t.combo_of(Owner::Command(Command::LockNow)), Combo::parse("F11").ok());
+        assert!(t.combo_of(Owner::Command(Command::ToggleFullscreen)).is_none());
+        // Choix explicite d'une commande à défaut : ce n'est plus un défaut.
+        t.set_combo(Owner::Command(Command::RefreshStatuses), Combo::parse("Ctrl+F5").ok());
+        assert!(!t.bindings.defaulted.contains(&Command::RefreshStatuses));
+        s.set_combo(Owner::Command(Command::RefreshStatuses), Combo::parse("F5").ok());
+        assert_eq!(s.recheck_all().len(), 1, "doublon explicite : règle d'avant (vidé)");
+        assert_eq!(s.combo_of(Owner::Command(Command::RefreshStatuses)), Combo::parse("F5").ok());
+        s.set_combo(Owner::Action(id), None);
         // Réaffectation explicite.
         let f9 = Combo::parse("Ctrl+F9").unwrap();
         s.set_combo(Owner::Action(id), Some(f9));

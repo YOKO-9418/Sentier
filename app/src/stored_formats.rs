@@ -146,6 +146,16 @@ fn generate_reference_outputs() {
 /// valeur par défaut ; tout le reste du fichier est identique octet pour octet.
 pub(crate) fn expected(name: &str) -> Vec<u8> {
     let base = std::fs::read(fixtures().join(format!("out-{name}"))).unwrap();
+    if name == "raccourcis.json" {
+        // V7 : clé AJOUTÉE `plein-ecran` (absente de la fixture → défaut F11),
+        // à sa place dans l'ordre des clés ; aucune clé renommée ni retirée.
+        let text = String::from_utf8(base).unwrap();
+        let anchor = "\n    \"verrouiller\":";
+        assert_eq!(text.matches(anchor).count(), 1);
+        return text
+            .replacen(anchor, "\n    \"plein-ecran\": \"F11\",\n    \"verrouiller\":", 1)
+            .into_bytes();
+    }
     if name != "settings.json" {
         return base;
     }

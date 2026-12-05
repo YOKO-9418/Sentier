@@ -215,6 +215,21 @@ impl Harness {
         self.pump(30);
     }
 
+    /// V7 : combinaison réelle : modificateurs appuyés, touche, puis relâchés.
+    pub fn chord(&self, mods: &[slint::platform::Key], text: impl Into<SharedString>) {
+        let w = self.ui.window();
+        for m in mods {
+            w.dispatch_event(WindowEvent::KeyPressed { text: SharedString::from(*m) });
+        }
+        let text: SharedString = text.into();
+        w.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        w.dispatch_event(WindowEvent::KeyReleased { text });
+        for m in mods.iter().rev() {
+            w.dispatch_event(WindowEvent::KeyReleased { text: SharedString::from(*m) });
+        }
+        self.pump(40);
+    }
+
     /// Ouvre un dialogue générique ; renvoie la case où sera écrit le bouton choisi.
     pub fn open_dialog(&self, spec: DialogSpec) -> Rc<Cell<Option<usize>>> {
         let got = Rc::new(Cell::new(None));

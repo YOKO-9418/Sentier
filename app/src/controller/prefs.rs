@@ -30,6 +30,16 @@ impl App {
     pub fn settings_snapshot(&self) -> Settings {
         let mut s = self.st.borrow().settings.clone();
         let w = self.ui.window();
+        // V7 : en plein écran, la géométrie de l'écran n'est PAS celle de la
+        // fenêtre à retrouver (démarrage toujours fenêtré) : la dernière
+        // géométrie fenêtrée (copiée par `fullscreen_toggle`) est gardée.
+        if w.is_fullscreen() {
+            s.layout = u8::try_from(self.ui.get_layout()).unwrap_or(0);
+            s.ratio = self.ui.get_ratio();
+            s.panel_ratio = self.ui.get_panel_ratio();
+            s.sidebar_visible = self.ui.get_sidebar_visible();
+            return s.sanitized();
+        }
         s.maximized = w.is_maximized();
         if !s.maximized {
             let sf = w.scale_factor().max(0.5);
@@ -147,6 +157,29 @@ impl App {
         }
     }
 
+    /// V7 : plein écran (bascule ; F11 par défaut, réassignable ; menu
+    /// Affichage ; palette). Jamais enregistré : chaque démarrage est fenêtré.
+    /// Échap ne le quitte pas (Échap appartient au terminal et aux dialogues).
+    /// Avant d'entrer, la géométrie fenêtrée est copiée dans les réglages (le
+    /// prochain enregistrement la garde, `settings_snapshot`).
+    pub fn fullscreen_toggle(self: &Rc<Self>) {
+        if !self.can_run_background() {
+            return;
+        }
+        let w = self.ui.window();
+        let enter = !w.is_fullscreen();
+        if enter {
+            let snap = self.settings_snapshot();
+            let mut st = self.st.borrow_mut();
+            st.settings.maximized = snap.maximized;
+            st.settings.window_width = snap.window_width;
+            st.settings.window_height = snap.window_height;
+            st.settings.window_x = snap.window_x;
+            st.settings.window_y = snap.window_y;
+        }
+        w.set_fullscreen(enter);
+    }
+
     /// Commande du menu principal.
     pub fn menu(self: &Rc<Self>, cmd: &str) {
         if cmd == "quit" {
@@ -175,6 +208,7 @@ impl App {
             "export-json" => self.export_list(false),
             "refresh-statuses" => self.refresh_statuses(),
             "palette" => self.palette_open(),
+            "fullscreen" => self.fullscreen_toggle(),
             _ => {}
         }
     }

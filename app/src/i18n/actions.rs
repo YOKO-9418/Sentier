@@ -180,6 +180,16 @@ pub fn assigned(combo: &str) -> String {
     }
 }
 
+/// V7 : défaut d'une commande non appliqué (combinaison déjà assignée par
+/// l'utilisateur).
+pub fn shortcut_default_skipped(cmd: &str, combo: &str, who: &str) -> String {
+    match lang() {
+        Lang::Fr => {
+            format!("Raccourci par défaut {combo} non attribué à « {cmd} » : déjà utilisé par {who}.")
+        }
+        Lang::EnUs => format!("Default shortcut {combo} not given to “{cmd}”: already used by {who}."),
+    }
+}
 #[cfg(test)]
 pub(crate) mod tests {
     use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};

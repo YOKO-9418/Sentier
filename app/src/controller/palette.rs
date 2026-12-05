@@ -41,6 +41,8 @@ pub enum AppCmd {
     BackupImport,
     Shortcuts,
     CancelActions,
+    /// V7 : plein écran (bascule).
+    Fullscreen,
 }
 
 /// Ce que fait un élément de la palette.
@@ -115,6 +117,12 @@ impl App {
         out.push(app(tx::tunnels(), IconName::Tunnel, String::new(), AppCmd::Panel(Panel::Tunnels)));
         out.push(app(tx::actions(), IconName::Actions, String::new(), AppCmd::Panel(Panel::Actions)));
         out.push(app(tx::known_hosts(), IconName::Shield, String::new(), AppCmd::Panel(Panel::KnownHosts)));
+        out.push(app(
+            tx::fullscreen(),
+            IconName::Fullscreen,
+            combo(Owner::Command(Command::ToggleFullscreen)),
+            AppCmd::Fullscreen,
+        ));
         for a in &st.act.actions.list {
             out.push(PItem {
                 label: tx::run(&a.nom),
@@ -282,6 +290,7 @@ impl App {
                 AppCmd::BackupImport => self.backup_import_open(),
                 AppCmd::Shortcuts => self.shortcuts_open(),
                 AppCmd::CancelActions => self.actions_cancel_all(),
+                AppCmd::Fullscreen => self.fullscreen_toggle(),
             },
         }
     }

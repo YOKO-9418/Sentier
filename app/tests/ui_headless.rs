@@ -551,6 +551,10 @@ fn v4_layout_memory(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
     app.status_segment("actions", 400.0, 770.0);
     bench.capture("67-menu-barre-etat-sombre");
     app.menu_close();
+    // V7 : menu Affichage (plein écran et son raccourci).
+    app.main_menu(1, 76.0, 28.0);
+    bench.capture("71-menu-affichage-sombre");
+    app.menu_close();
     app.st.borrow_mut().act.running.clear();
     app.status_segments_refresh();
     app.apply_theme(false);

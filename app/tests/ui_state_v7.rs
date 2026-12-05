@@ -17,6 +17,7 @@ use sshclient_app::ui::{TermLook, UiLook};
 fn v7_ui_state() {
     let h = Harness::new("ui-state-v7");
     ui_translucency_composes_and_never_under_dialogs(&h);
+    fullscreen_toggle_keys_and_safety(&h);
 }
 
 /// Histogramme des alphas d'un rendu (prémultiplié, fond initial transparent).
@@ -158,4 +159,146 @@ fn ui_translucency_composes_and_never_under_dialogs(h: &Harness) {
     h.app.prefs_apply();
     h.pump(30);
     assert_eq!(h.app.settings_snapshot().ui_opacity, 100);
+}
+
+fn fs(h: &Harness) -> bool {
+    h.ui.window().is_fullscreen()
+}
+
+/// Libellé de l'entrée « fullscreen » du menu Affichage (construit à l'ouverture).
+fn view_menu_label(h: &Harness) -> String {
+    use slint::Model;
+    h.app.main_menu(1, 0.0, 0.0);
+    h.pump(30);
+    let e = h.ui.get_ctx_menu_entries();
+    let label = e.iter().find(|x| x.id == "fullscreen").map(|x| x.label.to_string()).unwrap_or_default();
+    h.app.menu_close();
+    h.pump(30);
+    label
+}
+
+/// Étape E : F11 (défaut) bascule plein écran ↔ fenêtré, par le vrai clavier ;
+/// Échap ne quitte pas ; rien sous un dialogue ni verrouillé (le dialogue et
+/// l'écran de verrouillage restent affichés, la fenêtre reste en plein écran) ;
+/// menu Affichage ; réassignable ; géométrie fenêtrée gardée pour
+/// l'enregistrement ; jamais enregistré.
+fn fullscreen_toggle_keys_and_safety(h: &Harness) {
+    use slint::platform::Key;
+    assert!(!fs(h), "démarrage fenêtré");
+    let before = h.app.settings_snapshot();
+    assert_eq!(view_menu_label(h), "Plein écran");
+
+    h.key(Key::F11);
+    assert!(fs(h), "F11 : plein écran");
+    assert_eq!(view_menu_label(h), "Quitter le plein écran");
+    // Échap n'en sort pas.
+    h.key(Key::Escape);
+    assert!(fs(h), "Échap ne quitte pas le plein écran");
+    // Géométrie enregistrable = celle d'avant (jamais l'écran entier).
+    let snap = h.app.settings_snapshot();
+    assert_eq!(
+        (snap.window_width, snap.window_height, snap.window_x, snap.window_y, snap.maximized),
+        (before.window_width, before.window_height, before.window_x, before.window_y, before.maximized)
+    );
+
+    h.key(Key::F11);
+    assert!(!fs(h), "F11 : retour fenêtré");
+
+    // Correctif V7 (trouvé ici) : Ctrl tenu PUIS Maj (code Slint U+0010) était
+    // lu « Ctrl+Maj+P » et ouvrait la palette ; Ctrl+Maj puis Win (U+0017) =
+    // « Ctrl+Maj+W » ; touches de modificateur seules : aucun effet.
+    let tabs = |h: &Harness| h.app.st.borrow().groups.iter().map(|g| g.order.len()).sum::<usize>();
+    let before_tabs = tabs(h);
+    assert!(before_tabs >= 1, "onglet Fichiers ouvert (étape D)");
+    for m in [Key::Shift, Key::ControlR, Key::Meta] {
+        h.chord(&[Key::Control, Key::Shift], m);
+        assert!(!h.app.keys_blocked() && !h.ui.get_palette_visible(), "{m:?} : aucune palette ni dialogue");
+    }
+    h.chord(&[Key::Control], Key::Shift);
+    assert!(!h.ui.get_palette_visible(), "Ctrl puis Maj : pas de palette");
+    assert_eq!(tabs(h), before_tabs, "Ctrl+Maj puis Win : aucun onglet fermé");
+
+    // Réassignable : Ctrl+Maj+F11 ; F11 ne bascule plus (et n'est plus consommé).
+    {
+        use sshclient_core::shortcuts::{Combo, Command, Owner};
+        let o = Owner::Command(Command::ToggleFullscreen);
+        h.app.st.borrow_mut().act.set_combo(o, Combo::parse("Ctrl+Maj+F11").ok());
+        h.key(Key::F11);
+        assert!(!fs(h), "F11 libéré");
+        h.chord(&[Key::Control, Key::Shift], Key::F11);
+        assert!(fs(h), "nouveau raccourci");
+        h.chord(&[Key::Control, Key::Shift], Key::F11);
+        assert!(!fs(h));
+        h.app.st.borrow_mut().act.set_combo(o, Combo::parse("F11").ok());
+    }
+
+    h.key(Key::F11);
+    assert!(fs(h), "défaut F11 rétabli");
+
+    // Dialogue (clé d'hôte, confirmation…) en plein écran : affiché, F11
+    // sans effet, Échap ferme le DIALOGUE et la fenêtre reste en plein écran.
+    let _ = h.open_dialog(DialogSpec {
+        title: "Clé d'hôte".into(),
+        text: "x".into(),
+        buttons: vec!["Refuser".into()],
+        ..DialogSpec::default()
+    });
+    h.key(Key::F11);
+    assert!(fs(h) && h.ui.get_dialog_visible(), "sous un dialogue : aucune bascule");
+    h.key(Key::Escape);
+    assert!(!h.ui.get_dialog_visible());
+    assert!(fs(h));
+
+    // Verrouillé : l'écran de verrouillage couvre tout ; F11 et le menu sans effet.
+    h.app.lock_now();
+    h.pump(60);
+    assert!(!h.ui.get_unlocked());
+    h.key(Key::F11);
+    h.app.menu("fullscreen");
+    h.app.fullscreen_toggle();
+    assert!(fs(h), "verrouillé : aucune bascule");
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+
+    // Menu Affichage : même bascule.
+    h.app.menu("fullscreen");
+    h.pump(30);
+    assert!(!fs(h), "menu : retour fenêtré");
+
+    // 50 bascules : aucune fuite d'état, fin fenêtrée ; rien d'enregistré.
+    for _ in 0..50 {
+        h.app.fullscreen_toggle();
+    }
+    h.pump(30);
+    assert!(!fs(h));
+    let s = h.app.settings_snapshot();
+    let json = serde_json::to_string(&s).unwrap();
+    assert!(!json.contains("full") && !json.contains("plein"), "plein écran jamais enregistré");
+    // Témoin du correctif : Ctrl+Maj+P tapé (lettre) ouvre toujours la palette.
+    assert!(h.app.global_key("P", true, false, true, false));
+    h.pump(40);
+    assert!(h.ui.get_palette_visible(), "Ctrl+Maj+P (lettre) : palette");
+    h.app.palette_close();
+    assert!(!h.ui.get_palette_visible());
+    // Fenêtre « Raccourcis » : la ligne « Plein écran » affiche la remarque
+    // (touche consommée dans le terminal, Échap ne quitte pas, non enregistré).
+    h.app.shortcuts_open();
+    h.pump(40);
+    let row = {
+        use sshclient_core::shortcuts::{Command, Owner};
+        h.app
+            .st
+            .borrow()
+            .act
+            .rows
+            .iter()
+            .position(|o| *o == Owner::Command(Command::ToggleFullscreen))
+            .unwrap()
+    };
+    h.app.shortcuts_select(i32::try_from(row).unwrap());
+    assert!(h.ui.get_shortcuts_message().contains("F11"), "remarque affichée");
+    h.app.shortcuts_select(0);
+    assert_eq!(h.ui.get_shortcuts_message(), "");
+    h.app.shortcuts_close();
+    h.pump(30);
 }

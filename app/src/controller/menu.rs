@@ -11,7 +11,7 @@
 
 use std::rc::Rc;
 
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::shortcuts::{Command, Owner};
 
 use super::tabs::NewTab;
@@ -254,6 +254,17 @@ impl App {
                     cmd(Command::RefreshStatuses),
                 ),
                 entry("palette", IconName::Palette, tx::main_palette(), tx::kbd_palette().into()),
+                separator(),
+                entry(
+                    "fullscreen",
+                    IconName::Fullscreen,
+                    if self.ui.window().is_fullscreen() {
+                        tx::main_fullscreen_leave()
+                    } else {
+                        tx::main_fullscreen()
+                    },
+                    cmd(Command::ToggleFullscreen),
+                ),
             ],
             2 => vec![
                 entry("prefs", IconName::Settings, tx::main_prefs(), String::new()),

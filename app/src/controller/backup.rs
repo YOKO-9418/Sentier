@@ -17,7 +17,7 @@ use sshclient_core::backup::{self, BackupData, BackupSecret, BackupSession, KdfP
 use sshclient_core::meta::{Meta, SessionMeta};
 use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
 use sshclient_core::secret::SecretString;
-use sshclient_core::shortcuts::{Bindings, Combo, Command};
+use sshclient_core::shortcuts::Bindings;
 use sshclient_core::ssh_config::{ConfigError, ConfigStore, SessionInput};
 use sshclient_core::tunnel::{self, Tunnels};
 
@@ -357,15 +357,21 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     }
     // Raccourcis : chaque entrée revalidée.
     if chosen(&ItemKind::Shortcuts) {
-        let mut b = Bindings { map: Default::default() };
-        if let Some(obj) = d.raccourcis.get("raccourcis").and_then(|v| v.as_object()) {
-            for (k, v) in obj.iter().take(sshclient_core::limits::MAX_SHORTCUTS) {
-                let cmd = serde_json::from_value::<Command>(serde_json::Value::String(k.clone()));
-                if let (Ok(c), Some(Ok(combo))) = (cmd, v.as_str().map(Combo::parse)) {
-                    b.map.insert(c, combo);
-                }
-            }
-        }
+        // V7 : mêmes règles que le chargement (`Bindings::from_entries`) : clé
+        // absente (sauvegarde d'avant la V7) → défaut, `""` → non assigné,
+        // valeur non textuelle ou invalide → écartée.
+        let entries: Vec<(String, String)> = d
+            .raccourcis
+            .get("raccourcis")
+            .and_then(|v| v.as_object())
+            .map(|obj| {
+                obj.iter()
+                    .take(sshclient_core::limits::MAX_SHORTCUTS)
+                    .filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (b, _) = Bindings::from_entries(entries);
         b.save(&ctx.data_dir.join(crate::datafiles::SHORTCUTS), ctx.replacer.as_ref())
             .map_err(|e| e.to_string())?;
         report.push(tx::report_shortcuts().into());

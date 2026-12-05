@@ -162,6 +162,13 @@ pub fn main_journal() -> &'static str {
     t("Journal…", "Log…")
 }
 
+/// V7 : menu Affichage, plein écran.
+pub fn main_fullscreen() -> &'static str {
+    t("Plein écran", "Full screen")
+}
+pub fn main_fullscreen_leave() -> &'static str {
+    t("Quitter le plein écran", "Leave full screen")
+}
 #[cfg(test)]
 mod tests {
     use super::*;

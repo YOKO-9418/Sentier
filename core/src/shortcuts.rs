@@ -8,7 +8,7 @@
 //! - Déclenchement : dans un terminal ou un champ de saisie, seules les
 //!   combinaisons avec Ctrl (hors AltGr = Ctrl+Alt) ou une touche F.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -212,6 +212,11 @@ impl Combo {
             }
             // Autres touches spéciales (modificateurs seuls, etc.) : ignorées.
             c if ('\u{F700}'..='\u{F8FF}').contains(&c) => return None,
+            // V7 : codes Slint des touches de modificateur SEULES (Maj, Ctrl,
+            // Alt, AltGr, Verr. Maj, Maj/Ctrl droits, Win) : jamais une
+            // combinaison (avant : Ctrl tenu puis Maj était lu « Ctrl+Maj+P »,
+            // déclenchait un raccourci assigné ou était capturé tel quel).
+            '\u{10}'..='\u{18}' => return None,
             // Ctrl+lettre peut arriver comme caractère de contrôle 1..26.
             c if (c as u32) >= 1 && (c as u32) <= 26 && ctrl => (
                 Key::Char(char::from(b'A'.saturating_add(u8::try_from(c as u32).ok()?.saturating_sub(1)))),
@@ -330,15 +335,19 @@ pub enum Command {
     Connect,
     #[serde(rename = "ouvrir-sftp")]
     OpenSftp,
+    /// V7 : plein écran (bascule ; F11 par défaut ; jamais enregistré).
+    #[serde(rename = "plein-ecran")]
+    ToggleFullscreen,
 }
 
 impl Command {
-    pub const ALL: [Command; 5] = [
+    pub const ALL: [Command; 6] = [
         Command::LockNow,
         Command::RefreshStatuses,
         Command::NewSession,
         Command::Connect,
         Command::OpenSftp,
+        Command::ToggleFullscreen,
     ];
 
     pub fn label(self) -> &'static str {
@@ -348,7 +357,36 @@ impl Command {
             Command::NewSession => tr("Nouvelle session", "New session"),
             Command::Connect => tr("Connecter (session sélectionnée)", "Connect (selected session)"),
             Command::OpenSftp => tr("Ouvrir SFTP (session sélectionnée)", "Open SFTP (selected session)"),
+            Command::ToggleFullscreen => tr("Plein écran (activer / quitter)", "Full screen (enter / leave)"),
         }
+    }
+
+    /// Raccourci par défaut (V7 : appliqué aussi quand la clé est ABSENTE de
+    /// `raccourcis.json` ; `""` = non assigné, choix de l'utilisateur).
+    pub fn default_combo(self) -> Option<Combo> {
+        match self {
+            Command::RefreshStatuses => Some(Combo::new(false, false, false, Key::F(5))),
+            Command::ToggleFullscreen => Some(Combo::new(false, false, false, Key::F(11))),
+            Command::LockNow | Command::NewSession | Command::Connect | Command::OpenSftp => None,
+        }
+    }
+
+    /// V7 : remarque affichée quand la commande est sélectionnée dans la
+    /// fenêtre « Raccourcis » (touche consommée par Sentier, jamais envoyée
+    /// au distant).
+    pub fn note(self) -> Option<&'static str> {
+        match self {
+            Command::ToggleFullscreen => Some(tr(
+                "Cette touche est consommée par Sentier, y compris dans un terminal : elle n'est plus envoyée aux programmes du distant (F11 par défaut). Échap ne quitte pas le plein écran. Le plein écran n'est pas enregistré : Sentier démarre toujours en fenêtre.",
+                "This key is consumed by Sentier, including in a terminal: it is no longer sent to remote programs (F11 by default). Esc does not leave full screen. Full screen is not saved: Sentier always starts windowed.",
+            )),
+            _ => None,
+        }
+    }
+
+    /// Identifiant stable enregistré (`raccourcis.json`).
+    pub fn id(self) -> String {
+        serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
     }
 }
 
@@ -519,52 +557,85 @@ struct RawFile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bindings {
     pub map: BTreeMap<Command, Combo>,
+    /// V7 : commandes dont le raccourci vient du DÉFAUT (clé absente du
+    /// fichier, ou fichier absent) : ce défaut s'efface devant une assignation
+    /// de l'utilisateur (action ou autre commande), jamais l'inverse
+    /// (`ActionsState::recheck_all`).
+    pub defaulted: BTreeSet<Command>,
 }
 
 impl Default for Bindings {
     fn default() -> Self {
-        let mut map = BTreeMap::new();
-        map.insert(Command::RefreshStatuses, Combo::new(false, false, false, Key::F(5)));
-        Self { map }
+        Self::from_entries(std::iter::empty::<(String, String)>()).0
     }
 }
 
 impl Bindings {
-    /// Charge ; entrées invalides écartées (message). Absent → défauts.
+    /// V7 : construction commune (fichier, import de sauvegarde) : entrée
+    /// valide → assignée ; `""` → non assignée ; clé ABSENTE → défaut ;
+    /// clé inconnue ou combinaison invalide → écartée (comptée). Au plus
+    /// `MAX_SHORTCUTS` entrées examinées.
+    pub fn from_entries<K: AsRef<str>, V: AsRef<str>>(
+        entries: impl IntoIterator<Item = (K, V)>,
+    ) -> (Bindings, usize) {
+        let mut map = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut rejected = 0usize;
+        let mut n = 0usize;
+        for (k, v) in entries {
+            n = n.saturating_add(1);
+            if n > MAX_SHORTCUTS {
+                rejected = rejected.saturating_add(1);
+                continue;
+            }
+            let (k, v) = (k.as_ref(), v.as_ref());
+            let cmd = serde_json::from_value::<Command>(serde_json::Value::String(k.to_owned()));
+            match (cmd, Combo::parse(v)) {
+                (Ok(c), Ok(combo)) => {
+                    map.insert(c, combo);
+                    seen.insert(c);
+                }
+                (Ok(c), Err(_)) if v.trim().is_empty() => {
+                    seen.insert(c);
+                }
+                _ if v.trim().is_empty() => {}
+                _ => rejected = rejected.saturating_add(1),
+            }
+        }
+        let mut defaulted = BTreeSet::new();
+        for c in Command::ALL {
+            if !seen.contains(&c) {
+                if let Some(d) = c.default_combo() {
+                    map.insert(c, d);
+                    defaulted.insert(c);
+                }
+            }
+        }
+        (Bindings { map, defaulted }, rejected)
+    }
+
+    /// Charge ; entrées invalides écartées (message). Absent → défauts ;
+    /// V7 : clé absente → défaut de cette commande.
     pub fn load(path: &Path) -> (Bindings, Option<String>) {
         if !path.exists() {
             return (Bindings::default(), None);
         }
         let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
         let mut warning = l.warning;
-        let mut map = BTreeMap::new();
-        let mut rejected = 0usize;
-        for (k, v) in l.value.raccourcis.iter().take(MAX_SHORTCUTS) {
-            let cmd = serde_json::from_value::<Command>(serde_json::Value::String(k.clone()));
-            match (cmd, Combo::parse(v)) {
-                (Ok(c), Ok(combo)) => {
-                    map.insert(c, combo);
-                }
-                _ if v.trim().is_empty() => {}
-                _ => rejected = rejected.saturating_add(1),
-            }
-        }
-        rejected = rejected.saturating_add(l.value.raccourcis.len().saturating_sub(MAX_SHORTCUTS));
+        let (b, rejected) = Bindings::from_entries(&l.value.raccourcis);
         if rejected > 0 && warning.is_none() {
             warning = Some(crate::tr_fmt!(
                 "raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s).",
                 "raccourcis.json: invalid shortcuts ignored: {rejected}."
             ));
         }
-        (Bindings { map }, warning)
+        (b, warning)
     }
 
     pub fn to_json(&self) -> Vec<u8> {
         let mut raw = RawFile { version: 1, raccourcis: BTreeMap::new() };
         for c in Command::ALL {
-            let key =
-                serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-            raw.raccourcis.insert(key, self.map.get(&c).map(ToString::to_string).unwrap_or_default());
+            raw.raccourcis.insert(c.id(), self.map.get(&c).map(ToString::to_string).unwrap_or_default());
         }
         serde_json::to_vec_pretty(&raw).unwrap_or_default()
     }
@@ -662,6 +733,21 @@ mod tests {
         assert_eq!(Combo::from_slint("é", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+É");
         // Modificateur seul / touches spéciales ignorées.
         assert!(Combo::from_slint("\u{F8FF}", true, false, false, false).is_none());
+        // V7 : codes Slint des touches de modificateur seules (U+0010 à U+0018),
+        // sous toute combinaison : jamais une combinaison (ni capturée, ni
+        // déclenchée) ; les Ctrl+lettre hors de cette plage restent lues.
+        for code in 0x10_u32..=0x18 {
+            let k = char::from_u32(code).unwrap().to_string();
+            for m in 0..16_u8 {
+                let (c, a, s, w) = (m & 1 != 0, m & 2 != 0, m & 4 != 0, m & 8 != 0);
+                assert!(Combo::from_slint(&k, c, a, s, w).is_none(), "{code:#x} {m}");
+            }
+        }
+        assert_eq!(Combo::from_slint("\u{f}", true, false, false, false).unwrap().to_string(), "Ctrl+O");
+        assert_eq!(
+            Combo::from_slint("\u{19}", true, false, true, false).unwrap().to_string(),
+            "Ctrl+Maj+Tab"
+        );
         assert!(Combo::from_slint("", true, false, false, false).is_none());
         assert!(Combo::from_slint("ab", false, false, false, false).is_none());
     }
@@ -732,14 +818,16 @@ mod tests {
         let mut b = Bindings::default();
         b.map.insert(Command::LockNow, Combo::parse("Ctrl+Alt+L").unwrap());
         b.save(&path, &RenameReplacer).unwrap();
-        assert_eq!(Bindings::load(&path).0, b);
+        assert_eq!(Bindings::load(&path).0.map, b.map);
         std::fs::write(
             &path,
             r#"{"raccourcis":{"verrouiller":"Ctrl+Hyper+L","inconnu":"F3","connecter":"F4"}}"#,
         )
         .unwrap();
         let (b, w) = Bindings::load(&path);
-        assert_eq!(b.map.len(), 1);
+        // « connecter » + V7 : défauts des clés absentes (F5, F11).
+        assert_eq!(b.map.len(), 3);
+        assert_eq!(b.defaulted, [Command::RefreshStatuses, Command::ToggleFullscreen].into());
         assert!(w.unwrap().contains("2 raccourci"));
         // Revérification : doublon et fixe global vidés, le reste gardé.
         let p = |s: &str| Combo::parse(s).unwrap();
@@ -754,6 +842,73 @@ mod tests {
         assert_eq!(v.len(), 2);
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(1)));
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(2)));
+    }
+
+    /// V7 : identifiants STABLES (aucune clé renommée) ; clé absente → défaut
+    /// (fichier V6.1 relu sans migration : F11 = plein écran) ; `""` → non
+    /// assignée et gardée telle ; valeur invalide → défaut ; un fichier
+    /// réécrit contient toutes les clés ; entrées hostiles bornées.
+    #[test]
+    fn v7_absent_key_default_and_stable_ids() {
+        let ids: Vec<String> = Command::ALL.iter().map(|c| c.id()).collect();
+        assert_eq!(
+            ids,
+            [
+                "verrouiller",
+                "actualiser-statuts",
+                "nouvelle-session",
+                "connecter",
+                "ouvrir-sftp",
+                "plein-ecran"
+            ]
+        );
+        let d = TempDir::new("shortcuts-v7");
+        let path = d.path().join("raccourcis.json");
+        let f11 = Combo::parse("F11").unwrap();
+        // Fichier absent : défauts (F5, F11), tous « par défaut ».
+        let (b, _) = Bindings::load(&path);
+        assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11));
+        assert_eq!(b.defaulted.len(), 2);
+        assert_eq!(b, Bindings::default());
+        // Fichier écrit par la V6.1 (5 clés, F5 retiré par l'utilisateur).
+        std::fs::write(
+            &path,
+            r#"{"version":1,"raccourcis":{"actualiser-statuts":"","connecter":"","nouvelle-session":"Ctrl+Alt+N","ouvrir-sftp":"","verrouiller":"Ctrl+Alt+L"}}"#,
+        )
+        .unwrap();
+        let (b, w) = Bindings::load(&path);
+        assert!(w.is_none());
+        assert_eq!(b.map.get(&Command::RefreshStatuses), None, "\"\" = non assigné, gardé");
+        assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11), "clé absente → défaut");
+        assert_eq!(b.defaulted, [Command::ToggleFullscreen].into());
+        assert_eq!(b.map.get(&Command::NewSession), Combo::parse("Ctrl+Alt+N").ok().as_ref());
+        // Réécrit : toutes les clés, F11 explicite ; relu : plus « par défaut ».
+        let text = String::from_utf8(b.to_json()).unwrap();
+        assert!(text.contains("\"plein-ecran\": \"F11\"") && text.contains("\"actualiser-statuts\": \"\""));
+        b.save(&path, &RenameReplacer).unwrap();
+        let (b2, _) = Bindings::load(&path);
+        assert_eq!(b2.map, b.map);
+        assert!(b2.defaulted.is_empty());
+        // Plein écran retiré par l'utilisateur : reste retiré.
+        std::fs::write(&path, r#"{"raccourcis":{"plein-ecran":""}}"#).unwrap();
+        let (b, _) = Bindings::load(&path);
+        assert_eq!(b.map.get(&Command::ToggleFullscreen), None);
+        assert!(!b.defaulted.contains(&Command::ToggleFullscreen));
+        // Valeur invalide : écartée (comptée), défaut appliqué.
+        std::fs::write(&path, r#"{"raccourcis":{"plein-ecran":"Hyper+F11"}}"#).unwrap();
+        let (b, w) = Bindings::load(&path);
+        assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11));
+        assert!(w.is_some());
+        // Entrées hostiles : au plus MAX_SHORTCUTS examinées, jamais de panique.
+        let many: Vec<(String, String)> = (0..10_000).map(|i| (format!("k{i}"), "F3".to_owned())).collect();
+        let (b, rejected) = Bindings::from_entries(many);
+        assert_eq!(rejected, 10_000);
+        assert_eq!(b, Bindings::default());
+        // Remarque de la fenêtre « Raccourcis » : seulement pour le plein écran.
+        assert!(Command::ToggleFullscreen.note().is_some_and(|n| n.contains("F11")));
+        assert!(Command::LockNow.note().is_none());
+        // F11 n'est pas un raccourci fixe : réassignable, aucun conflit bloquant.
+        assert!(classify(&f11, &[], Owner::Command(Command::LockNow), None).iter().all(|c| !c.is_blocking()));
     }
 
     /// V5.2 : écritures française, anglaise et ASCII sans accents d'une même

@@ -1171,7 +1171,8 @@ impl App {
                 });
                 self.refresh_selection(tab, side);
             }
-            ('r' | 'R' | '\u{12}', true, false) => self.list_side(tab, side),
+            // V7 : U+0012 retiré (code Slint de la touche Alt seule, pas Ctrl+R).
+            ('r' | 'R', true, false) => self.list_side(tab, side),
             ('\u{F700}', false, false) => self.move_cursor(tab, side, -1, None, shift),
             ('\u{F701}', false, false) => self.move_cursor(tab, side, 1, None, shift),
             ('\u{F72C}', false, false) => self.move_cursor(tab, side, -20, None, shift),

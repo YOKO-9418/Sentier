@@ -360,6 +360,30 @@ impl App {
             let weak = Rc::downgrade(self);
             slint::Timer::single_shot(Duration::from_secs(12), move || step(weak, 0, n));
         }
+        // V7 E : `SSHCLIENT_AUTOFS=N` : N bascules plein écran ↔ fenêtré
+        // toutes les 300 ms à partir de 8 s (N pair : fin en fenêtré) ; mémoire
+        // privée après la 2e et la dernière bascule écrite dans
+        // `<data>\autofs.txt` (mesures seulement, jamais livré).
+        if let Some(n) = std::env::var("SSHCLIENT_AUTOFS").ok().and_then(|s| s.parse::<u32>().ok()) {
+            fn step(weak: std::rc::Weak<App>, i: u32, n: u32) {
+                let Some(app) = weak.upgrade() else { return };
+                app.fullscreen_toggle();
+                let done = i.saturating_add(1);
+                if done == 2 || done == n {
+                    let p = sshclient_platform::process::memory().map_or(0, |m| m.private);
+                    let line = format!("bascule {done} private {p}\n");
+                    let path = app.ctx.data_dir.join("autofs.txt");
+                    let mut old = std::fs::read_to_string(&path).unwrap_or_default();
+                    old.push_str(&line);
+                    let _ = std::fs::write(path, old);
+                }
+                if done < n {
+                    slint::Timer::single_shot(Duration::from_millis(300), move || step(weak, done, n));
+                }
+            }
+            let weak = Rc::downgrade(self);
+            slint::Timer::single_shot(Duration::from_secs(8), move || step(weak, 0, n));
+        }
         if let Ok(cmd) = std::env::var("SSHCLIENT_AUTOCMD") {
             let weak = Rc::downgrade(self);
             slint::Timer::single_shot(Duration::from_secs(4), move || {
