@@ -129,9 +129,13 @@ fn same_user(token: HANDLE) -> bool {
     }
 }
 
+/// V7 (audit) : légende de la boîte CredUI = nom AFFICHÉ (avant V7 : le nom
+/// interne « SshClient », incohérent avec le titre de la fenêtre et Hello).
+pub const CREDUI_CAPTION: &str = "Sentier";
+
 /// Saisie (CredUI, compte courant) et validation du mot de passe Windows.
 pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
-    let caption = wide("SshClient");
+    let caption = wide(CREDUI_CAPTION);
     let text = wide(&tr_fmt!(
         "Saisissez votre mot de passe Windows : {message}",
         "Enter your Windows password: {message}"
@@ -301,5 +305,18 @@ impl Authenticator for WindowsAuthenticator {
 
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome {
         windows_password(window, message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// V7 (audit) : la boîte CredUI porte le nom affiché « Sentier » (avant V7 :
+    /// « SshClient »). Le nom interne des données reste `SshClient` (inchangé).
+    #[test]
+    fn v7_credui_caption_is_display_name() {
+        assert_eq!(super::CREDUI_CAPTION, "Sentier");
+        let src = include_str!("auth.rs");
+        let needle = ["wide(\"", "SshClient", "\")"].concat();
+        assert!(!src.contains(&needle), "légende interne encore utilisée");
     }
 }

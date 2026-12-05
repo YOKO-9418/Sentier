@@ -17,6 +17,7 @@ fn v6_ui_state() {
     appearance_live_cancel_apply_reset(&h);
     hostile_ui_values_bounded(&h);
     main_menu_bar(&h);
+    see_through_only_under_prefs_alone(&h);
 }
 
 fn look_bg(h: &Harness) -> slint::Color {
@@ -171,4 +172,46 @@ fn main_menu_bar(h: &Harness) {
     });
     h.app.main_menu(0, 0.0, 0.0);
     assert!(ids(h).is_empty(), "jamais sous un dialogue");
+}
+
+/// V7 (audit) : fond transparent seulement si les Réglages sont le SEUL modal ;
+/// tout autre modal (génération de clé, sauvegarde, formulaire, dialogue…) ouvert
+/// en même temps → fenêtre opaque. Avant V7, seul `dialog-visible` était exclu.
+fn see_through_only_under_prefs_alone(h: &Harness) {
+    h.ui.global::<TermLook>().set_clear(true);
+    h.pump(5);
+    let unlocked = h.ui.get_unlocked();
+    h.ui.set_unlocked(true);
+    // Point de départ : aucun modal (les sections précédentes en laissent parfois un).
+    h.ui.set_dialog_visible(false);
+    h.ui.set_form_visible(false);
+    h.ui.set_prefs_visible(false);
+    h.ui.set_perms_visible(false);
+    h.ui.set_shortcuts_visible(false);
+    h.ui.set_keygen_visible(false);
+    h.ui.set_backup_visible(false);
+    h.ui.set_import_visible(false);
+    h.ui.set_palette_visible(false);
+    assert!(!h.ui.get_modal_open());
+    assert!(h.ui.get_term_see_through(), "aucun modal : transparent");
+    h.ui.set_prefs_visible(true);
+    assert!(h.ui.get_term_see_through(), "Réglages seuls : aperçu transparent");
+    h.ui.set_keygen_visible(true);
+    assert!(!h.ui.get_term_see_through(), "Réglages + génération de clé : opaque");
+    h.ui.set_keygen_visible(false);
+    h.ui.set_backup_visible(true);
+    assert!(!h.ui.get_term_see_through(), "Réglages + sauvegarde : opaque");
+    h.ui.set_backup_visible(false);
+    h.ui.set_dialog_visible(true);
+    assert!(!h.ui.get_term_see_through(), "Réglages + dialogue : opaque");
+    h.ui.set_dialog_visible(false);
+    h.ui.set_prefs_visible(false);
+    h.ui.set_keygen_visible(true);
+    assert!(!h.ui.get_term_see_through(), "autre modal seul : opaque");
+    h.ui.set_keygen_visible(false);
+    h.ui.set_unlocked(false);
+    assert!(!h.ui.get_term_see_through(), "verrouillé : opaque");
+    h.ui.set_unlocked(unlocked);
+    h.ui.global::<TermLook>().set_clear(false);
+    h.pump(5);
 }

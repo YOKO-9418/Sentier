@@ -1,0 +1,57 @@
+//! V7 (audit) : drapeaux de durcissement PE de l'exécutable de CE test, lié
+//! avec les mêmes `rustflags` (`.cargo/config.toml`) que l'exe livré :
+//! ASLR 64 bits (HIGHENTROPYVA, DYNAMICBASE), DEP (NXCOMPAT), Control Flow
+//! Guard, et (V7) CETCOMPAT, porté par une entrée du répertoire de débogage
+//! `IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS` (20). Lecture bornée, sans `unsafe`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
+
+/// Position dans le fichier d'une adresse virtuelle relative.
+fn rva_to_offset(b: &[u8], sections: usize, count: usize, rva: u32) -> Option<usize> {
+    (0..count).find_map(|i| {
+        let s = sections + 40 * i;
+        let (vsize, va, raw_size, raw) =
+            (u32_at(b, s + 8), u32_at(b, s + 12), u32_at(b, s + 16), u32_at(b, s + 20));
+        let span = vsize.max(raw_size);
+        (rva >= va && rva < va + span).then(|| (raw + (rva - va)) as usize)
+    })
+}
+
+#[test]
+fn v7_pe_hardening_flags_including_cetcompat() {
+    let exe = std::env::current_exe().unwrap();
+    let b = std::fs::read(&exe).unwrap();
+    let pe = u32_at(&b, 0x3C) as usize;
+    assert_eq!(&b[pe..pe + 4], b"PE\0\0");
+    let coff = pe + 4;
+    let sections_count = usize::from(u16_at(&b, coff + 2));
+    let opt_size = usize::from(u16_at(&b, coff + 16));
+    let opt = coff + 20;
+    assert_eq!(u16_at(&b, opt), 0x20B, "PE32+");
+    let dll = u16_at(&b, opt + 70);
+    for (bit, name) in
+        [(0x0020, "HIGHENTROPYVA"), (0x0040, "DYNAMICBASE"), (0x0100, "NXCOMPAT"), (0x4000, "GUARD_CF")]
+    {
+        assert!(dll & bit != 0, "{name} absent (DllCharacteristics {dll:#06x})");
+    }
+    // Répertoire de débogage (index 6 des répertoires de données).
+    let dir = opt + 112 + 6 * 8;
+    let (rva, size) = (u32_at(&b, dir), u32_at(&b, dir + 4) as usize);
+    let sections = opt + opt_size;
+    let start = rva_to_offset(&b, sections, sections_count, rva).expect("répertoire de débogage");
+    let mut cet = false;
+    for e in (0..size / 28).map(|i| start + 28 * i) {
+        if u32_at(&b, e + 12) == 20 {
+            let data = u32_at(&b, e + 24) as usize;
+            cet |= u32_at(&b, data) & 0x1 != 0;
+        }
+    }
+    assert!(cet, "CETCOMPAT absent : `-C link-arg=/CETCOMPAT` manque dans .cargo/config.toml");
+}

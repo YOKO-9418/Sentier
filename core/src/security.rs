@@ -438,6 +438,17 @@ pub fn dacl_user_only(sddl: &str, user_sid: &str) -> Option<bool> {
         return None;
     }
     let start = sddl.find("D:")?;
+    // V7 (audit) : propriétaire (`O:<sid>` avant la DACL, s'il a été demandé) :
+    // un AUTRE compte propriétaire peut réécrire la DACL (droit implicite
+    // WRITE_DAC, et l'ACE « droits du propriétaire » `OW` lui revient) → pas
+    // « utilisateur seul ». Règle d'OpenSSH : utilisateur, SYSTEM, Administrateurs.
+    if let Some(o) = sddl.get(..start)?.strip_prefix("O:") {
+        let owner_ok = o.eq_ignore_ascii_case(user_sid)
+            || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].iter().any(|a| o.eq_ignore_ascii_case(a));
+        if !owner_ok {
+            return Some(false);
+        }
+    }
     let dacl = sddl.get(start.checked_add(2)?..)?;
     // Fin de la DACL : début d'une SACL éventuelle.
     let dacl = dacl.split("S:").next().unwrap_or(dacl);
@@ -463,7 +474,9 @@ pub fn dacl_user_only(sddl: &str, user_sid: &str) -> Option<bool> {
             [ty, flags, _, _, _, sid, ..] => (*ty, *flags, *sid),
             _ => return None,
         };
-        if ty == "D" || ty == "OD" || flags.contains("IO") {
+        // V7 : drapeaux lus par PAIRES (« CIOI » ne contient pas « IO » héritage seul).
+        let inherit_only = flags.as_bytes().chunks(2).any(|c| c == b"IO");
+        if ty == "D" || ty == "OD" || inherit_only {
             continue;
         }
         let allowed =
@@ -536,7 +549,27 @@ mod tests {
         }
     }
 
-    /// Tableau de cas : maximum, minimum (plancher documenté), valeurs partielles.
+    /// V7 (audit, revue V6/V6.1) : PLANCHER RÉEL. La collecte
+    /// (`app/src/controller/security.rs`) fixe toujours Windows Hello, presse-
+    /// papiers et journal à `Some(true)` (fonctions sans réglage) : 20 points
+    /// acquis par conception. Pire configuration RÉELLE = 37 (la V6.1
+    /// documentait 17, valeur du cas théorique où ces 3 critères échouent).
+    /// Calcul : 15×600 + 15×500 + 10×1000 + 5×1000 + 5×1000 = 36 500 ‰·pt
+    /// sur 100 000 → 36,5 → 37 (demi arrondi vers le haut).
+    #[test]
+    fn v7_real_floor_is_37() {
+        let mut i = worst();
+        i.access_gate = Some(true);
+        i.paste_guard = Some(true);
+        i.minimal_journal = Some(true);
+        let r = score(&i);
+        assert_eq!(r.score, Some(37));
+        assert_eq!(r.level, Some(Level::Weak));
+        // Le cas théorique (critères fixés à faux, impossible dans Sentier) reste 17.
+        assert_eq!(score(&worst()).score, Some(17));
+    }
+
+    /// Tableau de cas : maximum, minimum théorique, valeurs partielles.
     #[test]
     fn v61_table_of_cases() {
         let r = score(&best());
@@ -756,6 +789,25 @@ mod tests {
             assert_eq!(r.score.is_some(), r2.score.is_some());
             assert!(r2.score >= r.score, "critère {which} : {:?} → {:?}\n{i:?}\n{j:?}", r.score, r2.score);
         }
+    }
+
+    #[test]
+    fn v7_dacl_owner_and_flag_pairs() {
+        let me = "S-1-5-21-1-2-3-1001";
+        let dacl = format!("D:P(A;;FA;;;{me})(A;;FA;;;SY)");
+        // Propriétaire : moi, SYSTEM, Administrateurs → inchangé.
+        for o in [me, "SY", "BA", "S-1-5-18", "S-1-5-32-544"] {
+            assert_eq!(dacl_user_only(&format!("O:{o}{dacl}"), me), Some(true), "{o}");
+        }
+        // Avant V7 : propriétaire ignoré → `Some(true)` à tort.
+        assert_eq!(dacl_user_only(&format!("O:S-1-5-21-1-2-3-1002{dacl}"), me), Some(false));
+        assert_eq!(dacl_user_only(&format!("O:WD{dacl}"), me), Some(false));
+        // Sans propriétaire (DACL seule) : règle V6.1 inchangée.
+        assert_eq!(dacl_user_only(&dacl, me), Some(true));
+        // Drapeaux lus par paires : « CI OI » n'est PAS « héritage seul » (avant V7 :
+        // `contains("IO")` l'ignorait à tort) ; « OI CI IO » l'est.
+        assert_eq!(dacl_user_only(&format!("{dacl}(A;CIOI;FA;;;S-1-5-21-1-2-3-1002)"), me), Some(false));
+        assert_eq!(dacl_user_only(&format!("{dacl}(A;OICIIO;FA;;;S-1-5-21-1-2-3-1002)"), me), Some(true));
     }
 
     #[test]

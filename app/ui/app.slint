@@ -182,8 +182,13 @@ export component AppWindow inherits Window {
     // V6 : fenêtre transparente seulement derrière le terminal translucide ; tout
     // dialogue autre que les Réglages (aperçu en direct) et le verrouillage la
     // rendent opaque (dialogues de sécurité jamais sur un fond transparent).
-    property <bool> term-see-through: TermLook.clear && root.unlocked
-        && (!root.modal-open || (root.prefs-visible && !root.dialog-visible));
+    // V7 (audit) : transparence permise seulement si les Réglages sont le SEUL
+    // modal ouvert (avant : `prefs-visible && !dialog-visible` laissait passer un
+    // autre modal ouvert en même temps que les Réglages). Lisible par les tests.
+    out property <bool> term-see-through: TermLook.clear && root.unlocked
+        && (!root.modal-open || (root.prefs-visible && !root.dialog-visible && !root.form-visible
+            && !root.perms-visible && !root.shortcuts-visible && !root.keygen-visible
+            && !root.backup-visible && !root.import-visible && !root.palette-visible));
     background: root.term-see-through ? transparent : Theme.bg;
     default-font-size: 13px;
 

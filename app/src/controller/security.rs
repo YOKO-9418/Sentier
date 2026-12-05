@@ -117,7 +117,7 @@ fn collect(ctx: &Ctx, aliases: &[String], socks: SocksFacts, autolock_min: u32) 
         .into_iter()
         .map(|p| {
             let v = sid.as_deref().and_then(|s| {
-                let d = sshclient_platform::replace::dacl_sddl(&p).ok()?;
+                let d = sshclient_platform::replace::owner_dacl_sddl(&p).ok()?;
                 security::dacl_user_only(&d, s)
             });
             (p, v)

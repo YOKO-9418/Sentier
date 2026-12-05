@@ -2,5 +2,9 @@
 # Control Flow Guard : appels indirects vérifiés à l'exécution (drapeau PE
 # GUARD_CF). DYNAMICBASE, HIGHENTROPYVA et NXCOMPAT sont déjà posés par
 # l'éditeur de liens MSVC par défaut (vérifiés par dumpbin, voir REPRISE.md).
+# V7 (audit) : /CETCOMPAT = image compatible avec la pile fantôme matérielle
+# (Intel CET / AMD) : sur un processeur qui la gère, Windows vérifie chaque
+# retour de fonction (détournement de pile bloqué). Test : platform/tests/pe_flags.rs.
+# Retour arrière : retirer les deux derniers éléments de `rustflags`.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "control-flow-guard"]
+rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT"]

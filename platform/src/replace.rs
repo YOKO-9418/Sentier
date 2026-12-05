@@ -13,8 +13,8 @@ use windows::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_FILE_OBJECT,
 };
 use windows::Win32::Security::{
-    ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-    UNPROTECTED_DACL_SECURITY_INFORMATION,
+    ACL, DACL_SECURITY_INFORMATION, OBJECT_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
+    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows::Win32::Storage::FileSystem::{ReplaceFileW, REPLACEFILE_WRITE_THROUGH};
 
@@ -38,6 +38,11 @@ impl Drop for SecDesc {
 }
 
 fn read_dacl(path: &Path) -> io::Result<SecDesc> {
+    read_sd(path, DACL_SECURITY_INFORMATION)
+}
+
+/// Descripteur avec les informations `info` (DACL, et V7 : propriétaire).
+fn read_sd(path: &Path, info: OBJECT_SECURITY_INFORMATION) -> io::Result<SecDesc> {
     let w = wide(path);
     let mut sd = PSECURITY_DESCRIPTOR::default();
     let mut dacl: *mut ACL = std::ptr::null_mut();
@@ -47,7 +52,7 @@ fn read_dacl(path: &Path) -> io::Result<SecDesc> {
         GetNamedSecurityInfoW(
             PCWSTR(w.as_ptr()),
             SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
+            info,
             None,
             None,
             Some(&mut dacl),
@@ -69,18 +74,22 @@ fn win32(r: WIN32_ERROR) -> io::Result<()> {
 
 /// DACL d'un fichier au format SDDL (comparaison avant/après, tests).
 pub fn dacl_sddl(path: &Path) -> io::Result<String> {
-    let sd = read_dacl(path)?;
+    sddl_of(path, DACL_SECURITY_INFORMATION)
+}
+
+/// V7 (audit) : PROPRIÉTAIRE et DACL au format SDDL (`O:…D:…`), pour le
+/// bilan de sécurité (un autre compte propriétaire peut réécrire la DACL).
+pub fn owner_dacl_sddl(path: &Path) -> io::Result<String> {
+    sddl_of(path, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION)
+}
+
+fn sddl_of(path: &Path, info: OBJECT_SECURITY_INFORMATION) -> io::Result<String> {
+    let sd = read_sd(path, info)?;
     let mut s = PWSTR::null();
     // SAFETY: `sd.sd` est un descripteur valide ; `s` reçoit une chaîne
     // allouée par LocalAlloc, libérée ci-dessous.
     unsafe {
-        ConvertSecurityDescriptorToStringSecurityDescriptorW(
-            sd.sd,
-            SDDL_REVISION_1,
-            DACL_SECURITY_INFORMATION,
-            &mut s,
-            None,
-        )
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(sd.sd, SDDL_REVISION_1, info, &mut s, None)
     }
     .map_err(io::Error::other)?;
     // SAFETY: chaîne terminée par NUL renvoyée par l'API.

@@ -40,6 +40,13 @@ pub fn other_view_unavailable() -> &'static str {
         "Not connected: cannot open the other view.",
     )
 }
+/// V7 (audit) : collage d'une ligne : fin de ligne finale retirée.
+pub fn paste_newline_removed() -> &'static str {
+    t(
+        "Collé sans la fin de ligne : appuyez sur Entrée pour exécuter.",
+        "Pasted without the line ending: press Enter to run it.",
+    )
+}
 pub fn clipboard_unavailable() -> &'static str {
     t("Presse-papiers indisponible.", "Clipboard unavailable.")
 }

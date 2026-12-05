@@ -774,7 +774,14 @@ impl App {
             return;
         }
         if !p.multiline {
-            self.send_input(tab_id, p.text.into_bytes());
+            // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
+            let (text, removed) = sshclient_core::sanitize::single_line_without_enter(&p.text);
+            if !text.is_empty() {
+                self.send_input(tab_id, text.into_bytes());
+            }
+            if removed {
+                self.status(tr::paste_newline_removed(), false);
+            }
             return;
         }
         let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
