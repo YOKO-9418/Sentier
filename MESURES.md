@@ -300,3 +300,28 @@ connectée : `IdentityFile` relatif écrit par le serveur lancé avec une racine
 | Banc `ui_headless` : minuteurs au repos 10 s | (5, 5) → (5, 5) | N → N | OK |
 | Bilan dans le banc `ui_headless` (sessions du banc, 1 clé) | ~100 ms entre l'ouverture de l'onglet et l'affichage | — | — |
 | Exe livré (`cargo build --release --locked`, sans feature) | 32 180 736 o (base V6 30 977 024 o, +1 203 712 o) | écart > 64 Kio expliqué (`REPRISE.md` section 5) | Écart (dernière priorité) |
+
+## V7 (audit, Réglages Console/Interface, transparence de l'interface, plein écran, raccourcis de sessions) — mesures du 2026-12-05
+
+Bac à sable `_sandbox\m7`, boucle locale uniquement. Base = build `measure` de `v6-1-final`
+(`measure-base.exe`) ; V7 = build `measure` du commit `971fd3a` (étape F, `measure-v7g.exe`).
+Script `mesure.ps1` : serveur de test externe, session `mesure` connectée (`SSHCLIENT_AUTOOPEN`,
+journal : 26/26 « connexion ok »), dossier de données neuf par lancement, 25 s de stabilisation
+puis 2 fenêtres de 30 s ; mémoire privée relevée à 25, 55 et 85 s. Série `serie-g.ps1`, base et
+V7 ALTERNÉES, deux passes. Une première passe s'est arrêtée au 8e lancement (application
+fermée avant la fin, aucun plantage dans le journal d'événements, non reproduit en relançant le
+même cas) ; le script note désormais un arrêt prématuré avec son code au lieu de s'interrompre,
+et la série complète a été refaite. Étapes D (vue Fichiers translucide), E (plein écran) et E+
+(mode épuré) : séries dédiées, `REPRISE.md` section 6.
+
+| Scénario (V7 / base, 2 passes alternées) | Résultat | Cible | Verdict |
+|---|---|---|---|
+| Session au repos, Réglages fermés | V7 : CPU 0 / 0 ms ; privée 19,17–19,32 et 19,29–19,44 Mio ; base : 19,25–19,38 et 19,10–19,22 Mio | CPU ≈ 0 ; ≤ base + 1 Mo | OK (dans le bruit) |
+| Console 60 % + vue Fichiers 60 % + flou acrylique | V7 : CPU 0 ; 19,32–19,48 et 19,06–19,21 Mio ; base (console 60 % + flou ; `ui_opacity` ignoré) : 19,17–19,29 et 19,27–19,39 Mio | ≤ base + 1 Mo | OK |
+| Réglages, onglet Interface (GUI) · Général (V7 0) / Général (base 0) | V7 : CPU 0 ; 20,01–20,16 puis 19,48–19,64 Mio ; base : 19,40–19,52 et 19,52–19,64 Mio | ≤ base + 1 Mo | OK (+0,6 Mio sur une passe, 0 sur l'autre) |
+| Interface (GUI) · Apparence (V7 1) / Terminal (base 1) | V7 : CPU 0 ; 19,28–19,43 et 19,45–19,61 Mio ; base : 19,12–19,24 (78 ms une fois, base) et 19,50–19,61 Mio | ≤ base + 1 Mo | OK |
+| Console (CLI) · Apparence (V7 2) / Apparence (base 2) | V7 : CPU 0 ; 19,61–19,77 et 19,63–19,79 Mio ; base : 19,64–19,75 et 19,79–19,90 Mio | ≤ base + 1 Mo | OK |
+| Console (CLI) · Comportement (V7 3) / Sécurité (base 3) | V7 : CPU 0 ; 19,68–19,84 et 19,49–19,64 Mio ; base : 19,79–19,91 et 19,92–20,04 Mio | ≤ base + 1 Mo | OK |
+| Sécurité, bilan CALCULÉ (V7 4) | V7 : CPU 0 ; 19,75–19,91 et 19,78–19,93 Mio (base, Sécurité : 19,79–20,04) | ≤ base + 1 Mo | OK |
+| Banc `ui_headless` : minuteurs au repos 10 s (français et anglais) | (5, 5) → (5, 5) | N → N | OK |
+| Exe livré (`cargo build --release --locked`, sans feature) | 32 678 400 o (base V6.1 32 180 736 o, +497 664 o) | écart > 64 Kio expliqué (`REPRISE.md` section 5) | Écart (dernière priorité) |

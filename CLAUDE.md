@@ -2,9 +2,7 @@
 
 Client SSH + SFTP natif Windows 10/11 x64 en Rust (Slint, russh, alacritty_terminal).
 L'état complet du projet est dans `REPRISE.md` : c'est la source de vérité, à tenir à jour.
-Nom affiché : Sentier ; interne `SshClient` (dossier de données, DPAPI, crates) À NE PAS
-RENOMMER sans migration.
-
+Nom affiché : Sentier ; interne `SshClient` (données, DPAPI, crates) À NE PAS RENOMMER sans migration.
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
 1. Robustesse et sécurité ; 2. RAM et CPU minimaux ; 3. Fonctionnalités ; 4. Taille de l'exe.
 Demande contraire à une priorité ou contrainte : le signaler, proposer une alternative.
@@ -22,13 +20,13 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
   `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1` ; `_sandbox` et captures
   PNG supprimés au nettoyage final. Aucune installation globale ; seuls téléchargements : crates.
-- Aucun secret dans les messages, journaux, captures ou presse-papiers ; secrets en
-  `SecretString`/`SecretBytes` (zeroize, sans `Clone`).
+- Aucun secret dans messages, journaux, captures, presse-papiers ; `SecretString`/`SecretBytes` (zeroize, sans `Clone`).
 - La feature `dev-fake-auth` n'est JAMAIS dans l'exe livré (`cargo build --release --locked`
   sans feature) ; vérifier l'absence de `SSHCLIENT_FAKE_AUTH` dans l'exe.
 - `unsafe` uniquement dans `platform` (`core` est `#![forbid(unsafe_code)]`) ; pas de
   `unwrap`/`expect`/`panic!`/indexation directe hors tests (lints `deny`).
-- Toute nouvelle entrée non fiable passe par `core/src/limits.rs`, avec des tests négatifs ;
+- Toute nouvelle entrée non fiable passe par `core/src/limits.rs`, avec des tests négatifs
+  (tout correctif d'audit aussi : un test négatif qui échouait avant) ;
   toute nouvelle dépendance est justifiée dans `REPRISE.md` (version, licence, raison).
 - Chemins venant d'un fichier ou d'un import : refus des chemins réseau (UNC) par la
   fonction commune (`core::localpath`), AVANT tout accès disque.
@@ -37,15 +35,17 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Tunnels : 127.0.0.1 seulement, démarrage manuel, ≤ 64 connexions ; tout flux
   `direct-tcpip` passe par `core::ssh::pipe` (jamais `into_stream`, fuite russh 0.65).
 - ProxyJump : ≤ 4 sauts, chacun vérifié comme la cible ; ProxyCommand refusé. Interdits : PuTTY, Pageant, `.ppk`.
-- Actions : confirmées par défaut, locales sans shell, jamais de mot de passe sudo ; raccourcis jamais
-  globaux. RSA retiré (RUSTSEC-2023-0071) ; SOCKS authentifié ; dépôt Explorateur après confirmation.
+- Actions : confirmées par défaut, locales sans shell, sans mot de passe sudo. RSA retiré (RUSTSEC-2023-0071) ;
+  SOCKS authentifié ; dépôt Explorateur après confirmation. Raccourcis jamais globaux ; V7 : plein
+  écran, mode épuré, raccourcis de session jamais envoyés au distant, refusés sous un modal et verrouillé.
 - Interface : icônes `Icon` (`ui/icons.slint`, un `Path`), aucune crate d'icônes/d'images,
   aucune animation ni minuteur répétitif (repos N → N ; sauf curseur clignotant focalisé).
   Icône de fenêtre = ressource de l'exe (`platform::window_icon`), jamais la propriété `icon`.
 - Panneaux, palette, menus (barre de menus comprise) : instanciés ouverts seulement, VIDÉS au
   verrouillage, appellent les fonctions existantes. V6 : polices système = entrée non fiable.
 - Dialogues : défaut sûr (Entrée = dernier bouton), Échap = annuler, aucune touche au terminal
-  sous un modal, JAMAIS sur fond transparent (V6 : seul le fond du terminal l'est). Palettes
+  sous un modal, JAMAIS sur fond transparent (V7 : seuls les fonds du terminal et de la vue
+  Fichiers le sont ; opaques sous tout dialogue de sécurité et au verrouillage). Palettes
   figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Ctrl+Maj+P fixe.
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
