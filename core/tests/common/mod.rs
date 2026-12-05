@@ -52,6 +52,11 @@ pub struct ServerOpts {
     pub sftp_hooks: sftp_server::Hooks,
     /// Commandes `exec` supplémentaires (installation de clé…).
     pub exec_hooks: ExecHooks,
+    /// V7 : à la demande de shell, le serveur tente d'ouvrir des canaux vers le client
+    /// (session, forwarded-tcpip, agent, x11) ; résultats dans `events`.
+    pub server_opens: bool,
+    /// V7 : `n` octets envoyés AVANT la confirmation du shell (0 = rien).
+    pub early_flood: usize,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -276,6 +281,31 @@ impl server::Handler for TestHandler {
     }
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
+        if self.opts.early_flood > 0 {
+            let mut left = self.opts.early_flood;
+            while left > 0 {
+                let n = left.min(32 * 1024);
+                session.data(channel, vec![b'x'; n])?;
+                left -= n;
+            }
+        }
+        if self.opts.server_opens {
+            let handle = session.handle();
+            let ev = self.events.clone();
+            tokio::spawn(async move {
+                let r = handle.channel_open_session().await;
+                ev.push(format!("ouverture session {}", if r.is_ok() { "acceptée" } else { "refusée" }));
+                let r = handle.channel_open_forwarded_tcpip("127.0.0.1", 1, "127.0.0.1", 2).await;
+                ev.push(format!(
+                    "ouverture forwarded-tcpip {}",
+                    if r.is_ok() { "acceptée" } else { "refusée" }
+                ));
+                let r = handle.channel_open_agent().await;
+                ev.push(format!("ouverture agent {}", if r.is_ok() { "acceptée" } else { "refusée" }));
+                let r = handle.channel_open_x11("127.0.0.1", 3).await;
+                ev.push(format!("ouverture x11 {}", if r.is_ok() { "acceptée" } else { "refusée" }));
+            });
+        }
         self.events.push("shell");
         session.channel_success(channel)?;
         session.data(channel, b"bienvenue\r\n$ ".to_vec())?;

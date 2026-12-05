@@ -598,3 +598,70 @@ async fn v7_host_key_alias_and_global_known_hosts() {
     let (tx, _) = auto_user(Answers::default());
     connect(t.clone(), tx, replacer()).await.unwrap();
 }
+
+/// V7 (audit, Faibles) : (1) les canaux que le SERVEUR tente d'ouvrir vers le
+/// client (session, forwarded-tcpip, agent, X11) sont refusés — russh 0.65 les
+/// acceptait par défaut et chaque canal restait en mémoire ; (2) un flot de
+/// données avant la confirmation du shell est borné (`MAX_SHELL_EARLY_BYTES`).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v7_server_opened_channels_refused_and_early_data_bounded() {
+    let d = TempDir::new("ssh-hostile-open");
+    let (key, public) = write_key(d.path(), "id", None);
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![public.clone()],
+        server_opens: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key.clone()];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let _sh = c.open_shell(80, 24).await.unwrap();
+    let t0 = Instant::now();
+    while srv.events.all().iter().filter(|e| e.starts_with("ouverture ")).count() < 4 {
+        assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", srv.events.all());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for kind in ["session", "forwarded-tcpip", "agent", "x11"] {
+        assert!(srv.events.contains(&format!("ouverture {kind} refusée")), "{kind} : {:?}", srv.events.all());
+    }
+
+    // Petit préambule (< 1 Mio) : rejoué ; flot de 2 Mio : shell refusé proprement.
+    let srv2 = TestServer::start(ServerOpts {
+        authorized: vec![public.clone()],
+        early_flood: 64 * 1024,
+        ..Default::default()
+    })
+    .await;
+    let mut t2 = target(srv2.port, d.path());
+    t2.identity_files = vec![key.clone()];
+    known(&t2, &srv2);
+    let (tx, _) = auto_user(Answers::default());
+    let c2 = connect(t2, tx, replacer()).await.unwrap();
+    let mut sh = c2.open_shell(80, 24).await.unwrap();
+    let mut got = 0usize;
+    while got < 64 * 1024 {
+        match sh.next().await {
+            ShellEvent::Data(d) => got += d.iter().filter(|b| **b == b'x').count(),
+            ShellEvent::Closed(_) => panic!("fermé"),
+        }
+    }
+    let srv3 = TestServer::start(ServerOpts {
+        authorized: vec![public],
+        early_flood: 2 * 1024 * 1024,
+        ..Default::default()
+    })
+    .await;
+    let mut t3 = target(srv3.port, d.path());
+    t3.identity_files = vec![key];
+    known(&t3, &srv3);
+    let (tx, _) = auto_user(Answers::default());
+    let c3 = connect(t3, tx, replacer()).await.unwrap();
+    let e = c3.open_shell(80, 24).await.err().expect("shell refusé");
+    assert!(
+        e.to_string().contains("avant l'ouverture du shell") || e.to_string().contains("before the shell"),
+        "{e}"
+    );
+}

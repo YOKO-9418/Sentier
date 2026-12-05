@@ -54,6 +54,7 @@ impl ShellChannel {
     pub(crate) async fn start(ch: Channel<Msg>) -> Result<Self, ConnError> {
         let (mut reader, writer) = ch.split();
         let mut early = Vec::new();
+        let mut early_bytes = 0usize;
         loop {
             match reader.wait().await {
                 Some(ChannelMsg::Success) => break,
@@ -63,7 +64,21 @@ impl ShellChannel {
                             .into(),
                     ))
                 }
-                Some(ChannelMsg::Data { data }) => early.push(data.to_vec()),
+                Some(ChannelMsg::Data { data }) => {
+                    // V7 (audit) : tampon borné (sinon un serveur pouvait remplir la
+                    // mémoire pendant 30 s avant de confirmer le shell).
+                    early_bytes = early_bytes.saturating_add(data.len());
+                    if early_bytes > crate::limits::MAX_SHELL_EARLY_BYTES {
+                        return Err(ConnError::Channel(
+                            crate::display::tr(
+                                "trop de données reçues avant l'ouverture du shell",
+                                "too much data received before the shell opened",
+                            )
+                            .into(),
+                        ));
+                    }
+                    early.push(data.to_vec());
+                }
                 Some(_) => {}
             }
         }

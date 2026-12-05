@@ -81,6 +81,11 @@ pub const MAX_KBD_INTERACTIVE_PROMPTS: usize = 16;
 pub const MAX_PASTE_BYTES: usize = 4 * 1024 * 1024;
 /// Bannière d'authentification affichée (octets).
 pub const MAX_BANNER_BYTES: usize = 8 * 1024;
+/// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;
+/// au-delà, le shell est refusé (un serveur ne peut plus remplir la mémoire).
+pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;
+/// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
+pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 
 /// Scrollback du terminal : défaut et bornes.
 pub const MIN_SCROLLBACK: usize = 100;
