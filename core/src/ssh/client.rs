@@ -55,19 +55,28 @@ impl ClientHandler {
         let fp = known_hosts::fingerprint(key);
         let alg = known_hosts::algorithm_name(key);
         *self.host_key_fp.lock().unwrap_or_else(PoisonError::into_inner) = Some(fp.clone());
-        let name = t.host_key_name.clone();
-        let port = t.port;
+        let names = known_hosts::lookup_names(&t.host_key_name, t.port, t.host_key_alias);
+        // Nom/port d'ÉCRITURE et d'affichage (forme d'OpenSSH).
+        let (name, port) = names.first().cloned().unwrap_or_else(|| (t.host_key_name.clone(), t.port));
+        let extra = t.known_hosts_extra.clone();
         let k = key.clone();
-        let status =
-            tokio::task::spawn_blocking(move || known_hosts::load(&path).map(|kh| kh.check(&name, port, &k)))
-                .await
-                .map_err(|e| ConnError::KnownHosts(e.to_string()));
+        let status = tokio::task::spawn_blocking(move || {
+            let main = known_hosts::load(&path)?;
+            // V7 : fichiers supplémentaires en lecture seule ; illisibles = ignorés (comme OpenSSH).
+            let others: Vec<known_hosts::KnownHosts> =
+                extra.iter().filter_map(|p| known_hosts::load(p).ok()).collect();
+            let mut sets = vec![&main];
+            sets.extend(others.iter());
+            Ok::<_, known_hosts::KnownHostsError>(known_hosts::check_all(&sets, &names, &k))
+        })
+        .await
+        .map_err(|e| ConnError::KnownHosts(e.to_string()));
         let status = match status {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return self.fail(ConnError::KnownHosts(e.to_string())),
             Err(e) => return self.fail(e),
         };
-        let shown = known_hosts::host_field(&t.host_key_name, t.port);
+        let shown = known_hosts::host_field(&name, port);
         match status {
             HostKeyStatus::Known => Ok(true),
             HostKeyStatus::Revoked => self.fail(ConnError::HostKeyRevoked { host: shown, fingerprint: fp }),
@@ -95,7 +104,7 @@ impl ClientHandler {
                     Err(e) => return self.fail(e),
                 }
                 let path = t.known_hosts.clone();
-                let name = t.host_key_name.clone();
+                let name = name.clone();
                 let k = key.clone();
                 let replacer = Arc::clone(&self.replacer);
                 let saved = tokio::task::spawn_blocking(move || {
@@ -298,9 +307,15 @@ where
 {
     // Algorithmes connus pour cet hôte (lecture bornée, hors thread asynchrone).
     let kh_path = target.known_hosts.clone();
-    let (kh_name, kh_port) = (target.host_key_name.clone(), target.port);
+    let kh_extra = target.known_hosts_extra.clone();
+    let kh_names = known_hosts::lookup_names(&target.host_key_name, target.port, target.host_key_alias);
     let known_algs = tokio::task::spawn_blocking(move || {
-        known_hosts::load(&kh_path).map(|k| k.known_algorithms(&kh_name, kh_port)).unwrap_or_default()
+        let sets: Vec<known_hosts::KnownHosts> = std::iter::once(&kh_path)
+            .chain(kh_extra.iter())
+            .filter_map(|p| known_hosts::load(p).ok())
+            .collect();
+        let refs: Vec<&known_hosts::KnownHosts> = sets.iter().collect();
+        known_hosts::known_algorithms_all(&refs, &kh_names)
     })
     .await
     .unwrap_or_default();

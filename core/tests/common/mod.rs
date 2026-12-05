@@ -496,6 +496,8 @@ pub fn target(port: u16, ssh_dir: &Path) -> ConnectTarget {
         user: USER.into(),
         known_hosts: ssh_dir.join("known_hosts"),
         host_key_name: "127.0.0.1".into(),
+        host_key_alias: false,
+        known_hosts_extra: Vec::new(),
         unknown_host: UnknownHostPolicy::Ask,
         identity_files: Vec::new(),
         default_identity_files: Vec::new(),

@@ -245,6 +245,63 @@ impl KnownHosts {
     }
 }
 
+/// V7 (audit) : noms sous lesquels chercher la clé d'un hôte, et nom/port
+/// d'ÉCRITURE (premier élément). Avec `HostKeyAlias`, OpenSSH enregistre et
+/// cherche l'ALIAS SEUL (sans `[…]:port`) ; Sentier écrivait `[alias]:port`
+/// avant la V7 : les deux formes sont lues (compatibilité), seule la forme
+/// d'OpenSSH est écrite. Sans alias : `hôte` / `[hôte]:port` comme avant.
+pub fn lookup_names(host_key_name: &str, port: u16, alias: bool) -> Vec<(String, u16)> {
+    if alias && port != 22 {
+        vec![(host_key_name.to_owned(), 22), (host_key_name.to_owned(), port)]
+    } else if alias {
+        vec![(host_key_name.to_owned(), 22)]
+    } else {
+        vec![(host_key_name.to_owned(), port)]
+    }
+}
+
+/// V7 (audit) : vérification sur PLUSIEURS fichiers (fichier de l'utilisateur
+/// puis fichiers en lecture seule, p. ex. `%ProgramData%\ssh\ssh_known_hosts`
+/// de l'administrateur) et plusieurs noms (`lookup_names`). Échec du côté sûr :
+/// une révocation n'importe où l'emporte ; puis une clé connue n'importe où ;
+/// puis toute AUTRE clé connue pour l'hôte = clé changée ; sinon inconnue.
+pub fn check_all(sets: &[&KnownHosts], names: &[(String, u16)], key: &PublicKey) -> HostKeyStatus {
+    let mut known = false;
+    let mut expected: Vec<KnownKey> = Vec::new();
+    for kh in sets {
+        for (n, p) in names {
+            match kh.check(n, *p, key) {
+                HostKeyStatus::Revoked => return HostKeyStatus::Revoked,
+                HostKeyStatus::Known => known = true,
+                HostKeyStatus::Changed { expected: e } => expected.extend(e),
+                HostKeyStatus::Unknown => {}
+            }
+        }
+    }
+    if known {
+        HostKeyStatus::Known
+    } else if expected.is_empty() {
+        HostKeyStatus::Unknown
+    } else {
+        HostKeyStatus::Changed { expected }
+    }
+}
+
+/// V7 : algorithmes connus sur plusieurs fichiers et noms (ordre conservé, sans doublon).
+pub fn known_algorithms_all(sets: &[&KnownHosts], names: &[(String, u16)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for kh in sets {
+        for (n, p) in names {
+            for a in kh.known_algorithms(n, *p) {
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Raccourci pour [`KnownHosts::load`].
 pub fn load(path: &Path) -> Result<KnownHosts, KnownHostsError> {
     KnownHosts::load(path)

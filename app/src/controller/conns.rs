@@ -62,6 +62,19 @@ pub fn build_chain(ctx: &Ctx, alias: &str) -> Result<(ConnectTarget, Vec<String>
     Ok((t, r.warnings))
 }
 
+/// V7 (audit) : fichier `known_hosts` GLOBAL d'OpenSSH pour Windows
+/// (`%ProgramData%\ssh\ssh_known_hosts`, géré par l'administrateur), lu en
+/// lecture seule : une clé épinglée ou un `@revoked` qui y figure s'applique.
+/// Variable d'environnement contrôlée par `localpath` (réseau refusé).
+pub fn global_known_hosts() -> Vec<std::path::PathBuf> {
+    let Some(pd) = std::env::var_os("ProgramData") else { return Vec::new() };
+    let Some(s) = pd.to_str() else { return Vec::new() };
+    if sshclient_core::localpath::check_local(s).is_err() || !std::path::Path::new(s).is_absolute() {
+        return Vec::new();
+    }
+    vec![std::path::Path::new(s).join("ssh").join("ssh_known_hosts")]
+}
+
 /// Construit la cible d'un hôte (cible ou saut) depuis la résolution ssh_config.
 pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
     let agent = !r.identities_only && r.identity_agent == IdentityAgent::Default;
@@ -72,6 +85,8 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
         user: r.user.clone(),
         known_hosts: r.user_known_hosts_file.clone().unwrap_or_else(|| ctx.ssh_dir.join("known_hosts")),
         host_key_name: r.host_key_alias.clone().unwrap_or_else(|| r.host_name.clone()),
+        host_key_alias: r.host_key_alias.is_some(),
+        known_hosts_extra: global_known_hosts(),
         unknown_host: if r.strict_host_key_checking == Some(StrictHostKeyChecking::Yes) {
             UnknownHostPolicy::Refuse
         } else {

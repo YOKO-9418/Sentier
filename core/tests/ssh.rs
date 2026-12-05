@@ -539,3 +539,62 @@ async fn install_public_key_idempotent() {
     let ak = std::fs::read_to_string(home.join(".ssh").join("authorized_keys")).unwrap();
     assert_eq!(ak.lines().filter(|l| *l == g.public_line).count(), 1, "{ak}");
 }
+
+/// V7 (audit, Moyen) : `HostKeyAlias` + port non standard. OpenSSH enregistre
+/// la clé sous l'ALIAS SEUL ; avant V7, Sentier ne cherchait que `[alias]:port`
+/// et posait la question de confiance (au lieu de refuser une clé CHANGÉE
+/// enregistrée par ssh.exe). Le fichier global (lecture seule) est aussi lu.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v7_host_key_alias_and_global_known_hosts() {
+    let d = TempDir::new("ssh-hk-alias");
+    let (key, public) = write_key(d.path(), "id", None);
+    let (_, other) = write_key(d.path(), "other", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    t.host_key_name = "monalias".into();
+    t.host_key_alias = true;
+    let hk = srv.host_public().to_openssh().unwrap();
+
+    // Clé d'un AUTRE serveur enregistrée par ssh.exe sous l'alias seul : refus net, aucune question.
+    std::fs::write(&t.known_hosts, format!("monalias {}\n", other.to_openssh().unwrap())).unwrap();
+    let (tx, seen) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::HostKeyChanged { .. }), "{e}");
+    assert!(seen.all().is_empty(), "aucune question : {:?}", seen.all());
+
+    // Bonne clé sous l'alias seul : connexion sans question.
+    std::fs::write(&t.known_hosts, format!("monalias {hk}\n")).unwrap();
+    let (tx, seen) = auto_user(Answers::default());
+    connect(t.clone(), tx, replacer()).await.unwrap();
+    assert!(seen.all().is_empty());
+
+    // Forme écrite par Sentier avant V7 (`[alias]:port`) : toujours reconnue.
+    std::fs::write(&t.known_hosts, format!("[monalias]:{} {hk}\n", srv.port)).unwrap();
+    let (tx, _) = auto_user(Answers::default());
+    connect(t.clone(), tx, replacer()).await.unwrap();
+
+    // Première connexion acceptée : écrite sous l'alias SEUL (forme d'OpenSSH).
+    std::fs::remove_file(&t.known_hosts).unwrap();
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    connect(t.clone(), tx, replacer()).await.unwrap();
+    let written = std::fs::read_to_string(&t.known_hosts).unwrap();
+    assert!(written.starts_with("monalias "), "{written}");
+
+    // Fichier global en lecture seule : une révocation y l'emporte ; une autre clé épinglée = changée.
+    let global = d.path().join("ssh_known_hosts");
+    t.known_hosts_extra = vec![global.clone()];
+    std::fs::write(&global, format!("@revoked * {hk}\n")).unwrap();
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    assert!(matches!(connect(t.clone(), tx, replacer()).await, Err(ConnError::HostKeyRevoked { .. })));
+    std::fs::remove_file(&t.known_hosts).unwrap();
+    std::fs::write(&global, format!("monalias {}\n", other.to_openssh().unwrap())).unwrap();
+    let (tx, seen) = auto_user(Answers { accept_host: true, ..Default::default() });
+    assert!(matches!(connect(t.clone(), tx, replacer()).await, Err(ConnError::HostKeyChanged { .. })));
+    assert!(seen.all().is_empty());
+    // Fichier global absent ou illisible : ignoré.
+    t.known_hosts_extra = vec![d.path().join("absent")];
+    std::fs::write(&t.known_hosts, format!("monalias {hk}\n")).unwrap();
+    let (tx, _) = auto_user(Answers::default());
+    connect(t.clone(), tx, replacer()).await.unwrap();
+}

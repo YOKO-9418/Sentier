@@ -40,6 +40,12 @@ pub struct ConnectTarget {
     pub known_hosts: PathBuf,
     /// Nom utilisé pour known_hosts (HostKeyAlias, sinon `host`).
     pub host_key_name: String,
+    /// V7 : `host_key_name` vient de `HostKeyAlias` (recherche et écriture
+    /// sous l'alias seul, comme OpenSSH ; `known_hosts::lookup_names`).
+    pub host_key_alias: bool,
+    /// V7 : fichiers known_hosts lus en plus de `known_hosts`, en lecture
+    /// seule (`%ProgramData%\ssh\ssh_known_hosts`) ; illisible ou absent = ignoré.
+    pub known_hosts_extra: Vec<PathBuf>,
     pub unknown_host: UnknownHostPolicy,
     /// IdentityFile explicites ; vides → `default_identity_files`.
     pub identity_files: Vec<PathBuf>,
