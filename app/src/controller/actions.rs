@@ -872,6 +872,9 @@ impl App {
             Owner::Command(Command::NewSession) => self.session_new(),
             Owner::Command(Command::ToggleFullscreen) => self.fullscreen_toggle(),
             Owner::Command(Command::ToggleCleanView) => self.clean_view_toggle(),
+            Owner::Command(Command::NextSession) => self.session_step(true),
+            Owner::Command(Command::PrevSession) => self.session_step(false),
+            Owner::Command(Command::ToggleConsoleFiles) => self.session_toggle_view(),
             Owner::Command(Command::Connect) => {
                 let i = self.ui.get_selected_session();
                 if let Some(s) = self.session_at(i) {
@@ -884,6 +887,12 @@ impl App {
                 if let Some(s) = self.session_at(i) {
                     let g = self.st.borrow().active_group;
                     self.open_session(&s.alias, super::tabs::NewTab::Files, false, g);
+                }
+            }
+            // V7 F : aller à la session N (seules commandes restantes).
+            Owner::Command(c) => {
+                if let Some(n) = c.session_number() {
+                    self.session_go(n);
                 }
             }
             Owner::Action(id) => {
@@ -1002,9 +1011,10 @@ mod tests {
         assert_eq!(s.combo_of(Owner::Command(Command::RefreshStatuses)), Combo::parse("F5").ok());
         s.set_combo(Owner::Action(id), None);
         // Réaffectation explicite.
-        let f9 = Combo::parse("Ctrl+F9").unwrap();
+        // V7 F : Ctrl+F12 (Ctrl+F9 = défaut de « aller à la session 9 »).
+        let f9 = Combo::parse("Ctrl+F12").unwrap();
         s.set_combo(Owner::Action(id), Some(f9));
-        assert_eq!(s.actions.get(id).unwrap().raccourci, "Ctrl+F9");
+        assert_eq!(s.actions.get(id).unwrap().raccourci, "Ctrl+F12");
         let c = classify(&f9, &s.assigned(), Owner::Command(Command::LockNow), None);
         assert_eq!(c, vec![Conflict::Assigned(Owner::Action(id))]);
         s.set_combo(Owner::Action(id), None);

@@ -17,6 +17,7 @@ use sshclient_app::ui::{TermLook, UiLook};
 fn v7_ui_state() {
     let h = Harness::new("ui-state-v7");
     ui_translucency_composes_and_never_under_dialogs(&h);
+    session_switching_keys_and_focus(&h);
     fullscreen_toggle_keys_and_safety(&h);
     clean_view_toggle_and_safety(&h);
 }
@@ -418,6 +419,11 @@ fn clean_view_toggle_and_safety(h: &Harness) {
     assert_eq!(state(h), (false, true), "verrouillé : mode épuré quitté, plein écran gardé");
     h.app.clean_view_toggle();
     assert!(!h.ui.get_clean_view(), "verrouillé : aucune bascule");
+    let before = active_pos(h);
+    h.app.session_step(true);
+    h.app.session_go(1);
+    h.app.session_toggle_view();
+    assert_eq!(active_pos(h), before, "verrouillé : aucune bascule de session");
     h.app.lock_hello();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()));
     close_pending_dialogs(h);
@@ -461,4 +467,187 @@ fn close_pending_dialogs(h: &Harness) {
         h.pump(60);
     }
     assert!(!h.ui.get_dialog_visible());
+}
+
+/// Laisse passer les échecs de connexion ASYNCHRONES du banc (session
+/// « demo » : port 1) et ferme leurs dialogues.
+fn settle_dialogs(h: &Harness) {
+    for _ in 0..8 {
+        h.pump(80);
+        if h.ui.get_dialog_visible() {
+            h.app.dialog_button(0);
+        }
+    }
+    close_pending_dialogs(h);
+}
+
+/// (groupe, position) de la session active.
+fn active_pos(h: &Harness) -> (usize, usize, u64) {
+    let st = h.app.st.borrow();
+    let g = st.active_group;
+    let id = st.groups[g].active.unwrap();
+    (g, st.groups[g].order.iter().position(|x| *x == id).unwrap(), id)
+}
+
+/// Ordre attendu des sessions, calculé ici indépendamment : groupe 1 puis
+/// groupe 2 (côte à côte).
+fn expected_order(h: &Harness) -> Vec<u64> {
+    let st = h.app.st.borrow();
+    let second = h.ui.get_layout() != 0;
+    st.groups.iter().take(if second { 2 } else { 1 }).flat_map(|g| g.order.clone()).collect()
+}
+
+fn is_term(h: &Harness, id: u64) -> bool {
+    h.app.st.borrow().tabs.iter().find(|t| t.id == id).unwrap().is_term()
+}
+
+/// Étape F : sessions suivante / précédente (Ctrl+Tab, Ctrl+Maj+Tab), aller à
+/// la session N (Ctrl+F1…F9), console ↔ Fichiers (Ctrl+Maj+F) par de VRAIS
+/// évènements clavier : un ordre unique console/Fichiers sur les deux
+/// groupes, bouclage, N hors bornes sans effet, le clavier suit la session
+/// (terminal : frappe reçue ; vue Fichiers CRÉÉE à la bascule : F7 reçu),
+/// rien sous un dialogue ; menu Affichage et palette.
+fn session_switching_keys_and_focus(h: &Harness) {
+    use slint::platform::Key;
+    use slint::Model;
+    let f = |n: usize| {
+        char::from(match n {
+            1 => Key::F1,
+            2 => Key::F2,
+            3 => Key::F3,
+            4 => Key::F4,
+            5 => Key::F5,
+            _ => Key::F6,
+        })
+        .to_string()
+    };
+    // Sessions du banc STABLES : onglets sur des connexions fictives (aucune
+    // tâche réseau ; les connexions « demo » qui échouent ferment leurs
+    // onglets de façon asynchrone). Console t1 et vue Fichiers f1 sur la
+    // connexion A ; t2 (A' = B) et f2 (B, passée dans le groupe 2) ; t3 seule
+    // sur C (aucune vue Fichiers, connexion non active).
+    settle_dialogs(h);
+    let ids: Vec<u64> = h.app.st.borrow().tabs.iter().map(|t| t.id).collect();
+    for id in ids {
+        h.app.remove_tab(id);
+    }
+    settle_dialogs(h);
+    let (ca, cb, cc) = (900_001, 900_002, 900_003);
+    let t1 = h.app.create_tab(ca, "demo", NewTab::Terminal, 0);
+    let f1 = h.app.create_tab(ca, "demo", NewTab::Files, 0);
+    let t2 = h.app.create_tab(cb, "demo", NewTab::Terminal, 0);
+    let t3 = h.app.create_tab(cc, "demo", NewTab::Terminal, 0);
+    let f2 = h.app.create_tab(cb, "demo", NewTab::Files, 0);
+    h.app.refresh_tabs();
+    h.pump(60);
+    h.app.tab_move(0, 4);
+    h.pump(60);
+    assert_ne!(h.ui.get_layout(), 0, "côte à côte");
+    let order = expected_order(h);
+    assert_eq!(
+        order,
+        [t1, f1, t2, t3, f2],
+        "ordre unique : groupe 1 puis groupe 2, consoles et Fichiers mêlés"
+    );
+    let len = order.len();
+    assert!(is_term(h, t1) && !is_term(h, f1) && is_term(h, t3) && !is_term(h, f2), "mixte");
+    // Les onglets fermés emportaient le focus : la vue active le reprend.
+    h.ui.invoke_focus_active_view();
+    h.pump(40);
+
+    // Aller à la session 1 (Ctrl+F1), puis Ctrl+Tab × len : tout l'ordre, bouclage.
+    h.chord(&[Key::Control], f(1));
+    assert_eq!(active_pos(h).2, t1, "Ctrl+F1");
+    for k in 1..=len {
+        h.chord(&[Key::Control], Key::Tab);
+        assert_eq!(active_pos(h).2, order[k % len], "Ctrl+Tab n° {k}");
+    }
+    // Précédente : bouclage vers la dernière (groupe 2).
+    h.chord(&[Key::Control, Key::Shift], Key::Tab);
+    assert_eq!(active_pos(h).2, f2, "Ctrl+Maj+Tab");
+    assert_eq!(active_pos(h).0, 1, "dernière session = groupe 2");
+    h.chord(&[Key::Control], f(5));
+    assert_eq!(active_pos(h).2, f2, "Ctrl+F5");
+    // Rang hors bornes : sans effet.
+    h.chord(&[Key::Control], f(6));
+    assert_eq!(active_pos(h).2, f2, "Ctrl+F6 hors bornes : aucune action");
+
+    // Le clavier suit : vers une console, une frappe lui parvient (non
+    // connectée : rien n'est envoyé, mais la console l'a reçue) ; puis vers la vue Fichiers du MÊME
+    // groupe (vue CRÉÉE à la bascule) : F7 ouvre « Nouveau dossier ».
+    h.chord(&[Key::Control], f(1));
+    assert_eq!(active_pos(h).2, t1);
+    h.app.st.borrow_mut().last_term_key = None;
+    h.key("x");
+    assert!(h.app.st.borrow().last_term_key.is_some(), "frappe reçue par la console");
+    h.chord(&[Key::Control], Key::Tab);
+    assert_eq!(active_pos(h).2, f1);
+    h.key(Key::F7);
+    assert!(h.ui.get_dialog_visible(), "F7 reçu par la vue Fichiers créée à la bascule");
+    h.key(Key::Escape);
+    assert!(!h.ui.get_dialog_visible());
+
+    // Console ↔ Fichiers (Ctrl+Maj+F) : t1 ↔ f1 (même groupe), t2 → f2
+    // (autre groupe) ; t3 (aucune vue Fichiers, connexion non active) :
+    // message, aucune nouvelle connexion ni vue.
+    h.chord(&[Key::Control], f(1));
+    h.chord(&[Key::Control, Key::Shift], "F");
+    assert_eq!(active_pos(h).2, f1, "console → sa vue Fichiers");
+    h.chord(&[Key::Control, Key::Shift], "F");
+    assert_eq!(active_pos(h).2, t1, "vue Fichiers → sa console");
+    h.chord(&[Key::Control], f(3));
+    h.chord(&[Key::Control, Key::Shift], "F");
+    assert_eq!(active_pos(h).2, f2, "vers l'autre groupe");
+    h.chord(&[Key::Control, Key::Shift], "F");
+    assert_eq!(active_pos(h).2, t2);
+    h.chord(&[Key::Control], f(4));
+    assert_eq!(active_pos(h).2, t3);
+    let conns_before = h.app.st.borrow().conns.len();
+    h.chord(&[Key::Control, Key::Shift], "F");
+    assert_eq!(active_pos(h).2, t3, "aucune bascule");
+    assert_eq!(h.app.st.borrow().conns.len(), conns_before, "aucune nouvelle connexion");
+    assert_eq!(expected_order(h).len(), len, "aucune nouvelle vue");
+    assert!(h.ui.get_status_left().contains("pas active"), "{}", h.ui.get_status_left());
+
+    // Sous un dialogue : aucune bascule.
+    let _ = h.open_dialog(DialogSpec {
+        title: "Confirmation".into(),
+        text: "x".into(),
+        buttons: vec!["Annuler".into()],
+        ..DialogSpec::default()
+    });
+    let before = active_pos(h);
+    let _ = h.app.global_key("\t", true, false, false, false);
+    let _ = h.app.global_key(&f(1), true, false, false, false);
+    h.app.session_step(true);
+    h.app.session_toggle_view();
+    assert_eq!(active_pos(h), before, "sous un dialogue : rien");
+    h.app.dialog_button(0);
+    h.pump(30);
+
+    // Menu Affichage et palette.
+    h.app.menu("session-next");
+    h.pump(30);
+    assert_ne!(active_pos(h), before, "menu : session suivante");
+    h.app.main_menu(1, 0.0, 0.0);
+    h.pump(30);
+    let labels: Vec<String> =
+        h.ui.get_ctx_menu_entries().iter().map(|e| format!("{} {}", e.label, e.shortcut)).collect();
+    h.app.menu_close();
+    assert!(labels.iter().any(|l| l.contains("Session suivante") && l.contains("Ctrl+Tab")), "{labels:?}");
+    assert!(labels.iter().any(|l| l.contains("Session précédente") && l.contains("Ctrl+Maj+Tab")));
+    assert!(labels.iter().any(|l| l.starts_with("Console / Fichiers ") && l.contains("Ctrl+Maj+F")));
+    h.app.palette_open();
+    h.pump(40);
+    let rows: Vec<(String, String)> =
+        h.ui.get_palette_rows().iter().map(|r| (r.label.to_string(), r.shortcut.to_string())).collect();
+    h.app.palette_close();
+    h.pump(30);
+    assert!(rows.iter().any(|(l, s)| l == "Session suivante" && s == "Ctrl+Tab"));
+    assert!(rows.iter().any(|(l, s)| l.starts_with("Basculer console") && s == "Ctrl+Maj+F"));
+    let go: Vec<&(String, String)> = rows.iter().filter(|(l, _)| l.starts_with("Aller à :")).collect();
+    assert_eq!(go.len(), len, "une entrée par session");
+    assert_eq!(go[0].1, "Ctrl+F1");
+    assert_eq!(go[3].1, "Ctrl+F4", "rang dans l'ordre des sessions");
+    settle_dialogs(h);
 }

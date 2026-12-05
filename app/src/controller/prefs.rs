@@ -248,6 +248,9 @@ impl App {
             "palette" => self.palette_open(),
             "fullscreen" => self.fullscreen_toggle(),
             "clean-view" => self.clean_view_toggle(),
+            "session-next" => self.session_step(true),
+            "session-prev" => self.session_step(false),
+            "console-files" => self.session_toggle_view(),
             _ => {}
         }
     }

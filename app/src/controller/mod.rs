@@ -24,6 +24,7 @@ pub mod prefs;
 pub mod security;
 pub mod sessions;
 pub mod statusbar;
+pub mod switcher;
 pub mod taborder;
 pub mod tabs;
 pub mod tunnels;

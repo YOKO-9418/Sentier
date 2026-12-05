@@ -77,3 +77,10 @@ pub fn layout_reset(alias: &str) -> String {
         Lang::EnUs => format!("Layout of “{alias}” reset."),
     }
 }
+/// V7 F : console ↔ Fichiers sans connexion active (jamais rouverte ici).
+pub fn switch_needs_live_connection() -> &'static str {
+    t(
+        "Console / Fichiers : la connexion de cette session n'est pas active (reconnecte-la d'abord).",
+        "Console / Files: this session's connection is not active (reconnect it first).",
+    )
+}

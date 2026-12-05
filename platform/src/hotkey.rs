@@ -114,6 +114,8 @@ mod tests {
             "Ctrl+F9",
             "Ctrl+F12",
             "Ctrl+Maj+F12",
+            "Ctrl+Maj+F",
+            "Ctrl+F5",
         ] {
             let c = Combo::parse(s).unwrap();
             let r = probe(&c);

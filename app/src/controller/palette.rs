@@ -45,6 +45,10 @@ pub enum AppCmd {
     Fullscreen,
     /// V7 : mode épuré (bascule).
     CleanView,
+    /// V7 F : sessions.
+    NextSession,
+    PrevSession,
+    ToggleConsoleFiles,
 }
 
 /// Ce que fait un élément de la palette.
@@ -151,17 +155,40 @@ impl App {
         out.push(app(tx::backup_import(), IconName::Backup, String::new(), AppCmd::BackupImport));
         out.push(app(tx::shortcuts(), IconName::Actions, String::new(), AppCmd::Shortcuts));
         out.push(app(tx::cancel_actions(), IconName::Cancel, String::new(), AppCmd::CancelActions));
-        // Onglets ouverts.
-        for g in &st.groups {
-            for id in &g.order {
-                if let Some(t) = st.tabs.iter().find(|t| t.id == *id) {
-                    out.push(PItem {
-                        label: tx::go_to(&t.title),
-                        icon: if t.is_term() { IconName::Terminal } else { IconName::Files },
-                        shortcut: String::new(),
-                        cmd: PCmd::Tab(t.id),
-                    });
-                }
+        // V7 F : navigation entre sessions.
+        out.push(app(
+            tx::next_session(),
+            IconName::ChevronRight,
+            combo(Owner::Command(Command::NextSession)),
+            AppCmd::NextSession,
+        ));
+        out.push(app(
+            tx::prev_session(),
+            IconName::ChevronLeft,
+            combo(Owner::Command(Command::PrevSession)),
+            AppCmd::PrevSession,
+        ));
+        out.push(app(
+            tx::toggle_console_files(),
+            IconName::Files,
+            combo(Owner::Command(Command::ToggleConsoleFiles)),
+            AppCmd::ToggleConsoleFiles,
+        ));
+        // Onglets ouverts, dans l'ordre des sessions (V7 F : rang N → son
+        // raccourci « aller à la session N »).
+        let orders: Vec<&[u64]> = st.groups.iter().map(|g| g.order.as_slice()).collect();
+        for (rank, (_, _, id)) in
+            super::taborder::session_order(&orders, self.ui.get_layout() != 0).into_iter().enumerate()
+        {
+            if let Some(t) = st.tabs.iter().find(|t| t.id == id) {
+                out.push(PItem {
+                    label: tx::go_to(&t.title),
+                    icon: if t.is_term() { IconName::Terminal } else { IconName::Files },
+                    shortcut: Command::go_session(rank + 1)
+                        .map(|c| combo(Owner::Command(c)))
+                        .unwrap_or_default(),
+                    cmd: PCmd::Tab(t.id),
+                });
             }
         }
         // Sessions (non favorites), puis leurs autres vues.
@@ -300,6 +327,9 @@ impl App {
                 AppCmd::CancelActions => self.actions_cancel_all(),
                 AppCmd::Fullscreen => self.fullscreen_toggle(),
                 AppCmd::CleanView => self.clean_view_toggle(),
+                AppCmd::NextSession => self.session_step(true),
+                AppCmd::PrevSession => self.session_step(false),
+                AppCmd::ToggleConsoleFiles => self.session_toggle_view(),
             },
         }
     }

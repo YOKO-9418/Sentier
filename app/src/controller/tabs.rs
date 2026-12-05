@@ -725,24 +725,6 @@ impl App {
                     }
                 }
             }
-            Shortcut::NextTab | Shortcut::PrevTab => {
-                let next = {
-                    let st = self.st.borrow();
-                    let Some(gr) = st.groups.get(g) else { return };
-                    let n = gr.order.len();
-                    let cur = gr.active.and_then(|a| gr.order.iter().position(|x| *x == a)).unwrap_or(0);
-                    if n == 0 {
-                        None
-                    } else if s == Shortcut::NextTab {
-                        Some((cur + 1) % n)
-                    } else {
-                        Some((cur + n - 1) % n)
-                    }
-                };
-                if let Some(i) = next {
-                    self.tab_select(g, i);
-                }
-            }
             Shortcut::Copy => {
                 if let Some(id) = self.active_tab(g) {
                     let text = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
@@ -886,12 +868,7 @@ impl App {
     pub fn fixed_global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
         match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
             KeyAction::Shortcut(
-                s @ (Shortcut::NewTerminal
-                | Shortcut::CloseTab
-                | Shortcut::SideBySide
-                | Shortcut::NextTab
-                | Shortcut::PrevTab
-                | Shortcut::Palette),
+                s @ (Shortcut::NewTerminal | Shortcut::CloseTab | Shortcut::SideBySide | Shortcut::Palette),
             ) => {
                 self.shortcut(s);
                 true

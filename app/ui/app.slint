@@ -226,6 +226,12 @@ export component AppWindow inherits Window {
     // « mode verrouillé », les dialogues et l'écran de verrouillage restent.
     in property <bool> clean-view;
     property <int> refocus-tick;
+    // V7 F : la session choisie (suivante, précédente, N, console <-> Fichiers)
+    // prend le clavier ; appelée par `App::focus_active_view` tout de suite et
+    // une seconde fois après la création de la vue (minuteur à un coup).
+    public function focus-active-view() {
+        root.refocus-tick += 1;
+    }
     changed modal-open => {
         if !self.modal-open {
             root.refocus-tick += 1;

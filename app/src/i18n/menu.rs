@@ -173,6 +173,16 @@ pub fn main_fullscreen_leave() -> &'static str {
 pub fn main_clean_view() -> &'static str {
     t("Mode épuré", "Clean view")
 }
+/// V7 F : menu Affichage, sessions.
+pub fn main_next_session() -> &'static str {
+    t("Session suivante", "Next session")
+}
+pub fn main_prev_session() -> &'static str {
+    t("Session précédente", "Previous session")
+}
+pub fn main_toggle_console_files() -> &'static str {
+    t("Console / Fichiers", "Console / Files")
+}
 
 #[cfg(test)]
 mod tests {
@@ -185,6 +195,8 @@ mod tests {
             assert_eq!(kbd_properties(), "Alt+Enter");
             assert_eq!(copy_other_pane(), "Copy to the other pane");
             assert_eq!(close_tab(), "Close tab");
+            assert_eq!(main_prev_session(), "Previous session");
+            assert_eq!(main_toggle_console_files(), "Console / Files");
         });
         assert_eq!(kbd_new_terminal(), "Ctrl+Maj+T");
         assert_eq!(close_tab(), "Fermer l'onglet");

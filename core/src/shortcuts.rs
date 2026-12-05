@@ -344,10 +344,43 @@ pub enum Command {
     /// écran (un seul raccourci pour tout) ; la sortie rétablit l'état d'avant.
     #[serde(rename = "mode-epure")]
     ToggleCleanView,
+    /// V7 F : session suivante / précédente : UN ordre unique des sessions
+    /// (onglets de console ET vues Fichiers), dans l'ordre d'affichage
+    /// (groupe 1 puis groupe 2 en côte à côte), avec bouclage. Ctrl+Tab et
+    /// Ctrl+Maj+Tab par défaut (raccourcis FIXES « onglet suivant/précédent »
+    /// du groupe actif jusqu'à la V6.1).
+    #[serde(rename = "session-suivante")]
+    NextSession,
+    #[serde(rename = "session-precedente")]
+    PrevSession,
+    /// V7 F : aller à la session N (1 à 9) de cet ordre ; Ctrl+F1 à Ctrl+F9
+    /// par défaut (choix de l'utilisateur : Ctrl+Alt+chiffre = AltGr).
+    #[serde(rename = "session-1")]
+    GoSession1,
+    #[serde(rename = "session-2")]
+    GoSession2,
+    #[serde(rename = "session-3")]
+    GoSession3,
+    #[serde(rename = "session-4")]
+    GoSession4,
+    #[serde(rename = "session-5")]
+    GoSession5,
+    #[serde(rename = "session-6")]
+    GoSession6,
+    #[serde(rename = "session-7")]
+    GoSession7,
+    #[serde(rename = "session-8")]
+    GoSession8,
+    #[serde(rename = "session-9")]
+    GoSession9,
+    /// V7 F : pour la connexion de la session active, bascule entre sa
+    /// console (CLI) et sa vue Fichiers (GUI) ; Ctrl+Maj+F par défaut.
+    #[serde(rename = "console-fichiers")]
+    ToggleConsoleFiles,
 }
 
 impl Command {
-    pub const ALL: [Command; 7] = [
+    pub const ALL: [Command; 19] = [
         Command::LockNow,
         Command::RefreshStatuses,
         Command::NewSession,
@@ -355,7 +388,40 @@ impl Command {
         Command::OpenSftp,
         Command::ToggleFullscreen,
         Command::ToggleCleanView,
+        Command::NextSession,
+        Command::PrevSession,
+        Command::GoSession1,
+        Command::GoSession2,
+        Command::GoSession3,
+        Command::GoSession4,
+        Command::GoSession5,
+        Command::GoSession6,
+        Command::GoSession7,
+        Command::GoSession8,
+        Command::GoSession9,
+        Command::ToggleConsoleFiles,
     ];
+
+    /// V7 F : commande « aller à la session `n` » (1 à 9 ; `None` sinon).
+    pub fn go_session(n: usize) -> Option<Command> {
+        Command::ALL.iter().copied().find(|c| c.session_number() == Some(n))
+    }
+
+    /// V7 F : rang (1 à 9) d'une commande « aller à la session N ».
+    pub fn session_number(self) -> Option<usize> {
+        Some(match self {
+            Command::GoSession1 => 1,
+            Command::GoSession2 => 2,
+            Command::GoSession3 => 3,
+            Command::GoSession4 => 4,
+            Command::GoSession5 => 5,
+            Command::GoSession6 => 6,
+            Command::GoSession7 => 7,
+            Command::GoSession8 => 8,
+            Command::GoSession9 => 9,
+            _ => return None,
+        })
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -369,6 +435,21 @@ impl Command {
                 "Mode épuré : plein écran, sessions seules (activer / quitter)",
                 "Clean view: full screen, sessions only (enter / leave)",
             ),
+            Command::NextSession => tr("Session suivante", "Next session"),
+            Command::PrevSession => tr("Session précédente", "Previous session"),
+            Command::GoSession1 => tr("Aller à la session 1", "Go to session 1"),
+            Command::GoSession2 => tr("Aller à la session 2", "Go to session 2"),
+            Command::GoSession3 => tr("Aller à la session 3", "Go to session 3"),
+            Command::GoSession4 => tr("Aller à la session 4", "Go to session 4"),
+            Command::GoSession5 => tr("Aller à la session 5", "Go to session 5"),
+            Command::GoSession6 => tr("Aller à la session 6", "Go to session 6"),
+            Command::GoSession7 => tr("Aller à la session 7", "Go to session 7"),
+            Command::GoSession8 => tr("Aller à la session 8", "Go to session 8"),
+            Command::GoSession9 => tr("Aller à la session 9", "Go to session 9"),
+            Command::ToggleConsoleFiles => tr(
+                "Basculer console / Fichiers (connexion active)",
+                "Switch console / Files (active connection)",
+            ),
         }
     }
 
@@ -379,7 +460,14 @@ impl Command {
             Command::RefreshStatuses => Some(Combo::new(false, false, false, Key::F(5))),
             Command::ToggleFullscreen => Some(Combo::new(false, false, false, Key::F(11))),
             Command::ToggleCleanView => Some(Combo::new(true, false, true, Key::F(11))),
+            Command::NextSession => Some(Combo::new(true, false, false, Key::Tab)),
+            Command::PrevSession => Some(Combo::new(true, false, true, Key::Tab)),
+            Command::ToggleConsoleFiles => Some(Combo::new(true, false, true, Key::Char('F'))),
             Command::LockNow | Command::NewSession | Command::Connect | Command::OpenSftp => None,
+            other => {
+                let n = other.session_number()?;
+                Some(Combo::new(true, false, false, Key::F(u8::try_from(n).ok()?)))
+            }
         }
     }
 
@@ -395,6 +483,18 @@ impl Command {
             Command::ToggleCleanView => Some(tr(
                 "Un seul raccourci pour tout : plein écran ET seules les sessions (consoles et vues Fichiers, avec leurs onglets) ; menu, barre d'outils, liste des sessions, panneaux, barre d'actions, barre d'état et icônes masqués. Le même raccourci (Ctrl+Maj+F11 par défaut) ou la palette (Ctrl+Maj+P) rétablit tout comme avant. Touche consommée par Sentier, y compris dans un terminal. Non enregistré.",
                 "One shortcut for everything: full screen AND only sessions (consoles and Files views, with their tabs); menu, toolbar, session list, panels, action bar, status bar and icons hidden. The same shortcut (Ctrl+Shift+F11 by default) or the palette (Ctrl+Shift+P) restores everything as before. Key consumed by Sentier, including in a terminal. Not saved.",
+            )),
+            Command::NextSession | Command::PrevSession => Some(tr(
+                "Parcourt TOUTES les sessions (consoles et vues Fichiers) dans l'ordre des onglets, des deux groupes en côte à côte, avec bouclage ; le clavier suit la session choisie. Ctrl+Tab et Ctrl+Maj+Tab n'ont aucun encodage dans un terminal : rien n'est envoyé au distant. Dans les Réglages, Ctrl+Tab change d'onglet.",
+                "Cycles through ALL sessions (consoles and Files views) in tab order, across both side-by-side groups, wrapping around; the keyboard follows the chosen session. Ctrl+Tab and Ctrl+Shift+Tab have no encoding in a terminal: nothing is sent to the remote. In Settings, Ctrl+Tab switches tabs.",
+            )),
+            Command::ToggleConsoleFiles => Some(tr(
+                "Pour la connexion de la session active : passe de sa console à sa vue Fichiers et inversement ; ouvre l'autre vue si elle n'existe pas (connexion active seulement, jamais de nouvelle connexion). Ctrl+Maj+F par défaut : Ctrl+F reste envoyé au distant.",
+                "For the connection of the active session: switches from its console to its Files view and back; opens the other view if missing (active connection only, never a new connection). Ctrl+Shift+F by default: Ctrl+F is still sent to the remote.",
+            )),
+            c if c.session_number().is_some() => Some(tr(
+                "Session N dans l'ordre des onglets (consoles et vues Fichiers, groupe 1 puis groupe 2) ; sans effet s'il n'y a pas de session N. Ctrl+F1 à Ctrl+F9 par défaut : ces touches ne sont plus envoyées au distant (byobu les utilise : réassigne ou efface-les ici si besoin).",
+                "Session N in tab order (consoles and Files views, group 1 then group 2); no effect if there is no session N. Ctrl+F1 to Ctrl+F9 by default: these keys are no longer sent to the remote (byobu uses them: reassign or clear them here if needed).",
             )),
             _ => None,
         }
@@ -431,8 +531,6 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
     vec![
         (Combo::new(true, false, true, Char('T')), tr("nouveau terminal", "new terminal"), Global),
         (Combo::new(true, false, true, Char('W')), tr("fermer l'onglet", "close tab"), Global),
-        (Combo::new(true, false, false, Tab), tr("onglet suivant", "next tab"), Global),
-        (Combo::new(true, false, true, Tab), tr("onglet précédent", "previous tab"), Global),
         (Combo::new(true, false, true, Char('D')), tr("côte à côte", "side by side"), Global),
         (Combo::new(true, false, true, Char('P')), tr("palette de commandes", "command palette"), Global),
         (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
@@ -841,12 +939,13 @@ mod tests {
         )
         .unwrap();
         let (b, w) = Bindings::load(&path);
-        // « connecter » + V7 : défauts des clés absentes (F5, F11, Ctrl+Maj+F11).
-        assert_eq!(b.map.len(), 4);
-        assert_eq!(
-            b.defaulted,
-            [Command::RefreshStatuses, Command::ToggleFullscreen, Command::ToggleCleanView].into()
-        );
+        // « connecter » + V7 : défauts des clés absentes (F5, F11, Ctrl+Maj+F11,
+        // sessions : Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+F1…F9, Ctrl+Maj+F).
+        let with_default: BTreeSet<Command> =
+            Command::ALL.iter().copied().filter(|c| c.default_combo().is_some()).collect();
+        assert_eq!(with_default.len(), 15);
+        assert_eq!(b.map.len(), 16);
+        assert_eq!(b.defaulted, with_default);
         assert!(w.unwrap().contains("2 raccourci"));
         // Revérification : doublon et fixe global vidés, le reste gardé.
         let p = |s: &str| Combo::parse(s).unwrap();
@@ -867,6 +966,67 @@ mod tests {
     /// (fichier V6.1 relu sans migration : F11 = plein écran) ; `""` → non
     /// assignée et gardée telle ; valeur invalide → défaut ; un fichier
     /// réécrit contient toutes les clés ; entrées hostiles bornées.
+    /// V7 F : commandes de session : défauts distincts, aucun ne recouvre un
+    /// raccourci fixe ni ne produit un caractère ; tous se déclenchent dans un
+    /// terminal (Ctrl ou touche F) ; Ctrl+Tab / Ctrl+Maj+Tab ne sont plus des
+    /// raccourcis fixes (réassignables) ; les évènements Slint réels (Tab,
+    /// « backtab » U+0019) donnent les combinaisons par défaut ; rang N borné.
+    #[test]
+    fn v7f_session_commands() {
+        let defaults: Vec<(Command, Combo)> =
+            Command::ALL.iter().filter_map(|c| c.default_combo().map(|k| (*c, k))).collect();
+        for (i, (c, k)) in defaults.iter().enumerate() {
+            for (c2, k2) in defaults.iter().skip(i + 1) {
+                assert_ne!(k, k2, "{c:?} et {c2:?} : même défaut");
+            }
+            assert!(!fixed_in_context(k, true, false), "{c:?} : recouvre un raccourci fixe bloquant");
+            assert!(!k.produces_input(), "{c:?} : produit un caractère");
+            assert!(k.should_trigger(true), "{c:?} : ne se déclencherait pas dans un terminal");
+        }
+        let d = |c: Command| c.default_combo().unwrap().to_string();
+        assert_eq!(d(Command::NextSession), "Ctrl+Tab");
+        assert_eq!(d(Command::PrevSession), "Ctrl+Maj+Tab");
+        assert_eq!(d(Command::GoSession1), "Ctrl+F1");
+        assert_eq!(d(Command::GoSession9), "Ctrl+F9");
+        assert_eq!(d(Command::ToggleConsoleFiles), "Ctrl+Maj+F");
+        let ctab = Combo::from_slint("\t", true, false, false, false).unwrap();
+        assert_eq!(Some(ctab), Command::NextSession.default_combo());
+        let cstab = Combo::from_slint("\u{19}", true, false, true, false).unwrap();
+        assert_eq!(Some(cstab), Command::PrevSession.default_combo());
+        assert_eq!(Combo::from_slint("\t", true, false, true, false), Command::PrevSession.default_combo());
+        // Plus de conflit « fixe » : seulement « déjà assigné » s'il l'est.
+        let me = Owner::Action(7);
+        assert!(classify(&ctab, &[], me, None).is_empty());
+        let taken = [(Owner::Command(Command::NextSession), ctab)];
+        assert_eq!(
+            classify(&ctab, &taken, me, None),
+            [Conflict::Assigned(Owner::Command(Command::NextSession))]
+        );
+        // Rang : 1..=9 seulement ; aucune autre commande n'en a.
+        let ranks: Vec<usize> = Command::ALL.iter().filter_map(|c| c.session_number()).collect();
+        assert_eq!(ranks, (1..=9).collect::<Vec<_>>());
+        assert_eq!(Command::go_session(1), Some(Command::GoSession1));
+        assert_eq!(Command::go_session(9), Some(Command::GoSession9));
+        assert_eq!(Command::go_session(0), None);
+        assert_eq!(Command::go_session(10), None);
+        assert!(Command::NextSession.note().is_some_and(|n| n.contains("Ctrl+Tab")));
+        assert!(Command::GoSession3.note().is_some_and(|n| n.contains("byobu")));
+        assert!(Command::ToggleConsoleFiles.note().is_some_and(|n| n.contains("Ctrl+F")));
+        assert_eq!(Command::GoSession4.label(), "Aller à la session 4");
+        // Anglais.
+        {
+            use crate::display::{set_thread_override, Lang, LangPref, Prefs};
+            set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+            assert_eq!(Command::NextSession.label(), "Next session");
+            assert_eq!(Command::PrevSession.label(), "Previous session");
+            assert_eq!(Command::GoSession4.label(), "Go to session 4");
+            assert_eq!(Command::ToggleConsoleFiles.label(), "Switch console / Files (active connection)");
+            assert!(Command::NextSession.note().is_some_and(|n| n.contains("Ctrl+Tab")));
+            assert_eq!(Command::PrevSession.default_combo().unwrap().label(Lang::EnUs), "Ctrl+Shift+Tab");
+            set_thread_override(None);
+        }
+    }
+
     #[test]
     fn v7_absent_key_default_and_stable_ids() {
         let ids: Vec<String> = Command::ALL.iter().map(|c| c.id()).collect();
@@ -879,7 +1039,19 @@ mod tests {
                 "connecter",
                 "ouvrir-sftp",
                 "plein-ecran",
-                "mode-epure"
+                "mode-epure",
+                "session-suivante",
+                "session-precedente",
+                "session-1",
+                "session-2",
+                "session-3",
+                "session-4",
+                "session-5",
+                "session-6",
+                "session-7",
+                "session-8",
+                "session-9",
+                "console-fichiers"
             ]
         );
         let d = TempDir::new("shortcuts-v7");
@@ -888,7 +1060,7 @@ mod tests {
         // Fichier absent : défauts (F5, F11, Ctrl+Maj+F11), tous « par défaut ».
         let (b, _) = Bindings::load(&path);
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11));
-        assert_eq!(b.defaulted.len(), 3);
+        assert_eq!(b.defaulted.len(), 15);
         assert_eq!(b.map.get(&Command::ToggleCleanView), Combo::parse("Ctrl+Maj+F11").ok().as_ref());
         assert_eq!(b, Bindings::default());
         // Fichier écrit par la V6.1 (5 clés, F5 retiré par l'utilisateur).
@@ -901,7 +1073,8 @@ mod tests {
         assert!(w.is_none());
         assert_eq!(b.map.get(&Command::RefreshStatuses), None, "\"\" = non assigné, gardé");
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11), "clé absente → défaut");
-        assert_eq!(b.defaulted, [Command::ToggleFullscreen, Command::ToggleCleanView].into());
+        assert_eq!(b.defaulted.len(), 14, "toutes les commandes V7 (absentes du fichier V6.1)");
+        assert!(!b.defaulted.contains(&Command::RefreshStatuses));
         assert_eq!(b.map.get(&Command::NewSession), Combo::parse("Ctrl+Alt+N").ok().as_ref());
         // Réécrit : toutes les clés, F11 explicite ; relu : plus « par défaut ».
         let text = String::from_utf8(b.to_json()).unwrap();

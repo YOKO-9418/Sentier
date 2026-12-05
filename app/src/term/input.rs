@@ -32,8 +32,6 @@ pub enum Shortcut {
     NewTerminal,
     CloseTab,
     SideBySide,
-    NextTab,
-    PrevTab,
     /// V4 G : palette de commandes (Ctrl+Maj+P ; Ctrl+K reste au shell).
     Palette,
 }
@@ -97,12 +95,13 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
                 'p' => return KeyAction::Shortcut(Shortcut::Palette),
                 _ => {}
             }
-            if c == K_TAB || c == K_BACKTAB {
-                return KeyAction::Shortcut(Shortcut::PrevTab);
-            }
         }
-        if m.ctrl && !m.shift && !m.alt && c == K_TAB {
-            return KeyAction::Shortcut(Shortcut::NextTab);
+        // V7 F : Ctrl+Tab et Ctrl+Maj+Tab (avant : onglet suivant/précédent
+        // FIXES) sont des commandes assignables (session suivante/précédente,
+        // traitées par l'appelant) ; le terminal n'a aucun encodage pour elles :
+        // jamais envoyées au distant, même désassignées.
+        if m.ctrl && !m.alt && (c == K_TAB || c == K_BACKTAB) {
+            return KeyAction::Ignore;
         }
         if m.shift && !m.ctrl && !m.alt && c == K_INSERT {
             return KeyAction::Shortcut(Shortcut::Paste);
@@ -399,9 +398,13 @@ mod tests {
         // Ctrl+P et Ctrl+K (sans Maj) restent au distant (readline, shell).
         assert_eq!(map_key("p", C, n), KeyAction::Send(vec![0x10]));
         assert_eq!(map_key("k", C, n), KeyAction::Send(vec![0x0b]));
-        assert_eq!(map_key("\t", C, n), KeyAction::Shortcut(Shortcut::NextTab));
-        assert_eq!(map_key("\t", CS, n), KeyAction::Shortcut(Shortcut::PrevTab));
-        assert_eq!(map_key("\u{0019}", CS, n), KeyAction::Shortcut(Shortcut::PrevTab));
+        // V7 F : Ctrl+Tab / Ctrl+Maj+Tab = commandes ASSIGNABLES (session
+        // suivante / précédente) : aucune action fixe, rien envoyé au distant.
+        assert_eq!(map_key("\t", C, n), KeyAction::Ignore);
+        assert_eq!(map_key("\t", CS, n), KeyAction::Ignore);
+        assert_eq!(map_key("\u{0019}", CS, n), KeyAction::Ignore);
+        assert_eq!(map_key("\t", N, n), KeyAction::Send(vec![b'\t']), "Tab seul : au distant");
+        assert_eq!(map_key("\u{0019}", S, n), KeyAction::Send(b"\x1b[Z".to_vec()), "Maj+Tab : au distant");
         assert_eq!(map_key("", N, n), KeyAction::Ignore);
         assert_eq!(map_key("\u{0010}", S, n), KeyAction::Ignore);
         assert_eq!(map_key("\u{F710}", N, n), KeyAction::Ignore);

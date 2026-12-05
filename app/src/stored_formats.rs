@@ -155,9 +155,22 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
         assert_eq!(text.matches(anchor).count(), 1);
         let anchor2 = "\n    \"nouvelle-session\":";
         assert_eq!(text.matches(anchor2).count(), 1);
+        // V7 F : clés AJOUTÉES des sessions (`console-fichiers`, `session-1` à
+        // `session-9`, `session-precedente`, `session-suivante`), même règle.
+        let sessions: String = (1..=9)
+            .map(|n| format!("\n    \"session-{n}\": \"Ctrl+F{n}\","))
+            .chain([
+                "\n    \"session-precedente\": \"Ctrl+Maj+Tab\",".to_owned(),
+                "\n    \"session-suivante\": \"Ctrl+Tab\",".to_owned(),
+            ])
+            .collect();
         return text
-            .replacen(anchor, "\n    \"plein-ecran\": \"F11\",\n    \"verrouiller\":", 1)
-            .replacen(anchor2, "\n    \"mode-epure\": \"Ctrl+Maj+F11\",\n    \"nouvelle-session\":", 1)
+            .replacen(anchor, &format!("\n    \"plein-ecran\": \"F11\",{sessions}\n    \"verrouiller\":"), 1)
+            .replacen(
+                anchor2,
+                "\n    \"console-fichiers\": \"Ctrl+Maj+F\",\n    \"mode-epure\": \"Ctrl+Maj+F11\",\n    \"nouvelle-session\":",
+                1,
+            )
             .into_bytes();
     }
     if name != "settings.json" {

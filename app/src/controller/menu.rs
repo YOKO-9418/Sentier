@@ -271,6 +271,26 @@ impl App {
                     tx::main_clean_view(),
                     cmd(Command::ToggleCleanView),
                 ),
+                // V7 F : sessions (consoles et vues Fichiers, ordre des onglets).
+                separator(),
+                entry(
+                    "session-next",
+                    IconName::ChevronRight,
+                    tx::main_next_session(),
+                    cmd(Command::NextSession),
+                ),
+                entry(
+                    "session-prev",
+                    IconName::ChevronLeft,
+                    tx::main_prev_session(),
+                    cmd(Command::PrevSession),
+                ),
+                entry(
+                    "console-files",
+                    IconName::Files,
+                    tx::main_toggle_console_files(),
+                    cmd(Command::ToggleConsoleFiles),
+                ),
             ],
             2 => vec![
                 entry("prefs", IconName::Settings, tx::main_prefs(), String::new()),

@@ -79,9 +79,92 @@ pub fn insertion_index(x: f32, tab_w: f32, n: usize) -> usize {
     }
 }
 
+/// V7 F — ordre UNIQUE des sessions (consoles ET vues Fichiers) : celui de
+/// l'affichage, groupe 1 puis groupe 2 (seulement en côte à côte, sinon le
+/// groupe 2 n'est pas visible). Éléments : (groupe, position, identifiant).
+#[must_use]
+pub fn session_order(groups: &[&[u64]], second_visible: bool) -> Vec<(usize, usize, u64)> {
+    groups
+        .iter()
+        .enumerate()
+        .take(if second_visible { 2 } else { 1 })
+        .flat_map(|(g, order)| order.iter().enumerate().map(move |(i, id)| (g, i, *id)))
+        .collect()
+}
+
+/// V7 F — session suivante (`forward`) ou précédente, avec bouclage. `None`
+/// (aucune action) s'il y a au plus UNE session ; sans session courante
+/// connue : la première (suivante) ou la dernière (précédente).
+#[must_use]
+pub fn step(len: usize, current: Option<usize>, forward: bool) -> Option<usize> {
+    if len <= 1 {
+        return None;
+    }
+    let last = len - 1;
+    Some(match (current.filter(|c| *c < len), forward) {
+        (None, true) => 0,
+        (None, false) => last,
+        (Some(c), true) => {
+            if c >= last {
+                0
+            } else {
+                c + 1
+            }
+        }
+        (Some(c), false) => {
+            if c == 0 {
+                last
+            } else {
+                c - 1
+            }
+        }
+    })
+}
+
+/// V7 F — rang `n` (1 à 9, compté depuis 1) → position ; `None` hors bornes.
+#[must_use]
+pub fn nth(len: usize, n: usize) -> Option<usize> {
+    (1..=len.min(9)).contains(&n).then(|| n - 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// V7 F : ordre mixte console/Fichiers des deux groupes, bouclage, une
+    /// seule session, rang hors bornes, valeurs hostiles.
+    #[test]
+    fn v7f_session_order_step_nth() {
+        let a = [10u64, 11, 12];
+        let b = [20u64, 21];
+        let o = session_order(&[&a, &b], true);
+        assert_eq!(o.iter().map(|x| x.2).collect::<Vec<_>>(), [10, 11, 12, 20, 21]);
+        assert_eq!(o[3], (1, 0, 20));
+        // Groupe 2 non visible (un seul groupe) : ignoré.
+        assert_eq!(session_order(&[&a, &b], false).len(), 3);
+        assert!(session_order(&[], true).is_empty());
+        // Bouclage dans les deux sens.
+        assert_eq!(step(5, Some(4), true), Some(0));
+        assert_eq!(step(5, Some(0), false), Some(4));
+        assert_eq!(step(5, Some(2), true), Some(3));
+        assert_eq!(step(5, Some(2), false), Some(1));
+        // Une seule session ou aucune : aucune action.
+        assert_eq!(step(1, Some(0), true), None);
+        assert_eq!(step(0, None, false), None);
+        // Courante inconnue ou hors bornes.
+        assert_eq!(step(3, None, true), Some(0));
+        assert_eq!(step(3, None, false), Some(2));
+        assert_eq!(step(3, Some(usize::MAX), true), Some(0));
+        // Rang N.
+        assert_eq!(nth(5, 1), Some(0));
+        assert_eq!(nth(5, 5), Some(4));
+        assert_eq!(nth(5, 6), None);
+        assert_eq!(nth(5, 0), None);
+        assert_eq!(nth(20, 9), Some(8));
+        assert_eq!(nth(20, 10), None);
+        assert_eq!(nth(0, 1), None);
+        assert_eq!(nth(3, usize::MAX), None);
+    }
 
     fn valid(order: &[u64], active: Option<u64>) -> bool {
         match active {

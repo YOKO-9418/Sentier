@@ -97,6 +97,16 @@ pub fn clean_view() -> &'static str {
         "Clean view: full screen, sessions only (enter / leave)",
     )
 }
+/// V7 F : sessions.
+pub fn next_session() -> &'static str {
+    t("Session suivante", "Next session")
+}
+pub fn prev_session() -> &'static str {
+    t("Session précédente", "Previous session")
+}
+pub fn toggle_console_files() -> &'static str {
+    t("Basculer console / Fichiers (connexion active)", "Switch console / Files (active connection)")
+}
 
 #[cfg(test)]
 mod tests {
@@ -107,6 +117,8 @@ mod tests {
         super::super::actions::tests::english(|| {
             assert_eq!(connect("web"), "Connect: web");
             assert_eq!(side_by_side(), "Side by side");
+            assert_eq!(next_session(), "Next session");
+            assert_eq!(toggle_console_files(), "Switch console / Files (active connection)");
             assert_eq!(journal(), "Log");
             assert_eq!(backup_export(), "Encrypted backup: export");
         });
