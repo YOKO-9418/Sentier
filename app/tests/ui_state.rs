@@ -74,8 +74,9 @@ fn menus_and_status_bar(h: &Harness) {
     app.session_menu(row, 100.0, 200.0);
     h.pump(30);
     app.menu_activated("details");
-    h.pump(60);
-    assert!(ui.get_dialog_visible() && ui.get_dialog_title().contains("demo"));
+    // Détails calculés en tâche de fond : attendre le dialogue (runner de la CI lent).
+    assert!(h.wait_for(5000, || ui.get_dialog_visible()), "{}", ui.get_status_left());
+    assert!(ui.get_dialog_title().contains("demo"));
     // Sous un dialogue : aucun menu.
     app.session_menu(row, 100.0, 200.0);
     assert!(app.st.borrow().menu.target.is_none());

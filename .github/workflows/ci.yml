@@ -6,7 +6,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # claude/** : travail 100 % cloud (Linux) ; seule cette CI compile et teste pour Windows.
+    branches: [main, "claude/**"]
   pull_request:
 
 permissions:
@@ -48,4 +49,7 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: cargo test
+        env:
+          # Bancs d'interface écrits en français ; le runner est en anglais.
+          SSHCLIENT_TEST_LANG: fr
         run: cargo test --locked --no-fail-fast

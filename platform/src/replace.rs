@@ -123,7 +123,7 @@ impl FileReplacer for WinReplacer {
         .map_err(io::Error::other)?;
         // ReplaceFileW conserve normalement la DACL ; on vérifie et on la
         // réapplique si besoin (ceinture et bretelles).
-        if dacl_sddl(target)? != before_sddl {
+        if !same_dacl(&dacl_sddl(target)?, &before_sddl) {
             let protected = before_sddl.starts_with("D:P");
             let info = DACL_SECURITY_INFORMATION
                 | if protected {
@@ -144,7 +144,7 @@ impl FileReplacer for WinReplacer {
                 )
             };
             win32(r)?;
-            if dacl_sddl(target)? != before_sddl {
+            if !same_dacl(&dacl_sddl(target)?, &before_sddl) {
                 return Err(io::Error::other(sshclient_core::display::tr(
                     "DACL d'origine impossible à restaurer",
                     "could not restore the original DACL",
@@ -155,10 +155,46 @@ impl FileReplacer for WinReplacer {
     }
 }
 
+/// Même DACL, aux drapeaux d'héritage automatique près (`AI`, `AR`) : simples
+/// marques de propagation que `ReplaceFileW`/`SetNamedSecurityInfoW` peuvent
+/// poser sur un fichier d'un dossier qui ne les a pas (runner de la CI).
+/// Protection (`P`) et entrées restent comparées ; tout autre drapeau : texte exact.
+fn same_dacl(a: &str, b: &str) -> bool {
+    a == b || dacl_key(a).is_some_and(|k| dacl_key(b).as_deref() == Some(k.as_str()))
+}
+
+fn dacl_key(sddl: &str) -> Option<String> {
+    let rest = sddl.strip_prefix("D:")?;
+    let end = rest.find('(').unwrap_or(rest.len());
+    let flags = rest.get(..end)?;
+    let (p, tail) = flags.strip_prefix('P').map_or(("", flags), |t| ("P", t));
+    tail.as_bytes()
+        .chunks(2)
+        .all(|c| c == b"AI" || c == b"AR")
+        .then(|| format!("D:{p}{}", rest.get(end..).unwrap_or("")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use sshclient_core::appfile::write_atomic;
+
+    /// Avant : `D:` et `D:AI` (mêmes entrées) jugées différentes → « DACL d'origine
+    /// impossible à restaurer » au 2e enregistrement (runner de la CI).
+    #[test]
+    fn same_dacl_ignores_auto_inherit_flags_only() {
+        let aces = "(A;ID;FA;;;BA)(A;ID;FA;;;SY)(A;ID;0x1200a9;;;BU)";
+        assert!(same_dacl(&format!("D:{aces}"), &format!("D:AI{aces}")));
+        assert!(same_dacl(&format!("D:PAI{aces}"), &format!("D:P{aces}")));
+        assert!(same_dacl(&format!("D:ARAI{aces}"), &format!("D:{aces}")));
+        // Protection, entrées, drapeaux inconnus : jamais confondus.
+        assert!(!same_dacl(&format!("D:P{aces}"), &format!("D:AI{aces}")));
+        assert!(!same_dacl("D:(A;ID;FA;;;BA)", "D:(A;ID;FA;;;BU)"));
+        assert!(!same_dacl("D:(A;;FA;;;BA)", "D:(A;ID;FA;;;BA)"));
+        assert!(!same_dacl("D:NO_ACCESS_CONTROL", "D:"));
+        assert!(!same_dacl("D:XY(A;;FA;;;BA)", "D:(A;;FA;;;BA)"));
+        assert!(!same_dacl("", "D:"));
+    }
     use sshclient_core::testutil::TempDir;
 
     #[test]

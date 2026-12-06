@@ -424,7 +424,9 @@ pub fn score(i: &SecurityInputs) -> SecurityReport {
 
 /// SID « bien connus » autorisés sur un fichier privé : SYSTEM, Administrateurs,
 /// droits du propriétaire (formes abrégées SDDL et numériques).
-const ALLOWED_SIDS: [&str; 5] = ["SY", "BA", "OW", "S-1-5-18", "S-1-5-32-544"];
+/// `LA` : compte Administrateur intégré (RID 500), toujours membre des Administrateurs ;
+/// Windows écrit sous cet alias le SID de l'utilisateur quand c'est ce compte (runner de la CI).
+const ALLOWED_SIDS: [&str; 6] = ["SY", "BA", "LA", "OW", "S-1-5-18", "S-1-5-32-544"];
 
 /// Analyse PURE d'une DACL au format SDDL (`D:…`) : `Some(vrai)` si aucune
 /// entrée « autoriser » ne donne d'accès à un autre principal que
@@ -444,7 +446,7 @@ pub fn dacl_user_only(sddl: &str, user_sid: &str) -> Option<bool> {
     // « utilisateur seul ». Règle d'OpenSSH : utilisateur, SYSTEM, Administrateurs.
     if let Some(o) = sddl.get(..start)?.strip_prefix("O:") {
         let owner_ok = o.eq_ignore_ascii_case(user_sid)
-            || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].iter().any(|a| o.eq_ignore_ascii_case(a));
+            || ["SY", "BA", "LA", "S-1-5-18", "S-1-5-32-544"].iter().any(|a| o.eq_ignore_ascii_case(a));
         if !owner_ok {
             return Some(false);
         }
@@ -808,6 +810,20 @@ mod tests {
         // `contains("IO")` l'ignorait à tort) ; « OI CI IO » l'est.
         assert_eq!(dacl_user_only(&format!("{dacl}(A;CIOI;FA;;;S-1-5-21-1-2-3-1002)"), me), Some(false));
         assert_eq!(dacl_user_only(&format!("{dacl}(A;OICIIO;FA;;;S-1-5-21-1-2-3-1002)"), me), Some(true));
+    }
+
+    /// Compte Administrateur intégré (RID 500) : SID écrit `LA` par Windows. Avant :
+    /// ses propres fichiers jugés « ouverts » (échec de la CI, runner sous ce compte).
+    #[test]
+    fn dacl_builtin_admin_alias() {
+        let me = "S-1-5-21-1-2-3-500";
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", me), Some(true));
+        assert_eq!(dacl_user_only("O:LAD:P(A;;FA;;;LA)", me), Some(true));
+        // Toujours membre des Administrateurs (déjà admis) : admis pour tout utilisateur.
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", "S-1-5-21-1-2-3-1001"), Some(true));
+        // Invité intégré (`LG`) : toujours un tiers, propriétaire ou entrée.
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)(A;;FR;;;LG)", me), Some(false));
+        assert_eq!(dacl_user_only("O:LGD:P(A;;FA;;;LA)", me), Some(false));
     }
 
     #[test]
