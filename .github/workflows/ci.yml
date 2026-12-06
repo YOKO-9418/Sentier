@@ -67,8 +67,11 @@ jobs:
           "avant   : " + (Get-Acl -LiteralPath $t).Sddl
           Set-Content -LiteralPath "$t.tmp2" 'b'
           "tmp     : " + (Get-Acl -LiteralPath "$t.tmp2").Sddl
-          [IO.File]::Replace("$t.tmp2", $t, $null)
+          $acl = Get-Acl -LiteralPath $t
+          [IO.File]::Replace("$t.tmp2", $t, [NullString]::Value)
           "après   : " + (Get-Acl -LiteralPath $t).Sddl
+          Set-Acl -LiteralPath $t -AclObject $acl
+          "restauré: " + (Get-Acl -LiteralPath $t).Sddl
           Remove-Item -Recurse -Force -LiteralPath $root
 
       - name: cargo test

@@ -92,7 +92,7 @@ impl Harness {
     }
 
     /// Banc avec des réglages choisis (ex. verrouillage automatique désactivé).
-    pub fn with_settings(name: &str, settings: Settings) -> Self {
+    pub fn with_settings(name: &str, mut settings: Settings) -> Self {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         window.set_size(PhysicalSize::new(1100, 700));
@@ -119,6 +119,11 @@ impl Harness {
             &std::env::var("SSHCLIENT_TEST_LANG").unwrap_or_default(),
         );
         if pref != sshclient_core::display::LangPref::Auto {
+            // Aussi dans les réglages : « Appliquer » (`prefs_apply`) résoudrait sinon
+            // « auto » en langue du système (runner de la CI en anglais).
+            if settings.lang == sshclient_core::display::LangPref::Auto {
+                settings.lang = pref;
+            }
             let p = sshclient_core::display::Prefs { lang: pref, ..Default::default() };
             sshclient_core::display::set_current(p.resolve(sshclient_core::display::Lang::Fr));
         }
