@@ -31,7 +31,9 @@ Ce que cela implique, honnêtement :
 
 Pour garder cette méthode maîtrisable, tout est documenté : `CLAUDE.md` (règles
 imposées à l'IA), `REPRISE.md` (état complet, décisions, mesures, journal de chaque
-modification) et `PROMPT-V2.md` à `PROMPT-V6.md` (cahiers des charges successifs).
+modification) et `PROMPT-V2.md` à `PROMPT-V6.md` (cahiers des charges successifs ;
+ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résumé dans
+`REPRISE.md`).
 
 ## Fonctionnalités
 
@@ -144,7 +146,9 @@ signé), choisissez « Informations complémentaires », puis « Exécuter quand
 - Windows 10/11 x64 uniquement (ni Linux, ni macOS, ni ARM).
 - Pas de clés RSA, pas de `ProxyCommand`, pas de transfert d'agent ni de format PuTTY.
 - Barre de menus dessinée par l'application : pas d'accélérateurs Alt+lettre ni F10.
-- Aucune intégration continue (CI) pour l'instant.
+- Intégration continue (GitHub Actions, `windows-latest`) : `cargo fmt`, `clippy` et
+  `cargo test` à chaque push sur `main` et chaque pull request ; les tests à la main
+  (interface, Windows Hello, mesures) restent manuels.
 - Détail complet : `REPRISE.md`, section 8.
 
 ## Compiler depuis les sources
@@ -169,7 +173,8 @@ La feature `dev-fake-auth` (faux authentificateur pour les tests) ne doit **jama
 Les retours sont bienvenus (issues, pull requests). Rappel : l'auteur ne programme pas ;
 toute modification passe par Claude Code, qui doit lire `CLAUDE.md` et `REPRISE.md` avant
 d'agir et mettre ce dernier à jour dans la même modification. Les règles, y compris pour
-signaler une faille, sont dans [CONTRIBUTING.md](CONTRIBUTING.md).
+signaler une faille, sont dans [CONTRIBUTING.md](CONTRIBUTING.md) ; les failles de
+sécurité se signalent en privé, voir [SECURITY.md](SECURITY.md).
 
 ## Licence
 

@@ -29,9 +29,8 @@ Windows, les étapes pour reproduire et le résultat attendu.
 ## Signaler une faille de sécurité
 
 **N'ouvrez pas d'issue publique avec les détails.** Utilisez le signalement privé de
-GitHub (onglet **Security**, puis **Report a vulnerability**) s'il est activé. Sinon,
-ouvrez une issue qui dit seulement qu'une faille existe, sans la décrire, et le
-mainteneur vous indiquera comment la transmettre.
+GitHub (onglet **Security**, puis **Report a vulnerability**) : voir
+[SECURITY.md](SECURITY.md).
 
 ## Proposer une modification (pull request)
 
@@ -48,8 +47,10 @@ cargo test --locked
 4. Ouvrez la pull request vers `main` et décrivez : ce qui change, pourquoi, les tests
    lancés, l'impact sur la sécurité, la mémoire et le CPU.
 
-Il n'y a **pas d'intégration continue** : ces vérifications ne tournent pas
-automatiquement, c'est à vous de les lancer et de l'indiquer.
+Une **intégration continue** (GitHub Actions, `.github/workflows/ci.yml`) relance ces
+trois vérifications sur `windows-latest` pour chaque pull request et chaque push sur
+`main` (jeton en lecture seule, aucun secret). Lancez-les quand même avant d'ouvrir la
+pull request : la CI ne remplace pas vos propres tests, ni les tests à la main.
 
 ## Règles de code
 

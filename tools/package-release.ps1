@@ -2,7 +2,7 @@
 #
 # Produit dans dist\ (ignoré par git) :
 #   sentier-<version>-windows-x64.zip : sentier.exe (sans chemin local : tools\build-release.ps1),
-#       LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt ;
+#       LICENSE, NOTICE, THIRD-PARTY-NOTICES.txt, README.md ;
 #   sentier-<version>-source.zip      : source correspondante (GPL-3.0 §6), `git archive` du commit
 #       courant (fichiers suivis seulement : aucun fichier local, aucun historique).
 # Refuse de livrer si : arbre de travail modifié (fichiers suivis), THIRD-PARTY-NOTICES.txt pas à jour
@@ -11,7 +11,8 @@
 #
 # Usage, depuis la racine du dépôt :
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-release.ps1
-# Tant que le dépôt GitHub est PRIVÉ : joindre AUSSI l'archive source à la release.
+# Joindre AUSSI l'archive source à la release (obligatoire tant que le dépôt est privé ;
+# une fois public, le tag suffit, mais l'archive reste conseillée).
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -37,10 +38,10 @@ $bin = Join-Path $dist "sentier-$version-windows-x64.zip"
 $src = Join-Path $dist "sentier-$version-source.zip"
 foreach ($f in @($bin, $src)) { if (Test-Path -LiteralPath $f) { Write-Error "$f existe déjà : le déplacer avant de relivrer."; exit 1 } }
 
-Compress-Archive -LiteralPath @('target\release\sentier.exe', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt') -DestinationPath $bin
+Compress-Archive -LiteralPath @('target\release\sentier.exe', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt', 'README.md') -DestinationPath $bin
 & git archive --format=zip --prefix="sentier-$version/" -o $src HEAD
 if ($LASTEXITCODE -ne 0) { Write-Error 'git archive a échoué.'; exit 1 }
 
 Write-Host "OK : $bin"
-Write-Host "OK : $src (source correspondante : à joindre à la release tant que le dépôt est privé)"
+Write-Host "OK : $src (source correspondante : à joindre à la release)"
 exit 0
