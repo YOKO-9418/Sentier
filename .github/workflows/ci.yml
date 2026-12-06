@@ -6,7 +6,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # claude/** : travail 100 % cloud (Linux) ; seule cette CI compile et teste pour Windows.
+    branches: [main, "claude/**"]
   pull_request:
 
 permissions:

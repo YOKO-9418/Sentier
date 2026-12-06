@@ -12,6 +12,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
+  Travail 100 % cloud (Linux, le projet ne compile que pour Windows) : clippy et tests = la CI
+  `windows-latest` (déclenchée par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
 - `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
   lancés, impact sécurité/RAM/CPU) ; puis commit git (`main` ; push seulement sur demande). Tâche non finie
