@@ -166,9 +166,10 @@ La feature `dev-fake-auth` (faux authentificateur pour les tests) ne doit **jama
 
 ## Contribuer
 
-Les retours sont bienvenus (issues). Rappel : l'auteur ne programme pas ; toute
-modification passe par Claude Code, qui doit lire `CLAUDE.md` et `REPRISE.md` avant
-d'agir et mettre ce dernier à jour dans la même modification.
+Les retours sont bienvenus (issues, pull requests). Rappel : l'auteur ne programme pas ;
+toute modification passe par Claude Code, qui doit lire `CLAUDE.md` et `REPRISE.md` avant
+d'agir et mettre ce dernier à jour dans la même modification. Les règles, y compris pour
+signaler une faille, sont dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 
