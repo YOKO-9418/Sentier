@@ -114,7 +114,9 @@ mod tests {
         // DACL protégée (pas d'héritage), une seule ACE : utilisateur courant, accès complet.
         assert!(sddl.contains("D:P"), "{sddl}");
         assert_eq!(sddl.matches("(A;").count(), 1, "{sddl}");
-        assert!(sddl.contains(&sid), "{sddl}");
+        // Compte Administrateur intégré (RID 500, runner de la CI) : SID écrit `LA`.
+        let builtin_admin = sid.ends_with("-500") && sddl.contains(";;;LA)");
+        assert!(sddl.contains(&sid) || builtin_admin, "{sddl}");
         // Jamais d'écrasement.
         assert!(create_private_file(&p, b"autre").is_err());
         assert_eq!(std::fs::read(&p).unwrap(), b"contenu prive");

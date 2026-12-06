@@ -48,5 +48,31 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # TEMPORAIRE (à retirer après lecture) : DACL d'un fichier du bac à sable avant et
+      # après ReplaceFileW (échec de vault_dpapi sur le runner) ; aucun secret affiché.
+      - name: Diagnostic temporaire (DACL et ReplaceFileW)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          whoami /user
+          whoami /groups | Select-String 'S-1-5-32-544|Mandatory Label'
+          "Langue : $((Get-UICulture).Name)"
+          $root = Join-Path $env:GITHUB_WORKSPACE '_diag'
+          $d = Join-Path $root 'data'
+          New-Item -ItemType Directory -Force $d | Out-Null
+          "dossier : " + (Get-Acl -LiteralPath $d).Sddl
+          $t = Join-Path $d 'secrets.json'
+          Set-Content -LiteralPath "$t.tmp1" 'a'
+          Move-Item -LiteralPath "$t.tmp1" $t
+          "avant   : " + (Get-Acl -LiteralPath $t).Sddl
+          Set-Content -LiteralPath "$t.tmp2" 'b'
+          "tmp     : " + (Get-Acl -LiteralPath "$t.tmp2").Sddl
+          [IO.File]::Replace("$t.tmp2", $t, $null)
+          "après   : " + (Get-Acl -LiteralPath $t).Sddl
+          Remove-Item -Recurse -Force -LiteralPath $root
+
       - name: cargo test
+        env:
+          # Bancs d'interface écrits en français ; le runner est en anglais.
+          SSHCLIENT_TEST_LANG: fr
         run: cargo test --locked --no-fail-fast
