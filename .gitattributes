@@ -1,0 +1,11 @@
+# Fins de ligne : LF dans l'index ET la copie de travail, quel que soit core.autocrlf
+# (windows-latest de la CI : autocrlf=true, qui mettait les fixtures en CRLF).
+* text=auto eol=lf
+
+# Références comparées octet pour octet (app/src/stored_formats.rs) : jamais converties.
+# out-export.csv est en CRLF, comme l'écrit l'application (CSV, RFC 4180).
+app/tests/fixtures/stored/** -text
+
+# Binaires suivis
+*.png binary
+*.ico binary
