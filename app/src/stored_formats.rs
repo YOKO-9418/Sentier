@@ -188,10 +188,10 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
 }
 
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts) ;
-/// V7 : + `ui_opacity` (clé AJOUTÉE en fin, aucune renommée ni retirée).
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` (clés AJOUTÉES en fin, aucune renommée ni retirée).
 const V6_SETTINGS_TAIL: &str =
     ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\",\n  \
-     \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false,\n  \"ui_opacity\": 100";
+     \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false,\n  \"ui_opacity\": 100,\n  \"ui_logo\": \"original\"";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]

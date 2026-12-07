@@ -259,6 +259,38 @@ pub fn bounded_ui_opacity(v: i64) -> u8 {
         .unwrap_or(MAX_UI_OPACITY_PCT)
 }
 
+/// 7.1.0 : variantes du logo (réglage `ui_logo` de `settings.json`) : liste
+/// FERMÉE d'identifiants stables, dans l'ordre de la liste des Réglages ; le
+/// rang + 1 est l'identifiant du groupe d'icônes de fenêtre de l'exe
+/// (`app/build_res.rs`). Aucun fichier externe : le logo est dessiné par l'exe.
+pub const LOGO_IDS: [&str; 4] = ["original", "symbole", "mono-noir", "mono-blanc"];
+/// Logo par défaut (original, fond arrondi) : premier de [`LOGO_IDS`].
+pub const DEFAULT_LOGO: &str = "original";
+
+/// Rang d'un identifiant de logo LU (fichier non fiable) : correspondance
+/// EXACTE seulement (autre casse, espaces, caractères de contrôle, sosies
+/// Unicode, plus de [`MAX_DISPLAY_PREF_BYTES`] octets : refusés) → défaut (0).
+#[must_use]
+pub fn logo_index(id: &str) -> usize {
+    if id.len() > MAX_DISPLAY_PREF_BYTES {
+        return 0;
+    }
+    LOGO_IDS.iter().position(|x| *x == id).unwrap_or(0)
+}
+
+/// Identifiant du logo de rang `index` (valeur venant de l'interface) ; hors
+/// bornes (négatif, énorme) → [`DEFAULT_LOGO`].
+#[must_use]
+pub fn logo_id(index: i64) -> &'static str {
+    usize::try_from(index).ok().and_then(|i| LOGO_IDS.get(i)).copied().unwrap_or(DEFAULT_LOGO)
+}
+
+/// Identifiant de logo retenu pour un texte lu : connu, sinon [`DEFAULT_LOGO`].
+#[must_use]
+pub fn sanitize_logo(id: &str) -> &'static str {
+    LOGO_IDS.get(logo_index(id)).copied().unwrap_or(DEFAULT_LOGO)
+}
+
 /// V6 : nom de famille de police enregistré (`settings.json`) ; au-delà : police intégrée.
 pub const MAX_FONT_FAMILY_BYTES: usize = 64;
 /// V6 : fichier de police système lu au plus (au-delà : refusé, police intégrée).
@@ -353,6 +385,44 @@ pub const DEFAULT_ARGON2_PAR: u32 = 1;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 7.1.0 : réglage du logo : liste fermée, valeurs hostiles → défaut.
+    #[test]
+    fn v71_logo_closed_list_and_hostile_values() {
+        assert_eq!(LOGO_IDS[0], DEFAULT_LOGO, "le défaut est le premier (groupe d'icônes 1)");
+        for (i, id) in LOGO_IDS.iter().enumerate() {
+            assert_eq!(logo_index(id), i);
+            assert_eq!(logo_id(i64::try_from(i).unwrap()), *id);
+            assert_eq!(sanitize_logo(id), *id);
+            assert!(id.len() <= MAX_DISPLAY_PREF_BYTES);
+        }
+        // Négatifs : tout ce qui n'est pas EXACTEMENT un identifiant connu.
+        let long = "symbole".repeat(1000);
+        for bad in [
+            "",
+            "Original",
+            "SYMBOLE",
+            " original",
+            "mono-noir ",
+            "mono-blanc\n",
+            "mono-noir\0",
+            "mono_noir",
+            "monochrome-noir",
+            "logo",
+            "\u{43e}riginal",  // « о » cyrillique
+            "symbole\u{200b}", // espace sans chasse
+            "../mono-blanc",
+            "C:\\logo.svg",
+            "\\\\serveur\\partage\\logo.svg",
+            long.as_str(),
+        ] {
+            assert_eq!(logo_index(bad), 0, "{bad:?}");
+            assert_eq!(sanitize_logo(bad), DEFAULT_LOGO, "{bad:?}");
+        }
+        for bad in [-1, 4, 5, i64::MIN, i64::MAX] {
+            assert_eq!(logo_id(bad), DEFAULT_LOGO, "{bad}");
+        }
+    }
 
     /// V7 : opacité de la vue Fichiers : bornes (30–100, comme la console),
     /// valeurs hostiles, pas de 5.

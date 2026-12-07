@@ -15,7 +15,9 @@
 use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
-use sshclient_core::limits::{bounded_opacity, bounded_ui_opacity, MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT};
+use sshclient_core::limits::{
+    bounded_opacity, bounded_ui_opacity, logo_id, logo_index, MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT,
+};
 use sshclient_core::schemes;
 
 use super::App;
@@ -24,7 +26,7 @@ use super::App;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Appearance {
     pub scheme: String,
-    /// Fond : `schemes::BG_SCHEME` ou `schemes::BG_SENTIER`.
+    /// Fond : `schemes::BG_SCHEME`, `schemes::BG_SENTIER` ou (7.1.0) `schemes::BG_LOGO`.
     pub bg: String,
     pub opacity: u8,
     /// Acrylique (flou), visible à travers un fond d'opacité < 100 %.
@@ -36,6 +38,8 @@ pub struct Appearance {
     pub wheel_plain: bool,
     /// V7 : opacité du fond de la vue Fichiers (« console GUI »).
     pub ui_opacity: u8,
+    /// 7.1.0 : variante du logo (identifiant de `limits::LOGO_IDS`).
+    pub logo: String,
 }
 
 impl Appearance {
@@ -49,6 +53,7 @@ impl Appearance {
             wheel_zoom: s.wheel_zoom,
             wheel_plain: s.wheel_zoom_plain,
             ui_opacity: s.ui_opacity,
+            logo: s.ui_logo.clone(),
         }
     }
 
@@ -61,6 +66,7 @@ impl Appearance {
         s.wheel_zoom = self.wheel_zoom;
         s.wheel_zoom_plain = self.wheel_plain;
         s.ui_opacity = self.ui_opacity;
+        s.ui_logo.clone_from(&self.logo);
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -115,12 +121,13 @@ impl App {
     fn appearance_to_ui(self: &Rc<Self>, a: &Appearance) {
         self.ui.set_prefs_scheme(i32::try_from(schemes::index_of(&a.scheme)).unwrap_or(0));
         self.ui.set_prefs_opacity(f32::from(a.opacity));
-        self.ui.set_prefs_term_bg(i32::from(a.bg == schemes::BG_SENTIER));
+        self.ui.set_prefs_term_bg(i32::try_from(schemes::bg_index(&a.bg)).unwrap_or(0));
         self.ui.set_prefs_acrylic(a.acrylic);
         self.font_to_ui(&a.font);
         self.ui.set_prefs_wheel_zoom(a.wheel_zoom);
         self.ui.set_prefs_wheel_plain(a.wheel_plain);
         self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
+        self.ui.set_prefs_ui_logo(i32::try_from(logo_index(&a.logo)).unwrap_or(0));
         self.appearance_preview_colors(a);
     }
 
@@ -135,8 +142,7 @@ impl App {
     fn appearance_from_ui(&self) -> Appearance {
         Appearance {
             scheme: schemes::by_index(self.ui.get_prefs_scheme()).id.to_owned(),
-            bg: if self.ui.get_prefs_term_bg() == 1 { schemes::BG_SENTIER } else { schemes::BG_SCHEME }
-                .to_owned(),
+            bg: schemes::bg_by_index(self.ui.get_prefs_term_bg()).to_owned(),
             opacity: bounded_opacity(i64::from(super::f32_to_i32(self.ui.get_prefs_opacity().round()))),
             acrylic: self.ui.get_prefs_acrylic_ok() && self.ui.get_prefs_acrylic(),
             font: self.font_from_ui(),
@@ -145,6 +151,7 @@ impl App {
             ui_opacity: bounded_ui_opacity(i64::from(super::f32_to_i32(
                 self.ui.get_prefs_ui_opacity().round(),
             ))),
+            logo: logo_id(i64::from(self.ui.get_prefs_ui_logo())).to_owned(),
         }
     }
 
@@ -180,10 +187,16 @@ impl App {
     }
 
     /// V7 : « Réinitialiser l'apparence de l'interface » : opacité du fond de
-    /// la vue Fichiers et acrylique (réglage de fenêtre) aux défauts, le reste gardé.
+    /// la vue Fichiers, acrylique (réglage de fenêtre) et (7.1.0) logo aux
+    /// défauts, le reste gardé.
     pub fn appearance_reset_ui(self: &Rc<Self>) {
         let d = Appearance::defaults();
-        let a = Appearance { acrylic: d.acrylic, ui_opacity: d.ui_opacity, ..self.appearance_from_ui() };
+        let a = Appearance {
+            acrylic: d.acrylic,
+            ui_opacity: d.ui_opacity,
+            logo: d.logo,
+            ..self.appearance_from_ui()
+        };
         self.appearance_to_ui(&a);
         self.appearance_apply(&a);
     }
@@ -204,6 +217,28 @@ impl App {
         if before.font != a.font {
             self.font_load(a.font.clone());
         }
+        if before.logo != a.logo {
+            self.logo_apply();
+        }
+    }
+
+    /// 7.1.0 : logo d'après le réglage : dessin de l'interface (global `Brand`)
+    /// et icône de la fenêtre (si elle existe déjà ; sinon posée au premier
+    /// évènement par `main.rs`). Aucun minuteur, aucune image décodée.
+    pub fn logo_apply(&self) {
+        let rank = logo_index(&self.st.borrow().settings.ui_logo);
+        self.ui.global::<crate::ui::Brand>().set_logo(i32::try_from(rank).unwrap_or(0));
+        if let Some(h) = super::window_hwnd(self.ui.window()) {
+            self.window_icon_apply(h);
+        }
+    }
+
+    /// 7.1.0 : icône de la fenêtre `hwnd` = groupe d'icônes du logo choisi
+    /// (rang + 1 ; groupe 1 = logo original). Échec ignoré (icône inchangée).
+    pub fn window_icon_apply(&self, hwnd: isize) {
+        let rank = logo_index(&self.st.borrow().settings.ui_logo);
+        let group = u16::try_from(rank).ok().and_then(|r| r.checked_add(1)).unwrap_or(1);
+        let _ = sshclient_platform::window_icon::apply(hwnd, group);
     }
 
     /// « Appliquer » : l'apparence affichée devient le réglage (enregistré par

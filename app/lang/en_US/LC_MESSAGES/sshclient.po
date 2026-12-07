@@ -772,3 +772,21 @@ msgstr "Files view background opacity"
 
 msgid "Seul le fond de la vue Fichiers devient translucide, comme celui de la console (onglet Console · Apparence) ; barres, panneaux, onglets et texte restent opaques."
 msgstr "Only the Files view background becomes translucent, like the console's (Console · Appearance tab); bars, panels, tabs and text stay opaque."
+
+msgid "Logo de Sentier"
+msgstr "Sentier logo"
+
+msgid "Original (fond arrondi)"
+msgstr "Original (rounded background)"
+
+msgid "Symbole sans fond"
+msgstr "Symbol without background"
+
+msgid "Monochrome noir"
+msgstr "Monochrome black"
+
+msgid "Monochrome blanc"
+msgstr "Monochrome white"
+
+msgid "Celui du logo Sentier (bleu nuit)"
+msgstr "The Sentier logo's (night blue)"

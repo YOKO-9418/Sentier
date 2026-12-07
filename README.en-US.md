@@ -51,7 +51,9 @@ These project documents are written in French.
   scrollback.
 - Safe copy and paste: booby-trapped sequences neutralized, multi-line pastes
   confirmed.
-- 17 color schemes, system fonts, transparent or blurred background, mouse-wheel zoom.
+- 17 color schemes, system fonts, transparent or blurred background, mouse-wheel zoom;
+  background of your choice: the scheme's, Sentier's or the logo's (night blue, text
+  lightened if it would be unreadable).
 - Tabs, side-by-side groups, full screen (F11) and distraction-free mode
   (Ctrl+Shift+F11).
 
@@ -79,6 +81,10 @@ These project documents are written in French.
 - User interface in **French** and **English (US)**, configurable date and number
   formats.
 - Settings in 5 tabs, including a **Security** tab that shows a score from 0 to 100.
+- Choice of logo (original, symbol without background, black or white monochrome),
+  shown on the lock screen, in "About" and as the window icon. The logo is drawn by
+  the application (no image file is loaded); the executable's icon in File Explorer
+  stays the original logo. Vector sources: `assets/logos/`.
 
 ## Security
 

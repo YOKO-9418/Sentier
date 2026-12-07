@@ -4,9 +4,24 @@
 //! Aucune image décodée côté application (la propriété Slint `icon` coûtait
 //! +0,42 à +0,47 Mio) : l'icône partagée appartient à Windows. Échec =
 //! silencieux, la fenêtre garde l'icône générique. Aucune feature ajoutée.
+//! 7.1.0 : la fenêtre prend le groupe d'icônes du logo choisi (Réglages) ;
+//! groupes 1 à [`ICON_GROUPS`] écrits par `app/build_res.rs` (1 = logo
+//! original = icône de l'exe dans l'Explorateur, inchangée).
 
 /// Identifiant du groupe d'icônes (`RT_GROUP_ICON`) de la ressource de l'exe.
 pub const APP_ICON_ID: u16 = 1;
+/// 7.1.0 : nombre de groupes d'icônes de l'exe (un par variante du logo).
+pub const ICON_GROUPS: u16 = 4;
+
+/// Groupe d'icônes demandé, borné à `1..=ICON_GROUPS` (autre → [`APP_ICON_ID`]).
+#[must_use]
+pub fn bounded_group(group: u16) -> u16 {
+    if (1..=ICON_GROUPS).contains(&group) {
+        group
+    } else {
+        APP_ICON_ID
+    }
+}
 
 /// Bornes d'une taille d'icône demandée à Windows (pixels).
 const MIN_ICON_PX: i32 = 16;
@@ -21,11 +36,12 @@ pub fn icon_sizes(small: i32, big: i32) -> Option<(u32, u32)> {
 }
 
 /// Pose la petite et la grande icône de la fenêtre `hwnd` (fenêtre du thread
-/// appelant), à la taille de son DPI. `true` si les deux sont posées ; jamais
-/// de panique ni d'erreur propagée.
+/// appelant), prises dans le groupe `group` (borné, [`bounded_group`]), à la
+/// taille de son DPI. `true` si les deux sont posées ; jamais de panique ni
+/// d'erreur propagée.
 #[cfg(windows)]
 #[must_use]
-pub fn apply(hwnd: isize) -> bool {
+pub fn apply(hwnd: isize, group: u16) -> bool {
     use std::ffi::c_void;
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
@@ -66,8 +82,9 @@ pub fn apply(hwnd: isize) -> bool {
         return false;
     };
     let instance = HINSTANCE::from(module);
-    // Équivalent de MAKEINTRESOURCEW(APP_ICON_ID) : identifiant entier en guise de nom.
-    let name = PCWSTR(std::ptr::without_provenance(usize::from(APP_ICON_ID)));
+    // Équivalent de MAKEINTRESOURCEW(groupe) : identifiant entier en guise de nom
+    // (borné à 1..=ICON_GROUPS : jamais 0 ni une valeur prise pour un pointeur).
+    let name = PCWSTR(std::ptr::without_provenance(usize::from(bounded_group(group))));
 
     let set = |which: u32, px: u32| -> bool {
         let Ok(px) = i32::try_from(px) else {
@@ -97,7 +114,7 @@ pub fn apply(hwnd: isize) -> bool {
 
 #[cfg(not(windows))]
 #[must_use]
-pub fn apply(_hwnd: isize) -> bool {
+pub fn apply(_hwnd: isize, _group: u16) -> bool {
     false
 }
 
@@ -122,10 +139,23 @@ mod tests {
 
     #[test]
     fn v51_apply_refuses_null_and_invalid_windows() {
-        assert!(!apply(0));
-        assert!(!apply(-1));
-        assert!(!apply(0x7FFF_FFF0));
-        assert!(!apply(isize::MAX));
+        for group in [0, 1, 4, 5, u16::MAX] {
+            assert!(!apply(0, group));
+            assert!(!apply(-1, group));
+            assert!(!apply(0x7FFF_FFF0, group));
+            assert!(!apply(isize::MAX, group));
+        }
+    }
+
+    /// 7.1.0 : groupe hors de 1..=4 (0, 5, énorme) → groupe 1 (logo original).
+    #[test]
+    fn v71_icon_group_bounded() {
+        for g in 1..=ICON_GROUPS {
+            assert_eq!(bounded_group(g), g);
+        }
+        for g in [0, 5, 6, 0x00FF, 0x8000, u16::MAX] {
+            assert_eq!(bounded_group(g), APP_ICON_ID, "{g}");
+        }
     }
 
     /// Fenêtre d'un AUTRE processus (le bureau) : refusée avant tout envoi.
@@ -136,7 +166,7 @@ mod tests {
         // SAFETY: aucun argument ; renvoie le HWND du bureau, sans propriété.
         let desktop = unsafe { GetDesktopWindow() };
         assert_ne!(desktop.0 as isize, 0);
-        assert!(!apply(desktop.0 as isize));
+        assert!(!apply(desktop.0 as isize, APP_ICON_ID));
     }
 
     /// Vraie fenêtre (message seulement, invisible) mais exe de test SANS la
@@ -167,7 +197,9 @@ mod tests {
             )
         }
         .unwrap();
-        assert!(!apply(h.0 as isize));
+        for group in [APP_ICON_ID, ICON_GROUPS, 0, u16::MAX] {
+            assert!(!apply(h.0 as isize, group));
+        }
         // SAFETY: `h` vient d'être créée sur ce thread.
         assert!(unsafe { IsWindow(Some(h)) }.as_bool());
         // SAFETY: `h` appartient à ce thread et n'est plus utilisée ensuite.

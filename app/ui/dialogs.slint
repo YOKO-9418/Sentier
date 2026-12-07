@@ -2,6 +2,7 @@ import { Button, LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widg
 import { Theme } from "theme.slint";
 import { Icon, IconName } from "icons.slint";
 import { DialogFrame, FrameButton, FieldLabel, FieldError } from "frame.slint";
+import { Logo } from "logo.slint";
 
 // Champ de saisie d'un dialogue : focus à la création si demandé.
 component DialogInput inherits LineEdit {
@@ -33,6 +34,8 @@ export component GenericDialog inherits DialogFrame {
     in property <bool> focus-input: true;
     // V5 I : basculé à chaque dialogue affiché (champ recréé).
     in property <bool> input-flip;
+    // 7.1.0 : logo choisi (Réglages) en tête du dialogue (« À propos » seulement).
+    in property <bool> show-logo;
     callback choose(int);
 
     card-width: 560px;
@@ -43,6 +46,10 @@ export component GenericDialog inherits DialogFrame {
     close => { root.choose(root.buttons.length - 1); }
     button(id) => { root.choose(id.to-float()); }
 
+    if root.show-logo: HorizontalLayout {
+        alignment: center;
+        Logo { size: 64px; }
+    }
     if root.text != "": Text {
         text: root.text;
         color: Theme.text;
@@ -221,6 +228,11 @@ export component LockScreen inherits Rectangle {
             VerticalLayout {
                 spacing: 14px;
                 width: min(460px, root.width - 32px);
+                // 7.1.0 : logo choisi dans les Réglages (dessiné, sans image).
+                HorizontalLayout {
+                    alignment: center;
+                    Logo { size: 72px; }
+                }
                 HorizontalLayout {
                     alignment: center;
                     spacing: 10px;

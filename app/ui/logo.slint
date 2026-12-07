@@ -1,0 +1,76 @@
+// 7.1.0 : logo Sentier dessiné NATIVEMENT, géométrie exacte des sources
+// `assets/logos/*.svg` (aucun lecteur SVG ni image décodée à l'exécution ;
+// aucune animation : redessiné seulement si une propriété change).
+// Variantes = rang de `core::limits::LOGO_IDS` : 0 original (fond arrondi),
+// 1 symbole sans fond, 2 monochrome noir, 3 monochrome blanc ; autre → 0.
+
+// Variante choisie dans les Réglages (`ui_logo`), réglée par Rust.
+export global Brand {
+    in-out property <int> logo: 0;
+}
+
+export component Logo inherits Rectangle {
+    in property <int> variant: Brand.logo;
+    // Côté du carré occupé ; le logo garde ses proportions, centré.
+    in property <length> size: 64px;
+    width: root.size;
+    height: root.size;
+    accessible-role: image;
+    accessible-label: "Sentier";
+
+    property <int> v: (root.variant >= 0 && root.variant <= 3) ? root.variant : 0;
+    property <bool> framed: root.v == 0;
+    // Repère des SVG : 0 0 256 256 (original) ; 60 40 168 160 (sans fond).
+    property <float> vb-x: root.framed ? 0 : 60;
+    property <float> vb-y: root.framed ? 0 : 40;
+    property <float> vb-w: root.framed ? 256 : 168;
+    property <float> vb-h: root.framed ? 256 : 160;
+    // Longueur d'une unité du repère (ajusté sans déformation dans le carré).
+    property <length> unit: min(root.size / root.vb-w, root.size / root.vb-h);
+    property <length> ox: (root.size - root.vb-w * root.unit) / 2;
+    property <length> oy: (root.size - root.vb-h * root.unit) / 2;
+    property <color> chevron: root.v == 2 ? #000000 : root.v == 3 ? #ffffff : #5eead4;
+    property <color> cursor: root.v == 2 ? #000000 : root.v == 3 ? #ffffff : #fbbf24;
+    // Épaisseur du chevron (28 unités). Un `Path` réduit sa zone de la moitié du
+    // trait de chaque côté : il est agrandi d'autant pour garder le repère exact.
+    property <length> stroke: 28 * root.unit;
+
+    // Fond : rect 6,6 244×244 rx 52, dégradé vertical #172634 → #0F1A24 ; bordure
+    // #466E87 de 3 unités centrée sur rect 7,5 (rx 50,5) = 3 unités à l'intérieur
+    // du rect 6 (rayon extérieur 52) : bordure intérieure de Slint, identique.
+    if root.framed: Rectangle {
+        x: root.ox + 6 * root.unit;
+        y: root.oy + 6 * root.unit;
+        width: 244 * root.unit;
+        height: 244 * root.unit;
+        border-radius: 52 * root.unit;
+        background: @linear-gradient(180deg, #172634 0%, #0f1a24 100%);
+        border-width: 3 * root.unit;
+        border-color: #466e87;
+    }
+    // Chevron : polyline 86,66 146,118 86,170, extrémités et angle arrondis.
+    Path {
+        x: root.ox - root.stroke / 2;
+        y: root.oy - root.stroke / 2;
+        width: root.vb-w * root.unit + root.stroke;
+        height: root.vb-h * root.unit + root.stroke;
+        viewbox-x: root.vb-x;
+        viewbox-y: root.vb-y;
+        viewbox-width: root.vb-w;
+        viewbox-height: root.vb-h;
+        commands: "M 86 66 L 146 118 L 86 170";
+        stroke: root.chevron;
+        stroke-width: root.stroke;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+    // Curseur : rect 150,166 56×20 rx 10.
+    Rectangle {
+        x: root.ox + (150 - root.vb-x) * root.unit;
+        y: root.oy + (166 - root.vb-y) * root.unit;
+        width: 56 * root.unit;
+        height: 20 * root.unit;
+        border-radius: 10 * root.unit;
+        background: root.cursor;
+    }
+}

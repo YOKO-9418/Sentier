@@ -193,22 +193,73 @@ pub fn sanitize_id(id: &str) -> &'static str {
 /// sombre selon le thème de Windows). Identifiants stables (`settings.json`).
 pub const BG_SCHEME: &str = "scheme";
 pub const BG_SENTIER: &str = "sentier";
+/// 7.1.0 : fond aux couleurs du logo (bleu nuit du fond du logo), quel que soit
+/// le thème de Windows. Fond du terminal SEULEMENT : aucun thème d'interface.
+pub const BG_LOGO: &str = "logo";
 
-/// Identifiant de fond retenu pour un texte lu : `sentier`, sinon celui du jeu.
+/// Fonds proposés, dans l'ordre de la liste des Réglages (identifiants stables).
+pub const BG_IDS: [&str; 3] = [BG_SCHEME, BG_SENTIER, BG_LOGO];
+
+/// 7.1.0 : fond du logo (`#172634`, haut du dégradé de `assets/logos/sentier.svg`).
+pub const LOGO_BG: u32 = 0x17_26_34;
+/// 7.1.0 : texte dérivé du fond du logo (`#E6EEF3`, blanc bleuté), utilisé
+/// seulement si le texte du jeu n'atteint pas [`MIN_TEXT_CONTRAST`] sur ce fond :
+/// contraste 13,1 : 1 (WCAG AAA).
+pub const LOGO_TEXT: u32 = 0xE6_EE_F3;
+/// Contraste minimal du texte par défaut sur le fond du logo (WCAG AA, texte normal).
+pub const MIN_TEXT_CONTRAST: f32 = 4.5;
+
+/// Identifiant de fond retenu pour un texte lu : `sentier` ou `logo` (exacts),
+/// sinon celui du jeu.
 pub fn sanitize_bg(s: &str) -> &'static str {
-    if s == BG_SENTIER {
-        BG_SENTIER
-    } else {
-        BG_SCHEME
-    }
+    BG_IDS.iter().copied().find(|id| *id == s).unwrap_or(BG_SCHEME)
+}
+
+/// Rang d'un fond dans [`BG_IDS`] (liste des Réglages) ; inconnu → 0 (jeu).
+pub fn bg_index(s: &str) -> usize {
+    BG_IDS.iter().position(|id| *id == s).unwrap_or(0)
+}
+
+/// Fond de rang `i` (valeur venant de l'interface) ; hors bornes → celui du jeu.
+pub fn bg_by_index(i: i32) -> &'static str {
+    usize::try_from(i).ok().and_then(|i| BG_IDS.get(i)).copied().unwrap_or(BG_SCHEME)
+}
+
+/// Luminance relative WCAG 2.x d'une couleur `0xRRGGBB` (0 à 1).
+fn relative_luminance(c: u32) -> f32 {
+    let lin = |v: u32| {
+        let v = f32::from(u8::try_from(v & 0xFF).unwrap_or(0)) / 255.0;
+        if v <= 0.039_28 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c)
+}
+
+/// Rapport de contraste WCAG 2.x entre deux couleurs (1 à 21).
+pub fn contrast_ratio(a: u32, b: u32) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
 /// Couleurs effectives : jeu `id` selon le thème, fond remplacé par celui de
-/// Sentier si `bg` vaut `sentier` (texte, curseur et sélection du jeu gardés).
+/// Sentier si `bg` vaut `sentier` (texte, curseur et sélection du jeu gardés) ;
+/// 7.1.0 : par celui du logo si `bg` vaut `logo`, avec le texte par défaut
+/// remplacé par [`LOGO_TEXT`] seulement s'il serait illisible (contraste <
+/// [`MIN_TEXT_CONTRAST`]) ; les 16 couleurs ANSI du jeu sont gardées.
 pub fn effective_colors(id: &str, bg: &str, dark_theme: bool) -> SchemeColors {
     let mut c = by_id(id).colors_for(dark_theme);
-    if sanitize_bg(bg) == BG_SENTIER {
-        c.bg = default_scheme().colors_for(dark_theme).bg;
+    match sanitize_bg(bg) {
+        BG_SENTIER => c.bg = default_scheme().colors_for(dark_theme).bg,
+        BG_LOGO => {
+            c.bg = LOGO_BG;
+            if contrast_ratio(c.fg, LOGO_BG) < MIN_TEXT_CONTRAST {
+                c.fg = LOGO_TEXT;
+            }
+        }
+        _ => {}
     }
     c
 }
@@ -304,6 +355,44 @@ mod tests {
         assert_eq!(c.colors_for(true), c.colors_for(false));
         // Sélection absente → voile blanc.
         assert_eq!(c.colors.selection, Selection::Overlay { color: 0xFFFFFF });
+    }
+
+    #[test]
+    fn v71_logo_background_exact_and_readable() {
+        assert_eq!(sanitize_bg("logo"), BG_LOGO);
+        for bad in
+            ["Logo", "LOGO", " logo", "logo ", "logo\0", "logo\n", "l\u{43e}go", "logos", "logo-sentier", ""]
+        {
+            assert_eq!(sanitize_bg(bad), BG_SCHEME, "{bad:?}");
+            assert_eq!(bg_index(bad), 0, "{bad:?}");
+        }
+        for (i, id) in BG_IDS.iter().enumerate() {
+            assert_eq!(bg_index(id), i);
+            assert_eq!(bg_by_index(i32::try_from(i).unwrap()), *id);
+        }
+        for bad in [-1, 3, 99, i32::MIN, i32::MAX] {
+            assert_eq!(bg_by_index(bad), BG_SCHEME, "{bad}");
+        }
+        // Contraste WCAG : bornes et couleurs du logo (calcul vérifié à part).
+        assert!((contrast_ratio(0x000000, 0xFFFFFF) - 21.0).abs() < 0.01);
+        assert!((contrast_ratio(0x123456, 0x123456) - 1.0).abs() < 0.001);
+        assert!((contrast_ratio(LOGO_TEXT, LOGO_BG) - 13.12).abs() < 0.05);
+        // Tous les jeux, deux thèmes : fond EXACT du logo, texte lisible, ANSI,
+        // curseur et sélection du jeu gardés ; texte du jeu gardé s'il est lisible.
+        for s in &SCHEMES {
+            for dark in [true, false] {
+                let base = s.colors_for(dark);
+                let c = effective_colors(s.id, BG_LOGO, dark);
+                assert_eq!(c.bg, LOGO_BG, "{}", s.id);
+                assert!(contrast_ratio(c.fg, c.bg) >= MIN_TEXT_CONTRAST, "{} : texte illisible", s.id);
+                assert_eq!((c.ansi, c.cursor, c.selection), (base.ansi, base.cursor, base.selection));
+                let kept = contrast_ratio(base.fg, LOGO_BG) >= MIN_TEXT_CONTRAST;
+                assert_eq!(c.fg, if kept { base.fg } else { LOGO_TEXT }, "{}", s.id);
+            }
+        }
+        // Jeu clair (texte foncé) : texte dérivé du logo ; jeu sombre : texte du jeu.
+        assert_eq!(effective_colors("tango-light", BG_LOGO, true).fg, LOGO_TEXT);
+        assert_eq!(effective_colors("campbell", BG_LOGO, true).fg, by_id("campbell").colors.fg);
     }
 
     #[test]
