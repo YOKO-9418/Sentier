@@ -11,8 +11,9 @@ yanked = "deny"
 # V3 (2026-11-15) : avis « non maintenu » SANS correctif disponible, consignés
 # dans REPRISE.md (section 9). Aucun avis de vulnérabilité ignoré :
 # RUSTSEC-2023-0071 (`rsa`) n'a plus lieu d'être, RSA est retiré du graphe.
-# Identifiants relevés sur l'index rustsec.org (seul RUSTSEC-2025-0141 vérifié
-# sur sa page de détail) : identifiants confirmés le 2026-11-15 par `cargo audit`
+# Les 7 avis ci-dessous relus sur leur page de détail rustsec.org le 2026-12-07 :
+# tous « INFO Unmaintained », aucun retiré, aucune version corrigée ; identifiants
+# confirmés le 2026-11-15 par `cargo audit`
 # 0.23.0 hors machine et par un `cargo deny check licenses advisories` réel de
 # l'utilisateur (résultat « advisories ok, licenses ok »). Les 4 avis non
 # rencontrés par cargo deny ne sont pas compilés sous Windows mais restent
