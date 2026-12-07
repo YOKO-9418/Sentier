@@ -9,6 +9,10 @@
 # - brouillon uniquement : le tag n'est créé par GitHub qu'à la PUBLICATION, faite par
 #   l'utilisateur ; aucune suppression, aucun --clobber, aucun écrasement ;
 # - droit d'écriture (`contents: write`) dans le SEUL dernier job, qui ne compile rien ;
+# - attestation de provenance (Sigstore) des fichiers EXACTS envoyés : build → zip → sommes →
+#   attestation → vérification → brouillon ; aucun fichier modifié après l'attestation ;
+#   `id-token: write` et `attestations: write` dans le SEUL job d'attestation (sans aucun accès
+#   au contenu du dépôt) ; une future signature Authenticode devra se placer AVANT les sommes ;
 # - actions officielles seulement, épinglées par SHA ; aucun secret ; aucun cache.
 name: Release
 
@@ -172,21 +176,72 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  brouillon:
-    name: release en brouillon
+  attestation:
+    name: attestation de provenance
     needs: assembler
-    # Seulement sur déclenchement manuel depuis main ; jamais sur un push.
+    # Comme le brouillon : seulement sur déclenchement manuel depuis main (aucune attestation
+    # pour les fichiers d'un essai à blanc).
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Récupérer la livraison
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: livraison
           path: livraison
+
+      - name: Sommes inchangées
+        working-directory: livraison
+        run: sha256sum -c SHA256SUMS.txt
+
+      # Fichiers attestés = fichiers envoyés dans le brouillon, octet pour octet.
+      - name: Attester
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            livraison/sentier-v${{ env.VERSION }}-windows-x64.zip
+            livraison/sentier-v${{ env.VERSION }}-windows-arm64.zip
+            livraison/sentier-v${{ env.VERSION }}-source.zip
+            livraison/SHA256SUMS.txt
+
+  brouillon:
+    name: release en brouillon
+    needs: attestation
+    # Seulement sur déclenchement manuel depuis main ; jamais sur un push.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Lecture des attestations pour les vérifier avant l'envoi.
+      attestations: read
+    steps:
+      - name: Récupérer la livraison
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: livraison
+          path: livraison
+
+      # Même vérification que celle proposée aux utilisateurs (README), en plus stricte :
+      # workflow de release ET branche main exigés. Un échec = aucun brouillon créé.
+      - name: Vérifier les attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: livraison
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          v="v$VERSION"
+          for f in "sentier-$v-windows-x64.zip" "sentier-$v-windows-arm64.zip" "sentier-$v-source.zip" SHA256SUMS.txt; do
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "$GITHUB_REF" > /dev/null
+            echo "attestation vérifiée : $f"
+          done
 
       - name: Vérifier que la version 7.1.0 n'existe pas encore
         env:
