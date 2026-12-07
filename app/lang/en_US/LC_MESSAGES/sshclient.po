@@ -787,3 +787,6 @@ msgstr "Monochrome black"
 
 msgid "Monochrome blanc"
 msgstr "Monochrome white"
+
+msgid "Celui du logo Sentier (bleu nuit)"
+msgstr "The Sentier logo's (night blue)"

@@ -101,8 +101,9 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_scheme")]
     pub term_scheme: String,
     /// Opacité du fond du terminal (pour cent, 30 à 100 par pas de 5 ; 100 = opaque).
-    /// Fond du terminal, réglé à part du jeu : « scheme » (celui du jeu) ou
-    /// « sentier » (celui de Sentier, selon le thème de Windows).
+    /// Fond du terminal, réglé à part du jeu : « scheme » (celui du jeu),
+    /// « sentier » (celui de Sentier, selon le thème de Windows) ou, 7.1.0,
+    /// « logo » (bleu nuit du logo ; texte éclairci s'il serait illisible).
     #[serde(deserialize_with = "lenient_bg")]
     pub term_bg: String,
     #[serde(deserialize_with = "lenient_opacity")]
@@ -214,7 +215,7 @@ fn lenient_scheme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::E
     })
 }
 
-/// V6 : fond : `sentier`, sinon celui du jeu.
+/// V6 : fond : `sentier` ou (7.1.0) `logo`, sinon celui du jeu.
 fn lenient_bg<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match scalar_in(d)? {
         Scalar::Str(s) => sshclient_core::schemes::sanitize_bg(&s).to_owned(),

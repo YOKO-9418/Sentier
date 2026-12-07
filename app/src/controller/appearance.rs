@@ -26,7 +26,7 @@ use super::App;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Appearance {
     pub scheme: String,
-    /// Fond : `schemes::BG_SCHEME` ou `schemes::BG_SENTIER`.
+    /// Fond : `schemes::BG_SCHEME`, `schemes::BG_SENTIER` ou (7.1.0) `schemes::BG_LOGO`.
     pub bg: String,
     pub opacity: u8,
     /// Acrylique (flou), visible à travers un fond d'opacité < 100 %.
@@ -121,7 +121,7 @@ impl App {
     fn appearance_to_ui(self: &Rc<Self>, a: &Appearance) {
         self.ui.set_prefs_scheme(i32::try_from(schemes::index_of(&a.scheme)).unwrap_or(0));
         self.ui.set_prefs_opacity(f32::from(a.opacity));
-        self.ui.set_prefs_term_bg(i32::from(a.bg == schemes::BG_SENTIER));
+        self.ui.set_prefs_term_bg(i32::try_from(schemes::bg_index(&a.bg)).unwrap_or(0));
         self.ui.set_prefs_acrylic(a.acrylic);
         self.font_to_ui(&a.font);
         self.ui.set_prefs_wheel_zoom(a.wheel_zoom);
@@ -142,8 +142,7 @@ impl App {
     fn appearance_from_ui(&self) -> Appearance {
         Appearance {
             scheme: schemes::by_index(self.ui.get_prefs_scheme()).id.to_owned(),
-            bg: if self.ui.get_prefs_term_bg() == 1 { schemes::BG_SENTIER } else { schemes::BG_SCHEME }
-                .to_owned(),
+            bg: schemes::bg_by_index(self.ui.get_prefs_term_bg()).to_owned(),
             opacity: bounded_opacity(i64::from(super::f32_to_i32(self.ui.get_prefs_opacity().round()))),
             acrylic: self.ui.get_prefs_acrylic_ok() && self.ui.get_prefs_acrylic(),
             font: self.font_from_ui(),

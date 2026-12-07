@@ -8,7 +8,8 @@ mod harness;
 use harness::Harness;
 use slint::ComponentHandle;
 use sshclient_app::settings::Settings;
-use sshclient_app::ui::Brand;
+use sshclient_app::ui::{Brand, TermLook};
+use sshclient_core::schemes;
 
 #[test]
 fn v71_ui_state() {
@@ -21,6 +22,7 @@ fn v71_ui_state() {
     logo_live_cancel_apply_reset(&h);
     hostile_logo_index_bounded(&h);
     about_shows_logo(&h);
+    terminal_logo_background(&h);
 }
 
 fn brand(h: &Harness) -> i32 {
@@ -90,4 +92,37 @@ fn about_shows_logo(h: &Harness) {
     assert!(!h.ui.get_dialog_logo());
     h.app.dialog_button(0);
     h.pump(30);
+}
+
+/// Console · Apparence : 3e fond « logo » = #172634 exact, en direct ; Annuler
+/// rétablit ; rang hostile → fond du jeu.
+fn terminal_logo_background(h: &Harness) {
+    let look_bg = |h: &Harness| h.ui.global::<TermLook>().get_bg();
+    let before = look_bg(h);
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_term_bg(), 0);
+    h.ui.set_prefs_term_bg(2);
+    h.app.appearance_preview();
+    h.pump(30);
+    assert_eq!(look_bg(h), slint::Color::from_rgb_u8(0x17, 0x26, 0x34), "fond exact du logo");
+    assert_eq!(h.app.settings_snapshot().term_bg, schemes::BG_LOGO);
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert_eq!((look_bg(h), h.app.settings_snapshot().term_bg.as_str()), (before, schemes::BG_SCHEME));
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_term_bg(2);
+    h.app.appearance_preview();
+    h.app.prefs_apply();
+    h.pump(30);
+    assert_eq!(h.app.settings_snapshot().term_bg, schemes::BG_LOGO, "appliqué");
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_term_bg(), 2, "relu dans la liste");
+    h.ui.set_prefs_term_bg(3);
+    h.app.appearance_preview();
+    h.app.prefs_apply();
+    h.pump(30);
+    assert_eq!(h.app.settings_snapshot().term_bg, schemes::BG_SCHEME, "rang hostile → fond du jeu");
 }

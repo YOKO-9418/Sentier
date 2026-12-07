@@ -260,7 +260,7 @@ export component PrefsDialog inherits DialogFrame {
             Row {
                 FieldLabel { text: @tr("Fond de la console"); vertical-alignment: center; }
                 ComboBox {
-                    model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)")];
+                    model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)"), @tr("Celui du logo Sentier (bleu nuit)")];
                     current-index <=> root.term-bg;
                     selected => { root.appearance-changed(); }
                 }
