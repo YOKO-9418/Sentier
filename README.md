@@ -1,3 +1,5 @@
+🇫🇷 **Français** · [🇺🇸 English (US)](README.en-US.md)
+
 # Sentier
 
 **Client SSH et SFTP natif pour Windows 10/11 (x64), écrit en Rust.**
