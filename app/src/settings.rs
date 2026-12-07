@@ -125,11 +125,17 @@ pub struct Settings {
     /// comme `term_opacity` ; EXCLUE de la sauvegarde chiffrée.
     #[serde(deserialize_with = "lenient_ui_opacity")]
     pub ui_opacity: u8,
+    /// 7.1.0 : variante du logo affiché (écran de verrouillage, À propos, aperçu
+    /// des Réglages) et de l'icône de la fenêtre : identifiant de la liste FERMÉE
+    /// `limits::LOGO_IDS` ; inconnu → `original`. Lecture tolérante ; EXCLUE de
+    /// la sauvegarde chiffrée (réglage d'apparence de ce poste).
+    #[serde(deserialize_with = "lenient_logo")]
+    pub ui_logo: String,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
-/// V7 : + `ui_opacity`.
-pub const APPEARANCE_KEYS: [&str; 8] = [
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`.
+pub const APPEARANCE_KEYS: [&str; 9] = [
     "term_scheme",
     "term_bg",
     "term_opacity",
@@ -138,6 +144,7 @@ pub const APPEARANCE_KEYS: [&str; 8] = [
     "wheel_zoom",
     "wheel_zoom_plain",
     "ui_opacity",
+    "ui_logo",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -242,6 +249,14 @@ fn lenient_ui_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::E
     })
 }
 
+/// 7.1.0 : logo : identifiant de la liste fermée, sinon l'original.
+fn lenient_logo<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::limits::sanitize_logo(&s).to_owned(),
+        _ => sshclient_core::limits::DEFAULT_LOGO.to_owned(),
+    })
+}
+
 /// V6 : police : nom de famille valide (borné, sans contrôle ni caractère
 /// invisible), sinon police intégrée.
 fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -294,6 +309,7 @@ impl Default for Settings {
             wheel_zoom: true,
             wheel_zoom_plain: false,
             ui_opacity: sshclient_core::limits::MAX_UI_OPACITY_PCT,
+            ui_logo: sshclient_core::limits::DEFAULT_LOGO.to_owned(),
         }
     }
 }
@@ -385,6 +401,7 @@ impl Settings {
         self.wheel_zoom = local.wheel_zoom;
         self.wheel_zoom_plain = local.wheel_zoom_plain;
         self.ui_opacity = local.ui_opacity;
+        self.ui_logo.clone_from(&local.ui_logo);
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -427,6 +444,7 @@ impl Settings {
         }
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
         self.ui_opacity = sshclient_core::limits::bounded_ui_opacity(i64::from(self.ui_opacity));
+        self.ui_logo = sshclient_core::limits::sanitize_logo(&self.ui_logo).to_owned();
         self
     }
 
@@ -779,5 +797,44 @@ mod tests {
         imported.keep_appearance_of(&Settings { ui_opacity: 60, ..Settings::default() });
         assert_eq!(imported.ui_opacity, 60, "réglage local gardé à l'import");
         assert!(APPEARANCE_KEYS.contains(&"ui_opacity"), "exclue de la sauvegarde");
+    }
+
+    /// 7.1.0 : `ui_logo` : lecture tolérante (valeurs hostiles → original, jamais
+    /// la quarantaine), bornée par `sanitized`, gardée à l'import, exclue de la sauvegarde.
+    #[test]
+    fn v71_ui_logo_lenient() {
+        let d = sshclient_core::testutil::TempDir::new("v71-logo");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let long = format!("\"{}\"", "a".repeat(100_000));
+        for (what, field, want) in [
+            ("absente", String::new(), "original"),
+            ("original", "\"ui_logo\": \"original\",".to_owned(), "original"),
+            ("symbole", "\"ui_logo\": \"symbole\",".to_owned(), "symbole"),
+            ("mono-noir", "\"ui_logo\": \"mono-noir\",".to_owned(), "mono-noir"),
+            ("mono-blanc", "\"ui_logo\": \"mono-blanc\",".to_owned(), "mono-blanc"),
+            ("inconnue", "\"ui_logo\": \"arc-en-ciel\",".to_owned(), "original"),
+            ("casse", "\"ui_logo\": \"Symbole\",".to_owned(), "original"),
+            ("chemin", "\"ui_logo\": \"C:/logo.svg\",".to_owned(), "original"),
+            ("UNC", "\"ui_logo\": \"//serveur/partage/logo.svg\",".to_owned(), "original"),
+            ("contrôle", "\"ui_logo\": \"symbole\\u0000\",".to_owned(), "original"),
+            ("énorme", format!("\"ui_logo\": {long},"), "original"),
+            ("nombre", "\"ui_logo\": 2,".to_owned(), "original"),
+            ("booléen", "\"ui_logo\": true,".to_owned(), "original"),
+            ("null", "\"ui_logo\": null,".to_owned(), "original"),
+            ("objet", "\"ui_logo\": {\"a\": 1},".to_owned(), "original"),
+            ("imbriquée", format!("\"ui_logo\": {deep},"), "original"),
+        ] {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!((s.ui_logo.as_str(), s.font_px), (want, 20), "{what}");
+        }
+        let hostile = Settings { ui_logo: "../../logo".to_owned(), ..Settings::default() };
+        assert_eq!(hostile.sanitized().ui_logo, "original");
+        let mut imported = Settings { ui_logo: "mono-noir".to_owned(), ..Settings::default() };
+        imported.keep_appearance_of(&Settings { ui_logo: "symbole".to_owned(), ..Settings::default() });
+        assert_eq!(imported.ui_logo, "symbole", "réglage local gardé à l'import");
+        assert!(APPEARANCE_KEYS.contains(&"ui_logo"), "exclue de la sauvegarde");
     }
 }

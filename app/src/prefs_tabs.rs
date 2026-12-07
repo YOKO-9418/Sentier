@@ -204,11 +204,12 @@ mod tests {
                 .keys()
                 .cloned()
                 .collect();
-        // V7 : toutes les clés de la V6/V6.1 gardées telles quelles ; une seule
-        // AJOUTÉE (`ui_opacity`, défaut 100 = comportement d'avant).
+        // V7 : toutes les clés de la V6/V6.1 gardées telles quelles ; AJOUTÉES :
+        // `ui_opacity` (V7, défaut 100) et `ui_logo` (7.1.0, défaut « original »),
+        // chacune au comportement d'avant.
         let added: BTreeSet<String> = keys.difference(&v6_keys).cloned().collect();
         assert!(v6_keys.is_subset(&keys), "aucune clé renommée ni retirée");
-        assert_eq!(added, BTreeSet::from(["ui_opacity".to_owned()]));
-        assert_eq!(s.ui_opacity, 100);
+        assert_eq!(added, BTreeSet::from(["ui_opacity".to_owned(), "ui_logo".to_owned()]));
+        assert_eq!((s.ui_opacity, s.ui_logo.as_str()), (100, "original"));
     }
 }
