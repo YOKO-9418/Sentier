@@ -10,7 +10,7 @@ instead of a proprietary format. It is built with strict priorities, in this ord
 **1. robustness and security, 2. minimal memory and CPU use, 3. features, 4. executable
 size**.
 
-> **Current version: 7.0.1** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
+> **Current version: 7.1.0** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
 
 ## ⚠️ Transparency: a fully "vibe-coded" project
 
@@ -135,10 +135,13 @@ Main libraries: `tokio`, `russh`, `russh-sftp`, `alacritty_terminal`, `fontdue`,
 
 ## Installation
 
-1. Download `sentier-<version>-windows-x64.zip` from the
-   [Releases](../../releases).
-2. Extract it wherever you like.
-3. Run `sentier.exe`. No installation is needed.
+1. Download, from the [Releases](../../releases), `sentier-<version>-windows-x64.zip`
+   (Intel or AMD PC, the most common case) or, from 7.1.0 on,
+   `sentier-<version>-windows-arm64.zip` (ARM64 PC, **experimental**, see below).
+2. Optional: compare the archive's hash with the one in `SHA256SUMS.txt` (from 7.1.0 on):
+   `Get-FileHash .\sentier-<version>-windows-x64.zip -Algorithm SHA256`.
+3. Extract it wherever you like.
+4. Run `sentier.exe`. No installation is needed.
 
 If Windows SmartScreen shows a warning on first launch (unsigned executable), choose
 "More info", then "Run anyway".
@@ -151,9 +154,10 @@ If Windows SmartScreen shows a warning on first launch (unsigned executable), ch
 ## Windows ARM64 (experimental)
 
 **Status: experimental ARM64 version.** The code is built and tested for Windows
-ARM64 (`aarch64-pc-windows-msvc`) by continuous integration. No ARM64 archive is
-published in the Releases yet: for now, you have to build from source (see
-[Building from source](#building-from-source)).
+ARM64 (`aarch64-pc-windows-msvc`) by continuous integration. From 7.1.0 on, the Releases
+provide a `sentier-<version>-windows-arm64.zip` archive, with the same content and form as
+the x64 archive, built on a GitHub ARM64 runner (no cross-compilation); you can also build
+from source (see [Building from source](#building-from-source)).
 
 > ⚠️ **Warning.** The maintainer does not own any ARM device. The only validation is
 > GitHub continuous integration: build, `clippy` and automated tests on a Windows 11
@@ -204,8 +208,9 @@ Checks: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 
 ARM64: on a Windows ARM64 PC, use the `stable-aarch64-pc-windows-msvc` toolchain, the
 Visual Studio ARM64 C++ tools and `clang` (LLVM) on the `PATH` (required by `ring`),
-then `cargo build --release --locked`. The `tools\build-release.ps1` script still
-handles x64 only.
+then `cargo build --release --locked`, or `tools\build-release.ps1 -Arch arm64` (executable
+with no embedded local path; the toolchain must match the architecture, no
+cross-compilation).
 
 The `dev-fake-auth` feature (fake authenticator for tests) must **never** be enabled
 in a released executable.

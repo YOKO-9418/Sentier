@@ -1,10 +1,11 @@
 //! Génère `THIRD-PARTY-NOTICES.txt` : avis de licence des composants tiers compilés dans
 //! `sentier.exe` (REPRISE.md, section 8 « Licence », point 1).
 //!
-//! - Composants : dépendances NORMALES du binaire (`cargo metadata --filter-platform
-//!   x86_64-pc-windows-msvc`, dépendances de développement et de build exclues : elles ne
-//!   sont pas dans l'exe), hors code du dépôt (membres du workspace, stub `pageant`) ; plus la
-//!   bibliothèque standard Rust, liée statiquement.
+//! - Composants : dépendances NORMALES du binaire (`cargo metadata --filter-platform`, une fois
+//!   par cible livrée : x64 et ARM64, UNION des deux ; un seul fichier pour les deux archives ;
+//!   dépendances de développement et de build exclues : elles ne sont pas dans l'exe), hors code
+//!   du dépôt (membres du workspace, stub `pageant`) ; plus la bibliothèque standard Rust, liée
+//!   statiquement.
 //! - Textes : fichiers de licence livrés DANS chaque crate (registre cargo local, rien n'est
 //!   téléchargé) ; à défaut, texte standard SPDX livré avec la toolchain Rust
 //!   (`<sysroot>/share/doc/rust/licenses`) ou rangé dans `tools/licenses/`, signalé comme tel.
@@ -23,7 +24,8 @@ use std::process::Command;
 use serde_json::Value;
 use sshclient_app::notices::{lock_fingerprint, FINGERPRINT_PREFIX};
 
-const TARGET: &str = "x86_64-pc-windows-msvc";
+/// Cibles livrées (7.1.0 : x64 et ARM64) : les composants sont l'union des deux.
+const TARGETS: [&str; 2] = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"];
 /// Taille maximale d'un fichier de licence lu.
 const MAX_FILE: u64 = 512 * 1024;
 /// Nombre maximal de fichiers de licence retenus par crate.
@@ -53,56 +55,27 @@ fn run() -> Res<()> {
     let out = std::env::args().nth(1).ok_or("usage : third_party_notices <fichier de sortie>")?;
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("racine du dépôt introuvable")?;
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
-    let meta = command_json(
-        Command::new(&cargo)
-            .args(["metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET])
-            .current_dir(root),
-    )?;
     let lock = std::fs::read_to_string(root.join("Cargo.lock")).map_err(|e| format!("Cargo.lock : {e}"))?;
     let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".into());
     let sysroot = command_text(Command::new(rustc).args(["--print", "sysroot"]))?;
     let std_licenses = PathBuf::from(sysroot.trim()).join("share").join("doc").join("rust").join("licenses");
 
-    let packages = arr(&meta, "packages")?;
-    let by_id: BTreeMap<&str, &Value> =
-        packages.iter().filter_map(|p| Some((p.get("id")?.as_str()?, p))).collect();
-    let members: BTreeSet<&str> = arr(&meta, "workspace_members")?.iter().filter_map(Value::as_str).collect();
-    let root_id = packages
-        .iter()
-        .find(|p| str_of(p, "name") == ROOT_PACKAGE && p.get("source").is_some_and(Value::is_null))
-        .and_then(|p| p.get("id")?.as_str())
-        .ok_or("paquet racine introuvable")?;
-    let nodes = meta.get("resolve").ok_or("résolution absente")?;
-    let nodes: BTreeMap<&str, &Value> =
-        arr(nodes, "nodes")?.iter().filter_map(|n| Some((n.get("id")?.as_str()?, n))).collect();
-
-    // Parcours des dépendances normales depuis le binaire.
-    let mut seen = BTreeSet::new();
-    let mut queue = VecDeque::from([root_id]);
-    while let Some(id) = queue.pop_front() {
-        if !seen.insert(id) {
-            continue;
-        }
-        let Some(node) = nodes.get(id) else { continue };
-        for dep in node.get("deps").and_then(Value::as_array).into_iter().flatten() {
-            let normal = dep
-                .get("dep_kinds")
-                .and_then(Value::as_array)
-                .is_some_and(|k| k.iter().any(|k| k.get("kind").is_some_and(Value::is_null)));
-            if let (true, Some(pkg)) = (normal, dep.get("pkg").and_then(Value::as_str)) {
-                queue.push_back(pkg);
-            }
+    // Union, par identifiant de paquet, des composants de chaque cible livrée.
+    let mut selected: BTreeMap<String, Value> = BTreeMap::new();
+    for target in TARGETS {
+        let meta = command_json(
+            Command::new(&cargo)
+                .args(["metadata", "--format-version", "1", "--locked", "--filter-platform", target])
+                .current_dir(root),
+        )?;
+        for (id, p) in shipped_packages(&meta)? {
+            selected.entry(id).or_insert(p);
         }
     }
 
     let mut texts: Vec<(String, Vec<String>)> = Vec::new();
     let mut crates = Vec::new();
-    for id in &seen {
-        let Some(p) = by_id.get(id) else { continue };
-        // Code du dépôt (workspace, stub local) : couvert par LICENSE.
-        if members.contains(id) || p.get("source").is_some_and(Value::is_null) {
-            continue;
-        }
+    for p in selected.values() {
         let name = str_of(p, "name").to_owned();
         let version = str_of(p, "version").to_owned();
         let license = p.get("license").and_then(Value::as_str).unwrap_or("(non déclarée)").to_owned();
@@ -164,6 +137,47 @@ fn run() -> Res<()> {
         texts.len()
     );
     Ok(())
+}
+
+/// Paquets tiers compilés dans l'exe pour une cible : parcours des dépendances NORMALES depuis
+/// le binaire, hors code du dépôt (workspace, stub local : couverts par LICENSE).
+fn shipped_packages(meta: &Value) -> Res<Vec<(String, Value)>> {
+    let packages = arr(meta, "packages")?;
+    let by_id: BTreeMap<&str, &Value> =
+        packages.iter().filter_map(|p| Some((p.get("id")?.as_str()?, p))).collect();
+    let members: BTreeSet<&str> = arr(meta, "workspace_members")?.iter().filter_map(Value::as_str).collect();
+    let root_id = packages
+        .iter()
+        .find(|p| str_of(p, "name") == ROOT_PACKAGE && p.get("source").is_some_and(Value::is_null))
+        .and_then(|p| p.get("id")?.as_str())
+        .ok_or("paquet racine introuvable")?;
+    let nodes = meta.get("resolve").ok_or("résolution absente")?;
+    let nodes: BTreeMap<&str, &Value> =
+        arr(nodes, "nodes")?.iter().filter_map(|n| Some((n.get("id")?.as_str()?, n))).collect();
+
+    let mut seen = BTreeSet::new();
+    let mut queue = VecDeque::from([root_id]);
+    while let Some(id) = queue.pop_front() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(node) = nodes.get(id) else { continue };
+        for dep in node.get("deps").and_then(Value::as_array).into_iter().flatten() {
+            let normal = dep
+                .get("dep_kinds")
+                .and_then(Value::as_array)
+                .is_some_and(|k| k.iter().any(|k| k.get("kind").is_some_and(Value::is_null)));
+            if let (true, Some(pkg)) = (normal, dep.get("pkg").and_then(Value::as_str)) {
+                queue.push_back(pkg);
+            }
+        }
+    }
+    Ok(seen
+        .into_iter()
+        .filter_map(|id| Some((id, *by_id.get(id)?)))
+        .filter(|(id, p)| !members.contains(id) && !p.get("source").is_some_and(Value::is_null))
+        .map(|(id, p)| (id.to_owned(), p.clone()))
+        .collect())
 }
 
 fn render(

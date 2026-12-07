@@ -1,0 +1,226 @@
+# Release 7.1.0 : archives x64 et ARM64 compilées NATIVEMENT, puis release en BROUILLON.
+#
+# Garde-fous (décisions de l'utilisateur, REPRISE.md section 2, « 7.1.0 ») :
+# - n'agit QUE sur la version 7.1.0 (VERSION ci-dessous, vérifiée contre Cargo.toml) ;
+# - le brouillon n'est créé que sur déclenchement MANUEL depuis `main` ; un push sur la branche
+#   de travail ne fait qu'un essai à blanc (compilation, archives, empreintes, AUCUNE écriture) ;
+# - avant de créer le brouillon : échec si le tag v7.1.0 ou une release 7.1.0 (brouillons
+#   compris) existe déjà ; aucune release ni aucun tag existant n'est lu pour être modifié ;
+# - brouillon uniquement : le tag n'est créé par GitHub qu'à la PUBLICATION, faite par
+#   l'utilisateur ; aucune suppression, aucun --clobber, aucun écrasement ;
+# - droit d'écriture (`contents: write`) dans le SEUL dernier job, qui ne compile rien ;
+# - actions officielles seulement, épinglées par SHA ; aucun secret ; aucun cache.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/release-7.1.0"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: "7.1.0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  archives:
+    name: archive (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            timeout: 60
+          - os: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+            timeout: 90
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Version
+        run: |
+          v=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "Cargo.toml : $v"
+          [ "$v" = "$VERSION" ] || { echo "Version de Cargo.toml ($v) différente de $VERSION"; exit 1; }
+
+      - name: Toolchain Rust stable MSVC
+        run: |
+          rustup toolchain install "stable-${{ matrix.target }}" --profile minimal
+          rustup default "stable-${{ matrix.target }}"
+          rustc -vV
+          rustc -vV | grep -qx "host: ${{ matrix.target }}"
+
+      # Même étape que la CI : ring compile son code C avec clang sur Windows ARM64.
+      - name: clang (ring, ARM64)
+        if: matrix.arch == 'arm64'
+        run: |
+          if ! command -v clang >/dev/null 2>&1; then
+            llvm="/c/Program Files/LLVM/bin"
+            if [ ! -x "$llvm/clang.exe" ]; then
+              echo "clang introuvable (ni dans le PATH, ni dans $llvm)"
+              exit 1
+            fi
+            cygpath -w "$llvm" >> "$GITHUB_PATH"
+            export PATH="$llvm:$PATH"
+          fi
+          clang --version
+
+      # Script de livraison du dépôt : avis à jour de Cargo.lock, exe sans chemin de profil ni
+      # dev-fake-auth, archive binaire ; archive source produite une seule fois (x64).
+      - name: Archive
+        run: |
+          extra=()
+          [ '${{ matrix.arch }}' = x64 ] || extra=(-SkipSource)
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/package-release.ps1 \
+            -Arch '${{ matrix.arch }}' -Version "v$VERSION" "${extra[@]}"
+          ls -l dist
+
+      - name: Contrôle du type de machine de l'exe
+        run: |
+          # En-tête PE : décalage à 0x3C, puis « PE\0\0 » et le champ Machine (petit-boutiste).
+          exe=target/release/sentier.exe
+          off=$(od -An -tu4 -j 60 -N 4 "$exe" | tr -d ' ')
+          sig=$(od -An -tx1 -j "$off" -N 4 "$exe" | tr -d ' ')
+          mach=$(od -An -tx2 -j $((off + 4)) -N 2 "$exe" | tr -d ' ')
+          case '${{ matrix.arch }}' in x64) want=8664 ;; arm64) want=aa64 ;; esac
+          echo "signature $sig, machine 0x$mach (attendu 0x$want)"
+          [ "$sig" = 50450000 ] && [ "$mach" = "$want" ]
+
+      - name: Conserver les archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  assembler:
+    name: empreintes et contrôle
+    needs: archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Récupérer les archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archives-*
+          path: livraison
+          merge-multiple: true
+
+      - name: Contenu et empreintes
+        working-directory: livraison
+        run: |
+          v="v$VERSION"
+          expected="sentier-$v-source.zip sentier-$v-windows-arm64.zip sentier-$v-windows-x64.zip"
+          actual=$(ls -1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+          echo "fichiers : $actual"
+          [ "$actual" = "$expected" ] || { echo "attendu : $expected"; exit 1; }
+          # Même contenu, même forme pour les deux architectures.
+          want="LICENSE NOTICE README.en-US.md README.md THIRD-PARTY-NOTICES.txt sentier.exe"
+          for a in x64 arm64; do
+            got=$(unzip -Z1 "sentier-$v-windows-$a.zip" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+            echo "$a : $got"
+            [ "$got" = "$want" ] || { echo "contenu inattendu pour $a"; exit 1; }
+          done
+          for f in LICENSE NOTICE README.en-US.md README.md THIRD-PARTY-NOTICES.txt; do
+            for a in x64 arm64; do
+              unzip -p "sentier-$v-windows-$a.zip" "$f" | cmp -s - "../$f" || { echo "$f ($a) différent du dépôt"; exit 1; }
+            done
+          done
+          unzip -Z1 "sentier-$v-source.zip" | grep -qx "sentier-$v/Cargo.toml"
+          sha256sum sentier-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Notes de version
+        run: |
+          notes=".github/release-notes/v$VERSION.md"
+          [ -s "$notes" ] || { echo "$notes absent"; exit 1; }
+          sed "s|{REPO}|$GITHUB_REPOSITORY|g" "$notes" > livraison/NOTES.md
+          if grep -q '{REPO}' livraison/NOTES.md; then echo "gabarit non remplacé"; exit 1; fi
+
+      - name: Conserver la livraison
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: livraison
+          path: livraison/
+          if-no-files-found: error
+          retention-days: 7
+
+  brouillon:
+    name: release en brouillon
+    needs: assembler
+    # Seulement sur déclenchement manuel depuis main ; jamais sur un push.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer la livraison
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: livraison
+          path: livraison
+
+      - name: Vérifier que la version 7.1.0 n'existe pas encore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          # Tag : toute réponse autre que « aucun tag de ce nom » fait échouer le job.
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if printf '%s\n' "$refs" | grep -qx "refs/tags/$tag"; then echo "Le tag $tag existe déjà : arrêt."; exit 1; fi
+          # Releases, brouillons compris (visibles avec ce jeton) : par pages, bornées.
+          page=1
+          while :; do
+            json=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$page")
+            n=$(printf '%s' "$json" | jq 'length')
+            hits=$(printf '%s' "$json" | jq --arg t "$tag" --arg v "$VERSION" \
+              '[.[] | select(.tag_name == $t or .tag_name == $v or ((.name // "") | contains($v)))] | length')
+            if [ "$hits" != 0 ]; then echo "Une release $VERSION existe déjà (éventuellement en brouillon) : arrêt."; exit 1; fi
+            [ "$n" -lt 100 ] && break
+            page=$((page + 1))
+            [ "$page" -le 50 ] || { echo "Trop de pages de releases : arrêt."; exit 1; }
+          done
+          echo "Ni tag $tag ni release $VERSION : création du brouillon possible."
+
+      - name: Créer le brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: livraison
+        run: |
+          set -euo pipefail
+          v="v$VERSION"
+          # --draft : aucun tag créé avant la publication ; --target : commit exact de main.
+          gh release create "$v" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "Sentier $VERSION" --notes-file NOTES.md \
+            "sentier-$v-windows-x64.zip" "sentier-$v-windows-arm64.zip" "sentier-$v-source.zip" SHA256SUMS.txt
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=10" \
+            --jq ".[] | select(.tag_name == \"$v\") | \"brouillon: \" + (.draft|tostring) + \" \" + .html_url"

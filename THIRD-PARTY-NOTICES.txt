@@ -2,14 +2,14 @@ Sentier : avis des composants tiers (THIRD-PARTY-NOTICES)
 ==========================================================
 
 Fichier généré par app/examples/third_party_notices.rs : ne pas modifier à la main.
-Empreinte de Cargo.lock : fnv1a64:c6efb2e8f5aa5c24
+Empreinte de Cargo.lock : fnv1a64:6f939cf0c856bc68
 
 Sentier est distribué sous GPL-3.0-only (fichier LICENSE). Il contient les composants
 ci-dessous, chacun sous sa propre licence, dont le texte est reproduit en partie 2.
 Pour un composant à licences multiples (« A OR B »), Sentier l'utilise sous une licence
 compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
 
-1. Composants (410 crates + bibliothèque standard Rust)
+1. Composants (411 crates + bibliothèque standard Rust)
 ------------------------------------------------------
 
 - Bibliothèque standard Rust (The Rust Project Developers) : MIT OR Apache-2.0 : textes [55] [54]
@@ -710,6 +710,8 @@ compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
 - windows-targets 0.52.6 : MIT OR Apache-2.0 : textes [244] [245]
     auteurs déclarés : Microsoft
 - windows-threading 0.2.1 : MIT OR Apache-2.0 : textes [244] [245]
+- windows_aarch64_msvc 0.52.6 : MIT OR Apache-2.0 : textes [244] [245]
+    auteurs déclarés : Microsoft
 - windows_x86_64_msvc 0.52.6 : MIT OR Apache-2.0 : textes [244] [245]
     auteurs déclarés : Microsoft
 - winit 0.30.13 : Apache-2.0 : textes [78]
@@ -14346,7 +14348,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-======== [244] windows-collections 0.3.2 (license-apache-2.0) ; windows-core 0.62.2 (license-apache-2.0) ; windows-future 0.3.2 (license-apache-2.0) ; windows-implement 0.60.2 (license-apache-2.0) ; windows-interface 0.59.3 (license-apache-2.0) ; windows-link 0.2.1 (license-apache-2.0) ; windows-numerics 0.3.1 (license-apache-2.0) ; windows-result 0.4.1 (license-apache-2.0) ; windows-strings 0.5.1 (license-apache-2.0) ; windows-sys 0.52.0 (license-apache-2.0) ; windows-sys 0.59.0 (license-apache-2.0) ; windows-sys 0.61.2 (license-apache-2.0) ; windows-targets 0.52.6 (license-apache-2.0) ; windows-threading 0.2.1 (license-apache-2.0) ; windows 0.62.2 (license-apache-2.0) ; windows_x86_64_msvc 0.52.6 (license-apache-2.0) ========
+======== [244] windows-collections 0.3.2 (license-apache-2.0) ; windows-core 0.62.2 (license-apache-2.0) ; windows-future 0.3.2 (license-apache-2.0) ; windows-implement 0.60.2 (license-apache-2.0) ; windows-interface 0.59.3 (license-apache-2.0) ; windows-link 0.2.1 (license-apache-2.0) ; windows-numerics 0.3.1 (license-apache-2.0) ; windows-result 0.4.1 (license-apache-2.0) ; windows-strings 0.5.1 (license-apache-2.0) ; windows-sys 0.52.0 (license-apache-2.0) ; windows-sys 0.59.0 (license-apache-2.0) ; windows-sys 0.61.2 (license-apache-2.0) ; windows-targets 0.52.6 (license-apache-2.0) ; windows-threading 0.2.1 (license-apache-2.0) ; windows 0.62.2 (license-apache-2.0) ; windows_aarch64_msvc 0.52.6 (license-apache-2.0) ; windows_x86_64_msvc 0.52.6 (license-apache-2.0) ========
 
                                  Apache License
                            Version 2.0, January 2004
@@ -14550,7 +14552,7 @@ SOFTWARE.
    See the License for the specific language governing permissions and
    limitations under the License.
 
-======== [245] windows-collections 0.3.2 (license-mit) ; windows-core 0.62.2 (license-mit) ; windows-future 0.3.2 (license-mit) ; windows-implement 0.60.2 (license-mit) ; windows-interface 0.59.3 (license-mit) ; windows-link 0.2.1 (license-mit) ; windows-numerics 0.3.1 (license-mit) ; windows-result 0.4.1 (license-mit) ; windows-strings 0.5.1 (license-mit) ; windows-sys 0.52.0 (license-mit) ; windows-sys 0.59.0 (license-mit) ; windows-sys 0.61.2 (license-mit) ; windows-targets 0.52.6 (license-mit) ; windows-threading 0.2.1 (license-mit) ; windows 0.62.2 (license-mit) ; windows_x86_64_msvc 0.52.6 (license-mit) ========
+======== [245] windows-collections 0.3.2 (license-mit) ; windows-core 0.62.2 (license-mit) ; windows-future 0.3.2 (license-mit) ; windows-implement 0.60.2 (license-mit) ; windows-interface 0.59.3 (license-mit) ; windows-link 0.2.1 (license-mit) ; windows-numerics 0.3.1 (license-mit) ; windows-result 0.4.1 (license-mit) ; windows-strings 0.5.1 (license-mit) ; windows-sys 0.52.0 (license-mit) ; windows-sys 0.59.0 (license-mit) ; windows-sys 0.61.2 (license-mit) ; windows-targets 0.52.6 (license-mit) ; windows-threading 0.2.1 (license-mit) ; windows 0.62.2 (license-mit) ; windows_aarch64_msvc 0.52.6 (license-mit) ; windows_x86_64_msvc 0.52.6 (license-mit) ========
 
     MIT License
 
