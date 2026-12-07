@@ -311,6 +311,8 @@ impl App {
         // Police chargée hors du thread UI (V6 : police réglée, sinon intégrée).
         let family = self.st.borrow().settings.term_font.clone();
         self.font_load(family);
+        // 7.1.0 : logo choisi, dessiné dès l'écran de verrouillage.
+        self.logo_apply();
         self.lock_start();
     }
 }

@@ -163,7 +163,8 @@ fn main() {
             if !icon_set || matches!(ev, WindowEvent::ScaleFactorChanged { .. }) {
                 icon_set = true;
                 if let Some(h) = sshclient_app::controller::window_hwnd(w) {
-                    let _ = sshclient_platform::window_icon::apply(h);
+                    // 7.1.0 : groupe d'icônes du logo choisi dans les Réglages.
+                    sshclient_app::controller::with_app(|a| a.window_icon_apply(h));
                 }
                 // V6 : transparence du terminal (DWM) dès que la fenêtre existe.
                 sshclient_app::controller::with_app(|a| a.transparency_apply());

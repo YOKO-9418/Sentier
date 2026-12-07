@@ -142,3 +142,128 @@ pub fn res_from_ico(ico: &[u8]) -> Result<Vec<u8>, String> {
     push_entry(&mut out, RT_GROUP_ICON, 1, GROUP_FLAGS, LANG_EN_US, &group)?;
     Ok(out)
 }
+
+// --- 7.1.0 : icônes de fenêtre des variantes du logo (groupes 2 à 4) ---
+//
+// Rendues ICI, au build, depuis la géométrie EXACTE des SVG `assets/logos/`
+// (repère 60 40 168 160) : chevron = polyline 86,66 146,118 86,170, trait 28,
+// bouts et angle ronds (= union de deux « capsules » de rayon 14) ; curseur =
+// rect 150,166 56×20 rx 10 (= capsule (160,176)-(196,176) de rayon 10).
+// Aucune crate, aucun fichier image ; anticrénelage par 8 × 8 échantillons.
+// Le groupe 1 (logo original, icône de l'exe) reste celui de `sentier.ico`.
+
+/// Tailles (pixels) des icônes générées : petites et grandes icônes de fenêtre
+/// de 100 % à 200 % d'échelle (Windows redimensionne au-delà).
+pub const LOGO_ICON_SIZES: [u8; 7] = [16, 20, 24, 32, 40, 48, 64];
+
+/// Variantes générées, dans l'ordre des groupes 2, 3, 4 (= rangs 1 à 3 de
+/// `core::limits::LOGO_IDS`) : (chevron, curseur) en 0xRRGGBB.
+pub const LOGO_VARIANTS: [(u32, u32); 3] = [
+    (0x005E_EAD4, 0x00FB_BF24), // symbole sans fond : turquoise, ambre
+    (0x0000_0000, 0x0000_0000), // monochrome noir
+    (0x00FF_FFFF, 0x00FF_FFFF), // monochrome blanc
+];
+
+/// Échantillons par axe (8 × 8 = 64 par pixel).
+const SUPERSAMPLE: u16 = 8;
+const SAMPLES: u32 = 64;
+const _: () = assert!(SAMPLES == SUPERSAMPLE as u32 * SUPERSAMPLE as u32);
+
+/// Distance du point `p` au segment `[a, b]` (repère des SVG).
+fn dist_to_segment(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let (qx, qy) = (a.0 + t * dx - p.0, a.1 + t * dy - p.1);
+    (qx * qx + qy * qy).sqrt()
+}
+
+/// Ce que couvre le point `(x, y)` du repère : 1 chevron, 2 curseur, 0 rien.
+fn logo_sample(x: f32, y: f32) -> u8 {
+    let p = (x, y);
+    if dist_to_segment(p, (86.0, 66.0), (146.0, 118.0)) <= 14.0
+        || dist_to_segment(p, (146.0, 118.0), (86.0, 170.0)) <= 14.0
+    {
+        1
+    } else if dist_to_segment(p, (160.0, 176.0), (196.0, 176.0)) <= 10.0 {
+        2
+    } else {
+        0
+    }
+}
+
+/// Image `RT_ICON` (DIB 32 bits BGRA sans en-tête de fichier, lignes de bas en
+/// haut, alpha non prémultiplié, masque AND nul) de côté `size`, repère des SVG
+/// ajusté sans déformation et centré.
+pub fn logo_icon_dib(size: u8, chevron: u32, cursor: u32) -> Vec<u8> {
+    let n = u16::from(size);
+    let nf = f32::from(size);
+    let scale = nf / 168.0;
+    let oy = (nf - 160.0 * scale) / 2.0;
+    let ss = f32::from(SUPERSAMPLE);
+    let side = usize::from(size);
+    let mask_row = side.div_ceil(32) * 4;
+    let image_bytes = u32::from(n) * u32::from(n) * 4 + u32::from(n) * u32::from(n).div_ceil(32) * 4;
+    let mut out = Vec::with_capacity(40 + side * side * 4 + mask_row * side);
+    out.extend_from_slice(&40u32.to_le_bytes()); // biSize
+    out.extend_from_slice(&i32::from(n).to_le_bytes()); // biWidth
+    out.extend_from_slice(&(i32::from(n) * 2).to_le_bytes()); // biHeight : image + masque
+    out.extend_from_slice(&1u16.to_le_bytes()); // biPlanes
+    out.extend_from_slice(&32u16.to_le_bytes()); // biBitCount
+    out.extend_from_slice(&0u32.to_le_bytes()); // biCompression = BI_RGB
+    out.extend_from_slice(&image_bytes.to_le_bytes()); // biSizeImage
+    out.extend_from_slice(&[0; 16]); // résolutions, couleurs utilisées et importantes
+    for row in (0..n).rev() {
+        for col in 0..n {
+            let (mut on_chevron, mut on_cursor) = (0u32, 0u32);
+            for sy in 0..SUPERSAMPLE {
+                for sx in 0..SUPERSAMPLE {
+                    let x = (f32::from(col) + (f32::from(sx) + 0.5) / ss) / scale + 60.0;
+                    let y = (f32::from(row) + (f32::from(sy) + 0.5) / ss - oy) / scale + 40.0;
+                    match logo_sample(x, y) {
+                        1 => on_chevron += 1,
+                        2 => on_cursor += 1,
+                        _ => {}
+                    }
+                }
+            }
+            let color = if on_chevron >= on_cursor { chevron } else { cursor };
+            let [_, r, g, b] = color.to_be_bytes();
+            let alpha =
+                u8::try_from(((on_chevron + on_cursor) * 255 + SAMPLES / 2) / SAMPLES).unwrap_or(u8::MAX);
+            out.extend_from_slice(&[b, g, r, alpha]);
+        }
+    }
+    // Masque AND : la transparence est portée par l'alpha.
+    out.resize(out.len() + mask_row * side, 0);
+    out
+}
+
+/// 7.1.0 : `.res` de [`res_from_ico`] (groupe 1 = `sentier.ico`, inchangé),
+/// suivi des groupes 2 à 4 (variantes [`LOGO_VARIANTS`], tailles
+/// [`LOGO_ICON_SIZES`]) ; leurs `RT_ICON` suivent ceux de l'ICO.
+pub fn res_with_logo_icons(ico: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = res_from_ico(ico)?;
+    let first = u16::try_from(parse_ico(ico)?.len()).map_err(|_| "trop d'images".to_owned())?;
+    let mut next_id = first;
+    let count = u16::try_from(LOGO_ICON_SIZES.len()).map_err(|_| "trop de tailles".to_owned())?;
+    for (group_id, (chevron, cursor)) in (2u16..).zip(LOGO_VARIANTS) {
+        let mut group = Vec::with_capacity(6 + LOGO_ICON_SIZES.len() * 14);
+        group.extend_from_slice(&0u16.to_le_bytes()); // reserved
+        group.extend_from_slice(&1u16.to_le_bytes()); // type : icône
+        group.extend_from_slice(&count.to_le_bytes());
+        for size in LOGO_ICON_SIZES {
+            next_id = next_id.checked_add(1).ok_or_else(|| "trop d'icônes".to_owned())?;
+            let dib = logo_icon_dib(size, chevron, cursor);
+            push_entry(&mut out, RT_ICON, next_id, ICON_FLAGS, LANG_EN_US, &dib)?;
+            group.extend_from_slice(&[size, size, 0, 0]);
+            group.extend_from_slice(&1u16.to_le_bytes()); // plans
+            group.extend_from_slice(&32u16.to_le_bytes()); // bits
+            let bytes = u32::try_from(dib.len()).map_err(|_| "image trop grande".to_owned())?;
+            group.extend_from_slice(&bytes.to_le_bytes());
+            group.extend_from_slice(&next_id.to_le_bytes());
+        }
+        push_entry(&mut out, RT_GROUP_ICON, group_id, GROUP_FLAGS, LANG_EN_US, &group)?;
+    }
+    Ok(out)
+}

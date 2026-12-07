@@ -41,8 +41,8 @@ fn icon_resource() {
     }
     let ico = std::fs::read("assets/sentier.ico")
         .unwrap_or_else(|e| fail(&format!("icône de l'exe introuvable (app/assets/sentier.ico) : {e}")));
-    let res =
-        build_res::res_from_ico(&ico).unwrap_or_else(|e| fail(&format!("app/assets/sentier.ico : {e}")));
+    let res = build_res::res_with_logo_icons(&ico)
+        .unwrap_or_else(|e| fail(&format!("app/assets/sentier.ico : {e}")));
     let out = std::env::var_os("OUT_DIR").unwrap_or_else(|| fail("OUT_DIR absent"));
     let path = std::path::Path::new(&out).join("sentier.res");
     if let Err(e) = std::fs::write(&path, res) {

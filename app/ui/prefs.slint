@@ -2,6 +2,7 @@ import { Button, SpinBox, ComboBox, Slider, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
+import { Logo } from "logo.slint";
 
 // V6.1 : un constat du bilan de sécurité (textes mis en forme par Rust).
 export struct SecFinding {
@@ -56,6 +57,8 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <bool> acrylic;
     // V7 : opacité du fond de la vue Fichiers (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> ui-opacity: 100;
+    // 7.1.0 : logo (rang de `core::limits::LOGO_IDS`).
+    in-out property <int> ui-logo: 0;
     in property <bool> acrylic-ok;
     // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
     // et sur « Recalculer », jamais ailleurs).
@@ -167,6 +170,20 @@ export component PrefsDialog inherits DialogFrame {
         spacing: 10px;
         GridLayout {
             spacing: 8px;
+            Row {
+                FieldLabel { text: @tr("Logo de Sentier"); vertical-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: [@tr("Original (fond arrondi)"), @tr("Symbole sans fond"), @tr("Monochrome noir"), @tr("Monochrome blanc")];
+                        current-index <=> root.ui-logo;
+                        selected => { root.appearance-changed(); }
+                    }
+                    // Aperçu (même dessin que l'écran de verrouillage et « À propos »).
+                    Logo { size: 32px; variant: root.ui-logo; }
+                }
+            }
             Row {
                 FieldLabel { text: @tr("Opacité du fond de la vue Fichiers"); vertical-alignment: center; }
                 HorizontalLayout {

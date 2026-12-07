@@ -16,8 +16,9 @@ import { TunnelsPanel, TunnelRow } from "tunnels.slint";
 import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
+import { Brand } from "logo.slint";
 
-export { TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { Brand, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
 component StatusSegment inherits Rectangle {
@@ -373,6 +374,8 @@ export component AppWindow inherits Window {
     in property <string> dialog-default;
     in property <bool> dialog-focus-input: true;
     in property <bool> dialog-input-flip;
+    // 7.1.0 : logo en tête du dialogue générique (« À propos »).
+    in property <bool> dialog-logo;
     callback dialog-button(int);
 
     in property <bool> form-visible;
@@ -420,6 +423,7 @@ export component AppWindow inherits Window {
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
+    in-out property <int> prefs-ui-logo: 0;
     in property <bool> prefs-acrylic-ok;
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
@@ -1099,6 +1103,7 @@ export component AppWindow inherits Window {
         bg-opacity <=> root.prefs-opacity;
         acrylic <=> root.prefs-acrylic;
         ui-opacity <=> root.prefs-ui-opacity;
+        ui-logo <=> root.prefs-ui-logo;
         acrylic-ok: root.prefs-acrylic-ok;
         current-tab <=> root.prefs-tab;
         sec-busy: root.prefs-sec-busy;
@@ -1203,6 +1208,7 @@ export component AppWindow inherits Window {
         default-id: root.dialog-default;
         focus-input: root.dialog-focus-input;
         input-flip: root.dialog-input-flip;
+        show-logo: root.dialog-logo;
         choose(i) => { root.dialog-button(i); }
     }
 }

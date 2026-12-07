@@ -13,7 +13,10 @@
 #[path = "../build_res.rs"]
 mod build_res;
 
-use build_res::{res_from_ico, MAX_ICO_IMAGES, MAX_ICO_IMAGE_BYTES};
+use build_res::{
+    logo_icon_dib, res_from_ico, res_with_logo_icons, LOGO_ICON_SIZES, LOGO_VARIANTS, MAX_ICO_IMAGES,
+    MAX_ICO_IMAGE_BYTES,
+};
 
 const _: () = assert!(MAX_ICO_IMAGES == 16);
 
@@ -182,5 +185,95 @@ fn v5_res_from_random_bytes_never_panics() {
         if let Ok(res) = res_from_ico(&ico) {
             assert_eq!(res.len() % 4, 0);
         }
+    }
+}
+
+/// 7.1.0 : `.res` livré = celui de `sentier.ico` (groupe 1, inchangé : icône de
+/// l'exe dans l'Explorateur) SUIVI des groupes 2 à 4 (variantes du logo) ; un
+/// groupe par rang de `core::limits::LOGO_IDS`, autant que `window_icon::ICON_GROUPS`.
+#[test]
+fn v71_res_with_logo_icons_structure() {
+    use sshclient_platform::window_icon::{APP_ICON_ID, ICON_GROUPS};
+    assert_eq!(sshclient_core::limits::LOGO_IDS.len(), usize::from(ICON_GROUPS));
+    assert_eq!(LOGO_VARIANTS.len() + 1, usize::from(ICON_GROUPS));
+    let base = res_from_ico(ICO).unwrap();
+    let res = res_with_logo_icons(ICO).unwrap();
+    assert!(res.starts_with(&base), "groupe 1 et ses 7 images strictement inchangés");
+    assert_eq!(res.len() % 4, 0);
+    let e = parse_res(&res);
+    let groups: Vec<u16> = e.iter().filter(|x| x.kind == 14).map(|x| x.name).collect();
+    assert_eq!(groups, vec![APP_ICON_ID, 2, 3, 4], "groupe 1 d'abord (plus bas : icône de l'exe)");
+    let icons: Vec<&ResEntry> = e.iter().filter(|x| x.kind == 3).collect();
+    assert_eq!(icons.len(), 7 + 3 * LOGO_ICON_SIZES.len());
+    let ids: Vec<u16> = icons.iter().map(|x| x.name).collect();
+    assert_eq!(ids, (1..=u16::try_from(icons.len()).unwrap()).collect::<Vec<_>>(), "identifiants uniques");
+    for x in &e[1..] {
+        assert_eq!((x.lang, x.flags), (0x0409, if x.kind == 3 { 0x1010 } else { 0x1030 }));
+    }
+    for g in e.iter().filter(|x| x.kind == 14 && x.name > 1) {
+        let n = LOGO_ICON_SIZES.len();
+        assert_eq!(g.data.len(), 6 + 14 * n);
+        assert_eq!((u16le(&g.data, 0), u16le(&g.data, 2), usize::from(u16le(&g.data, 4))), (0, 1, n));
+        for (i, size) in LOGO_ICON_SIZES.iter().enumerate() {
+            let d = &g.data[6 + 14 * i..6 + 14 * (i + 1)];
+            assert_eq!(&d[..4], &[*size, *size, 0, 0]);
+            assert_eq!((u16le(d, 4), u16le(d, 6)), (1, 32), "plans, bits");
+            let icon = icons.iter().find(|x| x.name == u16le(d, 12)).unwrap();
+            assert_eq!(u32le(d, 8) as usize, icon.data.len(), "bytesInRes = taille du RT_ICON");
+            // DIB : en-tête de 40 octets, hauteur double (image + masque), 32 bits, BI_RGB.
+            let side = u32::from(*size);
+            assert_eq!(u32le(&icon.data, 0), 40);
+            assert_eq!((u32le(&icon.data, 4), u32le(&icon.data, 8)), (side, 2 * side));
+            assert_eq!((u16le(&icon.data, 12), u16le(&icon.data, 14), u32le(&icon.data, 16)), (1, 32, 0));
+            let mask = side * (side.div_ceil(32) * 4);
+            assert_eq!(icon.data.len() as u32, 40 + side * side * 4 + mask);
+            assert_eq!(u32le(&icon.data, 20), side * side * 4 + mask, "biSizeImage");
+        }
+    }
+    // Coût mesuré du livrable : < 160 Kio ajoutés aux ressources de l'exe.
+    assert!(res.len() - base.len() < 160 * 1024, "{} octets ajoutés", res.len() - base.len());
+}
+
+/// 7.1.0 : rendu des variantes : pixel (x, y) depuis le haut → (B, G, R, A).
+fn pixel(dib: &[u8], side: usize, x: usize, y: usize) -> [u8; 4] {
+    let at = 40 + ((side - 1 - y) * side + x) * 4;
+    [dib[at], dib[at + 1], dib[at + 2], dib[at + 3]]
+}
+
+/// Géométrie du SVG (repère 60 40 168 160 → 64 px : 0,381 px par unité, 1,52 px
+/// de marge verticale) : sommet du chevron (146,118) → pixel (32,31), centre du
+/// curseur (178,176) → (44,53), coin et centre du « vide » transparents.
+#[test]
+fn v71_logo_icons_follow_svg_geometry() {
+    let [(teal, amber), (black, _), (white, _)] = LOGO_VARIANTS;
+    let sym = logo_icon_dib(64, teal, amber);
+    assert_eq!(pixel(&sym, 64, 32, 31), [0xD4, 0xEA, 0x5E, 255], "chevron turquoise opaque");
+    assert_eq!(pixel(&sym, 64, 44, 53), [0x24, 0xBF, 0xFB, 255], "curseur ambre opaque");
+    for (x, y) in [(0, 0), (63, 0), (0, 63), (63, 63), (55, 20), (20, 31)] {
+        assert_eq!(pixel(&sym, 64, x, y)[3], 0, "transparent en ({x},{y})");
+    }
+    let noir = logo_icon_dib(64, black, black);
+    let blanc = logo_icon_dib(64, white, white);
+    for (x, y) in [(32, 31), (44, 53)] {
+        assert_eq!(pixel(&noir, 64, x, y), [0, 0, 0, 255]);
+        assert_eq!(pixel(&blanc, 64, x, y), [255, 255, 255, 255]);
+    }
+    // Même couverture (alpha) pour les trois variantes, à chaque taille.
+    for size in LOGO_ICON_SIZES {
+        let side = usize::from(size);
+        let (a, b, c) = (
+            logo_icon_dib(size, teal, amber),
+            logo_icon_dib(size, black, black),
+            logo_icon_dib(size, white, white),
+        );
+        for i in 0..side * side {
+            assert_eq!(a[40 + 4 * i + 3], b[40 + 4 * i + 3]);
+            assert_eq!(b[40 + 4 * i + 3], c[40 + 4 * i + 3]);
+        }
+        let covered = (0..side * side).filter(|i| a[40 + 4 * i + 3] > 0).count();
+        assert!(
+            covered > side * side / 10 && covered < side * side / 2,
+            "{size} px : {covered} pixels couverts"
+        );
     }
 }

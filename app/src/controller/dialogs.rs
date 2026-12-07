@@ -43,6 +43,8 @@ pub struct DialogSpec {
     pub default: Option<usize>,
     /// Connexion propriétaire : le dialogue est retiré si la tentative se termine.
     pub owner: Option<u64>,
+    /// 7.1.0 : logo choisi (Réglages) en tête du dialogue (« À propos » seulement).
+    pub logo: bool,
 }
 
 /// Index du bouton par défaut (Entrée, focus initial) : celui que la spécification
@@ -61,6 +63,7 @@ pub fn about_spec() -> DialogSpec {
         text: tx::about_text(env!("CARGO_PKG_VERSION")),
         detail: tx::about_files().into(),
         buttons: vec![crate::i18n::common::ok().into()],
+        logo: true,
         ..DialogSpec::default()
     }
 }
@@ -111,6 +114,7 @@ impl App {
         ui.set_dialog_text(next.text.as_str().into());
         ui.set_dialog_detail(next.detail.as_str().into());
         ui.set_dialog_danger(next.danger);
+        ui.set_dialog_logo(next.logo);
         match &next.input {
             Some((label, masked, init)) => {
                 ui.set_dialog_has_input(true);
