@@ -50,7 +50,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - Copier-coller sûr : séquences piégées neutralisées, collage de plusieurs lignes
   confirmé.
 - 17 jeux de couleurs, polices du système, fond transparent ou flou, zoom à la
-  molette.
+  molette ; fond au choix : celui du jeu, celui de Sentier ou celui du logo (bleu
+  nuit, texte éclairci s'il serait illisible).
 - Onglets, groupes côte à côte, plein écran (F11) et mode épuré (Ctrl+Maj+F11).
 
 **Fichiers (SFTP)**
@@ -78,6 +79,10 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - Interface en **français** et en **anglais (États-Unis)**, formats de date et de
   nombre réglables.
 - Réglages en 5 onglets, dont un onglet **Sécurité** qui affiche un score de 0 à 100.
+- Logo au choix (original, symbole sans fond, monochrome noir ou blanc), affiché à
+  l'écran de verrouillage, dans « À propos » et comme icône de la fenêtre. Le logo
+  est dessiné par l'application (aucun fichier image chargé) ; l'icône de l'exe dans
+  l'Explorateur reste le logo original. Sources vectorielles : `assets/logos/`.
 
 ## Sécurité
 
