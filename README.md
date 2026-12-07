@@ -23,7 +23,7 @@ main et validé ou refusé chaque étape ; il n'a ni écrit ni relu le code lign
 Ce que cela implique, honnêtement :
 - **Aucun audit de sécurité humain ou indépendant** n'a été réalisé. Les « audits »
   mentionnés dans `REPRISE.md` ont été menés par l'IA elle-même sur son propre code.
-- Les tests automatiques (environ 350 fonctions de test), `clippy` en mode strict et
+- Les tests automatiques (environ 410 fonctions de test), `clippy` en mode strict et
   `cargo deny` réduisent le risque, mais **ne le suppriment pas**.
 - Le logiciel est fourni **sans aucune garantie** (voir la licence). N'y confiez pas,
   sans l'avoir évalué vous-même, des serveurs ou des données critiques.
@@ -116,12 +116,12 @@ Mesurées sur une session ouverte et au repos, avec un serveur de test local
 - **Mémoire privée : environ 19 Mio**, sans compter le serveur.
 - Rendu logiciel (pas de GPU requis), exe unique, sans installation.
 
-Ces chiffres sont ceux de la machine de développement ; ils peuvent varier selon
-votre configuration.
+Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; la 7.1.0 n'a
+pas été remesurée) ; ils peuvent varier selon votre configuration.
 
 ## Architecture
 
-Un espace de travail Cargo de trois crates (≈ 52 000 lignes de Rust, ≈ 5 000 lignes
+Un espace de travail Cargo de trois crates (≈ 53 000 lignes de Rust, ≈ 5 000 lignes
 d'interface Slint) :
 
 | Crate | Rôle |

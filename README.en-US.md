@@ -24,7 +24,7 @@ by line.
 What this means, honestly:
 - **No human or independent security audit** has been carried out. The "audits"
   mentioned in `REPRISE.md` were performed by the AI itself on its own code.
-- Automated tests (about 350 test functions), `clippy` in strict mode and `cargo deny`
+- Automated tests (about 410 test functions), `clippy` in strict mode and `cargo deny`
   reduce the risk, but **do not eliminate it**.
 - The software is provided **without any warranty** (see the license). Do not trust it
   with critical servers or data without evaluating it yourself.
@@ -115,12 +115,12 @@ Measured with one open, idle session and a local test server (details and method
 - **Private memory: about 19 MiB**, not counting the server.
 - Software rendering (no GPU required), single executable, no installation.
 
-These figures come from the development machine; they may vary with your
-configuration.
+These figures come from the development machine (measured on 7.0; 7.1.0 has not been
+measured again); they may vary with your configuration.
 
 ## Architecture
 
-A Cargo workspace of three crates (≈ 52,000 lines of Rust, ≈ 5,000 lines of Slint user
+A Cargo workspace of three crates (≈ 53,000 lines of Rust, ≈ 5,000 lines of Slint user
 interface):
 
 | Crate | Role |

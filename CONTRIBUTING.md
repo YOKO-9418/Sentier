@@ -7,8 +7,9 @@ peuvent prendre du temps et une contribution peut être refusée sans longue dis
 
 ## Avant de commencer
 
-- **Plateforme** : Sentier ne cible que Windows 10/11 x64. Une contribution doit se
-  compiler et se tester sous Windows (toolchain Rust stable MSVC).
+- **Plateforme** : Sentier ne cible que Windows 10/11 x64, et Windows ARM64 à titre
+  expérimental (compilé et testé par la CI seulement, voir le README). Une contribution
+  doit se compiler et se tester sous Windows (toolchain Rust stable MSVC).
 - **Priorités, dans cet ordre strict** : 1. robustesse et sécurité, 2. mémoire et CPU
   minimaux, 3. fonctionnalités, 4. taille de l'exe. En cas de conflit, l'ordre prévaut.
 - **Refusés par conception** : PuTTY, Pageant, `.ppk`, `ProxyCommand`, clés RSA,
@@ -48,9 +49,12 @@ cargo test --locked
    lancés, l'impact sur la sécurité, la mémoire et le CPU.
 
 Une **intégration continue** (GitHub Actions, `.github/workflows/ci.yml`) relance ces
-trois vérifications sur `windows-latest` pour chaque pull request et chaque push sur
-`main` (jeton en lecture seule, aucun secret). Lancez-les quand même avant d'ouvrir la
-pull request : la CI ne remplace pas vos propres tests, ni les tests à la main.
+trois vérifications sur `windows-latest` (x64) et `windows-11-arm` (ARM64) pour chaque
+pull request et chaque push sur `main` (jeton en lecture seule, aucun secret). La branche
+`main` est protégée : toute modification y entre par une pull request dont le contrôle
+`fmt, clippy, test (windows-latest)` est vert (ni push direct, ni réécriture d'historique).
+Lancez quand même les vérifications avant d'ouvrir la pull request : la CI ne remplace
+pas vos propres tests, ni les tests à la main.
 
 ## Règles de code
 

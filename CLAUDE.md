@@ -1,6 +1,6 @@
 # CLAUDE.md — SshClient
 
-Client SSH + SFTP natif Windows 10/11 x64 en Rust (Slint, russh, alacritty_terminal).
+Client SSH + SFTP natif Windows 10/11 x64 (ARM64 expérimental, CI seule) en Rust (Slint, russh, alacritty_terminal).
 L'état complet du projet est dans `REPRISE.md` : c'est la source de vérité, à tenir à jour.
 Nom affiché : Sentier ; interne `SshClient` (données, DPAPI, crates) À NE PAS RENOMMER sans migration.
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
@@ -13,11 +13,14 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
   Travail 100 % cloud (Linux, le projet ne compile que pour Windows) : clippy et tests = la CI
-  `windows-latest` (déclenchée par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
+  `windows-latest` + `windows-11-arm` (déclenchée par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
 - `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
-  lancés, impact sécurité/RAM/CPU) ; puis commit git (`main` ; push seulement sur demande). Tâche non finie
+  lancés, impact sécurité/RAM/CPU) ; puis commit git sur une branche `claude/**` (`main` protégée par
+  ruleset : entrée par PR à CI verte, fusionnée par l'utilisateur ; push seulement sur demande). Tâche non finie
   sans `REPRISE.md` à jour ; tout état étiqueté `[testé]` (test nommé), `[lu]`, `[non vérifié]`.
+- Releases : seulement par le workflow « Release » (brouillon attesté) ; jamais de tag, publication, modification
+  ni suppression de release sans accord séparé de l'utilisateur ; releases et tags existants intouchables.
 ## Contraintes permanentes
 - Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
   `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1` ; `_sandbox` et captures
