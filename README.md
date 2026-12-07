@@ -139,8 +139,8 @@ sont justifiées (version, licence, raison) dans `REPRISE.md`, section 7.
 1. Téléchargez, dans les [Releases](../../releases), `sentier-<version>-windows-x64.zip`
    (PC Intel ou AMD, cas le plus courant) ou, à partir de la 7.1.0,
    `sentier-<version>-windows-arm64.zip` (PC ARM64, **expérimental**, voir plus bas).
-2. Facultatif : comparez l'empreinte de l'archive à celle de `SHA256SUMS.txt` (à partir de
-   la 7.1.0) : `Get-FileHash .\sentier-<version>-windows-x64.zip -Algorithm SHA256`.
+2. Facultatif : vérifiez l'archive (empreinte SHA-256 et attestation de provenance, à partir
+   de la 7.1.0) : voir [Vérifier l'authenticité d'un téléchargement](#vérifier-lauthenticité-dun-téléchargement).
 3. Décompressez-la où vous voulez.
 4. Lancez `sentier.exe`. Aucune installation n'est nécessaire.
 
@@ -151,6 +151,44 @@ signé), choisissez « Informations complémentaires », puis « Exécuter quand
 - Sentier utilise vos fichiers OpenSSH dans `%USERPROFILE%\.ssh\`.
 - Ses propres réglages sont dans `%APPDATA%\SshClient\`. Le nom interne
   `SshClient` est conservé volontairement pour ne pas casser les données existantes.
+
+## Vérifier l'authenticité d'un téléchargement
+
+À partir de la 7.1.0, chaque archive peut être vérifiée de deux façons.
+
+**1. Empreinte SHA-256** (Windows, PowerShell) :
+
+```powershell
+Get-FileHash .\sentier-v7.1.0-windows-x64.zip -Algorithm SHA256
+```
+
+Comparez le résultat à la ligne correspondante de `SHA256SUMS.txt`. Seule, cette
+vérification détecte un fichier abîmé ou modifié, mais pas un `SHA256SUMS.txt` lui-même
+falsifié : l'attestation ci-dessous couvre aussi ce fichier.
+
+**2. Attestation de provenance** (GitHub, signée par Sigstore), avec la
+[CLI GitHub](https://cli.github.com) (`gh`) :
+
+```powershell
+gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier
+```
+
+Variante plus stricte, qui exige le workflow de release exécuté sur `main` :
+
+```powershell
+gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier `
+  --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
+```
+
+Si `gh` le demande, connectez-vous d'abord (`gh auth login`).
+
+- **Ce que cela prouve** : le fichier a été produit par un workflow GitHub Actions de ce
+  dépôt (variante stricte : `release.yml`, sur `main`) et n'a pas été modifié depuis.
+- **Ce que cela ne prouve pas** : ce n'est **pas** une signature Authenticode ; Windows ne
+  lit pas cette attestation, l'avertissement SmartScreen peut donc rester. Elle ne dit rien
+  de la qualité ni de la sûreté du code lui-même (voir l'avertissement de transparence en
+  tête de ce document).
+- Les versions antérieures à la 7.1.0 n'ont ni attestation ni `SHA256SUMS.txt`.
 
 ## Windows ARM64 (expérimental)
 
