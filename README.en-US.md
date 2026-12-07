@@ -2,7 +2,7 @@
 
 # Sentier
 
-**Native SSH and SFTP client for Windows 10/11 (x64), written in Rust.**
+**Native SSH and SFTP client for Windows 10/11 (x64; ARM64 experimental), written in Rust.**
 
 Sentier brings together, in a single window, an SSH terminal and a two-pane SFTP file
 manager. It works with your existing OpenSSH files (`ssh_config`, `known_hosts`, keys)
@@ -10,7 +10,7 @@ instead of a proprietary format. It is built with strict priorities, in this ord
 **1. robustness and security, 2. minimal memory and CPU use, 3. features, 4. executable
 size**.
 
-> **Current version: 7.0.1** · Windows 10/11 x64 only · GPL-3.0-only license
+> **Current version: 7.0.1** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
 
 ## ⚠️ Transparency: a fully "vibe-coded" project
 
@@ -92,7 +92,8 @@ These project documents are written in French.
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)
   coming from a file or an import are rejected.
 - **Minimal log**: only the type, alias and result are recorded, never a secret.
-- **Hardened executable**: Control Flow Guard and CET compatibility (shadow stack).
+- **Hardened executable**: Control Flow Guard and CET compatibility (shadow stack;
+  x64 only, see [Windows ARM64](#windows-arm64-experimental)).
 - **`unsafe` code confined** to a single crate (`platform`); the `core` crate forbids
   it (`#![forbid(unsafe_code)]`), as well as `unwrap`, `expect`, `panic!` and direct
   indexing.
@@ -141,12 +142,42 @@ If Windows SmartScreen shows a warning on first launch (unsigned executable), ch
 - Its own settings are in `%APPDATA%\SshClient\`. The internal name `SshClient` is
   kept on purpose so that existing data is not broken.
 
+## Windows ARM64 (experimental)
+
+**Status: experimental ARM64 version.** The code is built and tested for Windows
+ARM64 (`aarch64-pc-windows-msvc`) by continuous integration. No ARM64 archive is
+published in the Releases yet: for now, you have to build from source (see
+[Building from source](#building-from-source)).
+
+> ⚠️ **Warning.** The maintainer does not own any ARM device. The only validation is
+> GitHub continuous integration: build, `clippy` and automated tests on a Windows 11
+> ARM64 runner (`windows-11-arm`). There has been **no manual test on real hardware**
+> and **no visual test of the user interface** (Windows 10 on ARM: not tested at all).
+> Problems are possible: please report them in the [issues](../../issues).
+
+Differences between ARM64 and x64:
+
+| Difference | Explanation | Rationale |
+|---|---|---|
+| CET compatibility (`/CETCOMPAT`): **x64 only** | CET (shadow stack) makes the processor check every function return. | It is a hardware technology of Intel and AMD x86-64 processors, absent from ARM64: the option is applied on x64 only (`.cargo/config.toml`). |
+| Control Flow Guard: **applied on both** | Checks indirect calls at run time. | Set for both targets; the `pe_flags` test requires the `GUARD_CF` flag on x64 and ARM64 (CI). |
+| PAC / BTI (ARM-specific protections): **not enabled (uncertain point)** | PAC signs return addresses, BTI restricts jump targets. | The Rust option that enables them (`-Z branch-protection`) only exists in the *nightly* compiler, which is not used here; its support on Windows is not confirmed. Sentier's own code therefore does not benefit from them; Windows' own code may, independently of Sentier. |
+| Building `ring` (SSH cryptography) | On ARM64, its C code and ARMv8 assembly are compiled by `clang`; on x64, by MSVC with bundled assembly objects. | Required by `ring`'s build script. Building for ARM64 therefore also needs LLVM/clang. |
+| `curve25519-dalek` (Ed25519, X25519): AVX2 engine on x64, generic on ARM64 | The AVX2 vector engine only exists on x86-64. | Chosen automatically by the library. Performance impact **not measured**. |
+| Windows import library | `windows_aarch64_msvc` instead of `windows_x86_64_msvc`. | Specific to each architecture; same version, same license. Together with the previous row, this is the only dependency difference. |
+
+What is identical: the source code (no architecture-specific code in the project,
+apart from the `pe_flags` test), hence the features and the project's security limits
+(host key checking, DPAPI, Windows Hello, input bounds, etc.); the same automated tests
+(`cargo test --locked`) pass on both architectures in CI. How Windows Hello, DPAPI or
+on-screen rendering actually behave on an ARM device has not been checked.
+
 ## Known limitations
 
-- Windows 10/11 x64 only (no Linux, macOS or ARM).
+- Windows 10/11 x64; ARM64 experimental (see above); no Linux or macOS.
 - No RSA keys, no `ProxyCommand`, no agent forwarding, no PuTTY format.
 - Menu bar drawn by the application: no Alt+letter accelerators and no F10.
-- Continuous integration (GitHub Actions, `windows-latest`): `cargo fmt`, `clippy` and
+- Continuous integration (GitHub Actions, `windows-latest` and `windows-11-arm`): `cargo fmt`, `clippy` and
   `cargo test` on every push to `main` and every pull request; hand tests (user
   interface, Windows Hello, measurements) remain manual.
 - Full details: `REPRISE.md`, section 8.
@@ -164,6 +195,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 
 Checks: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
+
+ARM64: on a Windows ARM64 PC, use the `stable-aarch64-pc-windows-msvc` toolchain, the
+Visual Studio ARM64 C++ tools and `clang` (LLVM) on the `PATH` (required by `ring`),
+then `cargo build --release --locked`. The `tools\build-release.ps1` script still
+handles x64 only.
 
 The `dev-fake-auth` feature (fake authenticator for tests) must **never** be enabled
 in a released executable.

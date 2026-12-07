@@ -2,7 +2,9 @@
 # Usage : cargo deny check licenses advisories
 
 [graph]
-targets = ["x86_64-pc-windows-msvc"]
+# 7.1.0 : les deux cibles livrées (x64 et ARM64) ; leurs dépendances ne diffèrent que de
+# `windows_x86_64_msvc` / `windows_aarch64_msvc` et `curve25519-dalek-derive` (x64).
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
 
 [advisories]
 # Base RustSec ; toute vulnérabilité est une erreur, les crates non maintenues

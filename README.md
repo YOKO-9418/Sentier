@@ -2,7 +2,7 @@
 
 # Sentier
 
-**Client SSH et SFTP natif pour Windows 10/11 (x64), écrit en Rust.**
+**Client SSH et SFTP natif pour Windows 10/11 (x64 ; ARM64 expérimental), écrit en Rust.**
 
 Sentier réunit dans une seule fenêtre un terminal SSH et un gestionnaire de fichiers
 SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_config`,
@@ -10,7 +10,7 @@ SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_conf
 priorités strictes, dans cet ordre : **1. robustesse et sécurité, 2. mémoire et
 processeur minimaux, 3. fonctionnalités, 4. taille de l'exe**.
 
-> **Version actuelle : 7.0.1** · Windows 10/11 x64 uniquement · licence GPL-3.0-only
+> **Version actuelle : 7.0.1** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
 
 ## ⚠️ Transparence : un projet entièrement « vibe codé »
 
@@ -93,7 +93,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   (UNC) venant d'un fichier ou d'un import sont refusés.
 - **Journal minimal** : seuls le type, l'alias et le résultat sont enregistrés,
   jamais de secret.
-- **Exe durci** : Control Flow Guard et compatibilité CET (pile fantôme).
+- **Exe durci** : Control Flow Guard et compatibilité CET (pile fantôme ; x64
+  seulement, voir [Windows ARM64](#windows-arm64-expérimental)).
 - **Code `unsafe` confiné** à une seule crate (`platform`) ; la crate `core` l'interdit
   (`#![forbid(unsafe_code)]`) ainsi que `unwrap`, `expect`, `panic!` et l'indexation
   directe.
@@ -143,12 +144,44 @@ signé), choisissez « Informations complémentaires », puis « Exécuter quand
 - Ses propres réglages sont dans `%APPDATA%\SshClient\`. Le nom interne
   `SshClient` est conservé volontairement pour ne pas casser les données existantes.
 
+## Windows ARM64 (expérimental)
+
+**Statut : version ARM64 expérimentale.** Le code est compilé et testé pour
+Windows ARM64 (`aarch64-pc-windows-msvc`) par l'intégration continue. Aucune archive
+ARM64 n'est encore publiée dans les Releases : pour l'instant, il faut compiler depuis
+les sources (voir [Compiler depuis les sources](#compiler-depuis-les-sources)).
+
+> ⚠️ **Avertissement.** Le mainteneur ne dispose d'aucun appareil ARM. La seule
+> validation est l'intégration continue GitHub : compilation, `clippy` et tests
+> automatiques sur un runner Windows 11 ARM64 (`windows-11-arm`). Il n'y a eu
+> **aucun test manuel sur du matériel réel** et **aucun test visuel de l'interface**
+> (Windows 10 sur ARM : non testé du tout). Des problèmes sont possibles : merci de
+> les signaler dans les [issues](../../issues).
+
+Différences entre ARM64 et x64 :
+
+| Différence | Explication | Justification |
+|---|---|---|
+| Compatibilité CET (`/CETCOMPAT`) : **x64 seulement** | CET (pile fantôme) fait vérifier par le processeur chaque retour de fonction. | C'est une technologie matérielle des processeurs x86-64 Intel et AMD, absente d'ARM64 : l'option n'est appliquée qu'en x64 (`.cargo/config.toml`). |
+| Control Flow Guard : **appliqué sur les deux** | Vérifie à l'exécution les appels indirects. | Posé pour les deux cibles ; le test `pe_flags` exige le drapeau `GUARD_CF` en x64 et en ARM64 (CI). |
+| PAC / BTI (protections propres à ARM) : **non activés (point incertain)** | PAC signe les adresses de retour, BTI restreint les cibles de saut. | L'option de Rust qui les active (`-Z branch-protection`) n'existe que dans la version *nightly* du compilateur, non utilisée ici ; sa prise en charge sous Windows n'est pas confirmée. Le code de Sentier n'en bénéficie donc pas ; celui de Windows peut en bénéficier, indépendamment de Sentier. |
+| Compilation de `ring` (cryptographie SSH) | En ARM64, son code C et son assembleur ARMv8 sont compilés par `clang` ; en x64, par MSVC avec des objets assembleur fournis. | Imposé par le script de build de `ring`. Compiler pour ARM64 demande donc LLVM/clang en plus. |
+| `curve25519-dalek` (Ed25519, X25519) : moteur AVX2 en x64, générique en ARM64 | Le moteur vectoriel AVX2 n'existe que sur x86-64. | Choix automatique de la bibliothèque. Effet sur les performances **non mesuré**. |
+| Bibliothèque d'import Windows | `windows_aarch64_msvc` au lieu de `windows_x86_64_msvc`. | Propre à chaque architecture ; même version, même licence. C'est, avec la ligne précédente, la seule différence de dépendances. |
+
+Ce qui est identique : le code source (aucun code propre à une architecture dans
+le projet, en dehors du test `pe_flags`), donc les fonctionnalités et les limites de
+sécurité du projet (vérification des clés d'hôte, DPAPI, Windows Hello, bornes des
+entrées, etc.) ; les mêmes tests automatiques (`cargo test --locked`) passent sur les
+deux architectures en CI. Le fonctionnement réel de Windows Hello, de DPAPI ou du
+rendu à l'écran sur un appareil ARM n'a pas été vérifié.
+
 ## Limites connues
 
-- Windows 10/11 x64 uniquement (ni Linux, ni macOS, ni ARM).
+- Windows 10/11 x64 ; ARM64 expérimental (voir ci-dessus) ; ni Linux, ni macOS.
 - Pas de clés RSA, pas de `ProxyCommand`, pas de transfert d'agent ni de format PuTTY.
 - Barre de menus dessinée par l'application : pas d'accélérateurs Alt+lettre ni F10.
-- Intégration continue (GitHub Actions, `windows-latest`) : `cargo fmt`, `clippy` et
+- Intégration continue (GitHub Actions, `windows-latest` et `windows-11-arm`) : `cargo fmt`, `clippy` et
   `cargo test` à chaque push sur `main` et chaque pull request ; les tests à la main
   (interface, Windows Hello, mesures) restent manuels.
 - Détail complet : `REPRISE.md`, section 8.
@@ -166,6 +199,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 
 Vérifications : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
+
+ARM64 : sur un PC Windows ARM64, toolchain `stable-aarch64-pc-windows-msvc`, outils
+C++ ARM64 de Visual Studio et `clang` (LLVM) dans le `PATH` (exigé par `ring`), puis
+`cargo build --release --locked`. Le script `tools\build-release.ps1` ne gère encore
+que x64.
 
 La feature `dev-fake-auth` (faux authentificateur pour les tests) ne doit **jamais**
 être activée dans un exe livré.
