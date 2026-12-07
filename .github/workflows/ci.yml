@@ -1,7 +1,9 @@
 # CI : mêmes vérifications que CLAUDE.md (fmt, clippy -D warnings, test --locked) sur Windows.
 # Sécurité : jeton en lecture seule, aucun secret, aucun cache, une seule action tierce
 # (actions/checkout, épinglée par SHA, identifiants non conservés) ; aucune valeur venant
-# d'une pull request n'est insérée dans les commandes.
+# d'une pull request n'est insérée dans les commandes (la matrice est écrite ici, en dur).
+# 7.1.0 : matrice x64 + ARM64 (runners natifs, aucune compilation croisée). Le nom du job
+# x64 reste « fmt, clippy, test (windows-latest) » : c'est le contrôle exigé par le ruleset de main.
 name: CI
 
 on:
@@ -23,9 +25,21 @@ defaults:
 
 jobs:
   verifier:
-    name: fmt, clippy, test (windows-latest)
-    runs-on: windows-latest
-    timeout-minutes: 60
+    name: fmt, clippy, test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      # Un échec ARM64 n'interrompt pas la vérification x64 (et inversement).
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            timeout: 60
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            # Runner ARM64 plus lent : marge plus large.
+            timeout: 90
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
@@ -37,10 +51,27 @@ jobs:
 
       - name: Toolchain Rust stable MSVC
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy
-          rustup default stable-x86_64-pc-windows-msvc
-          rustc --version
+          rustup toolchain install "stable-${{ matrix.target }}" --profile minimal --component rustfmt,clippy
+          rustup default "stable-${{ matrix.target }}"
+          rustc -vV
           cargo --version
+          rustc -vV | grep -qx "host: ${{ matrix.target }}"
+
+      # ARM64 : la crate `ring` compile son code C avec clang sur Windows ARM64 (son build.rs
+      # l'impose). LLVM est préinstallé sur le runner ; rien n'est téléchargé ni installé ici.
+      - name: clang (ring, ARM64)
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        run: |
+          if ! command -v clang >/dev/null 2>&1; then
+            llvm="/c/Program Files/LLVM/bin"
+            if [ ! -x "$llvm/clang.exe" ]; then
+              echo "clang introuvable (ni dans le PATH, ni dans $llvm)"
+              exit 1
+            fi
+            cygpath -w "$llvm" >> "$GITHUB_PATH"
+            export PATH="$llvm:$PATH"
+          fi
+          clang --version
 
       - name: cargo fmt
         run: cargo fmt --all --check

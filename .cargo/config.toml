@@ -1,4 +1,4 @@
-# V3 B4 : durcissement du binaire Windows (cible MSVC uniquement).
+# V3 B4 : durcissement du binaire Windows (cibles MSVC uniquement).
 # Control Flow Guard : appels indirects vérifiés à l'exécution (drapeau PE
 # GUARD_CF). DYNAMICBASE, HIGHENTROPYVA et NXCOMPAT sont déjà posés par
 # l'éditeur de liens MSVC par défaut (vérifiés par dumpbin, voir REPRISE.md).
@@ -8,3 +8,14 @@
 # Retour arrière : retirer les deux derniers éléments de `rustflags`.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT"]
+
+# 7.1.0 (chantier ARM64) : Windows sur ARM64, mêmes protections SAUF /CETCOMPAT.
+# POURQUOI la différence : CET (pile fantôme) est une technologie matérielle des
+# processeurs x86-64 Intel/AMD ; elle n'existe pas sur ARM64 et l'option ne
+# s'applique qu'aux images x64. Control Flow Guard, lui, existe sur ARM64
+# (LLVM le génère pour AArch64) : il reste posé, vérifié par pe_flags.rs.
+# Les équivalents ARM (PAC, BTI) ne sont PAS activés : l'option de rustc
+# (`-Z branch-protection`) n'existe qu'en toolchain nightly (REPRISE.md, section 5).
+# Retour arrière : supprimer cette section (l'exe ARM64 perdrait alors CFG).
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "control-flow-guard"]

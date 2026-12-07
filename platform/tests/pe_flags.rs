@@ -1,9 +1,20 @@
 //! V7 (audit) : drapeaux de durcissement PE de l'exécutable de CE test, lié
 //! avec les mêmes `rustflags` (`.cargo/config.toml`) que l'exe livré :
 //! ASLR 64 bits (HIGHENTROPYVA, DYNAMICBASE), DEP (NXCOMPAT), Control Flow
-//! Guard, et (V7) CETCOMPAT, porté par une entrée du répertoire de débogage
-//! `IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS` (20). Lecture bornée, sans `unsafe`.
+//! Guard, et (V7, x64 seulement) CETCOMPAT, porté par une entrée du répertoire
+//! de débogage `IMAGE_DEBUG_TYPE_EX_DLLCHARACTERISTICS` (20). Lecture bornée,
+//! sans `unsafe`.
+//! 7.1.0 (ARM64) : le type de machine de l'image est vérifié (0x8664 en x64,
+//! 0xAA64 en ARM64) ; ASLR, DEP et CFG sont exigés sur les deux. CETCOMPAT
+//! n'est exigé qu'en x64 : CET est une protection matérielle Intel/AMD absente
+//! d'ARM64 (voir `.cargo/config.toml`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+/// Type de machine attendu dans l'en-tête COFF (`IMAGE_FILE_MACHINE_*`).
+#[cfg(target_arch = "x86_64")]
+const MACHINE: u16 = 0x8664;
+#[cfg(target_arch = "aarch64")]
+const MACHINE: u16 = 0xAA64;
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
@@ -14,6 +25,7 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 }
 
 /// Position dans le fichier d'une adresse virtuelle relative.
+#[cfg(target_arch = "x86_64")]
 fn rva_to_offset(b: &[u8], sections: usize, count: usize, rva: u32) -> Option<usize> {
     (0..count).find_map(|i| {
         let s = sections + 40 * i;
@@ -24,6 +36,24 @@ fn rva_to_offset(b: &[u8], sections: usize, count: usize, rva: u32) -> Option<us
     })
 }
 
+/// CETCOMPAT (bit 0x1 de l'entrée `EX_DLLCHARACTERISTICS` du répertoire de débogage).
+#[cfg(target_arch = "x86_64")]
+fn cet_compat(b: &[u8], opt: usize, opt_size: usize, sections_count: usize) -> bool {
+    // Répertoire de débogage (index 6 des répertoires de données).
+    let dir = opt + 112 + 6 * 8;
+    let (rva, size) = (u32_at(b, dir), u32_at(b, dir + 4) as usize);
+    let sections = opt + opt_size;
+    let start = rva_to_offset(b, sections, sections_count, rva).expect("répertoire de débogage");
+    let mut cet = false;
+    for e in (0..size / 28).map(|i| start + 28 * i) {
+        if u32_at(b, e + 12) == 20 {
+            let data = u32_at(b, e + 24) as usize;
+            cet |= u32_at(b, data) & 0x1 != 0;
+        }
+    }
+    cet
+}
+
 #[test]
 fn v7_pe_hardening_flags_including_cetcompat() {
     let exe = std::env::current_exe().unwrap();
@@ -31,6 +61,8 @@ fn v7_pe_hardening_flags_including_cetcompat() {
     let pe = u32_at(&b, 0x3C) as usize;
     assert_eq!(&b[pe..pe + 4], b"PE\0\0");
     let coff = pe + 4;
+    let machine = u16_at(&b, coff);
+    assert_eq!(machine, MACHINE, "type de machine inattendu ({machine:#06x})");
     let sections_count = usize::from(u16_at(&b, coff + 2));
     let opt_size = usize::from(u16_at(&b, coff + 16));
     let opt = coff + 20;
@@ -41,17 +73,11 @@ fn v7_pe_hardening_flags_including_cetcompat() {
     {
         assert!(dll & bit != 0, "{name} absent (DllCharacteristics {dll:#06x})");
     }
-    // Répertoire de débogage (index 6 des répertoires de données).
-    let dir = opt + 112 + 6 * 8;
-    let (rva, size) = (u32_at(&b, dir), u32_at(&b, dir + 4) as usize);
-    let sections = opt + opt_size;
-    let start = rva_to_offset(&b, sections, sections_count, rva).expect("répertoire de débogage");
-    let mut cet = false;
-    for e in (0..size / 28).map(|i| start + 28 * i) {
-        if u32_at(&b, e + 12) == 20 {
-            let data = u32_at(&b, e + 24) as usize;
-            cet |= u32_at(&b, data) & 0x1 != 0;
-        }
-    }
-    assert!(cet, "CETCOMPAT absent : `-C link-arg=/CETCOMPAT` manque dans .cargo/config.toml");
+    #[cfg(target_arch = "x86_64")]
+    assert!(
+        cet_compat(&b, opt, opt_size, sections_count),
+        "CETCOMPAT absent : `-C link-arg=/CETCOMPAT` manque dans .cargo/config.toml"
+    );
+    #[cfg(not(target_arch = "x86_64"))]
+    let _ = (opt_size, sections_count);
 }
