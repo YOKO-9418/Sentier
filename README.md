@@ -10,7 +10,7 @@ SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_conf
 priorités strictes, dans cet ordre : **1. robustesse et sécurité, 2. mémoire et
 processeur minimaux, 3. fonctionnalités, 4. taille de l'exe**.
 
-> **Version actuelle : 7.0.1** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
+> **Version actuelle : 7.1.0** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
 
 ## ⚠️ Transparence : un projet entièrement « vibe codé »
 
@@ -136,10 +136,13 @@ sont justifiées (version, licence, raison) dans `REPRISE.md`, section 7.
 
 ## Installation
 
-1. Téléchargez `sentier-<version>-windows-x64.zip` dans les
-   [Releases](../../releases).
-2. Décompressez-le où vous voulez.
-3. Lancez `sentier.exe`. Aucune installation n'est nécessaire.
+1. Téléchargez, dans les [Releases](../../releases), `sentier-<version>-windows-x64.zip`
+   (PC Intel ou AMD, cas le plus courant) ou, à partir de la 7.1.0,
+   `sentier-<version>-windows-arm64.zip` (PC ARM64, **expérimental**, voir plus bas).
+2. Facultatif : comparez l'empreinte de l'archive à celle de `SHA256SUMS.txt` (à partir de
+   la 7.1.0) : `Get-FileHash .\sentier-<version>-windows-x64.zip -Algorithm SHA256`.
+3. Décompressez-la où vous voulez.
+4. Lancez `sentier.exe`. Aucune installation n'est nécessaire.
 
 Si Windows SmartScreen affiche un avertissement au premier lancement (exe non
 signé), choisissez « Informations complémentaires », puis « Exécuter quand même ».
@@ -152,9 +155,11 @@ signé), choisissez « Informations complémentaires », puis « Exécuter quand
 ## Windows ARM64 (expérimental)
 
 **Statut : version ARM64 expérimentale.** Le code est compilé et testé pour
-Windows ARM64 (`aarch64-pc-windows-msvc`) par l'intégration continue. Aucune archive
-ARM64 n'est encore publiée dans les Releases : pour l'instant, il faut compiler depuis
-les sources (voir [Compiler depuis les sources](#compiler-depuis-les-sources)).
+Windows ARM64 (`aarch64-pc-windows-msvc`) par l'intégration continue. À partir de la
+7.1.0, les Releases proposent une archive `sentier-<version>-windows-arm64.zip`, de même
+contenu et de même forme que l'archive x64, compilée sur un runner ARM64 de GitHub (aucune
+compilation croisée) ; on peut aussi compiler depuis les sources (voir
+[Compiler depuis les sources](#compiler-depuis-les-sources)).
 
 > ⚠️ **Avertissement.** Le mainteneur ne dispose d'aucun appareil ARM. La seule
 > validation est l'intégration continue GitHub : compilation, `clippy` et tests
@@ -207,8 +212,9 @@ Vérifications : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 
 ARM64 : sur un PC Windows ARM64, toolchain `stable-aarch64-pc-windows-msvc`, outils
 C++ ARM64 de Visual Studio et `clang` (LLVM) dans le `PATH` (exigé par `ring`), puis
-`cargo build --release --locked`. Le script `tools\build-release.ps1` ne gère encore
-que x64.
+`cargo build --release --locked`, ou `tools\build-release.ps1 -Arch arm64` (exe sans
+chemin local embarqué ; la toolchain doit être celle de l'architecture, aucune compilation
+croisée).
 
 La feature `dev-fake-auth` (faux authentificateur pour les tests) ne doit **jamais**
 être activée dans un exe livré.

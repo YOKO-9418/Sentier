@@ -3,16 +3,21 @@
 # rustc écrit dans l'exe les chemins absolus des sources compilées (crates du registre cargo,
 # code généré par les scripts de build, dossier du projet), donc le chemin du profil Windows.
 # Ce script ajoute `--remap-path-prefix=<profil>=~` (et `<CARGO_HOME>=~cargo` si CARGO_HOME est
-# hors du profil) AUX drapeaux de .cargo/config.toml (Control Flow Guard, /CETCOMPAT : les
+# hors du profil) AUX drapeaux de .cargo/config.toml (Control Flow Guard, /CETCOMPAT en x64 : les
 # tableaux `rustflags` se cumulent), puis VÉRIFIE l'exe : aucun chemin de profil (octets UTF-8
 # et UTF-16), aucune trace de la feature de test `dev-fake-auth`. Échec = code de sortie 1.
 # Aucun chemin personnel n'est écrit dans le dépôt : le profil est lu à l'exécution.
 #
-# Usage, depuis la racine du dépôt :
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
+# Usage, depuis la racine du dépôt (7.1.0 : -Arch x64 par défaut, ou arm64 ; compilation NATIVE :
+# la toolchain rustup doit être celle de l'architecture demandée, aucune compilation croisée) :
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1 [-Arch arm64]
 # Retour arrière : `cargo build --release --locked` (exe identique, chemins locaux compris).
 
+param([ValidateSet('x64', 'arm64')][string]$Arch = 'x64')
+
 $ErrorActionPreference = 'Stop'
+# Cible Rust de l'architecture (liste fermée : ValidateSet ci-dessus).
+$target = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 
 $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
@@ -28,7 +33,7 @@ foreach ($r in $remaps) {
     if ($r.Contains("'")) { Write-Error 'Chemin contenant une apostrophe : non géré.'; exit 1 }
 }
 $list = ($remaps | ForEach-Object { "'$_'" }) -join ','
-$config = "target.x86_64-pc-windows-msvc.rustflags=[$list]"
+$config = "target.$target.rustflags=[$list]"
 
 # Cargo ET rustc de rustup (toolchain MSVC) : leur dossier passe en tête du PATH de CE
 # processus seulement (une Rust GNU placée avant ferait lier par ld.exe : échec /CETCOMPAT).
@@ -36,7 +41,7 @@ $cargoBin = Join-Path $profileDir '.cargo\bin'
 if ($cargoHome) { $cargoBin = Join-Path $cargoHome 'bin' }
 if (Test-Path -LiteralPath (Join-Path $cargoBin 'cargo.exe')) { $env:PATH = "$cargoBin;$env:PATH" }
 $host_ = (& rustc -vV | Select-String '^host: ').ToString()
-if ($host_ -notmatch 'x86_64-pc-windows-msvc') { Write-Error "rustc n'est pas la toolchain MSVC ($host_)."; exit 1 }
+if ($host_ -ne "host: $target") { Write-Error "rustc n'est pas la toolchain MSVC $Arch ($host_)."; exit 1 }
 
 & cargo build --release --locked --config $config
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

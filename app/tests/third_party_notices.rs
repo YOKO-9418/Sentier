@@ -23,6 +23,21 @@ fn notices_match_cargo_lock() -> Result<(), String> {
     Ok(())
 }
 
+/// 7.1.0 : un seul fichier d'avis pour les deux archives (x64 et ARM64) : il couvre la
+/// bibliothèque d'import Windows de CHAQUE architecture (échouait avant : x64 seulement).
+#[test]
+fn v71_notices_cover_both_architectures() -> Result<(), String> {
+    let notices = read("THIRD-PARTY-NOTICES.txt")?;
+    for name in ["\n- windows_x86_64_msvc ", "\n- windows_aarch64_msvc "] {
+        assert!(notices.contains(name), "{name:?} absent");
+    }
+    // Négatif : les bibliothèques d'import d'architectures non livrées restent absentes.
+    for name in ["\n- windows_i686_msvc ", "\n- windows_x86_64_gnu ", "\n- windows_aarch64_gnullvm "] {
+        assert!(!notices.contains(name), "{name:?} présent alors que non livré");
+    }
+    Ok(())
+}
+
 /// `NOTICE` : licence MIT de Windows Terminal recopiée à l'identique (lue le 2026-12-06),
 /// plus aucun point « à vérifier ».
 #[test]
