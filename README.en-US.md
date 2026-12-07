@@ -138,8 +138,8 @@ Main libraries: `tokio`, `russh`, `russh-sftp`, `alacritty_terminal`, `fontdue`,
 1. Download, from the [Releases](../../releases), `sentier-<version>-windows-x64.zip`
    (Intel or AMD PC, the most common case) or, from 7.1.0 on,
    `sentier-<version>-windows-arm64.zip` (ARM64 PC, **experimental**, see below).
-2. Optional: compare the archive's hash with the one in `SHA256SUMS.txt` (from 7.1.0 on):
-   `Get-FileHash .\sentier-<version>-windows-x64.zip -Algorithm SHA256`.
+2. Optional: verify the archive (SHA-256 hash and provenance attestation, from 7.1.0 on):
+   see [Verifying a download](#verifying-a-download).
 3. Extract it wherever you like.
 4. Run `sentier.exe`. No installation is needed.
 
@@ -150,6 +150,44 @@ If Windows SmartScreen shows a warning on first launch (unsigned executable), ch
 - Sentier uses your OpenSSH files in `%USERPROFILE%\.ssh\`.
 - Its own settings are in `%APPDATA%\SshClient\`. The internal name `SshClient` is
   kept on purpose so that existing data is not broken.
+
+## Verifying a download
+
+From 7.1.0 on, each archive can be verified in two ways.
+
+**1. SHA-256 hash** (Windows, PowerShell):
+
+```powershell
+Get-FileHash .\sentier-v7.1.0-windows-x64.zip -Algorithm SHA256
+```
+
+Compare the result with the matching line of `SHA256SUMS.txt`. On its own, this check
+detects a damaged or modified file, but not a tampered `SHA256SUMS.txt`: the attestation
+below covers that file too.
+
+**2. Provenance attestation** (GitHub, signed through Sigstore), with the
+[GitHub CLI](https://cli.github.com) (`gh`):
+
+```powershell
+gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier
+```
+
+Stricter variant, which requires the release workflow run on `main`:
+
+```powershell
+gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier `
+  --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
+```
+
+If `gh` asks for it, sign in first (`gh auth login`).
+
+- **What it proves**: the file was produced by a GitHub Actions workflow of this
+  repository (strict variant: `release.yml`, on `main`) and has not been modified since.
+- **What it does not prove**: it is **not** an Authenticode signature; Windows does not
+  read this attestation, so the SmartScreen warning may remain. It says nothing about the
+  quality or safety of the code itself (see the transparency warning at the top of this
+  document).
+- Versions before 7.1.0 have neither an attestation nor `SHA256SUMS.txt`.
 
 ## Windows ARM64 (experimental)
 
