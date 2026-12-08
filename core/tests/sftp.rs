@@ -1086,7 +1086,8 @@ async fn v7_download_marked_internet_zone_and_overrun_stopped() {
 /// la destination apparaît PENDANT le téléchargement (autre travail sur le même nom,
 /// ex. `A.bin`/`a.bin` sur NTFS). Avant : échec « existe déjà » mais copie complète
 /// laissée en `.part` dans le dossier. Maintenant : `.part` créé par ce travail supprimé,
-/// fichier de l'autre travail intact. Négatif : un `.part` REPRIS est conservé.
+/// fichier de l'autre travail intact. (Une reprise choisie par l'utilisateur vaut
+/// écrasement, comportement inchangé : non concernée.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn v71_final_appears_during_download_leaves_no_part() {
     let env = setup("sftp-v71", false, Hooks::default()).await;
@@ -1107,19 +1108,4 @@ async fn v71_final_appears_during_download_leaves_no_part() {
         "fichier de l'autre travail intact"
     );
     assert!(!l.join("x.bin.part").exists(), "aucun .part résiduel");
-
-    // 2) `.part` repris (existant avant ce travail) : conservé, comme après une erreur réseau.
-    std::fs::write(env.root.join("y.bin"), vec![0x79u8; MB]).unwrap();
-    std::fs::write(l.join("y.bin.part"), vec![0x79u8; MB / 2]).unwrap();
-    env.hooks.set_write_on_open("/y.bin", l.join("y.bin"), b"autre travail".to_vec());
-    let (tx, _) = responder(vec![choice(ConflictAction::Resume, false)]);
-    let q = TransferQueue::new(env.sftp().await, Some(tx), TransferOptions::default());
-    let (ids, s, _) = run(&q, vec![down("/y.bin", l)]).await;
-    assert!(
-        matches!(s.job(ids[0]).unwrap().state, JobState::Failed(_)),
-        "{:?}",
-        s.job(ids[0]).unwrap().state
-    );
-    assert_eq!(std::fs::read(l.join("y.bin")).unwrap(), b"autre travail");
-    assert!(l.join("y.bin.part").exists(), "le .part repris est conservé");
 }

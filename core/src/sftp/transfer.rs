@@ -814,7 +814,7 @@ async fn download_file(
         // 7.1.0 : la destination est apparue PENDANT le transfert (autre travail
         // sur le même nom, ex. `A`/`a` sur NTFS) : un `.part` créé par CE travail
         // (création exclusive) est une copie complète sans usage ; supprimé.
-        // Un `.part` repris (non créé ici) est conservé, comme après une erreur réseau.
+        // Un `.part` non créé par ce travail n'est jamais supprimé ici.
         if fresh && matches!(e, SftpError::AlreadyExists(_)) {
             let _ = tokio::fs::remove_file(&part_path).await;
         }
