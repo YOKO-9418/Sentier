@@ -810,7 +810,16 @@ async fn download_file(
         }
         Err(e) => return Err(e),
     }
-    finalize_local(&part_path, &final_path, overwrite).await?;
+    if let Err(e) = finalize_local(&part_path, &final_path, overwrite).await {
+        // 7.1.0 : la destination est apparue PENDANT le transfert (autre travail
+        // sur le même nom, ex. `A`/`a` sur NTFS) : un `.part` créé par CE travail
+        // (création exclusive) est une copie complète sans usage ; supprimé.
+        // Un `.part` repris (non créé ici) est conservé, comme après une erreur réseau.
+        if fresh && matches!(e, SftpError::AlreadyExists(_)) {
+            let _ = tokio::fs::remove_file(&part_path).await;
+        }
+        return Err(e);
+    }
     ctx.progress.file_done();
     Ok((Outcome::Done, Vec::new()))
 }
