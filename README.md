@@ -1,5 +1,9 @@
 🇫🇷 **Français** · [🇺🇸 English (US)](README.en-US.md)
 
+<p align="center">
+  <img src="assets/logos/sentier.svg" alt="Logo de Sentier" width="128" height="128">
+</p>
+
 # Sentier
 
 **Client SSH et SFTP natif pour Windows 10/11 (x64 ; ARM64 expérimental), écrit en Rust.**
