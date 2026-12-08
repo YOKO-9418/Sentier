@@ -3,6 +3,12 @@
 ## Versions suivies
 
 Seule la dernière version publiée (onglet **Releases**) reçoit des correctifs.
+L'archive Windows ARM64 (à partir de la 7.1.0) est expérimentale : même politique, mais
+elle n'est testée que par l'intégration continue, jamais sur du matériel réel.
+
+Pour vérifier qu'un téléchargement vient bien de ce dépôt (empreinte SHA-256 et
+attestation de provenance, à partir de la 7.1.0) : voir le README, section
+« Vérifier l'authenticité d'un téléchargement ».
 
 ## Signaler une vulnérabilité
 

@@ -325,3 +325,18 @@ et la série complète a été refaite. Étapes D (vue Fichiers translucide), E 
 | Sécurité, bilan CALCULÉ (V7 4) | V7 : CPU 0 ; 19,75–19,91 et 19,78–19,93 Mio (base, Sécurité : 19,79–20,04) | ≤ base + 1 Mo | OK |
 | Banc `ui_headless` : minuteurs au repos 10 s (français et anglais) | (5, 5) → (5, 5) | N → N | OK |
 | Exe livré (`cargo build --release --locked`, sans feature) | 32 678 400 o (base V6.1 32 180 736 o, +497 664 o) | écart > 64 Kio expliqué (`REPRISE.md` section 5) | Écart (dernière priorité) |
+
+## 7.1.0 (CI ARM64, logo au choix, fond de terminal du logo, release) — 2026-12-07
+
+**Aucune mesure de RAM ni de CPU** : travail 100 % cloud (conteneur Linux, projet Windows
+seulement), l'application réelle n'a pas pu être lancée. Méthode de la V7 à rejouer sur le
+PC de l'utilisateur (`REPRISE.md`, sections 6 et 11). Attendu `[lu]` : aucun minuteur ni
+animation ajoutés ; le logo n'est instancié qu'avec l'écran de verrouillage, « À propos » ou
+les Réglages ouverts ; aucune image décodée par l'application.
+
+| Mesure | Résultat | Cible | Verdict |
+|---|---|---|---|
+| Ressources de l'exe (groupes d'icônes 2 à 4 du logo) | +129 744 o (`.res` 245 624 o contre 115 880 o, banc `build_res`) | écart expliqué | Écart (dernière priorité) |
+| Exe x64 du brouillon 7.1.0 (CI, `windows-latest`, commit `a397479`) | 32 924 160 o (V7 : 32 678 400 o, +245 760 o ; écart non décomposé : machine de compilation différente, ressources du logo comprises) | indicateur | `[non vérifié]` |
+| Exe ARM64 du brouillon 7.1.0 (CI, `windows-11-arm`, commit `a397479`) | 29 051 392 o | indicateur (première version ARM64) | — |
+| RAM et CPU au repos, minuteurs `ui_headless` | non mesurés | ≤ base + 1 Mio, CPU ≈ 0, N → N | `[non vérifié]` |
