@@ -2,7 +2,7 @@ Sentier : avis des composants tiers (THIRD-PARTY-NOTICES)
 ==========================================================
 
 Fichier généré par app/examples/third_party_notices.rs : ne pas modifier à la main.
-Empreinte de Cargo.lock : fnv1a64:6f939cf0c856bc68
+Empreinte de Cargo.lock : fnv1a64:4e5d71f7763077c8
 
 Sentier est distribué sous GPL-3.0-only (fichier LICENSE). Il contient les composants
 ci-dessous, chacun sous sa propre licence, dont le texte est reproduit en partie 2.
@@ -513,15 +513,15 @@ compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
     auteurs déclarés : RustCrypto Developers
 - sec1 0.8.1 : Apache-2.0 OR MIT : textes [4] [18]
     auteurs déclarés : RustCrypto Developers
-- serde 1.0.229 : MIT OR Apache-2.0 : textes [12] [3]
+- serde 1.0.230 : MIT OR Apache-2.0 : textes [12] [3]
     auteurs déclarés : Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
 - serde_bytes 0.11.19 : MIT OR Apache-2.0 : textes [12] [3]
     auteurs déclarés : David Tolnay <dtolnay@gmail.com>
-- serde_core 1.0.229 : MIT OR Apache-2.0 : textes [12] [3]
+- serde_core 1.0.230 : MIT OR Apache-2.0 : textes [12] [3]
     auteurs déclarés : Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-- serde_derive 1.0.229 : MIT OR Apache-2.0 : textes [12] [3]
+- serde_derive 1.0.230 : MIT OR Apache-2.0 : textes [12] [3]
     auteurs déclarés : Erick Tryzelaar <erick.tryzelaar@gmail.com>, David Tolnay <dtolnay@gmail.com>
-- serde_json 1.0.154 : MIT OR Apache-2.0 : textes [12] [3]
+- serde_json 1.0.157 : MIT OR Apache-2.0 : textes [12] [3]
 - serdect 0.4.3 : Apache-2.0 OR MIT : textes [50] [196]
     auteurs déclarés : RustCrypto Developers
 - sha1 0.11.0 : MIT OR Apache-2.0 : textes [4] [197]
@@ -976,7 +976,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-======== [3] adler2 2.0.1 (LICENSE-MIT) ; allocator-api2 0.2.21 (LICENSE-MIT) ; atomic-waker 1.1.2 (LICENSE-MIT) ; borsh 1.8.1 (LICENSE-MIT) ; concurrent-queue 2.5.0 (LICENSE-MIT) ; countme 3.0.1 (LICENSE-MIT) ; curve25519-dalek-derive 0.1.1 (LICENSE-MIT) ; displaydoc 0.2.7 (LICENSE-MIT) ; fastrand 2.5.0 (LICENSE-MIT) ; glow 0.18.0 (LICENSE-MIT) ; group 0.14.0 (LICENSE-MIT) ; home 0.5.12 (LICENSE-MIT) ; itoa 1.0.19 (LICENSE-MIT) ; lazy_static 1.5.1 (LICENSE-MIT) ; num_enum 0.7.6 (LICENSE-MIT) ; num_enum_derive 0.7.6 (LICENSE-MIT) ; once_cell 1.21.4 (LICENSE-MIT) ; pin-project-internal 1.1.13 (LICENSE-MIT) ; pin-project-lite 0.2.19 (LICENSE-MIT) ; pin-project 1.1.13 (LICENSE-MIT) ; piper 0.2.5 (LICENSE-MIT) ; polling 3.11.0 (LICENSE-MIT) ; portable-atomic 1.15.0 (LICENSE-MIT) ; proc-macro-crate 3.5.0 (LICENSE-MIT) ; proc-macro2 1.0.107 (LICENSE-MIT) ; quote 1.0.47 (LICENSE-MIT) ; rowan 0.17.0 (LICENSE-MIT) ; rustc-hash 1.1.0 (LICENSE-MIT) ; rustversion 1.0.23 (LICENSE-MIT) ; serde 1.0.229 (LICENSE-MIT) ; serde_bytes 0.11.19 (LICENSE-MIT) ; serde_core 1.0.229 (LICENSE-MIT) ; serde_derive 1.0.229 (LICENSE-MIT) ; serde_json 1.0.154 (LICENSE-MIT) ; smol_str 0.2.2 (LICENSE-MIT) ; smol_str 0.3.7 (LICENSE-MIT) ; spin_on 0.1.1 (LICENSE-MIT) ; syn 2.0.119 (LICENSE-MIT) ; syn 3.0.10 (LICENSE-MIT) ; text-size 1.1.1 (LICENSE-MIT) ; thiserror-impl 2.0.21 (LICENSE-MIT) ; thiserror 2.0.21 (LICENSE-MIT) ; unicode-ident 1.0.27 (LICENSE-MIT) ; zmij 1.0.23 (LICENSE-MIT) ========
+======== [3] adler2 2.0.1 (LICENSE-MIT) ; allocator-api2 0.2.21 (LICENSE-MIT) ; atomic-waker 1.1.2 (LICENSE-MIT) ; borsh 1.8.1 (LICENSE-MIT) ; concurrent-queue 2.5.0 (LICENSE-MIT) ; countme 3.0.1 (LICENSE-MIT) ; curve25519-dalek-derive 0.1.1 (LICENSE-MIT) ; displaydoc 0.2.7 (LICENSE-MIT) ; fastrand 2.5.0 (LICENSE-MIT) ; glow 0.18.0 (LICENSE-MIT) ; group 0.14.0 (LICENSE-MIT) ; home 0.5.12 (LICENSE-MIT) ; itoa 1.0.19 (LICENSE-MIT) ; lazy_static 1.5.1 (LICENSE-MIT) ; num_enum 0.7.6 (LICENSE-MIT) ; num_enum_derive 0.7.6 (LICENSE-MIT) ; once_cell 1.21.4 (LICENSE-MIT) ; pin-project-internal 1.1.13 (LICENSE-MIT) ; pin-project-lite 0.2.19 (LICENSE-MIT) ; pin-project 1.1.13 (LICENSE-MIT) ; piper 0.2.5 (LICENSE-MIT) ; polling 3.11.0 (LICENSE-MIT) ; portable-atomic 1.15.0 (LICENSE-MIT) ; proc-macro-crate 3.5.0 (LICENSE-MIT) ; proc-macro2 1.0.107 (LICENSE-MIT) ; quote 1.0.47 (LICENSE-MIT) ; rowan 0.17.0 (LICENSE-MIT) ; rustc-hash 1.1.0 (LICENSE-MIT) ; rustversion 1.0.23 (LICENSE-MIT) ; serde 1.0.230 (LICENSE-MIT) ; serde_bytes 0.11.19 (LICENSE-MIT) ; serde_core 1.0.230 (LICENSE-MIT) ; serde_derive 1.0.230 (LICENSE-MIT) ; serde_json 1.0.157 (LICENSE-MIT) ; smol_str 0.2.2 (LICENSE-MIT) ; smol_str 0.3.7 (LICENSE-MIT) ; spin_on 0.1.1 (LICENSE-MIT) ; syn 2.0.119 (LICENSE-MIT) ; syn 3.0.10 (LICENSE-MIT) ; text-size 1.1.1 (LICENSE-MIT) ; thiserror-impl 2.0.21 (LICENSE-MIT) ; thiserror 2.0.21 (LICENSE-MIT) ; unicode-ident 1.0.27 (LICENSE-MIT) ; zmij 1.0.23 (LICENSE-MIT) ========
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1553,7 +1553,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-======== [12] allocator-api2 0.2.21 (LICENSE-APACHE) ; itoa 1.0.19 (LICENSE-APACHE) ; libc 0.2.191 (LICENSE-APACHE) ; litrs 1.0.1 (LICENSE-APACHE) ; num_enum 0.7.6 (LICENSE-APACHE) ; num_enum_derive 0.7.6 (LICENSE-APACHE) ; proc-macro2 1.0.107 (LICENSE-APACHE) ; quote 1.0.47 (LICENSE-APACHE) ; rustversion 1.0.23 (LICENSE-APACHE) ; serde 1.0.229 (LICENSE-APACHE) ; serde_bytes 0.11.19 (LICENSE-APACHE) ; serde_core 1.0.229 (LICENSE-APACHE) ; serde_derive 1.0.229 (LICENSE-APACHE) ; serde_json 1.0.154 (LICENSE-APACHE) ; syn 2.0.119 (LICENSE-APACHE) ; syn 3.0.10 (LICENSE-APACHE) ; thiserror-impl 2.0.21 (LICENSE-APACHE) ; thiserror 2.0.21 (LICENSE-APACHE) ; typed-index-collections 3.5.0 (LICENSE-APACHE) ; unicode-ident 1.0.27 (LICENSE-APACHE) ; vte 0.15.0 (LICENSE-APACHE) ========
+======== [12] allocator-api2 0.2.21 (LICENSE-APACHE) ; itoa 1.0.19 (LICENSE-APACHE) ; libc 0.2.191 (LICENSE-APACHE) ; litrs 1.0.1 (LICENSE-APACHE) ; num_enum 0.7.6 (LICENSE-APACHE) ; num_enum_derive 0.7.6 (LICENSE-APACHE) ; proc-macro2 1.0.107 (LICENSE-APACHE) ; quote 1.0.47 (LICENSE-APACHE) ; rustversion 1.0.23 (LICENSE-APACHE) ; serde 1.0.230 (LICENSE-APACHE) ; serde_bytes 0.11.19 (LICENSE-APACHE) ; serde_core 1.0.230 (LICENSE-APACHE) ; serde_derive 1.0.230 (LICENSE-APACHE) ; serde_json 1.0.157 (LICENSE-APACHE) ; syn 2.0.119 (LICENSE-APACHE) ; syn 3.0.10 (LICENSE-APACHE) ; thiserror-impl 2.0.21 (LICENSE-APACHE) ; thiserror 2.0.21 (LICENSE-APACHE) ; typed-index-collections 3.5.0 (LICENSE-APACHE) ; unicode-ident 1.0.27 (LICENSE-APACHE) ; vte 0.15.0 (LICENSE-APACHE) ========
 
                               Apache License
                         Version 2.0, January 2004

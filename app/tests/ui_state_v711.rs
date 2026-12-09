@@ -33,12 +33,15 @@ fn modal(h: &Harness) -> bool {
 /// `demo` du banc (ligne 0 : ni favori ni groupe, donc aucun en-tête).
 fn click_demo_row(h: &Harness) {
     h.ui.set_selected_session(-1);
-    let mut y = 60.0;
-    while y < 520.0 {
+    // Départ SOUS la barre de menus et la barre d'outils (≈ 70 px) : un clic sur
+    // « Sessions » masquerait le panneau, sur « Verrouiller » verrouillerait.
+    let mut y = 84.0;
+    while y < 600.0 {
         click(h, 120.0, y);
         if modal(h) {
             esc(h);
         }
+        assert!(h.ui.get_unlocked() && h.ui.get_sidebar_visible(), "balayage sorti du panneau (y = {y})");
         if h.ui.get_selected_session() == 0 {
             return;
         }
