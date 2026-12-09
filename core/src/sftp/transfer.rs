@@ -741,7 +741,11 @@ where
         }
         Some(ConflictAction::Resume) => {
             let offset = part.filter(|p| *p <= src_size).unwrap_or(0);
-            (Decision::Write { name: name.to_owned(), offset, overwrite: true }, None)
+            // 7.1.1 (audit R1-1, choix de l'utilisateur) : la reprise n'écrase QUE
+            // la destination qui existait quand l'utilisateur a répondu ; une
+            // destination apparue pendant la reprise fait échouer le travail
+            // (`.part` repris conservé), jamais remplacée sans question.
+            (Decision::Write { name: name.to_owned(), offset, overwrite: dst.is_some() }, None)
         }
         Some(ConflictAction::Rename) => {
             for k in 1..=MAX_RENAME_TRIES {

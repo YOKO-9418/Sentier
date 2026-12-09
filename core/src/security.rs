@@ -424,9 +424,15 @@ pub fn score(i: &SecurityInputs) -> SecurityReport {
 
 /// SID « bien connus » autorisés sur un fichier privé : SYSTEM, Administrateurs,
 /// droits du propriétaire (formes abrégées SDDL et numériques).
-/// `LA` : compte Administrateur intégré (RID 500), toujours membre des Administrateurs ;
-/// Windows écrit sous cet alias le SID de l'utilisateur quand c'est ce compte (runner de la CI).
-const ALLOWED_SIDS: [&str; 6] = ["SY", "BA", "LA", "OW", "S-1-5-18", "S-1-5-32-544"];
+const ALLOWED_SIDS: [&str; 5] = ["SY", "BA", "OW", "S-1-5-18", "S-1-5-32-544"];
+
+/// `LA` (compte Administrateur intégré, RID 500) : Windows écrit sous cet alias le
+/// SID de l'utilisateur quand c'est CE compte (runner de la CI). 7.1.1 (audit R1-3,
+/// choix de l'utilisateur) : admis seulement dans ce cas ; pour tout autre
+/// utilisateur, `LA` est un tiers (règle d'OpenSSH : utilisateur, SYSTEM, Administrateurs).
+fn is_la_self(sid: &str, user_sid: &str) -> bool {
+    sid.eq_ignore_ascii_case("LA") && user_sid.starts_with("S-1-5-21-") && user_sid.ends_with("-500")
+}
 
 /// Analyse PURE d'une DACL au format SDDL (`D:…`) : `Some(vrai)` si aucune
 /// entrée « autoriser » ne donne d'accès à un autre principal que
@@ -446,7 +452,8 @@ pub fn dacl_user_only(sddl: &str, user_sid: &str) -> Option<bool> {
     // « utilisateur seul ». Règle d'OpenSSH : utilisateur, SYSTEM, Administrateurs.
     if let Some(o) = sddl.get(..start)?.strip_prefix("O:") {
         let owner_ok = o.eq_ignore_ascii_case(user_sid)
-            || ["SY", "BA", "LA", "S-1-5-18", "S-1-5-32-544"].iter().any(|a| o.eq_ignore_ascii_case(a));
+            || is_la_self(o, user_sid)
+            || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].iter().any(|a| o.eq_ignore_ascii_case(a));
         if !owner_ok {
             return Some(false);
         }
@@ -481,8 +488,9 @@ pub fn dacl_user_only(sddl: &str, user_sid: &str) -> Option<bool> {
         if ty == "D" || ty == "OD" || inherit_only {
             continue;
         }
-        let allowed =
-            sid.eq_ignore_ascii_case(user_sid) || ALLOWED_SIDS.iter().any(|a| sid.eq_ignore_ascii_case(a));
+        let allowed = sid.eq_ignore_ascii_case(user_sid)
+            || is_la_self(sid, user_sid)
+            || ALLOWED_SIDS.iter().any(|a| sid.eq_ignore_ascii_case(a));
         if !allowed {
             open = true;
         }
@@ -819,8 +827,14 @@ mod tests {
         let me = "S-1-5-21-1-2-3-500";
         assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", me), Some(true));
         assert_eq!(dacl_user_only("O:LAD:P(A;;FA;;;LA)", me), Some(true));
-        // Toujours membre des Administrateurs (déjà admis) : admis pour tout utilisateur.
-        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", "S-1-5-21-1-2-3-1001"), Some(true));
+        // 7.1.1 (audit R1-3) : pour un AUTRE utilisateur, `LA` est un tiers (avant :
+        // admis pour tout utilisateur, `Some(true)`), en entrée comme en propriétaire.
+        let other = "S-1-5-21-1-2-3-1001";
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", other), Some(false));
+        assert_eq!(dacl_user_only("O:LAD:P(A;;FA;;;S-1-5-21-1-2-3-1001)", other), Some(false));
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;S-1-5-21-1-2-3-1001)", other), Some(true));
+        // RID 500 hors domaine local (« S-1-5-21- » absent) : jamais pris pour soi.
+        assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)", "S-1-5-32-500"), Some(false));
         // Invité intégré (`LG`) : toujours un tiers, propriétaire ou entrée.
         assert_eq!(dacl_user_only("D:P(A;;FA;;;LA)(A;;FR;;;LG)", me), Some(false));
         assert_eq!(dacl_user_only("O:LGD:P(A;;FA;;;LA)", me), Some(false));
