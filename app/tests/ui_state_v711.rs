@@ -53,9 +53,13 @@ fn v711_ui_state() {
     assert_eq!(h.ui.get_sessions().row_count(), 1, "banc : une seule session, aucun en-tête");
 
     // 1. Liste NON focalisée (le clavier n'y est pas) : Espace n'ouvre rien.
+    //    Focus remis à zéro par un clic sur le fond de la barre d'outils (non
+    //    focalisable), comme le banc V5.
+    click(&h, 1000.0, 20.0);
     h.ui.set_selected_session(0);
     h.key(" ");
     assert!(!h.ui.get_dialog_visible(), "Espace hors de la liste : aucun aperçu");
+    assert!(h.ui.get_search().trim().is_empty(), "recherche intacte");
 
     // 2. Clic sur la session : la liste prend le clavier ; Espace = aperçu.
     click_demo_row(&h);
