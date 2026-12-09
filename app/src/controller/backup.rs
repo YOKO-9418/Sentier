@@ -686,7 +686,7 @@ mod tests {
         assert_eq!(gather(&a).unwrap().secrets.len(), 1);
         // Coffre verrouillé : refus explicite, aucune sauvegarde incomplète.
         a.vault.lock().unwrap().lock();
-        let e = gather(&a).err().expect("coffre verrouillé : export refusé");
+        let e = gather(&a).expect_err("coffre verrouillé : export refusé");
         assert!(e.contains('1'), "{e}");
         assert!(!e.contains("PASS-DE-TEST"), "aucun secret dans le message");
         a.vault.lock().unwrap().unlock();
