@@ -2,7 +2,7 @@ Sentier : avis des composants tiers (THIRD-PARTY-NOTICES)
 ==========================================================
 
 Fichier généré par app/examples/third_party_notices.rs : ne pas modifier à la main.
-Empreinte de Cargo.lock : fnv1a64:4e5d71f7763077c8
+Empreinte de Cargo.lock : fnv1a64:9209158018c8019f
 
 Sentier est distribué sous GPL-3.0-only (fichier LICENSE). Il contient les composants
 ci-dessous, chacun sous sa propre licence, dont le texte est reproduit en partie 2.

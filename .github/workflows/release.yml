@@ -1,10 +1,13 @@
-# Release 7.1.0 : archives x64 et ARM64 compilées NATIVEMENT, puis release en BROUILLON.
+# Release 7.1.1 : archives x64 et ARM64 compilées NATIVEMENT, puis release en BROUILLON.
 #
-# Garde-fous (décisions de l'utilisateur, REPRISE.md section 2, « 7.1.0 ») :
-# - n'agit QUE sur la version 7.1.0 (VERSION ci-dessous, vérifiée contre Cargo.toml) ;
+# Garde-fous (décisions de l'utilisateur, REPRISE.md section 2, « 7.1.0 » et « 7.1.1 ») :
+# - n'agit QUE sur la version 7.1.1 (VERSION ci-dessous, vérifiée contre Cargo.toml) ;
 # - le brouillon n'est créé que sur déclenchement MANUEL depuis `main` ; un push sur la branche
-#   de travail ne fait qu'un essai à blanc (compilation, archives, empreintes, AUCUNE écriture) ;
-# - avant de créer le brouillon : échec si le tag v7.1.0 ou une release 7.1.0 (brouillons
+#   de travail ne fait qu'un essai à blanc (compilation, archives, empreintes, AUCUNE écriture ;
+#   ni attestation ni brouillon) ;
+# - 7.1.1 : drapeaux PE de l'exe LIVRÉ contrôlés (tools\check-pe.ps1, lancé par
+#   build-release.ps1 via package-release.ps1), RUSTFLAGS hérités ignorés ;
+# - avant de créer le brouillon : échec si le tag v7.1.1 ou une release 7.1.1 (brouillons
 #   compris) existe déjà ; aucune release ni aucun tag existant n'est lu pour être modifié ;
 # - brouillon uniquement : le tag n'est créé par GitHub qu'à la PUBLICATION, faite par
 #   l'utilisateur ; aucune suppression, aucun --clobber, aucun écrasement ;
@@ -19,7 +22,7 @@ name: Release
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/release-7.1.0"]
+    branches: ["claude/release-7.1.1"]
 
 permissions:
   contents: read
@@ -29,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: "7.1.0"
+  VERSION: "7.1.1"
 
 defaults:
   run:
@@ -243,7 +246,7 @@ jobs:
             echo "attestation vérifiée : $f"
           done
 
-      - name: Vérifier que la version 7.1.0 n'existe pas encore
+      - name: Vérifier que la version 7.1.1 n'existe pas encore
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
