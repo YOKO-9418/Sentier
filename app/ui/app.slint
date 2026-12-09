@@ -233,9 +233,18 @@ export component AppWindow inherits Window {
     public function focus-active-view() {
         root.refocus-tick += 1;
     }
+    // 7.1.1 : aperçu « Détails » ouvert par Espace depuis la liste : à sa
+    // fermeture, le clavier revient à la liste (Espace = bascule), pas au terminal.
+    property <bool> list-refocus;
+    property <int> list-focus-tick;
     changed modal-open => {
         if !self.modal-open {
-            root.refocus-tick += 1;
+            if root.list-refocus {
+                root.list-refocus = false;
+                root.list-focus-tick += 1;
+            } else {
+                root.refocus-tick += 1;
+            }
         }
     }
 
@@ -293,6 +302,8 @@ export component AppWindow inherits Window {
     callback session-edit(int);
     callback session-delete(int);
     callback session-details(int);
+    // 7.1.1 : Espace dans la liste ; vrai si l'aperçu est demandé.
+    callback session-preview(int) -> bool;
     callback session-wt(int);
     callback reload-config();
     callback session-toggle-group(int);
@@ -708,6 +719,14 @@ export component AppWindow inherits Window {
                             new-connection(i) => { root.session-new-connection(i); }
                             wt(i) => { root.session-wt(i); }
                             details(i) => { root.session-details(i); }
+                            focus-tick: root.list-focus-tick;
+                            preview(i) => {
+                                if root.session-preview(i) {
+                                    root.list-refocus = true;
+                                    return true;
+                                }
+                                return false;
+                            }
                             edit(i) => { root.session-edit(i); }
                             delete(i) => { root.session-delete(i); }
                             toggle-group(i) => { root.session-toggle-group(i); }

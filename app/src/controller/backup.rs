@@ -100,13 +100,22 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
     let mut secrets = Vec::new();
     {
         let v = ctx.vault.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        // 7.1.1 (audit R2-3) : une passphrase illisible (coffre verrouillé, blob
+        // abîmé) n'est plus omise en silence : l'export est refusé (avant :
+        // « exportée » sans elle).
+        let mut unreadable = 0usize;
         for k in v.key_paths() {
-            if let Ok(Some(p)) = v.get(&k) {
-                secrets.push(BackupSecret {
+            match v.get(&k) {
+                Ok(Some(p)) => secrets.push(BackupSecret {
                     key: backup::relativize(&k, &home),
                     passphrase: p.expose().to_owned(),
-                });
+                }),
+                Ok(None) => {}
+                Err(_) => unreadable += 1,
             }
+        }
+        if unreadable > 0 {
+            return Err(tx::vault_unreadable(unreadable));
         }
     }
     Ok(BackupData {
@@ -494,6 +503,12 @@ impl App {
                 },
                 |app, r| {
                     app.ui.set_bk_busy(false);
+                    // 7.1.1 (audit R2-3) : verrouillé pendant l'import : le résultat
+                    // (passphrases déchiffrées) est détruit ici, jamais réinstallé.
+                    if app.is_locked_now() {
+                        drop(r);
+                        return;
+                    }
                     match r {
                         Ok((data, items)) => {
                             app.ui.set_backup_visible(false);
@@ -536,6 +551,10 @@ impl App {
                 },
                 |app, r| {
                     app.ui.set_bk_busy(false);
+                    // 7.1.1 (audit R2-3) : verrouillé entre-temps : rien d'affiché.
+                    if app.is_locked_now() {
+                        return;
+                    }
                     match r {
                         Ok(p) => {
                             app.ui.set_backup_visible(false);
@@ -651,6 +670,27 @@ mod tests {
             Meta::default(),
             sshclient_core::journal::Journal::disabled(),
         )
+    }
+
+    /// 7.1.1 (audit R2-3) : coffre verrouillé ou blob illisible : `gather` refuse
+    /// (avant : passphrase omise en silence, sauvegarde « exportée » sans elle).
+    #[test]
+    fn v711_gather_refuses_unreadable_passphrases() {
+        let d = TempDir::new("backup-app-v711");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let a = ctx(&d, &rt, "a");
+        std::fs::write(a.config_path(), "Host web\n  HostName web.example\n").unwrap();
+        let key = format!("{}/.ssh/id", a.home.display());
+        a.vault.lock().unwrap().set(&key, &SecretString::from_str_copy("PASS-DE-TEST-123")).unwrap();
+        // Coffre ouvert : la passphrase est exportée.
+        assert_eq!(gather(&a).unwrap().secrets.len(), 1);
+        // Coffre verrouillé : refus explicite, aucune sauvegarde incomplète.
+        a.vault.lock().unwrap().lock();
+        let e = gather(&a).err().expect("coffre verrouillé : export refusé");
+        assert!(e.contains('1'), "{e}");
+        assert!(!e.contains("PASS-DE-TEST"), "aucun secret dans le message");
+        a.vault.lock().unwrap().unlock();
+        assert_eq!(gather(&a).unwrap().secrets.len(), 1);
     }
 
     #[test]

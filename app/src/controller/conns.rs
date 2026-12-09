@@ -448,8 +448,9 @@ impl App {
         }
         let p = prompts.remove(0);
         let spec = DialogSpec {
-            title: if name.is_empty() { tx::authentication().into() } else { name.clone() },
-            text: instructions.clone(),
+            // 7.1.1 (audit R2-2) : titre fixe ; le titre du serveur va dans le corps.
+            title: tx::kbd_title().into(),
+            text: tx::kbd_text(&name, &instructions),
             input: Some((p.text.clone(), !p.echo, String::new())),
             buttons: vec![common::ok().into(), common::cancel().into()],
             owner: Some(conn_id),

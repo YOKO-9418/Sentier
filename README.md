@@ -95,7 +95,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   une faille connue sans correctif dans la bibliothèque RSA de Rust
   (RUSTSEC-2023-0071).
 - **Passphrases protégées** par DPAPI (chiffrement lié à votre compte Windows) et
-  effacées de la mémoire après usage.
+  effacées de la mémoire après usage. Limite : un programme lancé sous votre compte
+  Windows peut les déchiffrer ; détail dans [SECURITY.md](SECURITY.md).
 - **Verrouillage** par Windows Hello ou mot de passe Windows.
 - **Sauvegarde chiffrée** des sessions (Argon2id + ChaCha20-Poly1305).
 - **Entrées non fiables bornées et validées** (module `limits`). Les chemins réseau

@@ -38,124 +38,153 @@ export component SessionList inherits Rectangle {
     callback reset-layout(int);
     // V4 I : menu contextuel (ligne, position dans la fenêtre).
     callback menu(int, length, length);
+    // 7.1.1 : Espace = aperçu « Détails » de la session sélectionnée ; vrai si
+    // l'aperçu est demandé (rien sous un modal ni verrouillé : contrôle Rust).
+    callback preview(int) -> bool;
+    // 7.1.1 : chaque incrément rend le clavier à la liste (fermeture de l'aperçu).
+    in property <int> focus-tick;
+    changed focus-tick => { fs.focus(); }
 
-    ListView {
-        for s[i] in root.sessions: Rectangle {
-            height: s.kind == 1 ? 26px : 46px;
-            // En-tête de section (groupe, favoris).
-            if s.kind == 1: Rectangle {
-                height: 26px;
-                background: hta.has-hover ? Theme.hover : transparent;
-                hta := TouchArea {
-                    clicked => { root.toggle-group(i); }
+    // Liste focalisée : liseré d'accent (Espace agit sur elle, pas sur le terminal).
+    border-width: fs.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    border-radius: Theme.radius;
+
+    // 7.1.1 : la liste prend le clavier au clic sur une session. Seul Espace
+    // SANS modificateur est traité ici ; toute autre touche remonte aux
+    // raccourcis globaux (jamais au terminal, qui n'a plus le focus).
+    fs := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == " " && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
+                && !e.modifiers.meta && root.selected >= 0 {
+                if root.preview(root.selected) {
+                    return accept;
                 }
-                HorizontalLayout {
-                    padding-left: 4px;
-                    padding-right: 8px;
-                    spacing: 6px;
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        size: 12px;
-                        name: s.collapsed ? IconName.chevron-right : IconName.chevron-down;
-                        tint: Theme.muted;
-                        accessible-role: text;
-                        accessible-label: s.collapsed ? @tr("Section repliée") : @tr("Section dépliée");
-                    }
-                    if s.fav-header: Icon {
-                        y: (parent.height - self.height) / 2;
-                        size: 12px;
-                        name: IconName.star-filled;
-                        tint: Theme.warning-text;
-                    }
-                    Text {
-                        text: s.alias;
-                        color: Theme.muted;
-                        font-weight: 700;
-                        font-size: 11px;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
-                    Text {
-                        text: s.detail;
-                        color: Theme.muted;
-                        font-size: 11px;
-                        vertical-alignment: center;
-                    }
-                }
-                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
             }
-            // Session.
-            if s.kind == 0: Rectangle {
-                height: 46px;
-                border-radius: Theme.radius;
-                background: i == root.selected ? Theme.selection : sta.has-hover ? Theme.hover : transparent;
-                sta := TouchArea {
-                    clicked => { root.selected = i; }
-                    double-clicked => { root.terminal(i); }
-                    // V4 I : clic droit = menu de l'application (icônes, raccourcis).
-                    pointer-event(e) => {
-                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
-                            root.selected = i;
-                            root.menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            reject
+        }
+        ListView {
+            for s[i] in root.sessions: Rectangle {
+                height: s.kind == 1 ? 26px : 46px;
+                // En-tête de section (groupe, favoris).
+                if s.kind == 1: Rectangle {
+                    height: 26px;
+                    background: hta.has-hover ? Theme.hover : transparent;
+                    hta := TouchArea {
+                        clicked => { root.toggle-group(i); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            size: 12px;
+                            name: s.collapsed ? IconName.chevron-right : IconName.chevron-down;
+                            tint: Theme.muted;
+                            accessible-role: text;
+                            accessible-label: s.collapsed ? @tr("Section repliée") : @tr("Section dépliée");
                         }
-                    }
-                }
-                // Connexion ouverte : barre d'accent à gauche.
-                if s.connected: Rectangle {
-                    x: 0;
-                    width: 3px;
-                    height: parent.height - 8px;
-                    y: 4px;
-                    border-radius: 1px;
-                    background: Theme.accent;
-                }
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 4px;
-                    spacing: 6px;
-                    Pastille {
-                        reach: s.reach;
-                        label: s.reach-label;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
+                        if s.fav-header: Icon {
+                            y: (parent.height - self.height) / 2;
+                            size: 12px;
+                            name: IconName.star-filled;
+                            tint: Theme.warning-text;
+                        }
                         Text {
                             text: s.alias;
-                            color: i == root.selected ? Theme.selection-text : Theme.text;
-                            font-weight: 600;
+                            color: Theme.muted;
+                            font-weight: 700;
+                            font-size: 11px;
+                            vertical-alignment: center;
                             overflow: elide;
+                            horizontal-stretch: 1;
                         }
                         Text {
-                            text: s.tags == "" ? s.detail : s.detail + "  · " + s.tags;
-                            color: i == root.selected ? Theme.selection-text : Theme.muted;
+                            text: s.detail;
+                            color: Theme.muted;
                             font-size: 11px;
-                            overflow: elide;
+                            vertical-alignment: center;
                         }
                     }
-                    star := Rectangle {
-                        width: 22px;
-                        accessible-role: button;
-                        accessible-label: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
-                        accessible-action-default => { root.toggle-favorite(i); }
-                        Icon {
-                            size: 16px;
-                            name: s.favorite ? IconName.star-filled : IconName.star;
-                            tint: s.favorite ? Theme.warning-text : (fta.has-hover ? Theme.text : Theme.border);
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                }
+                // Session.
+                if s.kind == 0: Rectangle {
+                    height: 46px;
+                    border-radius: Theme.radius;
+                    background: i == root.selected ? Theme.selection : sta.has-hover ? Theme.hover : transparent;
+                    sta := TouchArea {
+                        clicked => {
+                            root.selected = i;
+                            fs.focus();
                         }
-                        fta := TouchArea {
-                            clicked => { root.toggle-favorite(i); }
+                        double-clicked => { root.terminal(i); }
+                        // V4 I : clic droit = menu de l'application (icônes, raccourcis).
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                                root.selected = i;
+                                root.menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                            }
                         }
-                        Tooltip {
-                            Rectangle {
-                                background: Theme.surface;
-                                border-color: Theme.border;
-                                border-width: 1px;
-                                border-radius: Theme.radius;
-                                HorizontalLayout {
-                                    padding: 6px;
-                                    Text { text: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris"); color: Theme.text; font-size: 11px; }
+                    }
+                    // Connexion ouverte : barre d'accent à gauche.
+                    if s.connected: Rectangle {
+                        x: 0;
+                        width: 3px;
+                        height: parent.height - 8px;
+                        y: 4px;
+                        border-radius: 1px;
+                        background: Theme.accent;
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 4px;
+                        spacing: 6px;
+                        Pastille {
+                            reach: s.reach;
+                            label: s.reach-label;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: s.alias;
+                                color: i == root.selected ? Theme.selection-text : Theme.text;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: s.tags == "" ? s.detail : s.detail + "  · " + s.tags;
+                                color: i == root.selected ? Theme.selection-text : Theme.muted;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+                        star := Rectangle {
+                            width: 22px;
+                            accessible-role: button;
+                            accessible-label: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                            accessible-action-default => { root.toggle-favorite(i); }
+                            Icon {
+                                size: 16px;
+                                name: s.favorite ? IconName.star-filled : IconName.star;
+                                tint: s.favorite ? Theme.warning-text : (fta.has-hover ? Theme.text : Theme.border);
+                            }
+                            fta := TouchArea {
+                                clicked => { root.toggle-favorite(i); }
+                            }
+                            Tooltip {
+                                Rectangle {
+                                    background: Theme.surface;
+                                    border-color: Theme.border;
+                                    border-width: 1px;
+                                    border-radius: Theme.radius;
+                                    HorizontalLayout {
+                                        padding: 6px;
+                                        Text { text: s.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris"); color: Theme.text; font-size: 11px; }
+                                    }
                                 }
                             }
                         }

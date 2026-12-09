@@ -136,6 +136,20 @@ pub fn filter_label() -> &'static str {
 pub fn export_canceled() -> &'static str {
     t("Export annulé.", "Export canceled.")
 }
+/// 7.1.1 (audit R2-3) : passphrase(s) du coffre illisibles : export refusé.
+pub fn vault_unreadable(n: usize) -> String {
+    let w = plural(lang(), n64(n), "passphrase", "passphrases");
+    match lang() {
+        Lang::Fr => format!(
+            "{n} passphrase(s) enregistrée(s) illisible(s) (coffre verrouillé ou donnée abîmée) : export annulé, \
+             rien n'est écrit. Ressaisissez ou oubliez ces passphrases, puis recommencez."
+        ),
+        Lang::EnUs => format!(
+            "{n} saved {w} unreadable (vault locked or damaged data): export canceled, nothing was written. \
+             Re-enter or forget these passphrases, then try again."
+        ),
+    }
+}
 pub fn already_exists(path: &str) -> String {
     match lang() {
         Lang::Fr => format!("« {path} » existe déjà : choisissez un autre nom."),

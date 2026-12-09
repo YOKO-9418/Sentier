@@ -96,7 +96,8 @@ These project documents are written in French.
   accepted; RSA keys are rejected, to avoid a known, unpatched flaw in Rust's RSA
   library (RUSTSEC-2023-0071).
 - **Passphrases protected** by DPAPI (encryption tied to your Windows account) and
-  wiped from memory after use.
+  wiped from memory after use. Limit: a program running under your Windows account
+  can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
 - **Lock** with Windows Hello or your Windows password.
 - **Encrypted backup** of sessions (Argon2id + ChaCha20-Poly1305).
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)

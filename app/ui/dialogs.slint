@@ -274,7 +274,8 @@ export component LockScreen inherits Rectangle {
                     enabled: !root.busy && root.password-allowed;
                     clicked => { root.use-password(); }
                 }
-                if root.mode == 2: Button {
+                // 7.1.1 (audit R2-1) : jamais au reverrouillage (refusé aussi par le cœur).
+                if root.mode == 2 && !root.relock: Button {
                     text: @tr("Ouvrir en mode verrouillé");
                     enabled: !root.busy;
                     clicked => { root.open-locked(); }

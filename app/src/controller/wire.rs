@@ -104,6 +104,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_session_edit(|i| with_app(|a| a.session_edit(i)));
     ui.on_session_delete(|i| with_app(|a| a.session_delete(i)));
     ui.on_session_details(|i| with_app(|a| a.session_details(i)));
+    ui.on_session_preview(|i| with_app_ret(false, |a| a.session_preview(i)));
     ui.on_session_wt(|i| with_app(|a| a.session_wt(i)));
     ui.on_session_reset_layout(|i| {
         with_app(|a| {
