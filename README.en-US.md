@@ -63,6 +63,8 @@ These project documents are written in French.
 
 **Files (SFTP)**
 - Two-pane "Commander" view: copy, move, rename, delete, properties and permissions.
+- Copy, cut and paste between panes or folders: Ctrl+Shift+C, X, V (Ctrl+C, X, V as an
+  option); drag to the other pane or onto a folder (after confirmation).
 - Transfer queue with conflict handling.
 - Drag and drop from File Explorer (after confirmation).
 - Downloads marked by Windows as "from the Internet".

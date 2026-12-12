@@ -61,6 +61,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 **Fichiers (SFTP)**
 - Vue « Commander » à deux panneaux : copier, déplacer, renommer, supprimer,
   propriétés et permissions.
+- Copier, couper, coller entre panneaux ou dossiers : Ctrl+Maj+C, X, V (Ctrl+C, X, V en
+  option) ; glisser vers l'autre panneau ou sur un dossier (après confirmation).
 - File de transferts avec gestion des conflits.
 - Glisser-déposer depuis l'Explorateur (après confirmation).
 - Téléchargements marqués « provenance Internet » par Windows.
