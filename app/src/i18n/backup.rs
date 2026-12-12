@@ -1,7 +1,7 @@
 //! Textes de la zone « backup » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 fn n64(n: usize) -> u64 {
@@ -59,13 +59,15 @@ pub fn session_refused(alias: &str) -> String {
 }
 pub fn report_sessions(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} session(s)"),
+        Lang::Fr => format!("{n} {}", fr(n, "session", "sessions")),
         Lang::EnUs => format!("{n} {}", plural(Lang::EnUs, n64(n), "session", "sessions")),
     }
 }
 pub fn report_actions(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} action(s) (confirmation activée, raccourci à réassigner)"),
+        Lang::Fr => {
+            format!("{n} {} (confirmation activée, raccourci à réassigner)", fr(n, "action", "actions"))
+        }
         Lang::EnUs => format!(
             "{n} {} (confirmation enabled, shortcut to reassign)",
             plural(Lang::EnUs, n64(n), "action", "actions")
@@ -74,7 +76,7 @@ pub fn report_actions(n: usize) -> String {
 }
 pub fn report_tunnels(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} tunnel(s)"),
+        Lang::Fr => format!("{n} {}", fr(n, "tunnel", "tunnels")),
         Lang::EnUs => format!("{n} {}", plural(Lang::EnUs, n64(n), "tunnel", "tunnels")),
     }
 }
@@ -86,7 +88,7 @@ pub fn report_settings() -> &'static str {
 }
 pub fn report_passphrases(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} passphrase(s) reprotégée(s) par Windows"),
+        Lang::Fr => format!("{n} {} par Windows", fr(n, "passphrase reprotégée", "passphrases reprotégées")),
         Lang::EnUs => {
             format!("{n} {} re-protected by Windows", plural(Lang::EnUs, n64(n), "passphrase", "passphrases"))
         }
@@ -136,13 +138,15 @@ pub fn filter_label() -> &'static str {
 pub fn export_canceled() -> &'static str {
     t("Export annulé.", "Export canceled.")
 }
-/// 7.1.1 (audit R2-3) : passphrase(s) du coffre illisibles : export refusé.
+/// 7.1.1 (audit R2-3) : passphrases du coffre illisibles : export refusé.
 pub fn vault_unreadable(n: usize) -> String {
     let w = plural(lang(), n64(n), "passphrase", "passphrases");
     match lang() {
         Lang::Fr => format!(
-            "{n} passphrase(s) enregistrée(s) illisible(s) (coffre verrouillé ou donnée abîmée) : export annulé, \
-             rien n'est écrit. Ressaisissez ou oubliez ces passphrases, puis recommencez."
+            "{n} {} (coffre verrouillé ou donnée abîmée) : export annulé, rien n'est écrit. \
+             Ressaisissez ou oubliez {}, puis recommencez.",
+            fr(n, "passphrase enregistrée illisible", "passphrases enregistrées illisibles"),
+            fr(n, "cette passphrase", "ces passphrases")
         ),
         Lang::EnUs => format!(
             "{n} saved {w} unreadable (vault locked or damaged data): export canceled, nothing was written. \
@@ -205,7 +209,12 @@ mod tests {
             assert_eq!(filter_label(), "Sentier backup");
             assert_eq!(row_exists(), "already exists — check to REPLACE");
         });
-        assert_eq!(report_sessions(2), "2 session(s)");
+        assert_eq!(report_sessions(1), "1 session");
+        assert_eq!(report_sessions(2), "2 sessions");
+        assert_eq!(report_passphrases(2), "2 passphrases reprotégées par Windows");
+        assert!(vault_unreadable(1).contains("1 passphrase enregistrée illisible"));
+        assert!(vault_unreadable(1).contains("oubliez cette passphrase"));
+        assert!(vault_unreadable(3).contains("oubliez ces passphrases"));
         assert_eq!(action_n(2), "action 2");
     }
 }

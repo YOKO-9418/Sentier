@@ -141,12 +141,16 @@ impl Journal {
             while let Some(line) = rx.recv().await {
                 let lost = d2.load(Ordering::Relaxed);
                 if lost > reported {
-                    let note = format_line(
-                        &now_local(),
-                        "journal",
-                        "-",
-                        &format!("{} événement(s) perdu(s) (file pleine)", lost.saturating_sub(reported)),
+                    let n = lost.saturating_sub(reported);
+                    // Format stocké : toujours en français (jamais localisé).
+                    let quoi = crate::display::plural(
+                        crate::display::Lang::Fr,
+                        n,
+                        "événement perdu",
+                        "événements perdus",
                     );
+                    let note =
+                        format_line(&now_local(), "journal", "-", &format!("{n} {quoi} (file pleine)"));
                     reported = lost;
                     let _ = append_with_rotation(&path, &note).await;
                 }
@@ -263,7 +267,11 @@ mod tests {
         j.log("verrouillage", "-", "ok");
         wait_written(&j, 2001 - lost).await;
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(text.contains("perdu(s) (file pleine)"), "{text}");
+        // 7.1.1 : vrai pluriel (plus de « (s) »).
+        // (Le nombre d'une note dépend de l'ordonnancement : singulier OU pluriel.)
+        let single = text.contains(" 1 événement perdu (file pleine)");
+        assert!(single || text.contains(" événements perdus (file pleine)"), "{text}");
+        assert!(!text.contains("(s)") && !text.contains(" 1 événements"), "{text}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

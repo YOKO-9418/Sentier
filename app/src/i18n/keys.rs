@@ -1,7 +1,7 @@
 //! Textes de la zone « keys » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 fn n64(n: usize) -> u64 {
@@ -102,7 +102,8 @@ pub fn sessions(list: &str) -> String {
 pub fn ignored_files(n: usize) -> String {
     match lang() {
         Lang::Fr => format!(
-            "Hôtes connus : {n} fichier(s) de session ignoré(s) (absent, non ordinaire, réseau ou au-delà de 16)."
+            "Hôtes connus : {n} {} (absent, non ordinaire, réseau ou au-delà de 16).",
+            fr(n, "fichier de session ignoré", "fichiers de session ignorés")
         ),
         Lang::EnUs => format!(
             "Known hosts: {n} session {} ignored (missing, not a regular file, network or beyond 16).",
@@ -125,8 +126,10 @@ pub fn entry_detail(marker: &str, line: usize, key_type: &str, fingerprint: &str
 pub fn info(path: &str, total: usize, protected: usize) -> String {
     match lang() {
         Lang::Fr => format!(
-            "{path} — {total} entrée(s), dont {protected} protégée(s) (@revoked, @cert-authority). \
-             Suppression : sauvegarde .bak-* puis réécriture atomique, autres lignes inchangées."
+            "{path} — {total} {}, dont {protected} {} (@revoked, @cert-authority). \
+             Suppression : sauvegarde .bak-* puis réécriture atomique, autres lignes inchangées.",
+            fr(total, "entrée", "entrées"),
+            fr(protected, "protégée", "protégées")
         ),
         Lang::EnUs => format!(
             "{path} — {total} {}, {protected} protected (@revoked, @cert-authority). \

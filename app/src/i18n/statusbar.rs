@@ -1,7 +1,7 @@
 //! Textes de la zone « statusbar » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 fn en(n: usize, one: &'static str, many: &'static str) -> &'static str {
@@ -37,7 +37,7 @@ pub fn autolock(min: u32) -> String {
 /// Partie droite : nombre de connexions actives.
 pub fn connections(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} connexion(s)"),
+        Lang::Fr => format!("{n} {}", fr(n, "connexion", "connexions")),
         Lang::EnUs => format!("{n} {}", en(n, "connection", "connections")),
     }
 }
@@ -45,7 +45,7 @@ pub fn connections(n: usize) -> String {
 /// Partie droite : transferts actifs et débit global (déjà mis en forme).
 pub fn transfers_summary(n: usize, speed: &str) -> String {
     match lang() {
-        Lang::Fr => format!("{n} transfert(s) {speed}"),
+        Lang::Fr => format!("{n} {} {speed}", fr(n, "transfert", "transferts")),
         Lang::EnUs => format!("{n} {} {speed}", en(n, "transfer", "transfers")),
     }
 }

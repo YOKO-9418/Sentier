@@ -633,7 +633,7 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.form_cancel();
         app.dialog(
             sshclient_app::controller::dialogs::DialogSpec {
-                title: "Supprimer 3 élément(s) ?".into(),
+                title: "Supprimer 3 éléments ?".into(),
                 text: "Les éléments seront supprimés définitivement du serveur.".into(),
                 detail: "/srv/a\n/srv/b\n/srv/c".into(),
                 danger: true,
@@ -678,7 +678,7 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
 
 /// Écrans modifiés par la V3, en sombre puis en clair.
 fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::Path) {
-    // Job de dossier « Terminé avec 2 erreur(s) » (vrai serveur, 2 refus).
+    // Job de dossier « Terminé avec 2 erreurs » (vrai serveur, 2 refus).
     // Terminal actif dans le groupe A : « côte à côte » envoie les Fichiers en B.
     let term_idx = {
         let st = app.st.borrow();

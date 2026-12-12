@@ -37,6 +37,13 @@ pub fn apply(r: Resolved) {
     let _ = slint::select_bundled_translation(slint_lang);
 }
 
+/// 7.1.1 : accord singulier/pluriel FRANÇAIS (0 et 1 au singulier), quelle que
+/// soit la langue courante (à n'appeler que dans une branche `Lang::Fr`) ;
+/// remplace les anciennes formes « élément(s) ».
+pub(crate) fn fr<'a>(n: impl TryInto<u64>, one: &'a str, many: &'a str) -> &'a str {
+    sshclient_core::display::plural(Lang::Fr, n.try_into().unwrap_or(u64::MAX), one, many)
+}
+
 /// Texte fixe : entrée française et entrée anglaise (les deux obligatoires).
 pub(crate) fn t(fr: &'static str, en: &'static str) -> &'static str {
     sshclient_core::display::tr(fr, en)

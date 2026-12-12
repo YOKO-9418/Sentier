@@ -82,6 +82,7 @@ impl ClientHandler {
             HostKeyStatus::Known => Ok(true),
             HostKeyStatus::Revoked => self.fail(ConnError::HostKeyRevoked { host: shown, fingerprint: fp }),
             HostKeyStatus::Changed { expected } => {
+                let count = expected.len();
                 let expected = expected
                     .iter()
                     .map(|k| {
@@ -93,6 +94,7 @@ impl ClientHandler {
                     host: shown,
                     received: format!("{alg} {fp}"),
                     expected,
+                    count,
                 })
             }
             HostKeyStatus::Unknown => {

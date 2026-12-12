@@ -738,8 +738,14 @@ impl Bindings {
         let mut warning = l.warning;
         let (b, rejected) = Bindings::from_entries(&l.value.raccourcis);
         if rejected > 0 && warning.is_none() {
+            let quoi = crate::display::plural(
+                crate::display::Lang::Fr,
+                u64::try_from(rejected).unwrap_or(u64::MAX),
+                "raccourci invalide ignoré",
+                "raccourcis invalides ignorés",
+            );
             warning = Some(crate::tr_fmt!(
-                "raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s).",
+                "raccourcis.json : {rejected} {quoi}.",
                 "raccourcis.json: invalid shortcuts ignored: {rejected}."
             ));
         }

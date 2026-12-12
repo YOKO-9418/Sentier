@@ -223,7 +223,7 @@ mod tests {
                 n = rank(q, &items, 50).len();
             }
             let ms = t.elapsed().as_secs_f64() * 1000.0 / 20.0;
-            eprintln!("requête {q:?} : {ms:.2} ms, {n} résultat(s)");
+            eprintln!("requête {q:?} : {ms:.2} ms, résultats : {n}");
             assert!(ms < 50.0);
         }
     }

@@ -132,8 +132,14 @@ pub(crate) fn walk_local(
         }
         let (entries, rejected) = list_counted(&dir)?;
         if rejected > 0 {
+            let quoi = crate::display::plural(
+                crate::display::Lang::Fr,
+                u64::try_from(rejected).unwrap_or(u64::MAX),
+                "nom non Unicode ignoré",
+                "noms non Unicode ignorés",
+            );
             warnings.push(tr_fmt!(
-                "{} : {rejected} nom(s) non Unicode ignoré(s)",
+                "{} : {rejected} {quoi}",
                 "{}: non-Unicode names ignored: {rejected}",
                 dir.display()
             ));
@@ -415,7 +421,7 @@ mod tests {
             let swaps = swapper.join().unwrap();
             // Restes éventuels (jonctions recréées après la fin) : liens seuls.
             let _ = local_delete(&t, &CancellationToken::new());
-            println!("itération {it} : {r:?}, {swaps} substitution(s)");
+            println!("itération {it} : {r:?}, substitutions : {swaps}");
             assert!(canary_intact(&c), "canari intact à l'itération {it}");
         }
     }

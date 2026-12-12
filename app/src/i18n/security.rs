@@ -8,6 +8,12 @@ use sshclient_core::security::{
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
+use sshclient_core::display::plural;
+
+/// 7.1.1 : singulier ou pluriel exact (français : 0 et 1 au singulier), jamais « (s) ».
+fn pl(fr: bool, n: impl TryInto<u64>, one: &'static str, many: &'static str) -> &'static str {
+    plural(if fr { Lang::Fr } else { Lang::EnUs }, n.try_into().unwrap_or(u64::MAX), one, many)
+}
 
 pub fn level(l: Level) -> &'static str {
     match l {
@@ -34,15 +40,16 @@ pub fn summary(evaluated_points: u32, not_evaluated: usize) -> String {
             format!("Score calculé sur {evaluated_points} points : tous les critères sont évalués.")
         }
         (Lang::Fr, n) => format!(
-            "Score calculé sur les {evaluated_points} points évaluables ; {n} critère(s) non évalué(s), \
-             retiré(s) du calcul."
+            "Score calculé sur les {evaluated_points} points évaluables ; {n} {}",
+            pl(true, n, "critère non évalué, retiré du calcul.", "critères non évalués, retirés du calcul.")
         ),
         (Lang::EnUs, 0) => {
             format!("Score computed on {evaluated_points} points: every criterion was evaluated.")
         }
         (Lang::EnUs, n) => format!(
-            "Score computed on the {evaluated_points} assessable points; {n} criterion/criteria not \
-             evaluated, left out of the calculation."
+            "Score computed on the {evaluated_points} assessable points; {n} {} not evaluated, left out of \
+             the calculation.",
+            pl(false, n, "criterion", "criteria")
         ),
     }
 }
@@ -117,8 +124,14 @@ fn skipped(n: usize) -> String {
         return String::new();
     }
     match lang() {
-        Lang::Fr => format!(" {n} clé(s) non évaluée(s) : introuvable, lien, illisible ou non OpenSSH."),
-        Lang::EnUs => format!(" {n} key(s) not evaluated: not found, link, unreadable or not OpenSSH."),
+        Lang::Fr => format!(
+            " {n} {} : introuvable, lien, illisible ou non OpenSSH.",
+            pl(true, n, "clé non évaluée", "clés non évaluées")
+        ),
+        Lang::EnUs => format!(
+            " {n} {} not evaluated: not found, link, unreadable or not OpenSSH.",
+            pl(false, n, "key", "keys")
+        ),
     }
 }
 
@@ -135,30 +148,43 @@ pub fn detail(f: &Finding, names: &str) -> String {
     match f.criterion {
         Criterion::KeyPassphrase => {
             let s = match (fr, ok) {
-                (true, true) => format!("{good} clé(s) sur {total}, toutes protégées par une phrase secrète."),
-                (false, true) => format!("{good} of {total} key(s), all protected by a passphrase."),
+                (true, true) => format!(
+                    "{good} {} sur {total}, {}.",
+                    pl(true, good, "clé", "clés"),
+                    pl(true, total, "protégée par une phrase secrète", "toutes protégées par une phrase secrète")
+                ),
+                (false, true) => format!(
+                    "{good} of {total} {}, {}.",
+                    pl(false, total, "key", "keys"),
+                    pl(false, total, "protected by a passphrase", "all protected by a passphrase")
+                ),
                 (true, false) => format!(
-                    "{bad} clé(s) sur {total} sans phrase secrète ({names}) : en ajouter une \
-                     (ssh-keygen -p -f <clé>) ou générer une clé protégée (Outils > Générer une clé SSH…)."
+                    "{bad} {} sur {total} sans phrase secrète ({names}) : en ajouter une \
+                     (ssh-keygen -p -f <clé>) ou générer une clé protégée (Outils > Générer une clé SSH…).",
+                    pl(true, bad, "clé", "clés")
                 ),
                 (false, false) => format!(
-                    "{bad} of {total} key(s) without a passphrase ({names}): add one \
-                     (ssh-keygen -p -f <key>) or generate a protected key (Tools > Generate SSH key…)."
+                    "{bad} of {total} {} without a passphrase ({names}): add one \
+                     (ssh-keygen -p -f <key>) or generate a protected key (Tools > Generate SSH key…).",
+                    pl(false, total, "key", "keys")
                 ),
             };
             s + &skipped(sk)
         }
         Criterion::KeyStrength => {
             let s = match (fr, ok) {
-                (true, true) => format!("{total} clé(s) ed25519."),
-                (false, true) => format!("{total} ed25519 key(s)."),
+                (true, true) => format!("{total} {} ed25519.", pl(true, total, "clé", "clés")),
+                (false, true) => format!("{total} ed25519 {}.", pl(false, total, "key", "keys")),
                 (true, false) => format!(
-                    "{good} clé(s) ed25519 sur {total} ; ECDSA : 3/4 des points ; RSA et autres types : \
-                     refusés par Sentier (utiliser ed25519)."
+                    "{good} {} ed25519 sur {total} ; ECDSA : 3/4 des points ; RSA et autres types : \
+                     refusés par Sentier (utiliser ed25519).",
+                    pl(true, good, "clé", "clés")
                 ),
                 (false, false) => format!(
-                    "{good} of {total} key(s) are ed25519; ECDSA: 3/4 of the points; RSA and other types: \
-                     refused by Sentier (use ed25519)."
+                    "{good} of {total} {} {} ed25519; ECDSA: 3/4 of the points; RSA and other types: \
+                     refused by Sentier (use ed25519).",
+                    pl(false, total, "key", "keys"),
+                    pl(false, good, "is", "are")
                 ),
             };
             s + &skipped(sk)
@@ -166,31 +192,48 @@ pub fn detail(f: &Finding, names: &str) -> String {
         Criterion::StoredPassphrases => match (fr, ok) {
             (true, true) => "Aucune passphrase enregistrée : rien à déchiffrer sur ce PC.".to_owned(),
             (false, true) => "No saved passphrase: nothing to decrypt on this PC.".to_owned(),
+            (true, false) if value <= 1 => format!(
+                "{value} passphrase enregistrée, chiffrée par DPAPI et déverrouillée par Windows Hello ; un \
+                 programme lancé sous ce compte Windows peut toutefois la déchiffrer. Pour l'oublier : \
+                 formulaire de la session, « Oublier la passphrase »."
+            ),
             (true, false) => format!(
-                "{value} passphrase(s) enregistrée(s), chiffrées par DPAPI et déverrouillées par Windows \
+                "{value} passphrases enregistrées, chiffrées par DPAPI et déverrouillées par Windows \
                  Hello ; un programme lancé sous ce compte Windows peut toutefois les déchiffrer. \
                  Pour en oublier une : formulaire de la session, « Oublier la passphrase »."
             ),
+            (false, false) if value == 1 => format!(
+                "{value} saved passphrase, encrypted with DPAPI and unlocked by Windows Hello; a program \
+                 running under this Windows account can still decrypt it. To forget it: session form, \
+                 “Forget the passphrase”."
+            ),
             (false, false) => format!(
-                "{value} saved passphrase(s), encrypted with DPAPI and unlocked by Windows Hello; a program \
+                "{value} saved passphrases, encrypted with DPAPI and unlocked by Windows Hello; a program \
                  running under this Windows account can still decrypt them. To forget one: session form, \
                  “Forget the passphrase”."
             ),
         },
         Criterion::HostKeys => match (fr, ok) {
-            (true, true) => {
-                format!("{total} session(s) refusent toute clé d'hôte inconnue (StrictHostKeyChecking yes).")
-            }
-            (false, true) => format!("{total} session(s) refuse any unknown host key (StrictHostKeyChecking yes)."),
+            (true, true) => format!(
+                "{total} {} toute clé d'hôte inconnue (StrictHostKeyChecking yes).",
+                pl(true, total, "session refuse", "sessions refusent")
+            ),
+            (false, true) => format!(
+                "{total} {} any unknown host key (StrictHostKeyChecking yes).",
+                pl(false, total, "session refuses", "sessions refuse")
+            ),
             (true, false) => format!(
-                "{good} session(s) sur {total} en mode strict ; les autres demandent une confirmation à la \
-                 première connexion (une clé changée est toujours refusée). Mode strict : \
-                 StrictHostKeyChecking yes, une fois la clé d'hôte enregistrée."
+                "{good} {} sur {total} en mode strict ; {} une confirmation à la première connexion (une \
+                 clé changée est toujours refusée). Mode strict : StrictHostKeyChecking yes, une fois la clé \
+                 d'hôte enregistrée.",
+                pl(true, good, "session", "sessions"),
+                pl(true, bad, "l'autre demande", "les autres demandent")
             ),
             (false, false) => format!(
-                "{good} of {total} session(s) in strict mode; the others ask for confirmation on first \
-                 connection (a changed key is always refused). Strict mode: StrictHostKeyChecking yes, once \
-                 the host key is known."
+                "{good} of {total} {} in strict mode; {} for confirmation on first connection (a changed \
+                 key is always refused). Strict mode: StrictHostKeyChecking yes, once the host key is known.",
+                pl(false, total, "session", "sessions"),
+                pl(false, bad, "the other asks", "the others ask")
             ),
         },
         Criterion::AccessGate => if !ok {
@@ -209,8 +252,8 @@ pub fn detail(f: &Finding, names: &str) -> String {
                 "Verrouillage automatique désactivé : régler un délai de {AUTOLOCK_FULL_MAX_MIN} minutes au plus."
             ),
             (false, 0) => format!("Auto-lock is off: set a delay of {AUTOLOCK_FULL_MAX_MIN} minutes or less."),
-            (true, m) if ok => format!("Verrouillage après {m} minute(s) d'inactivité."),
-            (false, m) if ok => format!("Locks after {m} minute(s) of inactivity."),
+            (true, m) if ok => format!("Verrouillage après {m} {} d'inactivité.", pl(true, m, "minute", "minutes")),
+            (false, m) if ok => format!("Locks after {m} {} of inactivity.", pl(false, m, "minute", "minutes")),
             (true, m) => format!(
                 "Verrouillage après {m} minutes : {AUTOLOCK_FULL_MAX_MIN} minutes au plus pour tous les points."
             ),
@@ -226,12 +269,15 @@ pub fn detail(f: &Finding, names: &str) -> String {
                               started by hand, authenticated SOCKS."
                 .to_owned(),
             (true, false) => format!(
-                "{bad} tunnel(s) SOCKS sur {total} sans authentification : tout programme de ce PC peut s'en \
-                 servir (panneau Tunnels : décocher « Sans authentification »)."
+                "{bad} {} SOCKS sur {total} sans authentification : tout programme de ce PC peut s'en \
+                 servir (panneau Tunnels : décocher « Sans authentification »).",
+                pl(true, bad, "tunnel", "tunnels")
             ),
             (false, false) => format!(
-                "{bad} of {total} SOCKS tunnel(s) without authentication: any program on this PC can use it \
-                 (Tunnels panel: clear “No authentication”)."
+                "{bad} of {total} SOCKS {} without authentication: any program on this PC can use {} \
+                 (Tunnels panel: clear “No authentication”).",
+                pl(false, total, "tunnel", "tunnels"),
+                pl(false, bad, "it", "them")
             ),
         },
         Criterion::Clipboard => if !ok {
@@ -256,20 +302,25 @@ pub fn detail(f: &Finding, names: &str) -> String {
         }
         Criterion::FilePermissions => match (fr, ok) {
             (true, true) => format!(
-                "{total} fichier(s) (clés, réglages, coffre) accessibles seulement à ce compte, à SYSTEM et \
-                 aux Administrateurs."
+                "{total} {} (clés, réglages, coffre) {} seulement à ce compte, à SYSTEM et aux Administrateurs.",
+                pl(true, total, "fichier", "fichiers"),
+                pl(true, total, "accessible", "accessibles")
             ),
             (false, true) => format!(
-                "{total} file(s) (keys, settings, vault) accessible only to this account, SYSTEM and \
-                 Administrators."
+                "{total} {} (keys, settings, vault) accessible only to this account, SYSTEM and \
+                 Administrators.",
+                pl(false, total, "file", "files")
             ),
             (true, false) => format!(
-                "{bad} fichier(s) sur {total} accessibles à d'autres comptes ({names}) : Propriétés > \
-                 Sécurité, retirer les autres comptes."
+                "{bad} {} sur {total} {} à d'autres comptes ({names}) : Propriétés > Sécurité, retirer les \
+                 autres comptes.",
+                pl(true, bad, "fichier", "fichiers"),
+                pl(true, bad, "accessible", "accessibles")
             ),
             (false, false) => format!(
-                "{bad} of {total} file(s) accessible to other accounts ({names}): Properties > Security, \
-                 remove the other accounts."
+                "{bad} of {total} {} accessible to other accounts ({names}): Properties > Security, \
+                 remove the other accounts.",
+                pl(false, total, "file", "files")
             ),
         },
     }
@@ -278,4 +329,70 @@ pub fn detail(f: &Finding, names: &str) -> String {
 /// Fonction toujours active en pratique : texte de secours si elle ne l'est pas.
 fn inactive() -> String {
     t("Fonction inactive.", "Feature inactive.").to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sshclient_core::display::{set_thread_override, LangPref, Prefs};
+
+    fn f(criterion: Criterion, ok: bool, good: usize, total: usize, value: u32) -> Finding {
+        Finding {
+            criterion,
+            status: if ok { Status::Ok } else { Status::Improve },
+            weight: 10,
+            note: 0,
+            counts: Counts { good, total, skipped: 0, value },
+        }
+    }
+
+    /// 7.1.1 : accords exacts (français : 0 et 1 au singulier ; anglais : 1),
+    /// plus aucun « (s) » ; un échec ici = une forme fautive revenue.
+    #[test]
+    fn v711_security_plurals_both_languages() {
+        set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
+        assert_eq!(
+            detail(&f(Criterion::KeyPassphrase, true, 1, 1, 0), ""),
+            "1 clé sur 1, protégée par une phrase secrète."
+        );
+        assert_eq!(
+            detail(&f(Criterion::KeyPassphrase, true, 3, 3, 0), ""),
+            "3 clés sur 3, toutes protégées par une phrase secrète."
+        );
+        assert_eq!(detail(&f(Criterion::KeyStrength, true, 1, 1, 0), ""), "1 clé ed25519.");
+        assert_eq!(
+            detail(&f(Criterion::HostKeys, true, 1, 1, 0), ""),
+            "1 session refuse toute clé d'hôte inconnue (StrictHostKeyChecking yes)."
+        );
+        assert!(detail(&f(Criterion::HostKeys, false, 2, 3, 0), "")
+            .starts_with("2 sessions sur 3 en mode strict ; l'autre demande une confirmation"));
+        assert_eq!(
+            detail(&f(Criterion::AutoLock, true, 0, 0, 1), ""),
+            "Verrouillage après 1 minute d'inactivité."
+        );
+        assert!(detail(&f(Criterion::StoredPassphrases, false, 0, 0, 1), "")
+            .contains("peut toutefois la déchiffrer"));
+        assert!(detail(&f(Criterion::StoredPassphrases, false, 0, 0, 2), "")
+            .contains("peut toutefois les déchiffrer"));
+        assert!(detail(&f(Criterion::FilePermissions, false, 4, 5, 0), "x")
+            .starts_with("1 fichier sur 5 accessible "));
+        assert_eq!(skipped(1), " 1 clé non évaluée : introuvable, lien, illisible ou non OpenSSH.");
+        assert!(summary(10, 2).ends_with("2 critères non évalués, retirés du calcul."));
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        assert_eq!(
+            detail(&f(Criterion::KeyPassphrase, true, 1, 1, 0), ""),
+            "1 of 1 key, protected by a passphrase."
+        );
+        assert!(detail(&f(Criterion::KeyStrength, false, 1, 3, 0), "").starts_with("1 of 3 keys is ed25519;"));
+        assert!(
+            detail(&f(Criterion::KeyStrength, false, 0, 3, 0), "").starts_with("0 of 3 keys are ed25519;")
+        );
+        assert!(detail(&f(Criterion::Forwarding, false, 0, 2, 0), "").contains("can use them"));
+        assert!(detail(&f(Criterion::StoredPassphrases, false, 0, 0, 1), "")
+            .contains("can still decrypt it. To forget it"));
+        assert_eq!(detail(&f(Criterion::AutoLock, true, 0, 0, 1), ""), "Locks after 1 minute of inactivity.");
+        assert!(summary(10, 1).contains("1 criterion not evaluated"));
+        assert_eq!(skipped(2), " 2 keys not evaluated: not found, link, unreadable or not OpenSSH.");
+        set_thread_override(None);
+    }
 }

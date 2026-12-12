@@ -1,10 +1,10 @@
 //! Textes de la zone « files » (V5.2 D : une fonction par texte, français et anglais).
 //!
-//! Français : formes historiques « élément(s) » conservées à l'identique ;
-//! anglais : singulier ou pluriel exact (`plural`).
+//! Singulier ou pluriel exact dans les deux langues (7.1.1 : plus aucune forme
+//! « élément(s) » ; français : `super::fr`, anglais : `plural`).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 /// Pluriel anglais (1 seulement au singulier).
@@ -29,13 +29,13 @@ pub fn job_queued() -> &'static str {
 }
 pub fn job_running(done: u64, total: u64) -> String {
     match lang() {
-        Lang::Fr => format!("{done}/{total} fichier(s)"),
+        Lang::Fr => format!("{done}/{total} {}", fr(total, "fichier", "fichiers")),
         Lang::EnUs => format!("{done}/{total} {}", en(total, "file", "files")),
     }
 }
 pub fn job_done_with_errors(n: u64) -> String {
     match lang() {
-        Lang::Fr => format!("Terminé avec {n} erreur(s)"),
+        Lang::Fr => format!("Terminé avec {n} {}", fr(n, "erreur", "erreurs")),
         Lang::EnUs => format!("Done with {n} {}", en(n, "error", "errors")),
     }
 }
@@ -44,7 +44,7 @@ pub fn job_done() -> &'static str {
 }
 pub fn job_done_with_warnings(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("Terminé, {n} avertissement(s)"),
+        Lang::Fr => format!("Terminé, {n} {}", fr(n, "avertissement", "avertissements")),
         Lang::EnUs => format!("Done, {n} {}", en(u(n), "warning", "warnings")),
     }
 }
@@ -77,7 +77,7 @@ pub fn name_reason(name: &str, reason: &str) -> String {
 }
 pub fn and_more(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("… et {n} autre(s)"),
+        Lang::Fr => format!("… et {n} {}", fr(n, "autre", "autres")),
         Lang::EnUs => format!("… and {n} more"),
     }
 }
@@ -109,7 +109,7 @@ pub fn failures_title() -> &'static str {
 }
 pub fn files_retried(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} fichier(s) relancé(s)."),
+        Lang::Fr => format!("{n} {}", fr(n, "fichier relancé.", "fichiers relancés.")),
         Lang::EnUs => format!("{n} {} retried.", en(u(n), "file", "files")),
     }
 }
@@ -136,19 +136,23 @@ pub fn sftp_not_connected_dot() -> &'static str {
 }
 pub fn listing_progress(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} entrées…"),
+        Lang::Fr => format!("{n} {}…", fr(n, "entrée", "entrées")),
         Lang::EnUs => format!("{n} {}…", en(u(n), "entry", "entries")),
     }
 }
 pub fn items(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} élément(s)"),
+        Lang::Fr => format!("{n} {}", fr(n, "élément", "éléments")),
         Lang::EnUs => format!("{n} {}", en(u(n), "item", "items")),
     }
 }
 pub fn items_with_rejected(n: usize, rejected: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} élément(s) ; {rejected} nom(s) invalide(s) ignoré(s)"),
+        Lang::Fr => format!(
+            "{n} {} ; {rejected} {}",
+            fr(n, "élément", "éléments"),
+            fr(rejected, "nom invalide ignoré", "noms invalides ignorés")
+        ),
         Lang::EnUs => format!(
             "{n} {}; {rejected} invalid {} ignored",
             en(u(n), "item", "items"),
@@ -254,7 +258,7 @@ pub fn nothing_to_transfer() -> &'static str {
 pub fn transfer_question(mv: bool, n: usize, dest: &str) -> String {
     let verb = transfer_verb(mv);
     match lang() {
-        Lang::Fr => format!("{verb} {n} élément(s) vers « {dest} » ?"),
+        Lang::Fr => format!("{verb} {n} {} vers « {dest} » ?", fr(n, "élément", "éléments")),
         Lang::EnUs => format!("{verb} {n} {} to “{dest}”?", en(u(n), "item", "items")),
     }
 }
@@ -273,7 +277,7 @@ pub fn transfer_title(mv: bool) -> String {
 }
 pub fn transfers_added(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} transfert(s) ajouté(s) à la file."),
+        Lang::Fr => format!("{n} {} à la file.", fr(n, "transfert ajouté", "transferts ajoutés")),
         Lang::EnUs => format!("{n} {} added to the queue.", en(u(n), "transfer", "transfers")),
     }
 }
@@ -295,7 +299,7 @@ pub fn drop_too_many(max: usize) -> String {
 }
 pub fn and_more_refused(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("… et {n} autre(s) refusé(s)"),
+        Lang::Fr => format!("… et {n} {}", fr(n, "autre refusé", "autres refusés")),
         Lang::EnUs => format!("… and {n} more refused"),
     }
 }
@@ -304,13 +308,13 @@ pub fn nothing_to_upload() -> &'static str {
 }
 pub fn upload_question(n: usize, dir: &str, alias: &str) -> String {
     match lang() {
-        Lang::Fr => format!("Envoyer {n} élément(s) vers « {dir} » sur « {alias} » ?"),
+        Lang::Fr => format!("Envoyer {n} {} vers « {dir} » sur « {alias} » ?", fr(n, "élément", "éléments")),
         Lang::EnUs => format!("Upload {n} {} to “{dir}” on “{alias}”?", en(u(n), "item", "items")),
     }
 }
 pub fn upload_refused(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} élément(s) refusé(s), voir le détail."),
+        Lang::Fr => format!("{n} {}, voir le détail.", fr(n, "élément refusé", "éléments refusés")),
         Lang::EnUs => format!("{n} {} refused, see details.", en(u(n), "item", "items")),
     }
 }
@@ -322,7 +326,7 @@ pub fn upload() -> &'static str {
 }
 pub fn uploads_added(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} envoi(s) ajouté(s) à la file."),
+        Lang::Fr => format!("{n} {} à la file.", fr(n, "envoi ajouté", "envois ajoutés")),
         Lang::EnUs => format!("{n} {} added to the queue.", en(u(n), "upload", "uploads")),
     }
 }
@@ -364,15 +368,17 @@ pub fn delete_failed_title() -> &'static str {
 }
 pub fn delete_title(n: u64) -> String {
     match lang() {
-        Lang::Fr => format!("Supprimer {n} élément(s) ?"),
+        Lang::Fr => format!("Supprimer {n} {} ?", fr(n, "élément", "éléments")),
         Lang::EnUs => format!("Delete {n} {}?", en(n, "item", "items")),
     }
 }
 pub fn delete_text(files: u64, dirs: u64, links: u64) -> String {
     match lang() {
         Lang::Fr => format!(
-            "{files} fichier(s), {dirs} dossier(s), {links} lien(s) symbolique(s) (les liens ne sont jamais \
-             suivis).\nCette action est définitive."
+            "{files} {}, {dirs} {}, {links} {} (les liens ne sont jamais suivis).\nCette action est définitive.",
+            fr(files, "fichier", "fichiers"),
+            fr(dirs, "dossier", "dossiers"),
+            fr(links, "lien symbolique", "liens symboliques")
         ),
         Lang::EnUs => format!(
             "{files} {}, {dirs} {}, {links} {} (links are never followed).\nThis action cannot be undone.",
@@ -433,7 +439,10 @@ pub fn quit() -> &'static str {
 /// Transferts actifs annulés à la fermeture (fenêtre ou onglet).
 pub fn transfers_will_cancel(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} transfert(s) en cours seront annulés (aucun fichier final tronqué)."),
+        Lang::Fr => format!(
+            "{n} {} (aucun fichier final tronqué).",
+            fr(n, "transfert en cours sera annulé", "transferts en cours seront annulés")
+        ),
         Lang::EnUs => format!(
             "{n} {} in progress will be canceled (no final file is truncated).",
             en(u(n), "transfer", "transfers")

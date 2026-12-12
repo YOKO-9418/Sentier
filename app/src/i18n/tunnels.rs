@@ -1,7 +1,7 @@
 //! Textes de la zone « tunnels » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 fn n64(n: usize) -> u64 {
@@ -17,7 +17,9 @@ pub fn not_saved(e: &str) -> String {
 pub fn state_active(port: u16, active: usize, total: u64, refused: u64) -> String {
     match lang() {
         Lang::Fr => format!(
-            "actif sur 127.0.0.1:{port} — {active} connexion(s), {total} au total, {refused} refusée(s)"
+            "actif sur 127.0.0.1:{port} — {active} {}, {total} au total, {refused} {}",
+            fr(active, "connexion", "connexions"),
+            fr(refused, "refusée", "refusées")
         ),
         Lang::EnUs => format!(
             "active on 127.0.0.1:{port} — {active} {}, {total} total, {refused} refused",
@@ -33,7 +35,7 @@ pub fn state_stopped() -> &'static str {
 }
 pub fn active_count(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} tunnel(s) actif(s)"),
+        Lang::Fr => format!("{n} {}", fr(n, "tunnel actif", "tunnels actifs")),
         Lang::EnUs => format!("{n} active {}", plural(Lang::EnUs, n64(n), "tunnel", "tunnels")),
     }
 }
@@ -83,7 +85,12 @@ mod tests {
             );
             assert_eq!(stopped("t"), "Tunnel “t” stopped.");
         });
-        assert_eq!(active_count(2), "2 tunnel(s) actif(s)");
+        assert_eq!(active_count(1), "1 tunnel actif");
+        assert_eq!(active_count(2), "2 tunnels actifs");
+        assert_eq!(
+            state_active(1080, 2, 5, 1),
+            "actif sur 127.0.0.1:1080 — 2 connexions, 5 au total, 1 refusée"
+        );
         assert_eq!(stopped("t"), "Tunnel « t » arrêté.");
     }
 }

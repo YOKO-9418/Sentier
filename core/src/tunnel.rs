@@ -147,8 +147,14 @@ impl Tunnels {
             }
         }
         if rejected > 0 && warning.is_none() {
+            let quoi = crate::display::plural(
+                crate::display::Lang::Fr,
+                u64::try_from(rejected).unwrap_or(u64::MAX),
+                "tunnel invalide ou en surnombre ignoré",
+                "tunnels invalides ou en surnombre ignorés",
+            );
             warning = Some(tr_fmt!(
-                "tunnels.json : {rejected} tunnel(s) invalide(s) ou en surnombre ignoré(s).",
+                "tunnels.json : {rejected} {quoi}.",
                 "tunnels.json: invalid or excess tunnels ignored: {rejected}."
             ));
         }

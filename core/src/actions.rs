@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::appfile;
-use crate::display::{lang, plural, tr};
+use crate::display::{lang, plural, tr, Lang};
 use crate::limits::{
     DEFAULT_ACTION_TIMEOUT_S, MAX_ACTIONS, MAX_ACTION_COMMAND_BYTES, MAX_ACTION_OUTPUT_BYTES,
     MAX_ACTION_SUMMARY_CHARS, MAX_ACTION_TIMEOUT_S, MAX_APP_FILE_BYTES, MIN_ACTION_TIMEOUT_S,
@@ -224,8 +224,9 @@ impl Integrity {
                 .to_owned()
         } else if more > 0 {
             let others = plural(lang(), u64::try_from(more).unwrap_or(u64::MAX), "other", "others");
+            let autres = plural(Lang::Fr, u64::try_from(more).unwrap_or(u64::MAX), "autre", "autres");
             tr_fmt!(
-                "confirmation réactivée pour {joined} et {more} autre(s)",
+                "confirmation réactivée pour {joined} et {more} {autres}",
                 "confirmation re-enabled for {joined} and {more} {others}"
             )
         } else {
@@ -292,8 +293,14 @@ impl Actions {
                 "invalid or excess action",
                 "invalid or excess actions",
             );
+            let quoi = plural(
+                Lang::Fr,
+                u64::try_from(rejected).unwrap_or(u64::MAX),
+                "action invalide ou en surnombre ignorée",
+                "actions invalides ou en surnombre ignorées",
+            );
             warning = Some(tr_fmt!(
-                "actions.json : {rejected} action(s) invalide(s) ou en surnombre ignorée(s).",
+                "actions.json : {rejected} {quoi}.",
                 "actions.json: {rejected} {what} ignored."
             ));
         }
@@ -305,9 +312,14 @@ impl Actions {
             .map(|a| tr_fmt!("« {} »", "“{}”", a.nom))
             .collect();
         if !blocked.is_empty() {
+            let gardees = plural(
+                Lang::Fr,
+                u64::try_from(blocked.len()).unwrap_or(u64::MAX),
+                "action conservée mais non exécutable",
+                "actions conservées mais non exécutables",
+            );
             let msg = tr_fmt!(
-                "actions.json : exécutable sur un chemin réseau refusé, action(s) conservée(s) mais non \
-                 exécutable(s) : {}.",
+                "actions.json : exécutable sur un chemin réseau refusé, {gardees} : {}.",
                 "actions.json: executable on a network path rejected; these actions are kept but not \
                  runnable: {}.",
                 blocked.join(", ")

@@ -114,9 +114,21 @@ pub enum ConnError {
     ProxyUnsupported,
     Tcp(String, String),
     Timeout(&'static str),
-    HostKeyChanged { host: String, received: String, expected: String },
-    HostKeyRevoked { host: String, fingerprint: String },
-    HostKeyStrict { host: String, fingerprint: String },
+    /// `count` : nombre de clés attendues (7.1.1 : accord de « Attendue »).
+    HostKeyChanged {
+        host: String,
+        received: String,
+        expected: String,
+        count: usize,
+    },
+    HostKeyRevoked {
+        host: String,
+        fingerprint: String,
+    },
+    HostKeyStrict {
+        host: String,
+        fingerprint: String,
+    },
     HostKeyNotAccepted,
     HostCertificate,
     KnownHosts(String),
@@ -138,15 +150,26 @@ impl std::fmt::Display for ConnError {
             )
             .to_owned(),
             Self::Tcp(addr, e) => {
-                tr_fmt!("connexion TCP impossible à {addr} : {e}", "could not connect over TCP to {addr}: {e}")
+                tr_fmt!(
+                    "connexion TCP impossible à {addr} : {e}",
+                    "could not connect over TCP to {addr}: {e}"
+                )
             }
             Self::Timeout(what) => tr_fmt!("délai dépassé : {what}", "timed out: {what}"),
-            Self::HostKeyChanged { host, received, expected } => tr_fmt!(
-                "CLÉ D'HÔTE DIFFÉRENTE pour {host} : connexion refusée.\nReçue : {received}\nAttendue(s) : {expected}\n\
+            Self::HostKeyChanged { host, received, expected, count } => {
+                let attendue = crate::display::plural(
+                    crate::display::Lang::Fr,
+                    u64::try_from(*count).unwrap_or(u64::MAX),
+                    "Attendue",
+                    "Attendues",
+                );
+                tr_fmt!(
+                "CLÉ D'HÔTE DIFFÉRENTE pour {host} : connexion refusée.\nReçue : {received}\n{attendue} : {expected}\n\
                  Cela peut indiquer une attaque de l'intermédiaire. Vérifiez auprès de l'administrateur du serveur.",
                 "HOST KEY CHANGED for {host}: connection refused.\nReceived: {received}\nExpected: {expected}\n\
                  This may indicate a man-in-the-middle attack. Check with the server administrator."
-            ),
+                )
+            }
             Self::HostKeyRevoked { host, fingerprint } => tr_fmt!(
                 "clé d'hôte RÉVOQUÉE (@revoked) pour {host} : connexion refusée ({fingerprint})",
                 "host key REVOKED (@revoked) for {host}: connection refused ({fingerprint})"
@@ -155,10 +178,11 @@ impl std::fmt::Display for ConnError {
                 "hôte inconnu {host} ({fingerprint}) refusé : StrictHostKeyChecking yes",
                 "unknown host {host} ({fingerprint}) refused: StrictHostKeyChecking yes"
             ),
-            Self::HostKeyNotAccepted => {
-                tr("clé d'hôte non acceptée : connexion annulée", "host key not accepted: connection canceled")
-                    .to_owned()
-            }
+            Self::HostKeyNotAccepted => tr(
+                "clé d'hôte non acceptée : connexion annulée",
+                "host key not accepted: connection canceled",
+            )
+            .to_owned(),
             Self::HostCertificate => tr(
                 "certificats d'hôte non pris en charge : connexion refusée",
                 "host certificates not supported: connection refused",
@@ -261,9 +285,13 @@ mod tests {
         set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
         assert_eq!(ConnError::HostKeyNotAccepted.to_string(), "host key not accepted: connection canceled");
         assert_eq!(ConnError::Cancelled.to_string(), "connection canceled");
-        let changed =
-            ConnError::HostKeyChanged { host: "h".into(), received: "r".into(), expected: "e".into() }
-                .to_string();
+        let changed = ConnError::HostKeyChanged {
+            host: "h".into(),
+            received: "r".into(),
+            expected: "e".into(),
+            count: 1,
+        }
+        .to_string();
         assert!(
             changed.starts_with("HOST KEY CHANGED for h: connection refused.\nReceived: r\n"),
             "{changed}"
