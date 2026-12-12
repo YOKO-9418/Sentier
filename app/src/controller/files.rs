@@ -972,6 +972,10 @@ impl App {
                 self.with_files(tab, |f| f.active = side);
                 self.copy_selection(tab, false);
             }
+            "drop-into" => {
+                self.with_files(tab, |f| f.active = side);
+                self.drop_into(tab, side, arg);
+            }
             "hide-local" => {
                 self.with_files(tab, |f| {
                     f.hide_local = arg == "1";
@@ -1443,6 +1447,32 @@ impl App {
             Paste::SameFolder => self.status(tr::paste_same_folder(), false),
             Paste::CopySameSide => self.message(tr::copy_same_side_title(), tr::copy_same_side_text(), true),
         }
+    }
+
+    /// 7.1.1 : sélection glissée sur la ligne `row` (un DOSSIER) du même
+    /// panneau = déplacement dedans, après confirmation (`move_here_dialog`).
+    /// Ligne « .. », fichier, lien ou ligne hors liste : rien.
+    fn drop_into(self: &Rc<Self>, tab: u64, side: usize, row: &str) {
+        let Ok(row) = row.parse::<usize>() else { return };
+        let Some((src_dir, targets, dir)) = self.with_files(tab, |f| {
+            let s = f.side(side);
+            let dir = s.entry_at(row).filter(|e| e.is_dir() && !e.non_utf8).map(|e| e.name.clone());
+            (s.path.clone(), s.targets(), dir)
+        }) else {
+            return;
+        };
+        let Some(dir) = dir else { return };
+        if targets.is_empty() {
+            return;
+        }
+        let dest = if side == REMOTE {
+            remote_join(&src_dir, &dir).ok()
+        } else {
+            safe_local_name(&dir).ok().map(|_| local_join(&src_dir, &dir).to_string_lossy().into_owned())
+        };
+        let Some(dest) = dest else { return };
+        // Dossier visé lui-même sélectionné : refusé dans `move_here_dialog`.
+        self.move_here_dialog(tab, side, src_dir, targets, dest, false);
     }
 
     /// Verrouillage : presse-papiers interne vidé dans tous les onglets Fichiers.
