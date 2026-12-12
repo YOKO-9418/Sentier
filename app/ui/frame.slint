@@ -72,6 +72,13 @@ export component DialogFrame inherits Rectangle {
     // 7.1.1 : un dialogue est ouvert PAR-DESSUS ce cadre ; à sa fermeture, le
     // clavier revient au cadre (Échap, Entrée, Ctrl+Tab de nouveau actifs).
     in property <bool> covered;
+    // 7.1.1 : animation d'ouverture (la carte monte de 16 px, le voile apparaît
+    // en fondu, ~150 ms) si `Theme.animations`. FAUX par défaut : seuls les
+    // dialogues ordinaires l'activent (Réglages, session, droits, raccourcis) ;
+    // jamais un dialogue de sécurité (empreinte, phrase de passe, confirmation,
+    // sauvegarde, génération de clé). La carte est opaque dès la première image ;
+    // fermeture toujours instantanée.
+    in property <bool> animate-open: false;
     in-out property <int> current-tab: 0;
     callback close();
     callback nav-footer-activated();
@@ -89,6 +96,24 @@ export component DialogFrame inherits Rectangle {
         }
     }
 
+    // Ouverture : `opened` est figé à la création (une bascule du réglage pendant
+    // que le cadre est ouvert ne rejoue rien) ; minuteur à UN déclenchement
+    // (s'arrête dès `opened`), donc rien ne tourne au repos.
+    property <bool> opened;
+    init => {
+        if !(Theme.animations && root.animate-open) {
+            root.opened = true;
+        }
+    }
+    property <length> rise: root.opened ? 0px : 16px;
+    property <float> fade: root.opened ? 1 : 0;
+    animate rise, fade { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    Timer {
+        interval: 1ms;
+        running: !root.opened;
+        triggered => { root.opened = true; }
+    }
+
     // Nouvelle page : corps remis en haut.
     changed current-tab => { sv.content-y = 0; }
     changed covered => {
@@ -97,7 +122,7 @@ export component DialogFrame inherits Rectangle {
         }
     }
 
-    background: Theme.overlay;
+    background: Theme.overlay.transparentize(1 - root.fade);
     // Le fond capte la souris (rien n'atteint l'interface du dessous) sans fermer.
     TouchArea { }
 
@@ -132,7 +157,7 @@ export component DialogFrame inherits Rectangle {
                 : hdr.preferred-height + (root.tabs.length > 0 ? 1px : 0px) + body.preferred-height + ftr.preferred-height + 2px,
                 root.height - 32px);
             x: (root.width - self.width) / 2;
-            y: max(16px, (root.height - self.height) / 4);
+            y: max(16px, (root.height - self.height) / 4) + root.rise;
             background: Theme.surface;
             border-color: root.danger ? Theme.danger : Theme.border;
             border-width: root.danger ? 2px : 1px;
@@ -425,82 +450,111 @@ export component PanelFrame inherits Rectangle {
     callback close();
     callback button(string);
 
-    background: Theme.surface;
-    Rectangle { x: 0; width: 1px; background: Theme.border; }
-
-    FocusScope {
-        // Pas de focus au clic sur le fond : le focus reste là où il était.
-        focus-on-click: false;
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.close();
-                return accept;
-            }
-            if e.text == Key.Return && root.default-button != "" {
-                root.button(root.default-button);
-                return accept;
-            }
-            if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta
-                && e.text != Key.Tab && e.text != Key.Backtab {
-                return accept;
-            }
-            reject
+    // 7.1.1 : animation d'ouverture (le panneau glisse depuis la droite, ~150 ms)
+    // si `Theme.animations` ; figée à la création, minuteur à UN déclenchement ;
+    // fermeture instantanée. Fond de l'emplacement OPAQUE pendant le glissement.
+    property <bool> opened;
+    init => {
+        if !Theme.animations {
+            root.opened = true;
         }
-        VerticalLayout {
-            HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 6px;
-                padding-top: 8px;
-                padding-bottom: 2px;
-                spacing: 8px;
-                if root.icon != IconName.none: Icon {
-                    y: (parent.height - self.height) / 2;
-                    name: root.icon;
-                    size: 18px;
-                    tint: Theme.text;
+    }
+    property <float> slide: root.opened ? 0 : 1;
+    animate slide { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    Timer {
+        interval: 1ms;
+        running: !root.opened;
+        triggered => { root.opened = true; }
+    }
+    min-width: lay.min-width;
+    min-height: lay.min-height;
+    preferred-width: lay.preferred-width;
+    preferred-height: lay.preferred-height;
+
+    background: Theme.bg;
+    clip: true;
+
+    sheet := Rectangle {
+        x: root.width * root.slide;
+        width: root.width;
+        height: root.height;
+        background: Theme.surface;
+        Rectangle { x: 0; width: 1px; background: Theme.border; }
+
+        FocusScope {
+            // Pas de focus au clic sur le fond : le focus reste là où il était.
+            focus-on-click: false;
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.close();
+                    return accept;
                 }
-                Text {
-                    text: root.title;
-                    font-size: 15px;
-                    font-weight: 600;
-                    color: Theme.text;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
+                if e.text == Key.Return && root.default-button != "" {
+                    root.button(root.default-button);
+                    return accept;
                 }
-                CloseButton {
-                    y: (parent.height - self.height) / 2;
-                    label: @tr("Fermer le panneau (Échap)");
-                    activated => { root.close(); }
+                if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta
+                    && e.text != Key.Tab && e.text != Key.Backtab {
+                    return accept;
                 }
+                reject
             }
-            sv := ScrollView {
-                vertical-stretch: 1;
-                content-width: self.visible-width;
-                content-height: max(self.visible-height, body.min-height);
-                body := VerticalLayout {
-                    width: sv.visible-width;
-                    height: sv.content-height;
+            lay := VerticalLayout {
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 6px;
+                    padding-top: 8px;
+                    padding-bottom: 2px;
+                    spacing: 8px;
+                    if root.icon != IconName.none: Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: root.icon;
+                        size: 18px;
+                        tint: Theme.text;
+                    }
+                    Text {
+                        text: root.title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    CloseButton {
+                        y: (parent.height - self.height) / 2;
+                        label: @tr("Fermer le panneau (Échap)");
+                        activated => { root.close(); }
+                    }
+                }
+                sv := ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, body.min-height);
+                    body := VerticalLayout {
+                        width: sv.visible-width;
+                        height: sv.content-height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 8px;
+                        @children
+                    }
+                }
+                if root.buttons.length > 0: HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    spacing: 8px;
-                    @children
-                }
-            }
-            if root.buttons.length > 0: HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-top: 4px;
-                padding-bottom: 10px;
-                spacing: 6px;
-                alignment: end;
-                for b in root.buttons: Button {
-                    text: b.label;
-                    primary: b.primary;
-                    enabled: b.enabled;
-                    clicked => { root.button(b.id); }
+                    padding-top: 4px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    alignment: end;
+                    for b in root.buttons: Button {
+                        text: b.label;
+                        primary: b.primary;
+                        enabled: b.enabled;
+                        clicked => { root.button(b.id); }
+                    }
                 }
             }
         }

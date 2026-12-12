@@ -154,11 +154,16 @@ pub struct Settings {
     /// `limits::HELLO_GRACE_CHOICES_MIN` ; autre valeur → 0 = à chaque connexion).
     #[serde(deserialize_with = "lenient_hello_grace")]
     pub hello_grace_min: u32,
+    /// 7.1.1 : animations d'ouverture des menus, fenêtres et panneaux (défaut :
+    /// activées ; seul `false` les coupe). Jamais au verrouillage ni sur les
+    /// dialogues de sécurité, rien au repos (`app/ui/theme.slint`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub ui_animations: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
-/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 2026-12-12 : + thème et couleurs.
-pub const APPEARANCE_KEYS: [&str; 13] = [
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 2026-12-12 : + thème, couleurs et animations.
+pub const APPEARANCE_KEYS: [&str; 14] = [
     "term_scheme",
     "term_bg",
     "term_opacity",
@@ -172,6 +177,7 @@ pub const APPEARANCE_KEYS: [&str; 13] = [
     "ui_colors_light",
     "ui_colors_dark",
     "ui_colors_blue",
+    "ui_animations",
 ];
 
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
@@ -376,6 +382,7 @@ impl Default for Settings {
             ui_colors_blue: String::new(),
             hello_each_connection: true,
             hello_grace_min: 0,
+            ui_animations: true,
         }
     }
 }
@@ -472,6 +479,7 @@ impl Settings {
         self.ui_colors_light.clone_from(&local.ui_colors_light);
         self.ui_colors_dark.clone_from(&local.ui_colors_dark);
         self.ui_colors_blue.clone_from(&local.ui_colors_blue);
+        self.ui_animations = local.ui_animations;
     }
 
     /// 2026-12-12 : recopie la politique Windows Hello de `local` (import).
@@ -1054,5 +1062,40 @@ mod tests {
             s.hello_policy(),
             sshclient_core::access::HelloPolicy { each_connection: true, grace_min: 15 }
         );
+    }
+    /// 7.1.1 : `ui_animations` (animation d'ouverture) : absente (fichier
+    /// antérieur) → activée ; valeur d'un autre type ou hostile → activée, sans
+    /// quarantaine ; propre au poste (exclue de la sauvegarde, gardée à l'import).
+    #[test]
+    fn v711_ui_animations_lenient() {
+        let d = TempDir::new("v711-ui-animations");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let cases: Vec<(String, bool)> = vec![
+            (String::new(), true),
+            ("\"ui_animations\": false,".into(), false),
+            ("\"ui_animations\": true,".into(), true),
+            ("\"ui_animations\": \"false\",".into(), true),
+            ("\"ui_animations\": 0,".into(), true),
+            ("\"ui_animations\": null,".into(), true),
+            ("\"ui_animations\": [false],".into(), true),
+            (format!("\"ui_animations\": {deep},"), true),
+        ];
+        for (field, want) in cases {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            let what = field.get(..40).unwrap_or(&field).to_owned();
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!(s.font_px, 20, "{what}");
+            assert_eq!(s.ui_animations, want, "{what}");
+        }
+        assert!(APPEARANCE_KEYS.contains(&"ui_animations"), "exclue de la sauvegarde");
+        let local = Settings { ui_animations: false, ..Settings::default() };
+        let mut imported = Settings::default();
+        imported.keep_appearance_of(&local);
+        assert!(!imported.ui_animations, "réglage du poste gardé à l'import");
+        let s = Settings { ui_animations: false, ..Settings::default() };
+        s.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0, s);
     }
 }

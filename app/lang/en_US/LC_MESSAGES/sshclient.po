@@ -725,6 +725,12 @@ msgstr "Console (CLI)"
 msgid "Activer le flou"
 msgstr "Enable blur"
 
+msgid "Effets d'ouverture"
+msgstr "Opening effects"
+
+msgid "Animer l'ouverture des menus, panneaux et fenêtres"
+msgstr "Animate opening of menus, panels and windows"
+
 msgid "Flou indisponible : Windows 11 version 22H2 ou ultérieure requise."
 msgstr "Blur unavailable: requires Windows 11 version 22H2 or later."
 

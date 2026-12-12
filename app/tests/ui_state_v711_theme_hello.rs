@@ -33,7 +33,50 @@ fn v711_ui_state_theme_hello() {
     theme_live_cancel_apply(&h);
     color_edit(&h);
     prefs_about_link(&h);
+    animations_setting(&h);
     hello_settings(&h);
+}
+
+/// 7.1.1 : « Animer l'ouverture… » : activé par défaut, appliqué EN DIRECT
+/// (global `Theme.animations`), « Annuler » rétablit, « Appliquer » enregistre,
+/// « Réinitialiser l'apparence de l'interface » réactive ; les cadres
+/// s'ouvrent et se ferment normalement dans les deux cas.
+fn animations_setting(h: &Harness) {
+    let t = h.ui.global::<Theme>();
+    assert!(t.get_animations(), "activées par défaut");
+    h.app.prefs_open();
+    h.pump(30);
+    assert!(h.ui.get_prefs_ui_animations());
+    h.ui.set_prefs_ui_animations(false);
+    h.app.appearance_preview();
+    h.pump(10);
+    assert!(!t.get_animations(), "aperçu immédiat");
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert!(t.get_animations(), "annulé");
+    assert!(h.app.settings_snapshot().ui_animations);
+
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_ui_animations(false);
+    h.app.appearance_preview();
+    h.app.prefs_apply();
+    h.pump(30);
+    assert!(!h.app.settings_snapshot().ui_animations, "enregistré");
+    assert!(!t.get_animations());
+    // Désactivées : les Réglages se rouvrent normalement, case décochée.
+    h.app.prefs_open();
+    h.pump(10);
+    assert!(h.ui.get_prefs_visible());
+    assert!(!h.ui.get_prefs_ui_animations(), "case décochée à la réouverture");
+    h.app.appearance_reset_ui();
+    h.pump(10);
+    assert!(h.ui.get_prefs_ui_animations(), "réinitialisation : réactivées");
+    assert!(t.get_animations());
+    h.app.prefs_apply();
+    h.pump(30);
+    assert!(!h.ui.get_prefs_visible());
+    assert!(h.app.settings_snapshot().ui_animations);
 }
 
 /// 7.1.1 : version en bas de la navigation des Réglages ; le lien ouvre

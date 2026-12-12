@@ -130,6 +130,7 @@ export component SessionForm inherits DialogFrame {
     title: root.editing ? @tr("Modifier la session") : @tr("Nouvelle session");
     icon: root.editing ? IconName.edit : IconName.plus;
     card-width: 600px;
+    animate-open: true;
     close => { root.cancel(); }
     buttons: [
         { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
@@ -302,6 +303,7 @@ export component PermsDialog inherits DialogFrame {
 
     icon: IconName.info;
     card-width: 480px;
+    animate-open: true;
     close => { root.cancel(); }
     buttons: root.editable ? [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },

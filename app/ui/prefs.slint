@@ -73,6 +73,8 @@ export component PrefsDialog inherits DialogFrame {
     // 7.1.1 : thème (rang de `limits::UI_THEME_IDS`), thème modifié (Clair, Sombre, Bleu)
     // et ses 6 couleurs clés (modèle posé par Rust ; vidé à la fermeture).
     in-out property <int> ui-theme: 0;
+    // 7.1.1 : animation à l'ouverture (menus, panneaux, palette, fenêtres).
+    in-out property <bool> ui-animations: true;
     in-out property <int> theme-edit: 0;
     in property <[ThemeColorRow]> theme-rows;
     in property <string> theme-error;
@@ -109,6 +111,7 @@ export component PrefsDialog inherits DialogFrame {
     icon: IconName.settings;
     // 7.1.1 : + 190 px de navigation latérale (largeur du contenu inchangée).
     card-width: 760px;
+    animate-open: true;
     card-height: 600px;
     tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
     tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
@@ -248,6 +251,14 @@ export component PrefsDialog inherits DialogFrame {
                     text: @tr("Activer le flou");
                     enabled: root.acrylic-ok;
                     checked <=> root.acrylic;
+                    toggled => { root.appearance-changed(); }
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Effets d'ouverture"); vertical-alignment: center; }
+                CheckBox {
+                    text: @tr("Animer l'ouverture des menus, panneaux et fenêtres");
+                    checked <=> root.ui-animations;
                     toggled => { root.appearance-changed(); }
                 }
             }

@@ -66,6 +66,7 @@ export component ShortcutsDialog inherits DialogFrame {
     title: @tr("Raccourcis clavier");
     icon: IconName.actions;
     card-width: 720px;
+    animate-open: true;
     card-height: 560px;
     close => { if root.capturing { root.cancel-capture(); } else { root.cancel(); } }
     buttons: [{ id: "close", label: @tr("Fermer"), primary: true, enabled: true }];

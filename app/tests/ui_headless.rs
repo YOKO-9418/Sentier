@@ -266,7 +266,10 @@ fn headless_screens() {
         sshclient_core::meta::Meta::default(),
         sshclient_core::journal::Journal::disabled(),
     ));
-    let state = State { settings: Settings::default(), ..State::default() };
+    // 7.1.1 : animations d'ouverture coupées : les captures sont prises juste
+    // après l'ouverture (sinon : première image, carte décalée ou panneau hors champ).
+    let state =
+        State { settings: Settings { ui_animations: false, ..Settings::default() }, ..State::default() };
     let a = Rc::new(App { ui: ui.clone_strong(), ctx, st: RefCell::new(state) });
     App::install(Rc::clone(&a));
     sshclient_app::controller::wire::wire(&ui);

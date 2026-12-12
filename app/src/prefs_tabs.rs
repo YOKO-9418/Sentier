@@ -27,11 +27,11 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 22 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 23 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
-/// `hello_each_connection`, `hello_grace_min`). Les couleurs des thèmes
+/// `hello_each_connection`, `hello_grace_min`, `ui_animations`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 22] = [
+pub const WINDOW_SETTINGS: [TabSetting; 23] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -43,6 +43,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 22] = [
     s("ui_logo", "ui-logo", TAB_UI_APPEARANCE),
     s("ui_opacity", "ui-opacity", TAB_UI_APPEARANCE),
     s("term_acrylic", "acrylic", TAB_UI_APPEARANCE),
+    s("ui_animations", "ui-animations", TAB_UI_APPEARANCE),
     s("term_scheme", "scheme", TAB_CONSOLE_APPEARANCE),
     s("term_bg", "term-bg", TAB_CONSOLE_APPEARANCE),
     s("term_font", "font-family", TAB_CONSOLE_APPEARANCE),
@@ -78,7 +79,7 @@ mod tests {
     use crate::settings::Settings;
     use std::collections::BTreeSet;
 
-    /// Les 19 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`) = l'union des onglets, chacun dans
+    /// Les 23 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4) = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
     fn v7_every_setting_in_exactly_one_tab() {
@@ -105,6 +106,7 @@ mod tests {
             "ui_theme",
             "hello_each_connection",
             "hello_grace_min",
+            "ui_animations",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -119,7 +121,7 @@ mod tests {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 4, 5, 3, 3], "aucun onglet vide");
+        assert_eq!(per_tab, [7, 5, 5, 3, 3], "aucun onglet vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -221,7 +223,7 @@ mod tests {
         assert!(v6_keys.is_subset(&keys), "aucune clé renommée ni retirée");
         // 7.1.1 : + thème (« system » = suit Windows, comme avant), couleurs des
         // thèmes (vides = origine) et Windows Hello à chaque connexion sans délai
-        // (comportement d'avant).
+        // (comportement d'avant) ; animation d'ouverture (activée par défaut).
         let want: BTreeSet<String> = [
             "ui_opacity",
             "ui_logo",
@@ -231,6 +233,7 @@ mod tests {
             "ui_colors_blue",
             "hello_each_connection",
             "hello_grace_min",
+            "ui_animations",
         ]
         .iter()
         .map(|k| (*k).to_owned())
@@ -241,5 +244,6 @@ mod tests {
         assert!(s.ui_colors_light.is_empty() && s.ui_colors_dark.is_empty() && s.ui_colors_blue.is_empty());
         assert!(s.hello_each_connection);
         assert_eq!(s.hello_grace_min, 0);
+        assert!(s.ui_animations);
     }
 }

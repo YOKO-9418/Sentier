@@ -32,81 +32,113 @@ component MenuPanel inherits Rectangle {
         return i >= 0 && i < root.entries.length && root.entries[i].enabled && !root.entries[i].separator;
     }
 
-    background: Theme.surface;
-    border-color: Theme.border;
-    border-width: 1px;
-    border-radius: 6px;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: #00000050;
-    fs := FocusScope {
-        init => { self.focus(); }
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.close-request();
-                return accept;
-            }
-            if e.text == Key.DownArrow {
-                root.step(1);
-                return accept;
-            }
-            if e.text == Key.UpArrow {
-                root.step(-1);
-                return accept;
-            }
-            if e.text == Key.Return && root.ok(root.current) {
-                root.activated(root.entries[root.current].id);
-                root.close-request();
-                return accept;
-            }
-            // Rien ne traverse vers le terminal ou la fenêtre.
-            accept
+    // 7.1.1 : animation d'ouverture en rideau (le menu se déroule de haut en
+    // bas, ~150 ms) si `Theme.animations` : la feuille (fond, bord, ombre) a la
+    // hauteur révélée et rogne le contenu, posé à sa hauteur finale. Figée à la
+    // création, minuteur à UN déclenchement ; fermeture instantanée. La taille
+    // du menu (popup) reste celle du contenu.
+    property <bool> opened;
+    init => {
+        if !Theme.animations {
+            root.opened = true;
         }
-        VerticalLayout {
-            padding: 4px;
-            for e[i] in root.entries: Rectangle {
-                height: e.separator ? root.sep-h : root.row-h;
-                border-radius: 4px;
-                background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
-                accessible-role: list-item;
-                accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
-                accessible-enabled: e.enabled;
-                accessible-item-selected: i == root.current;
-                if e.separator: Rectangle {
-                    height: 1px;
-                    background: Theme.border;
+    }
+    property <float> reveal: root.opened ? 1 : 0;
+    animate reveal { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    Timer {
+        interval: 1ms;
+        running: !root.opened;
+        triggered => { root.opened = true; }
+    }
+    min-width: lay.min-width;
+    min-height: lay.min-height;
+    preferred-width: lay.preferred-width;
+    preferred-height: lay.preferred-height;
+    max-height: lay.max-height;
+
+    sheet := Rectangle {
+        y: 0;
+        height: root.height * root.reveal;
+        background: Theme.surface;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000050;
+        clip: true;
+        fs := FocusScope {
+            y: 0;
+            width: root.width;
+            height: root.height;
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.close-request();
+                    return accept;
                 }
-                ta := TouchArea {
-                    enabled: e.enabled && !e.separator;
-                    clicked => {
-                        // Identifiant lu avant la fermeture du menu.
-                        root.activated(e.id);
-                        root.close-request();
-                    }
-                    moved => { root.current = i; }
+                if e.text == Key.DownArrow {
+                    root.step(1);
+                    return accept;
                 }
-                if !e.separator: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 10px;
-                    spacing: 10px;
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        name: e.icon;
-                        size: 16px;
-                        tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                if e.text == Key.UpArrow {
+                    root.step(-1);
+                    return accept;
+                }
+                if e.text == Key.Return && root.ok(root.current) {
+                    root.activated(root.entries[root.current].id);
+                    root.close-request();
+                    return accept;
+                }
+                // Rien ne traverse vers le terminal ou la fenêtre.
+                accept
+            }
+            lay := VerticalLayout {
+                padding: 4px;
+                for e[i] in root.entries: Rectangle {
+                    height: e.separator ? root.sep-h : root.row-h;
+                    border-radius: 4px;
+                    background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
+                    accessible-role: list-item;
+                    accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
+                    accessible-enabled: e.enabled;
+                    accessible-item-selected: i == root.current;
+                    if e.separator: Rectangle {
+                        height: 1px;
+                        background: Theme.border;
                     }
-                    Text {
-                        text: e.label;
-                        color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
+                    ta := TouchArea {
+                        enabled: e.enabled && !e.separator;
+                        clicked => {
+                            // Identifiant lu avant la fermeture du menu.
+                            root.activated(e.id);
+                            root.close-request();
+                        }
+                        moved => { root.current = i; }
                     }
-                    if e.shortcut != "": Text {
-                        text: e.shortcut;
-                        color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
-                        font-family: "Consolas";
-                        font-size: 12px;
-                        vertical-alignment: center;
+                    if !e.separator: HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: e.icon;
+                            size: 16px;
+                            tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                        }
+                        Text {
+                            text: e.label;
+                            color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if e.shortcut != "": Text {
+                            text: e.shortcut;
+                            color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }

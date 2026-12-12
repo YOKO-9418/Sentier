@@ -46,6 +46,8 @@ pub struct Appearance {
     /// des thèmes clair, sombre et bleu (ordre de `UiPalette::ALL` ; vide = origine).
     pub theme: String,
     pub colors: [String; 3],
+    /// 7.1.1 : animations d'ouverture (menus, fenêtres, panneaux).
+    pub animations: bool,
 }
 
 impl Appearance {
@@ -62,6 +64,7 @@ impl Appearance {
             logo: s.ui_logo.clone(),
             theme: s.ui_theme.clone(),
             colors: [s.ui_colors_light.clone(), s.ui_colors_dark.clone(), s.ui_colors_blue.clone()],
+            animations: s.ui_animations,
         }
     }
 
@@ -80,6 +83,7 @@ impl Appearance {
         s.ui_colors_light.clone_from(l);
         s.ui_colors_dark.clone_from(d);
         s.ui_colors_blue.clone_from(b);
+        s.ui_animations = self.animations;
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -143,6 +147,7 @@ impl App {
         self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
         self.ui.set_prefs_ui_logo(i32::try_from(logo_index(&a.logo)).unwrap_or(0));
         self.ui.set_prefs_ui_theme(i32::try_from(ui_theme_index(&a.theme)).unwrap_or(0));
+        self.ui.set_prefs_ui_animations(a.animations);
         self.appearance_preview_colors(a);
     }
 
@@ -170,6 +175,7 @@ impl App {
             theme: ui_theme_id(i64::from(self.ui.get_prefs_ui_theme())).to_owned(),
             // Couleurs : copie de travail (modifiées champ par champ, `theme_color_edited`).
             colors: Appearance::of(&self.st.borrow().settings).colors,
+            animations: self.ui.get_prefs_ui_animations(),
         }
     }
 
@@ -212,7 +218,8 @@ impl App {
     /// V7 : « Réinitialiser l'apparence de l'interface » : opacité du fond de
     /// la vue Fichiers, acrylique (réglage de fenêtre) et (7.1.0) logo aux
     /// défauts, le reste gardé.
-    /// 7.1.1 : aussi le thème (« Système ») et les couleurs des 3 thèmes (origine).
+    /// 7.1.1 : aussi le thème (« Système »), les couleurs des 3 thèmes (origine) et
+    /// les animations d'ouverture (activées).
     pub fn appearance_reset_ui(self: &Rc<Self>) {
         let d = Appearance::defaults();
         let a = Appearance {
@@ -221,6 +228,7 @@ impl App {
             logo: d.logo,
             theme: d.theme,
             colors: d.colors,
+            animations: d.animations,
             ..self.appearance_from_ui()
         };
         self.appearance_to_ui(&a);
@@ -250,6 +258,9 @@ impl App {
         if before.theme != a.theme || before.colors != a.colors {
             self.ui_theme_apply(false);
         }
+        if before.animations != a.animations {
+            self.ui.global::<crate::ui::Theme>().set_animations(a.animations);
+        }
     }
 
     /// 7.1.0 : logo d'après le réglage : dessin de l'interface (global `Brand`)
@@ -277,6 +288,8 @@ impl App {
         };
         let c = uitheme::colors(p, &keys);
         let t = self.ui.global::<crate::ui::Theme>();
+        // 7.1.1 : animations d'ouverture (posées ici aussi au démarrage).
+        t.set_animations(self.st.borrow().settings.ui_animations);
         t.set_bg(color(c.keys.bg));
         t.set_surface(color(c.keys.surface));
         t.set_surface_alt(color(c.derived.surface_alt));
