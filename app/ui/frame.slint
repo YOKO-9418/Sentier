@@ -112,8 +112,13 @@ export component DialogFrame inherits Rectangle {
 
         card := Rectangle {
             width: min(root.card-width, root.width * 0.9);
+            // 7.1.1 : la `ScrollView` Fluent impose une hauteur minimale (50 px) : un
+            // corps plus court (une ligne de texte) faisait déborder la mise en page et
+            // couper le pied (boutons collés au bord bas). On compte donc le plus grand
+            // des deux.
             height: min(root.card-height > 0 ? root.card-height
-                : hdr.preferred-height + (root.tabs.length > 0 ? root.tab-bar-height : 0px) + body.preferred-height + ftr.preferred-height + 2px,
+                : hdr.preferred-height + (root.tabs.length > 0 ? root.tab-bar-height : 0px)
+                    + max(body.preferred-height, sv.min-height) + ftr.preferred-height + 2px,
                 root.height - 32px);
             x: (root.width - self.width) / 2;
             y: max(16px, (root.height - self.height) / 4);
