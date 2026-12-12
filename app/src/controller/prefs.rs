@@ -265,6 +265,7 @@ impl App {
         self.ui.set_prefs_font(i32::from(s.font_px));
         self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
+        self.ui.set_prefs_files_simple_clip(s.files_simple_clipboard);
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
         let d = s.display_prefs();
@@ -304,6 +305,9 @@ impl App {
         self.appearance_commit();
         self.apply_prefs(p);
         self.apply_display_prefs(d);
+        // 7.1.1 : raccourcis du presse-papiers de la vue Fichiers (menus, barres).
+        self.st.borrow_mut().settings.files_simple_clipboard = self.ui.get_prefs_files_simple_clip();
+        self.refresh_files_views();
         self.settings_changed();
         self.status(crate::i18n::prefs::applied(), false);
     }

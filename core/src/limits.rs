@@ -64,6 +64,9 @@ pub const MAX_JOB_FAILURES: usize = 1000;
 /// dépôt refusé) et délai de regroupement des évènements (minuteur monocoup).
 pub const MAX_DROP_ITEMS: usize = 10_000;
 pub const DROP_GROUP_DELAY: Duration = Duration::from_millis(150);
+/// 7.1.1 : presse-papiers interne de la vue Fichiers : éléments retenus au plus
+/// (au-delà : rien n'est retenu, message) ; borne aussi un glisser sur un dossier.
+pub const MAX_CLIP_ITEMS: usize = 10_000;
 /// Transferts simultanés : bornes et défaut.
 pub const MIN_PARALLEL_TRANSFERS: u8 = 1;
 pub const MAX_PARALLEL_TRANSFERS: u8 = 4;

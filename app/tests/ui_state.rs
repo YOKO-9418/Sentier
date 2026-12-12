@@ -472,6 +472,9 @@ fn keys_blocked_under_modal_and_escape_closes_frames(h: &Harness) {
     let got = h.open_dialog(two("Supprimer", true));
     assert!(h.app.term_key(0, "a", false, false, false));
     assert!(h.app.files_key(0, "\u{F708}", false, false, false));
+    // 7.1.1 : presse-papiers de la vue Fichiers (Ctrl+Maj+C/V) : consommé sans effet.
+    assert!(h.app.files_key(0, "C", true, false, true));
+    assert!(h.app.files_key(0, "V", true, false, true));
     assert!(h.app.global_key("T", true, false, true, false));
     assert!(h.app.st.borrow().tabs.is_empty());
     h.key(esc.clone());

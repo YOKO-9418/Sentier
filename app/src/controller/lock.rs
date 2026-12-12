@@ -196,6 +196,8 @@ impl App {
         self.palette_close();
         // V4 I : menu contextuel fermé et vidé.
         self.menu_close();
+        // 7.1.1 : presse-papiers interne de la vue Fichiers vidé.
+        self.files_clip_clear_all();
         // V6.1 : bilan de sécurité vidé (recalculé à la réouverture de l'onglet).
         self.security_clear();
         self.ui.set_lock_busy(false);

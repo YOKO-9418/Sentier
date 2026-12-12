@@ -132,6 +132,11 @@ pub struct Settings {
     /// la sauvegarde chiffrée (réglage d'apparence de ce poste).
     #[serde(deserialize_with = "lenient_logo")]
     pub ui_logo: String,
+    /// 7.1.1 : presse-papiers interne de la vue Fichiers sur Ctrl+C/X/V simples
+    /// (défaut : Ctrl+Maj+C/X/V). Vue Fichiers SEULEMENT : le terminal n'est
+    /// jamais concerné (Ctrl+C y reste envoyé au distant). Lecture tolérante.
+    #[serde(deserialize_with = "lenient_false")]
+    pub files_simple_clipboard: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -311,6 +316,7 @@ impl Default for Settings {
             wheel_zoom_plain: false,
             ui_opacity: sshclient_core::limits::MAX_UI_OPACITY_PCT,
             ui_logo: sshclient_core::limits::DEFAULT_LOGO.to_owned(),
+            files_simple_clipboard: false,
         }
     }
 }
@@ -752,6 +758,22 @@ mod tests {
             let (s, w) = Settings::load(&p);
             assert!(w.is_none());
             assert_eq!((s.wheel_zoom, s.wheel_zoom_plain), (zoom, plain), "zoom {json}");
+        }
+        // 7.1.1 : Ctrl+C/X/V simples (vue Fichiers) : désactivé sauf `true` explicite ;
+        // valeur hostile → défaut, jamais la quarantaine du fichier.
+        for (json, want) in [
+            ("{}", false),
+            ("{\"files_simple_clipboard\": true}", true),
+            ("{\"files_simple_clipboard\": \"true\"}", false),
+            ("{\"files_simple_clipboard\": 1}", false),
+            ("{\"files_simple_clipboard\": [true]}", false),
+            ("{\"files_simple_clipboard\": {\"a\": true}}", false),
+            ("{\"files_simple_clipboard\": null}", false),
+        ] {
+            std::fs::write(&p, json).unwrap();
+            let (s, w) = Settings::load(&p);
+            assert!(w.is_none(), "{json}");
+            assert_eq!(s.files_simple_clipboard, want, "presse-papiers {json}");
         }
         // Valeurs rétablies par `sanitized` même construites à la main.
         let s = Settings { term_scheme: "x".repeat(100), term_opacity: 7, ..Settings::default() }.sanitized();

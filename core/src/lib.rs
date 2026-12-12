@@ -10,6 +10,7 @@ pub mod backup;
 pub mod display;
 pub mod dropfiles;
 pub mod export;
+pub mod fileclip;
 pub mod fontfile;
 pub mod idle;
 pub mod journal;

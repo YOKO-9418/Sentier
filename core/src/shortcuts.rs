@@ -543,8 +543,26 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
             Terminal,
         ),
         (Combo::new(false, false, false, F(2)), tr("renommer (Fichiers)", "rename (Files)"), Files),
-        (Combo::new(false, false, false, F(5)), tr("copier (Fichiers)", "copy (Files)"), Files),
-        (Combo::new(false, false, false, F(6)), tr("déplacer (Fichiers)", "move (Files)"), Files),
+        // 7.1.1 : presse-papiers interne de la vue Fichiers (F5 et F6 retirés) ;
+        // Ctrl+C/X/V seulement si l'option « Ctrl+C/X/V simples » est cochée.
+        (Combo::new(true, false, true, Char('C')), tr("copier (Fichiers)", "copy (Files)"), Files),
+        (Combo::new(true, false, true, Char('X')), tr("couper (Fichiers)", "cut (Files)"), Files),
+        (Combo::new(true, false, true, Char('V')), tr("coller (Fichiers)", "paste (Files)"), Files),
+        (
+            Combo::new(true, false, false, Char('C')),
+            tr("copier (Fichiers, option Ctrl+C/X/V)", "copy (Files, Ctrl+C/X/V option)"),
+            Files,
+        ),
+        (
+            Combo::new(true, false, false, Char('X')),
+            tr("couper (Fichiers, option Ctrl+C/X/V)", "cut (Files, Ctrl+C/X/V option)"),
+            Files,
+        ),
+        (
+            Combo::new(true, false, false, Char('V')),
+            tr("coller (Fichiers, option Ctrl+C/X/V)", "paste (Files, Ctrl+C/X/V option)"),
+            Files,
+        ),
         (
             Combo::new(false, false, false, F(7)),
             tr("nouveau dossier (Fichiers)", "new folder (Files)"),
@@ -890,9 +908,13 @@ mod tests {
         assert!(matches!(c[0], Conflict::Fixed { scope: FixedScope::Global, .. }) && c[0].is_blocking());
         let c = classify(&p("Ctrl+Maj+C"), &[], a1, None);
         assert!(c.iter().any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. })));
-        let c = classify(&p("F5"), &[], a1, None);
+        let c = classify(&p("F7"), &[], a1, None);
         assert_eq!(c.len(), 1);
         assert!(!c[0].is_blocking());
+        // 7.1.1 : F5 libéré dans la vue Fichiers ; Ctrl+Maj+X = couper (Fichiers).
+        assert!(classify(&p("F5"), &[], a1, None).is_empty());
+        let c = classify(&p("Ctrl+Maj+X"), &[], a1, None);
+        assert!(c.len() == 1 && matches!(c[0], Conflict::Fixed { scope: FixedScope::Files, .. }));
         // (3) produit un caractère : touche seule, Maj+touche, AltGr.
         for s in ["A", "Maj+A", "Ctrl+Alt+É", "Tab", "Espace", "Entrée"] {
             let c = classify(&p(s), &[], a1, None);
@@ -923,9 +945,11 @@ mod tests {
         // Les fixes gardent la priorité selon le contexte.
         assert!(fixed_in_context(&p("Ctrl+Maj+T"), false, false));
         assert!(fixed_in_context(&p("Ctrl+Maj+C"), true, false));
-        assert!(!fixed_in_context(&p("Ctrl+Maj+C"), false, true));
-        assert!(fixed_in_context(&p("F5"), false, true));
-        assert!(!fixed_in_context(&p("F5"), true, false));
+        // 7.1.1 : Ctrl+Maj+C = copier aussi dans la vue Fichiers ; F5 libéré.
+        assert!(fixed_in_context(&p("Ctrl+Maj+C"), false, true));
+        assert!(!fixed_in_context(&p("F5"), false, true));
+        assert!(fixed_in_context(&p("F7"), false, true));
+        assert!(!fixed_in_context(&p("F7"), true, false));
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{Model, ModelRc, SharedString, VecModel};
+use sshclient_core::fileclip::{self, Paste};
 use sshclient_core::sftp::names::{
     display_name, remote_join, remote_parent, safe_local_name, sanitize_local_name, valid_remote_name,
 };
@@ -118,6 +119,42 @@ impl Side {
     }
 }
 
+/// 7.1.1 : presse-papiers INTERNE de la vue Fichiers (jamais celui de Windows) :
+/// panneau et dossier source, entrées retenues (au plus `MAX_CLIP_ITEMS`),
+/// Couper ou Copier. Vidé au verrouillage ; disparaît avec l'onglet (fermeture,
+/// déconnexion).
+#[derive(Clone)]
+struct Clip {
+    side: usize,
+    dir: String,
+    entries: Vec<Entry>,
+    cut: bool,
+}
+
+/// 7.1.1 : opération de presse-papiers demandée au clavier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipKey {
+    Copy,
+    Cut,
+    Paste,
+}
+
+/// 7.1.1 : touche de presse-papiers de la vue Fichiers. Par défaut Ctrl+Maj+C/X/V ;
+/// option « Ctrl+C/X/V simples » (`simple`) : Ctrl+C/X/V, et alors Ctrl+Maj+C/X/V
+/// ne font plus rien ici. Jamais avec Alt (AltGr). Slint peut donner la lettre
+/// ou le caractère de contrôle (U+0003, U+0018, U+0016).
+pub fn clip_key(c: char, ctrl: bool, alt: bool, shift: bool, simple: bool) -> Option<ClipKey> {
+    if !ctrl || alt || shift == simple {
+        return None;
+    }
+    match c {
+        'c' | 'C' | '\u{3}' => Some(ClipKey::Copy),
+        'x' | 'X' | '\u{18}' => Some(ClipKey::Cut),
+        'v' | 'V' | '\u{16}' => Some(ClipKey::Paste),
+        _ => None,
+    }
+}
+
 pub struct FilesTab {
     pub sides: [Side; 2],
     pub active: usize,
@@ -136,6 +173,7 @@ pub struct FilesTab {
     seen_done: BTreeSet<JobId>,
     preserve_mtime: bool,
     tasks: Vec<tokio::task::AbortHandle>,
+    clip: Option<Clip>,
 }
 
 impl Drop for FilesTab {
@@ -199,7 +237,13 @@ impl FilesTab {
             seen_done: BTreeSet::new(),
             preserve_mtime: s.preserve_mtime,
             tasks: Vec::new(),
+            clip: None,
         }
+    }
+
+    /// 7.1.1 : le presse-papiers interne contient des éléments (« Coller » actif).
+    pub fn has_clip(&self) -> bool {
+        self.clip.is_some()
     }
 
     fn active_jobs(&self) -> usize {
@@ -422,6 +466,45 @@ fn queue_summary(s: Option<&QueueSnapshot>) -> String {
             t
         }
     }
+}
+
+/// 7.1.1 : renommages un par un, SANS écrasement (`remote_rename(.., false)`,
+/// `local_rename` refuse une destination existante). Rend (réussis, erreurs
+/// mises en forme, 20 lignes au plus).
+async fn rename_all(
+    sftp: Option<Sftp>,
+    remote: bool,
+    moves: Vec<(String, String, String)>,
+) -> (usize, String) {
+    const SHOWN: usize = 20;
+    let (mut ok, mut failed, mut lines) = (0usize, 0usize, Vec::new());
+    for (shown, from, to) in moves {
+        let r = if remote {
+            match &sftp {
+                Some(s) => remote_rename(s, &from, &to, false).await.map_err(err_s),
+                None => Err(tr::sftp_not_connected().to_owned()),
+            }
+        } else {
+            let (f, t) = (PathBuf::from(from), PathBuf::from(to));
+            match tokio::task::spawn_blocking(move || local_rename(&f, &t)).await {
+                Ok(r) => r.map_err(err_s),
+                Err(e) => Err(err_s(e)),
+            }
+        };
+        match r {
+            Ok(()) => ok += 1,
+            Err(e) => {
+                failed += 1;
+                if lines.len() < SHOWN {
+                    lines.push(tr::name_reason(&shown, &e));
+                }
+            }
+        }
+    }
+    if failed > lines.len() {
+        lines.push(tr::and_more(failed - lines.len()));
+    }
+    (ok, lines.join("\n"))
 }
 
 fn err_s<E: std::fmt::Display>(e: E) -> String {
@@ -703,6 +786,7 @@ impl App {
 
     /// Pousse l'état des onglets Fichiers actifs vers l'UI.
     pub fn refresh_files_views(self: &Rc<Self>) {
+        let simple = self.st.borrow().settings.files_simple_clipboard;
         for g in 0..2 {
             let Some(id) = self.files_tab_of(g) else { continue };
             let data = self.with_files(id, |f| {
@@ -727,6 +811,8 @@ impl App {
                     parallel: i32::from(f.parallel),
                     loading_local: l.loading,
                     loading_remote: r.loading,
+                    simple_clip: simple,
+                    can_paste: f.clip.is_some(),
                 };
                 (
                     st,
@@ -866,7 +952,7 @@ impl App {
         let Some(tab) = self.files_tab_of(group) else { return };
         let side = if side == 0 { LOCAL } else { REMOTE };
         // V3 F : signaler qu'un nom non UTF-8 sélectionné est écarté de l'opération.
-        if matches!(action, "copy" | "move" | "rename" | "delete" | "props" | "drop")
+        if matches!(action, "clip-copy" | "clip-cut" | "rename" | "delete" | "props" | "drop")
             && self.with_files(tab, |f| f.side(f.active).has_non_utf8_target()).unwrap_or(false)
         {
             self.status(tr::non_utf8_skipped(), true);
@@ -875,8 +961,9 @@ impl App {
             "cd" => self.change_dir(tab, side, arg.trim().to_owned()),
             "up" => self.go_up(tab, side),
             "refresh" => self.list_side(tab, side),
-            "copy" => self.copy_selection(tab, false),
-            "move" => self.copy_selection(tab, true),
+            "clip-copy" => self.clip_take(tab, false),
+            "clip-cut" => self.clip_take(tab, true),
+            "clip-paste" => self.clip_paste(tab),
             "mkdir" => self.mkdir_dialog(tab),
             "rename" => self.rename_dialog(tab),
             "delete" => self.delete_dialog(tab),
@@ -1143,10 +1230,18 @@ impl App {
         if chars.next().is_some() {
             return false;
         }
+        // 7.1.1 : presse-papiers interne (F5 et F6 retirés).
+        let simple = self.st.borrow().settings.files_simple_clipboard;
+        if let Some(op) = clip_key(c, ctrl, alt, shift, simple) {
+            match op {
+                ClipKey::Copy => self.clip_take(tab, false),
+                ClipKey::Cut => self.clip_take(tab, true),
+                ClipKey::Paste => self.clip_paste(tab),
+            }
+            return true;
+        }
         match (c, ctrl, alt) {
             ('\u{F705}', false, false) => self.rename_dialog(tab), // F2
-            ('\u{F708}', false, false) => self.copy_selection(tab, false), // F5
-            ('\u{F709}', false, false) => self.copy_selection(tab, true), // F6
             ('\u{F70A}', false, false) => self.mkdir_dialog(tab),  // F7
             ('\u{F70B}' | '\u{7f}', false, false) => self.delete_dialog(tab), // F8 / Suppr
             ('\n', false, true) => self.props_dialog(tab),         // Alt+Entrée
@@ -1187,7 +1282,7 @@ impl App {
 
     // --- Opérations ---
 
-    /// F5 / F6 / glisser-déposer : copie (ou déplacement) vers l'autre panneau.
+    /// Glisser-déposer vers l'autre panneau : copie de la sélection.
     fn copy_selection(self: &Rc<Self>, tab: u64, mv: bool) {
         let Some((side, targets, dest, src_dir)) = self.with_files(tab, |f| {
             let s = f.active;
@@ -1195,6 +1290,23 @@ impl App {
         }) else {
             return;
         };
+        self.transfer_dialog(tab, side, src_dir, targets, dest, mv, false);
+    }
+
+    /// Copie (ou déplacement) de `targets` (panneau `side`, dossier `src_dir`)
+    /// vers le dossier `dest` de l'AUTRE panneau, après confirmation.
+    /// `from_clip` : le presse-papiers (coupé) est vidé une fois le transfert lancé.
+    #[allow(clippy::too_many_arguments)]
+    fn transfer_dialog(
+        self: &Rc<Self>,
+        tab: u64,
+        side: usize,
+        src_dir: String,
+        targets: Vec<Entry>,
+        dest: String,
+        mv: bool,
+        from_clip: bool,
+    ) {
         if targets.is_empty() || (side == LOCAL && src_dir.is_empty()) {
             return;
         }
@@ -1274,6 +1386,9 @@ impl App {
                         f.moves.push((*id, side, src));
                     }
                 }
+                if from_clip && mv && ids.is_ok() {
+                    f.clip = None;
+                }
                 f.queue_visible = true;
                 Some(ids.map(|v| v.len()).map_err(err_s))
             });
@@ -1283,6 +1398,132 @@ impl App {
                 None => app.status(tr::sftp_not_connected_dot(), true),
             }
             app.refresh_files_views();
+        });
+    }
+
+    // --- 7.1.1 : presse-papiers interne (Copier, Couper, Coller) ---
+
+    /// Copier / Couper : la sélection du panneau actif (sinon la ligne du
+    /// curseur) est retenue dans le presse-papiers INTERNE de l'onglet.
+    fn clip_take(self: &Rc<Self>, tab: u64, cut: bool) {
+        let Some((side, dir, entries)) =
+            self.with_files(tab, |f| (f.active, f.side(f.active).path.clone(), f.side(f.active).targets()))
+        else {
+            return;
+        };
+        if entries.is_empty() || (side == LOCAL && dir.is_empty()) {
+            return;
+        }
+        let n = entries.len();
+        if let Err(max) = fileclip::check_count(n) {
+            self.status(tr::clip_too_many(max), true);
+            return;
+        }
+        self.with_files(tab, |f| f.clip = Some(Clip { side, dir, entries, cut }));
+        self.status(if cut { tr::clip_cut(n) } else { tr::clip_copied(n) }, false);
+        self.refresh_files_views();
+    }
+
+    /// Coller dans le dossier du panneau ACTIF (règles : `core::fileclip`).
+    fn clip_paste(self: &Rc<Self>, tab: u64) {
+        let Some((clip, dst_side, dst_dir)) =
+            self.with_files(tab, |f| (f.clip.clone(), f.active, f.side(f.active).path.clone()))
+        else {
+            return;
+        };
+        let Some(clip) = clip else {
+            self.status(tr::clip_empty(), true);
+            return;
+        };
+        match fileclip::plan(clip.side, dst_side, clip.cut, &clip.dir, &dst_dir) {
+            Paste::Transfer { mv } => {
+                self.transfer_dialog(tab, clip.side, clip.dir, clip.entries, dst_dir, mv, true);
+            }
+            Paste::MoveHere => self.move_here_dialog(tab, dst_side, clip.dir, clip.entries, dst_dir, true),
+            Paste::SameFolder => self.status(tr::paste_same_folder(), false),
+            Paste::CopySameSide => self.message(tr::copy_same_side_title(), tr::copy_same_side_text(), true),
+        }
+    }
+
+    /// Verrouillage : presse-papiers interne vidé dans tous les onglets Fichiers.
+    pub fn files_clip_clear_all(self: &Rc<Self>) {
+        for t in &mut self.st.borrow_mut().tabs {
+            if let TabKind::Files(f) = &mut t.kind {
+                f.clip = None;
+            }
+        }
+        self.refresh_files_views();
+    }
+
+    /// Déplacement DANS un même panneau (Couper puis Coller, glisser sur un
+    /// dossier) : confirmation (Entrée = Annuler), puis renommages un par un
+    /// SANS écrasement ; un dossier n'est jamais déplacé dans lui-même.
+    fn move_here_dialog(
+        self: &Rc<Self>,
+        tab: u64,
+        side: usize,
+        src_dir: String,
+        entries: Vec<Entry>,
+        dest: String,
+        from_clip: bool,
+    ) {
+        let remote = side == REMOTE;
+        if dest.is_empty() || src_dir.is_empty() {
+            return;
+        }
+        let join = |dir: &str, name: &str| -> Option<String> {
+            if remote {
+                remote_join(dir, name).ok()
+            } else {
+                safe_local_name(name).ok()?;
+                Some(local_join(dir, name).to_string_lossy().into_owned())
+            }
+        };
+        let mut moves = Vec::new();
+        for e in &entries {
+            let shown = display_name(&e.name);
+            let (Some(from), Some(to)) = (join(&src_dir, &e.name), join(&dest, &e.name)) else {
+                self.message(tr::op_failed_title(), tr::refused_detail(&shown), true);
+                return;
+            };
+            if fileclip::is_same_or_inside(&from, &dest, remote) {
+                self.message(tr::op_failed_title(), tr::move_into_itself(&shown), true);
+                return;
+            }
+            moves.push((shown, from, to));
+        }
+        if moves.is_empty() {
+            return;
+        }
+        let text = format!("{}\n{}", tr::transfer_question(true, moves.len(), &dest), tr::move_here_note());
+        let spec = DialogSpec {
+            title: tr::move_here_title().into(),
+            text,
+            buttons: vec![tr::transfer_verb(true).into(), common::cancel().into()],
+            // Défaut sûr : Entrée = Annuler.
+            default: None,
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, move |app, r| {
+            if r.button != 0 {
+                return;
+            }
+            if from_clip {
+                app.with_files(tab, |f| f.clip = None);
+            }
+            let sftp = app.with_files(tab, |f| f.sftp.clone()).flatten();
+            app.ctx.rt.spawn(async move {
+                let (moved, errors) = rename_all(sftp, remote, moves).await;
+                post(move |app| {
+                    if errors.is_empty() {
+                        app.status(tr::moved_here(moved), false);
+                    } else {
+                        app.message(tr::op_failed_title(), errors, true);
+                    }
+                    app.list_side(tab, side);
+                    app.refresh_files_views();
+                });
+            });
         });
     }
 
@@ -1748,6 +1989,43 @@ mod tests {
         let huge = format!("{}.txt", "a".repeat(100_000));
         assert_eq!(file_category(&huge), IconName::FileText);
         assert_eq!(file_category(&"\u{202E}.\u{0}".repeat(1000)), IconName::File);
+    }
+
+    /// 7.1.1 : touches du presse-papiers interne ; jamais avec Alt (AltGr) ;
+    /// l'option « Ctrl+C/X/V simples » REMPLACE Ctrl+Maj+C/X/V (jamais les deux).
+    #[test]
+    fn v711_clip_keys() {
+        assert_eq!(clip_key('C', true, false, true, false), Some(ClipKey::Copy));
+        assert_eq!(clip_key('\u{3}', true, false, true, false), Some(ClipKey::Copy));
+        assert_eq!(clip_key('\u{18}', true, false, true, false), Some(ClipKey::Cut));
+        assert_eq!(clip_key('v', true, false, true, false), Some(ClipKey::Paste));
+        // Sans l'option, Ctrl+C reste aux raccourcis assignés.
+        assert_eq!(clip_key('c', true, false, false, false), None);
+        assert_eq!(clip_key('c', true, false, false, true), Some(ClipKey::Copy));
+        assert_eq!(clip_key('X', true, false, false, true), Some(ClipKey::Cut));
+        assert_eq!(clip_key('\u{16}', true, false, false, true), Some(ClipKey::Paste));
+        // Avec l'option, Ctrl+Maj+C/X/V ne fait plus rien ici.
+        assert_eq!(clip_key('C', true, false, true, true), None);
+        // AltGr, sans Ctrl, autre lettre, ancienne touche F5 : rien.
+        assert_eq!(clip_key('c', true, true, true, false), None);
+        assert_eq!(clip_key('c', false, false, true, false), None);
+        assert_eq!(clip_key('a', true, false, true, false), None);
+        assert_eq!(clip_key('\u{F708}', false, false, false, false), None);
+    }
+
+    /// 7.1.1 : textes du presse-papiers, vrais pluriels dans les deux langues.
+    #[test]
+    fn v711_clip_texts() {
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
+        assert_eq!(tr::clip_copied(1), "1 élément copié, à coller dans l'autre panneau.");
+        assert!(tr::clip_cut(2).starts_with("2 éléments coupés, "));
+        assert_eq!(tr::moved_here(1), "1 élément déplacé.");
+        assert_eq!(tr::move_into_itself("d"), "« d » ne peut pas être déplacé dans lui-même.");
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        assert_eq!(tr::clip_copied(2), "2 items copied, to paste in the other pane.");
+        assert_eq!(tr::moved_here(1), "1 item moved.");
+        set_thread_override(None);
     }
 
     /// V5.2 : textes de la vue Fichiers en français (identiques) et en anglais.

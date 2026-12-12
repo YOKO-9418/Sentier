@@ -356,8 +356,20 @@ msgstr "Reconnect"
 msgid "Copier"
 msgstr "Copy"
 
-msgid "Déplacer"
-msgstr "Move"
+msgid "Couper"
+msgstr "Cut"
+
+msgid "Coller"
+msgstr "Paste"
+
+msgid "Ctrl+Maj+C"
+msgstr "Ctrl+Shift+C"
+
+msgid "Ctrl+Maj+X"
+msgstr "Ctrl+Shift+X"
+
+msgid "Ctrl+Maj+V"
+msgstr "Ctrl+Shift+V"
 
 msgid "Dossier"
 msgstr "Folder"
@@ -407,11 +419,23 @@ msgstr "Cancel this transfer"
 msgid "F2 Renommer"
 msgstr "F2 Rename"
 
-msgid "F5 Copier"
-msgstr "F5 Copy"
+msgid "Ctrl+C Copier"
+msgstr "Ctrl+C Copy"
 
-msgid "F6 Déplacer"
-msgstr "F6 Move"
+msgid "Ctrl+Maj+C Copier"
+msgstr "Ctrl+Shift+C Copy"
+
+msgid "Ctrl+X Couper"
+msgstr "Ctrl+X Cut"
+
+msgid "Ctrl+Maj+X Couper"
+msgstr "Ctrl+Shift+X Cut"
+
+msgid "Ctrl+V Coller"
+msgstr "Ctrl+V Paste"
+
+msgid "Ctrl+Maj+V Coller"
+msgstr "Ctrl+Shift+V Paste"
 
 msgid "F7 Dossier"
 msgstr "F7 Folder"
@@ -490,6 +514,9 @@ msgstr "Scrollback lines (100 to 100,000)"
 
 msgid "Transferts simultanés (1 à 4)"
 msgstr "Concurrent transfers (1 to 4)"
+
+msgid "Vue Fichiers : Ctrl+C, Ctrl+X, Ctrl+V au lieu de Ctrl+Maj+C, X, V"
+msgstr "Files view: Ctrl+C, Ctrl+X, Ctrl+V instead of Ctrl+Shift+C, X, V"
 
 msgid "Actualisation automatique des statuts (minutes, 0 = jamais)"
 msgstr "Automatic status refresh (minutes, 0 = never)"

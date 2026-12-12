@@ -108,7 +108,7 @@ slint::slint! {
             IconName.warning, IconName.lock, IconName.unlock, IconName.star, IconName.star-filled,
             IconName.plus, IconName.close, IconName.settings, IconName.actions, IconName.tunnel,
             IconName.journal, IconName.key, IconName.shield, IconName.backup, IconName.refresh,
-            IconName.search, IconName.copy, IconName.paste, IconName.upload, IconName.download,
+            IconName.search, IconName.copy, IconName.paste, IconName.cut, IconName.upload, IconName.download,
             IconName.new-folder, IconName.delete, IconName.rename, IconName.edit, IconName.info,
             IconName.error, IconName.success, IconName.chevron-down, IconName.chevron-right, IconName.chevron-left,
             IconName.side-by-side, IconName.stacked, IconName.more, IconName.sort-asc, IconName.sort-desc,

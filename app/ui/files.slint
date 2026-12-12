@@ -51,6 +51,9 @@ export struct FilesState {
     parallel: int,
     loading-local: bool,
     loading-remote: bool,
+    // 7.1.1 : presse-papiers interne : option « Ctrl+C/X/V simples », « Coller » possible.
+    simple-clip: bool,
+    can-paste: bool,
 }
 
 // Un panneau (local ou distant) : chemin éditable, en-têtes triables, liste virtualisée.
@@ -297,8 +300,10 @@ export component FilesPane inherits Rectangle {
                 padding: 4px;
                 spacing: 4px;
                 alignment: start;
-                ToolButton { icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
+                // 7.1.1 : presse-papiers interne (F5 et F6 retirés).
+                ToolButton { icon: IconName.copy; text: @tr("Copier"); tip: root.state.simple-clip ? "Ctrl+C" : @tr("Ctrl+Maj+C"); clicked => { root.action("clip-copy", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.cut; text: @tr("Couper"); tip: root.state.simple-clip ? "Ctrl+X" : @tr("Ctrl+Maj+X"); clicked => { root.action("clip-cut", root.state.active-side, ""); } }
+                ToolButton { icon: IconName.paste; text: @tr("Coller"); enabled: root.state.can-paste; tip: root.state.simple-clip ? "Ctrl+V" : @tr("Ctrl+Maj+V"); clicked => { root.action("clip-paste", root.state.active-side, ""); } }
                 ToolButton { icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
                 ToolButton { icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
                 ToolButton { icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
@@ -480,7 +485,11 @@ export component FilesPane inherits Rectangle {
                 kb := HorizontalLayout {
                     padding-left: 6px;
                     spacing: 18px;
-                    for k in [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
+                    for k in [@tr("F2 Renommer"),
+                              root.state.simple-clip ? @tr("Ctrl+C Copier") : @tr("Ctrl+Maj+C Copier"),
+                              root.state.simple-clip ? @tr("Ctrl+X Couper") : @tr("Ctrl+Maj+X Couper"),
+                              root.state.simple-clip ? @tr("Ctrl+V Coller") : @tr("Ctrl+Maj+V Coller"),
+                              @tr("F7 Dossier"),
                               @tr("F8 Supprimer"), @tr("Alt+Entrée Propriétés"), @tr("Ctrl+Alt+H Cachés"),
                               @tr("Tab Changer de panneau")]: Text {
                         text: k;

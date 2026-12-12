@@ -268,6 +268,69 @@ pub fn move_note() -> &'static str {
         "Sources are deleted only after a successful transfer.",
     )
 }
+// --- 7.1.1 : presse-papiers interne (Copier, Couper, Coller) ---
+
+pub fn clip_copied(n: usize) -> String {
+    match lang() {
+        Lang::Fr => {
+            format!("{n} {}, à coller dans l'autre panneau.", fr(n, "élément copié", "éléments copiés"))
+        }
+        Lang::EnUs => format!("{n} {} copied, to paste in the other pane.", en(u(n), "item", "items")),
+    }
+}
+pub fn clip_cut(n: usize) -> String {
+    match lang() {
+        Lang::Fr => format!(
+            "{n} {}, à coller dans un autre dossier ou dans l'autre panneau.",
+            fr(n, "élément coupé", "éléments coupés")
+        ),
+        Lang::EnUs => {
+            format!("{n} {} cut, to paste in another folder or in the other pane.", en(u(n), "item", "items"))
+        }
+    }
+}
+pub fn clip_empty() -> &'static str {
+    t(
+        "Rien à coller : copiez ou coupez d'abord des éléments de la vue Fichiers.",
+        "Nothing to paste: first copy or cut items in the Files view.",
+    )
+}
+pub fn clip_too_many(max: usize) -> String {
+    match lang() {
+        Lang::Fr => format!("Plus de {max} éléments : rien n'est retenu."),
+        Lang::EnUs => format!("More than {max} items: nothing is kept."),
+    }
+}
+pub fn paste_same_folder() -> &'static str {
+    t("Déjà dans ce dossier : rien à déplacer.", "Already in this folder: nothing to move.")
+}
+pub fn copy_same_side_title() -> &'static str {
+    t("Copie dans le même panneau impossible", "Cannot copy within the same pane")
+}
+pub fn copy_same_side_text() -> &'static str {
+    t(
+        "Collez dans l'autre panneau, ou utilisez Couper pour déplacer dans ce panneau.",
+        "Paste in the other pane, or use Cut to move within this pane.",
+    )
+}
+pub fn move_here_title() -> &'static str {
+    t("Déplacer dans ce panneau", "Move within this pane")
+}
+pub fn move_here_note() -> &'static str {
+    t("Aucun élément existant n'est remplacé.", "No existing item is replaced.")
+}
+pub fn move_into_itself(name: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("« {name} » ne peut pas être déplacé dans lui-même."),
+        Lang::EnUs => format!("“{name}” cannot be moved into itself."),
+    }
+}
+pub fn moved_here(n: usize) -> String {
+    match lang() {
+        Lang::Fr => format!("{n} {}", fr(n, "élément déplacé.", "éléments déplacés.")),
+        Lang::EnUs => format!("{n} {} moved.", en(u(n), "item", "items")),
+    }
+}
 pub fn transfer_title(mv: bool) -> String {
     let verb = transfer_verb(mv);
     match lang() {

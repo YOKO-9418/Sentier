@@ -205,9 +205,18 @@ impl App {
         } else {
             self.files_activate_side(group, side, row);
         }
+        let Some(tab) = self.files_tab_of(group) else { return };
+        // 7.1.1 : presse-papiers interne (F5 et F6 retirés) ; raccourcis selon
+        // l'option « Ctrl+C/X/V simples ».
+        let simple = self.st.borrow().settings.files_simple_clipboard;
+        let has_clip = self.with_files(tab, |f| f.has_clip()).unwrap_or(false);
+        let mut paste = entry("clip-paste", IconName::Paste, tx::paste(), tx::kbd_files_clip('V', simple));
+        paste.enabled = has_clip;
         let e = vec![
-            entry("copy", IconName::Copy, tx::copy_other_pane(), "F5".into()),
-            entry("move", IconName::MoveGroup, tx::move_other_pane(), "F6".into()),
+            entry("clip-copy", IconName::Copy, tx::copy(), tx::kbd_files_clip('C', simple)),
+            entry("clip-cut", IconName::Cut, tx::cut(), tx::kbd_files_clip('X', simple)),
+            paste,
+            separator(),
             entry("rename", IconName::Rename, tx::rename(), "F2".into()),
             entry("mkdir", IconName::NewFolder, tx::new_folder(), "F7".into()),
             entry("props", IconName::Info, tx::properties(), tx::kbd_properties().into()),
@@ -215,7 +224,6 @@ impl App {
             separator(),
             entry("delete", IconName::Delete, common::delete(), "F8".into()),
         ];
-        let Some(tab) = self.files_tab_of(group) else { return };
         self.menu_show(MenuTarget::Files { group, tab, side }, e, x, y);
     }
 
@@ -415,7 +423,17 @@ impl App {
                 if self.files_tab_of(group) != Some(tab) {
                     return;
                 }
-                if matches!(id, "copy" | "move" | "rename" | "mkdir" | "props" | "refresh" | "delete") {
+                if matches!(
+                    id,
+                    "clip-copy"
+                        | "clip-cut"
+                        | "clip-paste"
+                        | "rename"
+                        | "mkdir"
+                        | "props"
+                        | "refresh"
+                        | "delete"
+                ) {
                     self.files_action(group, id, side, "");
                 }
             }

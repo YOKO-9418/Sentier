@@ -28,6 +28,7 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> font: 14;
     in-out property <int> scrollback: 2000;
     in-out property <int> parallel: 2;
+    in-out property <bool> files-simple-clip;
     in-out property <int> refresh: 0;
     in-out property <int> autolock: 10;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
@@ -161,6 +162,11 @@ export component PrefsDialog inherits DialogFrame {
                 FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
                 SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
             }
+        }
+        // 7.1.1 : presse-papiers interne de la vue Fichiers (jamais le terminal).
+        CheckBox {
+            text: @tr("Vue Fichiers : Ctrl+C, Ctrl+X, Ctrl+V au lieu de Ctrl+Maj+C, X, V");
+            checked <=> root.files-simple-clip;
         }
     }
 

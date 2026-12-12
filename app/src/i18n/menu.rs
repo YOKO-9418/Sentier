@@ -20,6 +20,18 @@ pub fn kbd_copy() -> &'static str {
 pub fn kbd_paste() -> &'static str {
     t("Ctrl+Maj+V", "Ctrl+Shift+V")
 }
+/// 7.1.1 : raccourcis du presse-papiers de la vue Fichiers (`op` : 'C', 'X' ou
+/// 'V') ; `simple` : option « Ctrl+C/X/V simples » des Réglages.
+pub fn kbd_files_clip(op: char, simple: bool) -> String {
+    match (simple, lang()) {
+        (true, _) => format!("Ctrl+{op}"),
+        (false, Lang::Fr) => format!("Ctrl+Maj+{op}"),
+        (false, Lang::EnUs) => format!("Ctrl+Shift+{op}"),
+    }
+}
+pub fn cut() -> &'static str {
+    t("Couper", "Cut")
+}
 pub fn kbd_properties() -> &'static str {
     t("Alt+Entrée", "Alt+Enter")
 }
@@ -73,12 +85,6 @@ pub fn run() -> &'static str {
 }
 pub fn duplicate() -> &'static str {
     t("Dupliquer", "Duplicate")
-}
-pub fn copy_other_pane() -> &'static str {
-    t("Copier vers l'autre panneau", "Copy to the other pane")
-}
-pub fn move_other_pane() -> &'static str {
-    t("Déplacer vers l'autre panneau", "Move to the other pane")
 }
 pub fn rename() -> &'static str {
     t("Renommer", "Rename")
@@ -197,7 +203,9 @@ mod tests {
         super::super::actions::tests::english(|| {
             assert_eq!(kbd_new_terminal(), "Ctrl+Shift+T");
             assert_eq!(kbd_properties(), "Alt+Enter");
-            assert_eq!(copy_other_pane(), "Copy to the other pane");
+            assert_eq!(cut(), "Cut");
+            assert_eq!(kbd_files_clip('X', false), "Ctrl+Shift+X");
+            assert_eq!(kbd_files_clip('V', true), "Ctrl+V");
             assert_eq!(close_tab(), "Close tab");
             assert_eq!(main_prev_session(), "Previous session");
             assert_eq!(main_toggle_console_files(), "Console / Files");
@@ -206,5 +214,7 @@ mod tests {
         assert_eq!(main_about(), "À propos de Sentier…");
         assert_eq!(kbd_new_terminal(), "Ctrl+Maj+T");
         assert_eq!(close_tab(), "Fermer l'onglet");
+        assert_eq!(kbd_files_clip('C', false), "Ctrl+Maj+C");
+        assert_eq!(kbd_files_clip('C', true), "Ctrl+C");
     }
 }

@@ -412,6 +412,7 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-font: 14;
     in-out property <int> prefs-scrollback: 2000;
     in-out property <int> prefs-parallel: 2;
+    in-out property <bool> prefs-files-simple-clip;
     in-out property <int> prefs-refresh: 0;
     in-out property <int> prefs-autolock: 10;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
@@ -1130,6 +1131,7 @@ export component AppWindow inherits Window {
         font <=> root.prefs-font;
         scrollback <=> root.prefs-scrollback;
         parallel <=> root.prefs-parallel;
+        files-simple-clip <=> root.prefs-files-simple-clip;
         refresh <=> root.prefs-refresh;
         autolock <=> root.prefs-autolock;
         lang <=> root.prefs-lang;

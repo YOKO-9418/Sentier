@@ -358,12 +358,13 @@ fn headless_screens() {
         bench.pump(50);
     }
 
-    // Copie d'un fichier distant vers le local (F5) : confirmation puis file de transferts.
+    // Copie d'un fichier distant vers le local (glisser vers l'autre panneau ;
+    // 7.1.1 : F5 retiré) : confirmation puis file de transferts.
     let row = (0..ui.get_remote_b().row_count())
         .find(|i| ui.get_remote_b().row_data(*i).is_some_and(|r| r.name == "rapport.txt"))
         .unwrap();
     app.files_row(1, 1, i32::try_from(row).unwrap(), false, false, false);
-    app.files_key(1, "\u{F708}", false, false, false);
+    app.files_action(1, "drop", 1, "");
     assert!(bench.wait_for(3000, || ui.get_dialog_visible()));
     bench.capture("07-confirmation-copie-sombre");
     app.dialog_button(0);
@@ -691,7 +692,7 @@ fn v3_screens(bench: &Bench, app: &Rc<App>, ui: &AppWindow, local: &std::path::P
         .find(|i| ui.get_remote_b().row_data(*i).is_some_and(|r| r.name == "lot"))
         .unwrap();
     app.files_row(1, 1, i32::try_from(row).unwrap(), false, false, false);
-    app.files_key(1, "\u{F708}", false, false, false);
+    app.files_action(1, "drop", 1, "");
     let shown = bench.wait_for(3000, || ui.get_dialog_visible());
     assert!(
         shown,
