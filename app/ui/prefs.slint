@@ -103,10 +103,12 @@ export component PrefsDialog inherits DialogFrame {
 
     title: @tr("Réglages");
     icon: IconName.settings;
-    card-width: 600px;
+    // 7.1.1 : + 190 px de navigation latérale (largeur du contenu inchangée).
+    card-width: 760px;
     card-height: 600px;
     tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
     tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield];
     close => { root.cancel(); }
     buttons: [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },

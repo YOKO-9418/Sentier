@@ -63,13 +63,16 @@ export component DialogFrame inherits Rectangle {
     // V7 : groupe de chaque onglet, affiché en petit au-dessus de son nom
     // (« Interface (GUI) », « Console (CLI) » ; "" ou absent = aucun).
     in property <[string]> tab-groups;
+    // 7.1.1 : icône de chaque onglet (navigation latérale ; absente = aucune).
+    in property <[IconName]> tab-icons;
     in-out property <int> current-tab: 0;
     callback close();
     callback button(string);
 
     // Demande de focus du dernier bouton du pied (Maj+Tab depuis le début).
     property <int> focus-last-req;
-    property <length> tab-bar-height: root.tab-groups.length > 0 ? 44px : 36px;
+    // 7.1.1 : largeur de la navigation latérale (onglets).
+    property <length> nav-width: 190px;
 
     function step-tab(d: int) {
         if root.tabs.length > 0 {
@@ -113,7 +116,7 @@ export component DialogFrame inherits Rectangle {
         card := Rectangle {
             width: min(root.card-width, root.width * 0.9);
             height: min(root.card-height > 0 ? root.card-height
-                : hdr.preferred-height + (root.tabs.length > 0 ? root.tab-bar-height : 0px) + body.preferred-height + ftr.preferred-height + 2px,
+                : hdr.preferred-height + (root.tabs.length > 0 ? 1px : 0px) + body.preferred-height + ftr.preferred-height + 2px,
                 root.height - 32px);
             x: (root.width - self.width) / 2;
             y: max(16px, (root.height - self.height) / 4);
@@ -161,96 +164,132 @@ export component DialogFrame inherits Rectangle {
                         activated => { root.close(); }
                     }
                 }
-                // V6.1 : barre d'onglets (fixe : ne défile pas avec le corps).
-                if root.tabs.length > 0: tabbar := FocusScope {
-                    height: root.tab-bar-height;
-                    accessible-role: tab-list;
-                    key-pressed(e) => {
-                        if e.text == Key.RightArrow {
-                            root.step-tab(1);
-                            return accept;
-                        }
-                        if e.text == Key.LeftArrow {
-                            root.step-tab(-1);
-                            return accept;
-                        }
-                        if e.text == Key.Home {
-                            root.current-tab = 0;
-                            return accept;
-                        }
-                        if e.text == Key.End {
-                            root.current-tab = root.tabs.length - 1;
-                            return accept;
-                        }
-                        reject
-                    }
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
-                        spacing: 2px;
-                        alignment: start;
-                        for t[i] in root.tabs: Rectangle {
-                            accessible-role: tab;
-                            accessible-label: root.tab-groups[i] != "" ? root.tab-groups[i] + " — " + t : t;
-                            accessible-item-selected: i == root.current-tab;
-                            min-width: max(tab-text.preferred-width, tab-group.preferred-width) + 24px;
-                            border-radius: Theme.radius;
-                            border-width: tabbar.has-focus && i == root.current-tab ? 2px : 0px;
-                            border-color: Theme.accent;
-                            background: tab-touch.has-hover ? Theme.hover : transparent;
-                            VerticalLayout {
-                                alignment: center;
-                                padding-bottom: 3px;
-                                tab-group := Text {
-                                    text: root.tab-groups[i];
-                                    visible: self.text != "";
-                                    height: self.text != "" ? self.preferred-height : 0px;
-                                    color: Theme.muted;
-                                    font-size: 10px;
-                                    horizontal-alignment: center;
-                                    accessible-role: none;
-                                }
-                                tab-text := Text {
-                                    text: t;
-                                    color: i == root.current-tab ? Theme.text : Theme.muted;
-                                    font-weight: i == root.current-tab ? 700 : 400;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    accessible-role: none;
-                                }
-                            }
-                            // Onglet choisi : souligné (en plus du gras), jamais la couleur seule.
-                            Rectangle {
-                                x: 8px;
-                                y: parent.height - 3px;
-                                width: parent.width - 16px;
-                                height: 3px;
-                                background: i == root.current-tab ? Theme.accent : transparent;
-                            }
-                            tab-touch := TouchArea {
-                                clicked => { root.current-tab = i; }
-                            }
-                        }
-                    }
-                    Rectangle {
-                        y: parent.height - 1px;
-                        height: 1px;
-                        background: Theme.border;
-                    }
+                // 7.1.1 : navigation LATÉRALE (choix de l'utilisateur, maquette E) :
+                // sections (groupes) et onglets avec icône à gauche, fixe ; le
+                // corps défile à droite. Clavier : flèches haut/bas (et
+                // gauche/droite), Début, Fin quand la navigation a le focus.
+                if root.tabs.length > 0: Rectangle {
+                    height: 1px;
+                    background: Theme.border;
                 }
-                sv := ScrollView {
+                HorizontalLayout {
                     vertical-stretch: 1;
-                    content-width: self.visible-width;
-                    content-height: max(self.visible-height, body.min-height);
-                    body := VerticalLayout {
-                        width: sv.visible-width;
-                        height: sv.content-height;
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        padding-top: 8px;
-                        padding-bottom: 8px;
-                        spacing: 10px;
-                        @children
+                    if root.tabs.length > 0: tabbar := FocusScope {
+                        width: root.nav-width;
+                        accessible-role: tab-list;
+                        key-pressed(e) => {
+                            if e.text == Key.DownArrow || e.text == Key.RightArrow {
+                                root.step-tab(1);
+                                return accept;
+                            }
+                            if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+                                root.step-tab(-1);
+                                return accept;
+                            }
+                            if e.text == Key.Home {
+                                root.current-tab = 0;
+                                return accept;
+                            }
+                            if e.text == Key.End {
+                                root.current-tab = root.tabs.length - 1;
+                                return accept;
+                            }
+                            reject
+                        }
+                        Rectangle {
+                            background: Theme.surface-alt;
+                        }
+                        Rectangle {
+                            x: parent.width - 1px;
+                            width: 1px;
+                            background: Theme.border;
+                        }
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            alignment: start;
+                            for t[i] in root.tabs: Rectangle {
+                                // Nouvelle section : groupe non vide différent du précédent.
+                                property <bool> group-change: i == 0 || root.tab-groups[i] != root.tab-groups[max(0, i - 1)];
+                                property <bool> selected: i == root.current-tab;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    padding-top: i > 0 && group-change ? 8px : 0px;
+                                    // Titre de section aligné sur les icônes.
+                                    if group-change && root.tab-groups[i] != "": HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-top: 2px;
+                                        Text {
+                                            text: root.tab-groups[i];
+                                            color: Theme.muted;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                            accessible-role: none;
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 32px;
+                                        accessible-role: tab;
+                                        accessible-label: root.tab-groups[i] != "" ? root.tab-groups[i] + " — " + t : t;
+                                        accessible-item-selected: selected;
+                                        border-radius: Theme.radius;
+                                        border-width: tabbar.has-focus && selected ? 2px : 0px;
+                                        border-color: Theme.accent;
+                                        background: selected || tab-touch.has-hover ? Theme.hover : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 6px;
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Icon {
+                                                    name: root.tab-icons[i];
+                                                    size: 16px;
+                                                    tint: selected ? Theme.accent : Theme.text;
+                                                }
+                                            }
+                                            Text {
+                                                text: t;
+                                                color: Theme.text;
+                                                font-weight: selected ? 600 : 400;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                horizontal-stretch: 1;
+                                                accessible-role: none;
+                                            }
+                                        }
+                                        // Onglet choisi : barre d'accent (en plus du gras et du fond), jamais la couleur seule.
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 8px;
+                                            width: 3px;
+                                            height: parent.height - 16px;
+                                            border-radius: 1.5px;
+                                            background: selected ? Theme.accent : transparent;
+                                        }
+                                        tab-touch := TouchArea {
+                                            clicked => { root.current-tab = i; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    sv := ScrollView {
+                        horizontal-stretch: 1;
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, body.min-height);
+                        body := VerticalLayout {
+                            width: sv.visible-width;
+                            height: sv.content-height;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: root.tabs.length > 0 ? 14px : 8px;
+                            padding-bottom: 8px;
+                            spacing: 10px;
+                            @children
+                        }
                     }
                 }
                 ftr := HorizontalLayout {
