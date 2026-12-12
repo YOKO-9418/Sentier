@@ -844,3 +844,6 @@ msgstr "Format #RRGGBB, previewed immediately. The other colors (hover, dimmed t
 
 msgid "Couleurs d'origine de ce thème"
 msgstr "Original colors of this theme"
+
+msgid "À propos de Sentier…"
+msgstr "About Sentier…"

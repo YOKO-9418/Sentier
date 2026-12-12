@@ -32,7 +32,35 @@ fn v711_ui_state_theme_hello() {
     assert!(h.app.st.borrow().dark, "jeux du terminal en variante sombre");
     theme_live_cancel_apply(&h);
     color_edit(&h);
+    prefs_about_link(&h);
     hello_settings(&h);
+}
+
+/// 7.1.1 : version en bas de la navigation des Réglages ; le lien ouvre
+/// « À propos » PAR-DESSUS les Réglages, dont la saisie en cours est gardée ;
+/// refusé Réglages fermés.
+fn prefs_about_link(h: &Harness) {
+    h.app.prefs_open();
+    h.pump(30);
+    let v = h.ui.get_prefs_version().to_string();
+    assert!(v.ends_with(env!("CARGO_PKG_VERSION")), "version affichée : {v}");
+    h.ui.set_prefs_hello_grace(3);
+    h.ui.invoke_prefs_about();
+    h.pump(30);
+    assert!(h.ui.get_dialog_visible(), "« À propos » ouvert");
+    assert_eq!(h.ui.get_dialog_title(), sshclient_app::i18n::app::about_title());
+    assert!(h.ui.get_prefs_visible(), "Réglages toujours ouverts dessous");
+    h.app.dialog_button(0);
+    h.pump(30);
+    assert!(!h.ui.get_dialog_visible());
+    assert!(h.ui.get_prefs_visible());
+    assert_eq!(h.ui.get_prefs_hello_grace(), 3, "saisie en cours gardée");
+    h.app.prefs_cancel();
+    h.pump(30);
+    // Réglages fermés : le lien n'ouvre rien.
+    h.app.prefs_about();
+    h.pump(30);
+    assert!(!h.ui.get_dialog_visible(), "rien hors des Réglages");
 }
 
 /// Thème : aperçu EN DIRECT, « Annuler » rétablit, « Système » suit Windows,

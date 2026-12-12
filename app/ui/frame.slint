@@ -65,8 +65,16 @@ export component DialogFrame inherits Rectangle {
     in property <[string]> tab-groups;
     // 7.1.1 : icône de chaque onglet (navigation latérale ; absente = aucune).
     in property <[IconName]> tab-icons;
+    // 7.1.1 : pied de la navigation latérale (ex. « Sentier 7.1.1 » / « À propos de
+    // Sentier… ») ; "" = aucun.
+    in property <string> nav-footer;
+    in property <string> nav-footer-link;
+    // 7.1.1 : un dialogue est ouvert PAR-DESSUS ce cadre ; à sa fermeture, le
+    // clavier revient au cadre (Échap, Entrée, Ctrl+Tab de nouveau actifs).
+    in property <bool> covered;
     in-out property <int> current-tab: 0;
     callback close();
+    callback nav-footer-activated();
     callback button(string);
 
     // Demande de focus du dernier bouton du pied (Maj+Tab depuis le début).
@@ -83,6 +91,11 @@ export component DialogFrame inherits Rectangle {
 
     // Nouvelle page : corps remis en haut.
     changed current-tab => { sv.content-y = 0; }
+    changed covered => {
+        if !root.covered {
+            fs.focus();
+        }
+    }
 
     background: Theme.overlay;
     // Le fond capte la souris (rien n'atteint l'interface du dessous) sans fermer.
@@ -174,103 +187,167 @@ export component DialogFrame inherits Rectangle {
                 }
                 HorizontalLayout {
                     vertical-stretch: 1;
-                    if root.tabs.length > 0: tabbar := FocusScope {
+                    if root.tabs.length > 0: Rectangle {
                         width: root.nav-width;
-                        accessible-role: tab-list;
-                        key-pressed(e) => {
-                            if e.text == Key.DownArrow || e.text == Key.RightArrow {
-                                root.step-tab(1);
-                                return accept;
-                            }
-                            if e.text == Key.UpArrow || e.text == Key.LeftArrow {
-                                root.step-tab(-1);
-                                return accept;
-                            }
-                            if e.text == Key.Home {
-                                root.current-tab = 0;
-                                return accept;
-                            }
-                            if e.text == Key.End {
-                                root.current-tab = root.tabs.length - 1;
-                                return accept;
-                            }
-                            reject
-                        }
-                        Rectangle {
-                            background: Theme.surface-alt;
-                        }
+                        background: Theme.surface-alt;
                         Rectangle {
                             x: parent.width - 1px;
                             width: 1px;
                             background: Theme.border;
                         }
                         VerticalLayout {
-                            padding: 8px;
-                            spacing: 2px;
-                            alignment: start;
-                            for t[i] in root.tabs: Rectangle {
-                                // Nouvelle section : groupe non vide différent du précédent.
-                                property <bool> group-change: i == 0 || root.tab-groups[i] != root.tab-groups[max(0, i - 1)];
-                                property <bool> selected: i == root.current-tab;
-                                VerticalLayout {
-                                    spacing: 2px;
-                                    padding-top: i > 0 && group-change ? 8px : 0px;
-                                    // Titre de section aligné sur les icônes.
-                                    if group-change && root.tab-groups[i] != "": HorizontalLayout {
-                                        padding-left: 10px;
-                                        padding-top: 2px;
-                                        Text {
-                                            text: root.tab-groups[i];
-                                            color: Theme.muted;
-                                            font-size: 11px;
-                                            font-weight: 600;
-                                            overflow: elide;
-                                            accessible-role: none;
-                                        }
+                            tabbar := FocusScope {
+                                vertical-stretch: 1;
+                                accessible-role: tab-list;
+                                key-pressed(e) => {
+                                    if e.text == Key.DownArrow || e.text == Key.RightArrow {
+                                        root.step-tab(1);
+                                        return accept;
                                     }
-                                    Rectangle {
-                                        height: 32px;
-                                        accessible-role: tab;
-                                        accessible-label: root.tab-groups[i] != "" ? root.tab-groups[i] + " — " + t : t;
-                                        accessible-item-selected: selected;
-                                        border-radius: Theme.radius;
-                                        border-width: tabbar.has-focus && selected ? 2px : 0px;
-                                        border-color: Theme.accent;
-                                        background: selected || tab-touch.has-hover ? Theme.hover : transparent;
-                                        HorizontalLayout {
-                                            padding-left: 10px;
-                                            padding-right: 6px;
-                                            spacing: 10px;
-                                            VerticalLayout {
-                                                alignment: center;
-                                                Icon {
-                                                    name: root.tab-icons[i];
-                                                    size: 16px;
-                                                    tint: selected ? Theme.accent : Theme.text;
+                                    if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+                                        root.step-tab(-1);
+                                        return accept;
+                                    }
+                                    if e.text == Key.Home {
+                                        root.current-tab = 0;
+                                        return accept;
+                                    }
+                                    if e.text == Key.End {
+                                        root.current-tab = root.tabs.length - 1;
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    for t[i] in root.tabs: Rectangle {
+                                        // Nouvelle section : groupe non vide différent du précédent.
+                                        property <bool> group-change: i == 0 || root.tab-groups[i] != root.tab-groups[max(0, i - 1)];
+                                        property <bool> selected: i == root.current-tab;
+                                        VerticalLayout {
+                                            spacing: 2px;
+                                            padding-top: i > 0 && group-change ? 8px : 0px;
+                                            // Titre de section aligné sur les icônes.
+                                            if group-change && root.tab-groups[i] != "": HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-top: 2px;
+                                                Text {
+                                                    text: root.tab-groups[i];
+                                                    color: Theme.muted;
+                                                    font-size: 11px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                    accessible-role: none;
                                                 }
                                             }
+                                            Rectangle {
+                                                height: 32px;
+                                                accessible-role: tab;
+                                                accessible-label: root.tab-groups[i] != "" ? root.tab-groups[i] + " — " + t : t;
+                                                accessible-item-selected: selected;
+                                                border-radius: Theme.radius;
+                                                border-width: tabbar.has-focus && selected ? 2px : 0px;
+                                                border-color: Theme.accent;
+                                                background: selected || tab-touch.has-hover ? Theme.hover : transparent;
+                                                HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    padding-right: 6px;
+                                                    spacing: 10px;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Icon {
+                                                            name: root.tab-icons[i];
+                                                            size: 16px;
+                                                            tint: selected ? Theme.accent : Theme.text;
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: t;
+                                                        color: Theme.text;
+                                                        font-weight: selected ? 600 : 400;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                        horizontal-stretch: 1;
+                                                        accessible-role: none;
+                                                    }
+                                                }
+                                                // Onglet choisi : barre d'accent (en plus du gras et du fond), jamais la couleur seule.
+                                                Rectangle {
+                                                    x: 0px;
+                                                    y: 8px;
+                                                    width: 3px;
+                                                    height: parent.height - 16px;
+                                                    border-radius: 1.5px;
+                                                    background: selected ? Theme.accent : transparent;
+                                                }
+                                                tab-touch := TouchArea {
+                                                    clicked => { root.current-tab = i; }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // 7.1.1 : pied de la navigation (Réglages : version et lien vers « À propos »).
+                            // Entrée/Espace ou clic = `nav-footer-activated` ; rien si `nav-footer` est vide.
+                            if root.nav-footer != "": nav-link := FocusScope {
+                                height: 48px;
+                                accessible-role: AccessibleRole.button;
+                                accessible-label: root.nav-footer + " — " + root.nav-footer-link;
+                                focus-on-click: false;
+                                key-pressed(e) => {
+                                    if e.text == Key.Return || e.text == " " {
+                                        root.nav-footer-activated();
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                                Rectangle {
+                                    x: 8px;
+                                    y: 4px;
+                                    width: parent.width - 16px;
+                                    height: parent.height - 12px;
+                                    border-radius: Theme.radius;
+                                    border-width: nav-link.has-focus ? 2px : 0px;
+                                    border-color: Theme.accent;
+                                    background: link-touch.has-hover ? Theme.hover : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 6px;
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Icon {
+                                                name: IconName.info;
+                                                size: 16px;
+                                                tint: Theme.muted;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
                                             Text {
-                                                text: t;
-                                                color: Theme.text;
-                                                font-weight: selected ? 600 : 400;
-                                                vertical-alignment: center;
+                                                text: root.nav-footer;
+                                                color: Theme.muted;
+                                                font-size: 11px;
                                                 overflow: elide;
-                                                horizontal-stretch: 1;
+                                                accessible-role: none;
+                                            }
+                                            Text {
+                                                text: root.nav-footer-link;
+                                                color: Theme.text;
+                                                font-size: 12px;
+                                                font-weight: link-touch.has-hover ? 600 : 400;
+                                                overflow: elide;
                                                 accessible-role: none;
                                             }
                                         }
-                                        // Onglet choisi : barre d'accent (en plus du gras et du fond), jamais la couleur seule.
-                                        Rectangle {
-                                            x: 0px;
-                                            y: 8px;
-                                            width: 3px;
-                                            height: parent.height - 16px;
-                                            border-radius: 1.5px;
-                                            background: selected ? Theme.accent : transparent;
-                                        }
-                                        tab-touch := TouchArea {
-                                            clicked => { root.current-tab = i; }
-                                        }
+                                    }
+                                    link-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.nav-footer-activated(); }
                                     }
                                 }
                             }

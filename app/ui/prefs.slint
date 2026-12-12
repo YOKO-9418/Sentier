@@ -79,6 +79,10 @@ export component PrefsDialog inherits DialogFrame {
     callback theme-edit-changed();
     callback theme-color-edited(int, string);
     callback theme-colors-reset();
+    // 7.1.1 : version affichée en bas de la navigation (posée par le contrôleur)
+    // et lien vers « À propos » (ouvert PAR-DESSUS les Réglages).
+    in property <string> version;
+    callback about();
     in property <bool> acrylic-ok;
     // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
     // et sur « Recalculer », jamais ailleurs).
@@ -110,6 +114,9 @@ export component PrefsDialog inherits DialogFrame {
     tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
     tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield];
     close => { root.cancel(); }
+    nav-footer: root.version;
+    nav-footer-link: @tr("À propos de Sentier…");
+    nav-footer-activated => { root.about(); }
     buttons: [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
         { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },

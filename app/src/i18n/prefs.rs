@@ -98,3 +98,10 @@ pub fn theme_color_unreadable() -> &'static str {
          contrast 4.5:1).",
     )
 }
+/// 7.1.1 : version en bas de la navigation des Réglages (nom de produit non traduit).
+pub fn version_label(version: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Sentier, version {version}"),
+        Lang::EnUs => format!("Sentier version {version}"),
+    }
+}

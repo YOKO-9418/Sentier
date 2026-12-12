@@ -215,6 +215,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_theme_edit_changed(|| with_app(|a| a.theme_edit_changed()));
     ui.on_prefs_theme_color_edited(|i, t| with_app(|a| a.theme_color_edited(i, &t)));
     ui.on_prefs_theme_colors_reset(|| with_app(|a| a.theme_colors_reset()));
+    ui.on_prefs_about(|| with_app(|a| a.prefs_about()));
     ui.on_prefs_font_scan(|| with_app(|a| a.font_scan()));
     ui.on_prefs_tab_changed(|i| with_app(|a| a.prefs_tab_changed(i)));
     ui.on_prefs_sec_open(|| with_app(|a| a.security_open()));

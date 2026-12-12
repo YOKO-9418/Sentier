@@ -444,6 +444,9 @@ export component AppWindow inherits Window {
     callback prefs-theme-edit-changed();
     callback prefs-theme-color-edited(int, string);
     callback prefs-theme-colors-reset();
+    // 7.1.1 : version (navigation des Réglages) et lien « À propos ».
+    in property <string> prefs-version;
+    callback prefs-about();
     in property <bool> prefs-acrylic-ok;
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
@@ -1169,6 +1172,10 @@ export component AppWindow inherits Window {
         theme-edit-changed => { root.prefs-theme-edit-changed(); }
         theme-color-edited(i, t) => { root.prefs-theme-color-edited(i, t); }
         theme-colors-reset => { root.prefs-theme-colors-reset(); }
+        version: root.prefs-version;
+        about => { root.prefs-about(); }
+        // Dialogue (ex. « À propos ») au-dessus : clavier rendu aux Réglages à sa fermeture.
+        covered: root.dialog-visible;
         acrylic-ok: root.prefs-acrylic-ok;
         current-tab <=> root.prefs-tab;
         sec-busy: root.prefs-sec-busy;

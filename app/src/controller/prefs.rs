@@ -256,12 +256,23 @@ impl App {
         }
     }
 
+    /// 7.1.1 : lien « À propos » de la navigation des Réglages : dialogue ouvert
+    /// PAR-DESSUS les Réglages (modifications en cours gardées). Refusé si les
+    /// Réglages sont fermés ou l'application verrouillée.
+    pub fn prefs_about(self: &Rc<Self>) {
+        if !self.ui.get_prefs_visible() || !self.can_run_background() {
+            return;
+        }
+        self.about_open();
+    }
+
     /// Ouvre la fenêtre « Réglages ».
     pub fn prefs_open(self: &Rc<Self>) {
         if !self.can_run_background() {
             return;
         }
         let s = self.st.borrow().settings.clone();
+        self.ui.set_prefs_version(crate::i18n::prefs::version_label(env!("CARGO_PKG_VERSION")).into());
         self.ui.set_prefs_font(i32::from(s.font_px));
         self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
