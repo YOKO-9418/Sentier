@@ -134,14 +134,16 @@ pub struct Settings {
     pub ui_logo: String,
     /// 7.1.1 : presse-papiers interne de la vue Fichiers sur Ctrl+C/X/V simples
     /// (défaut : Ctrl+Maj+C/X/V). Vue Fichiers SEULEMENT : le terminal n'est
-    /// jamais concerné (Ctrl+C y reste envoyé au distant). Lecture tolérante.
+    /// jamais concerné (Ctrl+C y reste envoyé au distant). Lecture tolérante ;
+    /// EXCLUE de la sauvegarde chiffrée et gardée à l'import (préférence de ce poste).
     #[serde(deserialize_with = "lenient_false")]
     pub files_simple_clipboard: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
-/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`.
-pub const APPEARANCE_KEYS: [&str; 9] = [
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `files_simple_clipboard`
+/// (préférence de ce poste : clair de la sauvegarde inchangé).
+pub const APPEARANCE_KEYS: [&str; 10] = [
     "term_scheme",
     "term_bg",
     "term_opacity",
@@ -151,6 +153,7 @@ pub const APPEARANCE_KEYS: [&str; 9] = [
     "wheel_zoom_plain",
     "ui_opacity",
     "ui_logo",
+    "files_simple_clipboard",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -409,6 +412,7 @@ impl Settings {
         self.wheel_zoom_plain = local.wheel_zoom_plain;
         self.ui_opacity = local.ui_opacity;
         self.ui_logo.clone_from(&local.ui_logo);
+        self.files_simple_clipboard = local.files_simple_clipboard;
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -859,5 +863,18 @@ mod tests {
         imported.keep_appearance_of(&Settings { ui_logo: "symbole".to_owned(), ..Settings::default() });
         assert_eq!(imported.ui_logo, "symbole", "réglage local gardé à l'import");
         assert!(APPEARANCE_KEYS.contains(&"ui_logo"), "exclue de la sauvegarde");
+    }
+
+    /// 7.1.1 : l'option « Ctrl+C/X/V simples » est une préférence de CE poste :
+    /// absente du clair de la sauvegarde (format inchangé), gardée à l'import.
+    #[test]
+    fn v711_simple_clipboard_kept_out_of_backup() {
+        assert!(APPEARANCE_KEYS.contains(&"files_simple_clipboard"), "exclue de la sauvegarde");
+        let mut imported = Settings::default();
+        imported.keep_appearance_of(&Settings { files_simple_clipboard: true, ..Settings::default() });
+        assert!(imported.files_simple_clipboard, "réglage local gardé à l'import");
+        let mut imported = Settings { files_simple_clipboard: true, ..Settings::default() };
+        imported.keep_appearance_of(&Settings::default());
+        assert!(!imported.files_simple_clipboard, "réglage local gardé à l'import");
     }
 }
