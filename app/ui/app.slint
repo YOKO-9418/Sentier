@@ -610,6 +610,21 @@ export component AppWindow inherits Window {
     callback perms-apply();
     callback perms-cancel();
 
+    // 7.1.1 (retour de test : fenêtre réduite puis restaurée à moitié dessinée) :
+    // Slint 1.18/1.19 (winit, rendu logiciel) ne redessine après la restauration que
+    // ce qui a changé, alors que Windows a vidé la surface de la fenêtre. Rust bascule
+    // `repaint-epoch` (0 ↔ 1, jamais -1) à la restauration (`App::force_full_repaint`) :
+    // ce rectangle, sous tout le reste et toujours transparent (aucun pixel changé),
+    // devient « sale » sur toute la fenêtre, donc TOUT est redessiné et présenté.
+    in property <int> repaint-epoch;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: root.repaint-epoch == -1 ? Theme.bg : transparent;
+    }
+
     if !root.unlocked: LockScreen {
         mode: root.lock-mode;
         message: root.lock-message;

@@ -201,6 +201,33 @@ impl Harness {
         (w, h, buf)
     }
 
+    /// 7.1.1 : un rendu demandé (`request_redraw`) en mode `ReusedBuffer`, celui de
+    /// la vraie fenêtre Windows quand l'âge du tampon `softbuffer` vaut 1
+    /// (`i-slint-backend-winit`, `renderer/sw.rs`) ; le mode reste ensuite en place.
+    /// Rend la boîte englobante (x, y, largeur, hauteur) de la zone REDESSINÉE (et
+    /// donc présentée), `None` si rien n'est redessiné.
+    pub fn render_reused_region(&self) -> Option<(i32, i32, u32, u32)> {
+        self.window.request_redraw();
+        let size = self.window.size();
+        let w = size.width as usize;
+        let mut buf = vec![slint::Rgb8Pixel::default(); w * size.height as usize];
+        let mut out = None;
+        self.window.draw_if_needed(|r| {
+            r.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
+            let region = r.render(&mut buf, w);
+            let (o, s) = (region.bounding_box_origin(), region.bounding_box_size());
+            if s.width > 0 && s.height > 0 {
+                out = Some((o.x, o.y, s.width, s.height));
+            }
+        });
+        out
+    }
+
+    /// Taille physique de la fenêtre du banc.
+    pub fn window_size(&self) -> PhysicalSize {
+        self.window.size()
+    }
+
     pub fn wait_for(&self, ms: u64, mut cond: impl FnMut() -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         while Instant::now() < end {
