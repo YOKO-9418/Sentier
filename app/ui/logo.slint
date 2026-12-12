@@ -16,7 +16,7 @@ export component Logo inherits Rectangle {
     width: root.size;
     height: root.size;
     accessible-role: image;
-    accessible-label: "Sentier";
+    accessible-label: @tr("Sentier");
 
     property <int> v: (root.variant >= 0 && root.variant <= 3) ? root.variant : 0;
     property <bool> framed: root.v == 0;

@@ -10,6 +10,30 @@ Pour vérifier qu'un téléchargement vient bien de ce dépôt (empreinte SHA-25
 attestation de provenance, à partir de la 7.1.0) : voir le README, section
 « Vérifier l'authenticité d'un téléchargement ».
 
+## Ce que protègent DPAPI et Windows Hello (et ce qu'ils ne protègent pas)
+
+Les passphrases enregistrées sont chiffrées par **DPAPI**, avec une clé dérivée de
+votre session Windows. Windows Hello (ou le mot de passe Windows) verrouille
+**l'interface de Sentier**, pas le chiffrement lui-même.
+
+| Situation | Passphrases protégées ? |
+|---|---|
+| Le fichier `secrets.json` est copié sur un autre PC ou dans une sauvegarde | **Oui** : illisible sans votre session Windows |
+| Un **autre compte** Windows du même PC | **Oui** : DPAPI est lié à votre compte |
+| Quelqu'un devant Sentier **verrouillé** (manuellement ou par inactivité) | **Oui** : Hello ou mot de passe Windows exigé (depuis la 7.1.1, plus aucun contournement par « Ouvrir en mode verrouillé ») |
+| Un **programme malveillant lancé sous votre compte** (voleur d'informations…) | **Non** : il peut demander à DPAPI de déchiffrer, sans passer par Hello |
+| Un **administrateur** du PC, ou quelqu'un qui connaît votre mot de passe Windows | **Non** : il peut récupérer les clés de DPAPI (outils publics) |
+
+C'est une limite connue de DPAPI, commune à toutes les applications qui l'utilisent
+(navigateurs compris). Conseils :
+- gardez Windows à jour et n'exécutez pas de programme douteux sous votre compte ;
+- pour les clés les plus sensibles, **n'enregistrez pas la passphrase** (case « Oublier
+  la passphrase ») : elle sera demandée à chaque connexion et n'existera nulle part ;
+- l'onglet **Sécurité** des Réglages rappelle cette limite.
+
+Un coffre lié cryptographiquement à Windows Hello (puce TPM) est à l'étude pour une
+version ultérieure ; rien n'est promis.
+
 ## Signaler une vulnérabilité
 
 **N'ouvrez pas d'issue publique** pour une faille de sécurité.

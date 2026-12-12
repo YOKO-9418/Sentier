@@ -84,3 +84,10 @@ jobs:
           # Bancs d'interface écrits en français ; le runner est en anglais.
           SSHCLIENT_TEST_LANG: fr
         run: cargo test --locked --no-fail-fast
+
+      # 7.1.1 (audit R1-4) : le script de contrôle PE de la livraison (tools/check-pe.ps1) est
+      # vérifié ici sur l'exe debug construit par `cargo test` (mêmes drapeaux .cargo/config.toml).
+      - name: Contrôle PE (tools/check-pe.ps1)
+        run: |
+          case '${{ matrix.target }}' in x86_64-*) arch=x64 ;; aarch64-*) arch=arm64 ;; esac
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pe.ps1 -Exe target/debug/sentier.exe -Arch "$arch"

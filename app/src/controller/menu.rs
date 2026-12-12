@@ -97,8 +97,16 @@ impl App {
     }
 
     fn menu_show(self: &Rc<Self>, target: MenuTarget, entries: Vec<MenuEntry>, x: f32, y: f32) {
+        if self.menu_set(target, entries, x, y) {
+            self.ui.invoke_open_ctx_menu();
+        }
+    }
+
+    /// Lignes, cible et position du menu ; `false` (rien changé) si verrouillé
+    /// ou sous une fenêtre modale.
+    fn menu_set(&self, target: MenuTarget, entries: Vec<MenuEntry>, x: f32, y: f32) -> bool {
         if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
-            return;
+            return false;
         }
         {
             let mut st = self.st.borrow_mut();
@@ -108,7 +116,7 @@ impl App {
         self.ui.set_ctx_menu_entries(ModelRc::new(VecModel::from(entries)));
         self.ui.set_ctx_menu_x(if x.is_finite() { x.max(0.0) } else { 0.0 });
         self.ui.set_ctx_menu_y(if y.is_finite() { y.max(0.0) } else { 0.0 });
-        self.ui.invoke_open_ctx_menu();
+        true
     }
 
     /// Ferme et vide le menu (verrouillage, fermeture).
@@ -232,6 +240,27 @@ impl App {
     /// sans canal alpha, devenait transparente avec le fond du terminal) :
     /// 0 Fichier, 1 Affichage, 2 Outils ; mêmes commandes que l'ancien menu.
     pub fn main_menu(self: &Rc<Self>, which: i32, x: f32, y: f32) {
+        if let Some(e) = self.main_entries(which) {
+            if self.menu_set(MenuTarget::Main, e, x, y) {
+                self.ui.invoke_open_main_menu();
+            }
+        }
+    }
+
+    /// 7.1.1 : barre de menus OUVERTE, un autre titre survolé : ses lignes
+    /// remplacent celles du menu ouvert (même popup, aucune réouverture).
+    /// Seulement si la barre est la cible du menu ; sinon (ou verrouillé, modal,
+    /// indice inconnu) : menu fermé et vidé.
+    pub fn main_menu_switch(self: &Rc<Self>, which: i32, x: f32, y: f32) {
+        let open = self.st.borrow().menu.target == Some(MenuTarget::Main);
+        let switched =
+            open && self.main_entries(which).is_some_and(|e| self.menu_set(MenuTarget::Main, e, x, y));
+        if !switched {
+            self.menu_close();
+        }
+    }
+
+    fn main_entries(&self, which: i32) -> Option<Vec<MenuEntry>> {
         let cmd = |c: Command| self.combo_text(Owner::Command(c));
         let e = match which {
             0 => vec![
@@ -305,9 +334,9 @@ impl App {
                 separator(),
                 entry("about", IconName::Info, tx::main_about(), String::new()),
             ],
-            _ => return,
+            _ => return None,
         };
-        self.menu_show(MenuTarget::Main, e, x, y);
+        Some(e)
     }
 
     /// Barre d'état, segment « actions en cours ».

@@ -14,7 +14,7 @@ instead of a proprietary format. It is built with strict priorities, in this ord
 **1. robustness and security, 2. minimal memory and CPU use, 3. features, 4. executable
 size**.
 
-> **Current version: 7.1.0** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
+> **Current version: 7.1.1** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
 
 ## ⚠️ Transparency: a fully "vibe-coded" project
 
@@ -96,7 +96,8 @@ These project documents are written in French.
   accepted; RSA keys are rejected, to avoid a known, unpatched flaw in Rust's RSA
   library (RUSTSEC-2023-0071).
 - **Passphrases protected** by DPAPI (encryption tied to your Windows account) and
-  wiped from memory after use.
+  wiped from memory after use. Limit: a program running under your Windows account
+  can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
 - **Lock** with Windows Hello or your Windows password.
 - **Encrypted backup** of sessions (Argon2id + ChaCha20-Poly1305).
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)
@@ -119,7 +120,7 @@ Measured with one open, idle session and a local test server (details and method
 - **Private memory: about 19 MiB**, not counting the server.
 - Software rendering (no GPU required), single executable, no installation.
 
-These figures come from the development machine (measured on 7.0; 7.1.0 has not been
+These figures come from the development machine (measured on 7.0; 7.1.0 and 7.1.1 have not been
 measured again); they may vary with your configuration.
 
 ## Architecture
@@ -162,7 +163,7 @@ From 7.1.0 on, each archive can be verified in two ways.
 **1. SHA-256 hash** (Windows, PowerShell):
 
 ```powershell
-Get-FileHash .\sentier-v7.1.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.1-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the result with the matching line of `SHA256SUMS.txt`. On its own, this check
@@ -173,13 +174,13 @@ below covers that file too.
 [GitHub CLI](https://cli.github.com) (`gh`):
 
 ```powershell
-gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.1-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Stricter variant, which requires the release workflow run on `main`:
 
 ```powershell
-gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.1-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 

@@ -1109,3 +1109,27 @@ async fn v71_final_appears_during_download_leaves_no_part() {
     );
     assert!(!l.join("x.bin.part").exists(), "aucun .part résiduel");
 }
+
+/// 7.1.1 (audit R1-1, choix de l'utilisateur) : « Reprendre » un `.part` alors que la
+/// destination est ABSENTE au moment de la réponse, puis destination apparue pendant la
+/// reprise : échec, destination de l'autre travail intacte, `.part` repris conservé.
+/// Avant : `overwrite: true` → destination remplacée sans nouvelle question (cas retiré
+/// le 2026-12-08 en `8790d36`, remis ici).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v711_resume_never_overwrites_destination_appeared_meanwhile() {
+    let env = setup("sftp-v711", false, Hooks::default()).await;
+    let l = &env.local;
+    std::fs::write(env.root.join("y.bin"), vec![0x79u8; MB]).unwrap();
+    std::fs::write(l.join("y.bin.part"), vec![0x79u8; MB / 2]).unwrap();
+    env.hooks.set_write_on_open("/y.bin", l.join("y.bin"), b"autre travail".to_vec());
+    let (tx, _) = responder(vec![choice(ConflictAction::Resume, false)]);
+    let q = TransferQueue::new(env.sftp().await, Some(tx), TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/y.bin", l)]).await;
+    assert!(
+        matches!(s.job(ids[0]).unwrap().state, JobState::Failed(_)),
+        "{:?}",
+        s.job(ids[0]).unwrap().state
+    );
+    assert_eq!(std::fs::read(l.join("y.bin")).unwrap(), b"autre travail", "jamais écrasée");
+    assert!(l.join("y.bin.part").exists(), "le .part repris est conservé");
+}

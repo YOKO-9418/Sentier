@@ -5,7 +5,8 @@
 # Ce script ajoute `--remap-path-prefix=<profil>=~` (et `<CARGO_HOME>=~cargo` si CARGO_HOME est
 # hors du profil) AUX drapeaux de .cargo/config.toml (Control Flow Guard, /CETCOMPAT en x64 : les
 # tableaux `rustflags` se cumulent), puis VÉRIFIE l'exe : aucun chemin de profil (octets UTF-8
-# et UTF-16), aucune trace de la feature de test `dev-fake-auth`. Échec = code de sortie 1.
+# et UTF-16), aucune trace de la feature de test `dev-fake-auth`, drapeaux PE de durcissement
+# (tools\check-pe.ps1, 7.1.1). Échec = code de sortie 1.
 # Aucun chemin personnel n'est écrit dans le dépôt : le profil est lu à l'exécution.
 #
 # Usage, depuis la racine du dépôt (7.1.0 : -Arch x64 par défaut, ou arm64 ; compilation NATIVE :
@@ -43,6 +44,14 @@ if (Test-Path -LiteralPath (Join-Path $cargoBin 'cargo.exe')) { $env:PATH = "$ca
 $host_ = (& rustc -vV | Select-String '^host: ').ToString()
 if ($host_ -ne "host: $target") { Write-Error "rustc n'est pas la toolchain MSVC $Arch ($host_)."; exit 1 }
 
+# 7.1.1 (audit R1-4) : RUSTFLAGS ou CARGO_ENCODED_RUSTFLAGS hérités REMPLACERAIENT les drapeaux
+# de .cargo/config.toml (CFG, /CETCOMPAT) ; CARGO_BUILD_RUSTFLAGS et CARGO_TARGET_<cible>_RUSTFLAGS
+# pourraient les annuler. Retirés de CE processus seulement (noms affichés, jamais les valeurs).
+$targetEnv = 'CARGO_TARGET_' + $target.ToUpperInvariant().Replace('-', '_') + '_RUSTFLAGS'
+foreach ($v in @('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS', $targetEnv)) {
+    if (Test-Path -LiteralPath "Env:$v") { Remove-Item -LiteralPath "Env:$v"; Write-Host "Variable $v ignorée pour ce build." }
+}
+
 & cargo build --release --locked --config $config
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -67,6 +76,9 @@ foreach ($c in $checks) {
     while (($i = $hay.IndexOf($c[1], $i, [StringComparison]::OrdinalIgnoreCase)) -ge 0) { $n++; $i += $c[1].Length }
     if ($n -gt 0) { $failed = $true; Write-Host "ÉCHEC : $($c[0]) : $n occurrence(s) dans $exe" }
 }
+# 7.1.1 (audit R1-4) : drapeaux de durcissement PE de l'exe LIVRÉ (tools\check-pe.ps1).
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-pe.ps1') -Exe $exe -Arch $Arch
+if ($LASTEXITCODE -ne 0) { $failed = $true }
 if ($failed) { exit 1 }
-Write-Host "OK : $exe ($($bytes.Length) octets) sans chemin de profil ni dev-fake-auth."
+Write-Host "OK : $exe ($($bytes.Length) octets) sans chemin de profil ni dev-fake-auth, durcissement PE vérifié."
 exit 0

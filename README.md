@@ -14,7 +14,7 @@ SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_conf
 priorités strictes, dans cet ordre : **1. robustesse et sécurité, 2. mémoire et
 processeur minimaux, 3. fonctionnalités, 4. taille de l'exe**.
 
-> **Version actuelle : 7.1.0** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
+> **Version actuelle : 7.1.1** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
 
 ## ⚠️ Transparence : un projet entièrement « vibe codé »
 
@@ -95,7 +95,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   une faille connue sans correctif dans la bibliothèque RSA de Rust
   (RUSTSEC-2023-0071).
 - **Passphrases protégées** par DPAPI (chiffrement lié à votre compte Windows) et
-  effacées de la mémoire après usage.
+  effacées de la mémoire après usage. Limite : un programme lancé sous votre compte
+  Windows peut les déchiffrer ; détail dans [SECURITY.md](SECURITY.md).
 - **Verrouillage** par Windows Hello ou mot de passe Windows.
 - **Sauvegarde chiffrée** des sessions (Argon2id + ChaCha20-Poly1305).
 - **Entrées non fiables bornées et validées** (module `limits`). Les chemins réseau
@@ -120,8 +121,8 @@ Mesurées sur une session ouverte et au repos, avec un serveur de test local
 - **Mémoire privée : environ 19 Mio**, sans compter le serveur.
 - Rendu logiciel (pas de GPU requis), exe unique, sans installation.
 
-Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; la 7.1.0 n'a
-pas été remesurée) ; ils peuvent varier selon votre configuration.
+Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; les 7.1.0 et 7.1.1 n'ont
+pas été remesurées) ; ils peuvent varier selon votre configuration.
 
 ## Architecture
 
@@ -163,7 +164,7 @@ signé), choisissez « Informations complémentaires », puis « Exécuter quand
 **1. Empreinte SHA-256** (Windows, PowerShell) :
 
 ```powershell
-Get-FileHash .\sentier-v7.1.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.1-windows-x64.zip -Algorithm SHA256
 ```
 
 Comparez le résultat à la ligne correspondante de `SHA256SUMS.txt`. Seule, cette
@@ -174,13 +175,13 @@ falsifié : l'attestation ci-dessous couvre aussi ce fichier.
 [CLI GitHub](https://cli.github.com) (`gh`) :
 
 ```powershell
-gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.1-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Variante plus stricte, qui exige le workflow de release exécuté sur `main` :
 
 ```powershell
-gh attestation verify sentier-v7.1.0-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.1-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 

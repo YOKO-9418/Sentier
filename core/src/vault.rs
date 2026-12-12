@@ -264,6 +264,11 @@ impl Vault {
 
     fn save(&self) -> Result<(), VaultError> {
         let json = serde_json::to_vec_pretty(&self.entries).map_err(|e| VaultError::Io(e.to_string()))?;
+        // 7.1.1 (audit R2-4) : jamais un fichier que `load` refuserait (> borne de
+        // lecture) : il mettrait TOUT le coffre en quarantaine au démarrage suivant.
+        if !u64::try_from(json.len()).is_ok_and(|n| n <= MAX_APP_FILE_BYTES) {
+            return Err(VaultError::Full);
+        }
         appfile::write_atomic(&self.path, &json, self.replacer.as_ref())
             .map_err(|e| VaultError::Io(e.to_string()))
     }
@@ -275,6 +280,42 @@ mod tests {
     use crate::ports::fake::FakeSecretStore;
     use crate::ports::RenameReplacer;
     use crate::testutil::TempDir;
+
+    /// 7.1.1 (audit R2-4) : coffre rempli jusqu'au refus : le fichier reste sous
+    /// la borne de lecture, et se recharge entier, sans quarantaine (avant :
+    /// écrit au-delà de 1 Mio, puis refusé et mis à l'écart au chargement).
+    #[test]
+    fn v711_vault_file_never_exceeds_read_bound() {
+        let d = TempDir::new("vault-v711");
+        let mut v = vault(&d);
+        let pass = SecretString::from_str_copy(&"p".repeat(MAX_PROMPT_INPUT_BYTES));
+        let mut stored = 0usize;
+        let mut full = false;
+        for i in 0..MAX_SECRETS {
+            match v.set(&format!("~/.ssh/k{i}"), &pass) {
+                Ok(()) => stored += 1,
+                Err(VaultError::Full) => {
+                    full = true;
+                    break;
+                }
+                Err(e) => panic!("erreur inattendue : {e}"),
+            }
+        }
+        assert!(full, "la borne du fichier doit être atteinte avant MAX_SECRETS");
+        assert_eq!(v.len(), stored, "entrée refusée retirée de la mémoire");
+        let path = d.path().join("data").join("secrets.json");
+        let size = std::fs::metadata(&path).unwrap().len();
+        assert!(size <= MAX_APP_FILE_BYTES, "{size} octets");
+        let (again, warning) = Vault::load(
+            path,
+            PathBuf::from(r"C:\Users\Test"),
+            Arc::new(FakeSecretStore),
+            Arc::new(RenameReplacer),
+        );
+        assert!(warning.is_none(), "{warning:?}");
+        assert_eq!(again.len(), stored, "rechargé entier, sans quarantaine");
+        assert!(again.has("~/.ssh/k0"));
+    }
 
     fn vault(d: &TempDir) -> Vault {
         Vault::load(

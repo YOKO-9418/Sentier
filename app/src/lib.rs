@@ -15,4 +15,5 @@ mod stored_formats;
 pub mod term;
 pub mod ui;
 pub mod window_geometry;
+pub mod window_restore;
 pub mod wt;

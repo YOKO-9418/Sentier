@@ -159,7 +159,15 @@ fn main() {
         // `icon`), posée au premier évènement puis à chaque changement d'échelle ;
         // ensuite une seule comparaison booléenne par évènement. Échec ignoré.
         let mut icon_set = false;
+        // 7.1.1 : réduite puis restaurée → rendu complet forcé (sinon fenêtre à
+        // moitié dessinée : `sshclient_app::window_restore`).
+        let mut restore = sshclient_app::window_restore::RestoreWatch::default();
         ui.window().on_winit_window_event(move |w, ev| {
+            if let WindowEvent::Resized(s) = ev {
+                if restore.on_resized(s.width, s.height) {
+                    sshclient_app::controller::with_app(|a| a.force_full_repaint());
+                }
+            }
             if !icon_set || matches!(ev, WindowEvent::ScaleFactorChanged { .. }) {
                 icon_set = true;
                 if let Some(h) = sshclient_app::controller::window_hwnd(w) {

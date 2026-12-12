@@ -11,16 +11,15 @@ export struct MenuEntry {
     separator: bool,
 }
 
-// Menu contextuel de l'application (remplace les menus natifs, qui n'acceptent
-// pas d'icône `Path`) : icône + libellé + raccourci aligné à droite ; ↑/↓
-// sautent les séparateurs et les lignes inactives, Entrée active, Échap ferme ;
-// contenu instancié seulement à l'ouverture (`PopupWindow`). Les lignes et les
-// raccourcis sont fournis par le contrôleur À L'OUVERTURE.
-export component MenuPopup inherits PopupWindow {
+// Contenu d'un menu (V4 I) : icône + libellé + raccourci aligné à droite ;
+// ↑/↓ sautent les séparateurs et les lignes inactives, Entrée active, Échap
+// ferme (`close-request`). Partagé par `MenuPopup` et `MainMenuPopup` (7.1.1).
+component MenuPanel inherits Rectangle {
     in property <[MenuEntry]> entries;
+    in-out property <int> current: -1;
     callback activated(string);
+    callback close-request();
 
-    property <int> current: -1;
     property <length> row-h: 28px;
     property <length> sep-h: 9px;
 
@@ -33,85 +32,81 @@ export component MenuPopup inherits PopupWindow {
         return i >= 0 && i < root.entries.length && root.entries[i].enabled && !root.entries[i].separator;
     }
 
-    width: 290px;
-
-    Rectangle {
-        background: Theme.surface;
-        border-color: Theme.border;
-        border-width: 1px;
-        border-radius: 6px;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000050;
-        fs := FocusScope {
-            init => { self.focus(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape {
-                    root.close();
-                    return accept;
-                }
-                if e.text == Key.DownArrow {
-                    root.step(1);
-                    return accept;
-                }
-                if e.text == Key.UpArrow {
-                    root.step(-1);
-                    return accept;
-                }
-                if e.text == Key.Return && root.ok(root.current) {
-                    root.activated(root.entries[root.current].id);
-                    root.close();
-                    return accept;
-                }
-                // Rien ne traverse vers le terminal ou la fenêtre.
-                accept
+    background: Theme.surface;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 6px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000050;
+    fs := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close-request();
+                return accept;
             }
-            VerticalLayout {
-                padding: 4px;
-                for e[i] in root.entries: Rectangle {
-                    height: e.separator ? root.sep-h : root.row-h;
-                    border-radius: 4px;
-                    background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
-                    accessible-role: list-item;
-                    accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
-                    accessible-enabled: e.enabled;
-                    accessible-item-selected: i == root.current;
-                    if e.separator: Rectangle {
-                        height: 1px;
-                        background: Theme.border;
+            if e.text == Key.DownArrow {
+                root.step(1);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.step(-1);
+                return accept;
+            }
+            if e.text == Key.Return && root.ok(root.current) {
+                root.activated(root.entries[root.current].id);
+                root.close-request();
+                return accept;
+            }
+            // Rien ne traverse vers le terminal ou la fenêtre.
+            accept
+        }
+        VerticalLayout {
+            padding: 4px;
+            for e[i] in root.entries: Rectangle {
+                height: e.separator ? root.sep-h : root.row-h;
+                border-radius: 4px;
+                background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
+                accessible-role: list-item;
+                accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
+                accessible-enabled: e.enabled;
+                accessible-item-selected: i == root.current;
+                if e.separator: Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+                ta := TouchArea {
+                    enabled: e.enabled && !e.separator;
+                    clicked => {
+                        // Identifiant lu avant la fermeture du menu.
+                        root.activated(e.id);
+                        root.close-request();
                     }
-                    ta := TouchArea {
-                        enabled: e.enabled && !e.separator;
-                        clicked => {
-                            // Identifiant lu avant la fermeture du menu.
-                            root.activated(e.id);
-                            root.close();
-                        }
-                        moved => { root.current = i; }
+                    moved => { root.current = i; }
+                }
+                if !e.separator: HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: e.icon;
+                        size: 16px;
+                        tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
                     }
-                    if !e.separator: HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 10px;
-                        spacing: 10px;
-                        Icon {
-                            y: (parent.height - self.height) / 2;
-                            name: e.icon;
-                            size: 16px;
-                            tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
-                        }
-                        Text {
-                            text: e.label;
-                            color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                        if e.shortcut != "": Text {
-                            text: e.shortcut;
-                            color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
-                            font-family: "Consolas";
-                            font-size: 12px;
-                            vertical-alignment: center;
-                        }
+                    Text {
+                        text: e.label;
+                        color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if e.shortcut != "": Text {
+                        text: e.shortcut;
+                        color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                        font-family: "Consolas";
+                        font-size: 12px;
+                        vertical-alignment: center;
                     }
                 }
             }
@@ -119,12 +114,35 @@ export component MenuPopup inherits PopupWindow {
     }
 }
 
+// Menu contextuel de l'application (remplace les menus natifs, qui n'acceptent
+// pas d'icône `Path`) : contenu instancié seulement à l'ouverture
+// (`PopupWindow`). Les lignes et les raccourcis sont fournis par le contrôleur
+// À L'OUVERTURE.
+export component MenuPopup inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    callback activated(string);
+    callback step-request(int, int) -> int;
+
+    width: 290px;
+
+    MenuPanel {
+        entries: root.entries;
+        activated(id) => { root.activated(id); }
+        step-request(c, d) => { return root.step-request(c, d); }
+        close-request => { root.close(); }
+    }
+}
+
 // V6 : barre de menus de la fenêtre, dessinée par Sentier (opaque) : la barre
 // native de Windows (muda) n'a pas de canal alpha et devenait transparente
 // avec le fond translucide du terminal. Un clic sur un titre ouvre le menu
-// (`MenuPopup`, lignes construites par le contrôleur à l'ouverture).
+// (`MainMenuPopup`, lignes construites par le contrôleur à l'ouverture).
+// 7.1.1 : `active` = titre dont le menu est ouvert (surligné) ; `hovered` =
+// titre survolé (utilisé par la copie de la barre dans `MainMenuPopup`).
 export component MainMenuBar inherits Rectangle {
+    in property <int> active: -1;
     callback open(int, length, length);
+    callback hovered(int, length, length);
     height: 28px;
     background: Theme.surface;
     HorizontalLayout {
@@ -134,7 +152,7 @@ export component MainMenuBar inherits Rectangle {
         for title[i] in [@tr("Fichier"), @tr("Affichage"), @tr("Outils")]: Rectangle {
             width: label.preferred-width + 20px;
             border-radius: Theme.radius;
-            background: ta.has-hover || ta.pressed ? Theme.hover : transparent;
+            background: i == root.active || ta.has-hover || ta.pressed ? Theme.hover : transparent;
             accessible-role: button;
             accessible-label: title;
             accessible-action-default => { root.open(i, self.absolute-position.x, self.absolute-position.y + self.height); }
@@ -146,8 +164,58 @@ export component MainMenuBar inherits Rectangle {
             }
             ta := TouchArea {
                 clicked => { root.open(i, parent.absolute-position.x, parent.absolute-position.y + parent.height); }
+                changed has-hover => {
+                    if self.has-hover {
+                        root.hovered(i, parent.absolute-position.x, parent.absolute-position.y + parent.height);
+                    }
+                }
             }
         }
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+// 7.1.1 : barre de menus OUVERTE. Un `PopupWindow` ordinaire ne reçoit pas la
+// souris hors de lui (la barre réelle ne voit donc pas le survol) : ce menu
+// couvre TOUTE la fenêtre, sans fond (le rendu logiciel ne peint pas le fond
+// d'un popup), avec une copie de la barre au même endroit (même composant, même
+// largeur, donc mêmes titres) et le menu sous le titre ouvert. Survoler un autre
+// titre ouvre son menu (`switch` : lignes reconstruites par le contrôleur) ; un
+// clic, sur un titre ou ailleurs, ferme (fermeture au clic par défaut) ; Échap
+// ferme. Instancié seulement à l'ouverture, comme `MenuPopup`.
+export component MainMenuPopup inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <length> bar-x;
+    in property <length> bar-y;
+    in property <length> bar-width;
+    in-out property <int> active: -1;
+    callback activated(string);
+    callback step-request(int, int) -> int;
+    callback switch(int, length, length);
+
+    MainMenuBar {
+        x: root.bar-x;
+        y: root.bar-y;
+        width: root.bar-width;
+        active: root.active;
+        hovered(i, px, py) => {
+            if i != root.active {
+                root.active = i;
+                panel.current = -1;
+                root.switch(i, px, py);
+            }
+        }
+    }
+    panel := MenuPanel {
+        x: max(0px, min(root.menu-x, root.width - 294px));
+        y: max(0px, min(root.menu-y, root.height - root.entries.length * 28px - 12px));
+        width: 290px;
+        height: self.preferred-height;
+        entries: root.entries;
+        activated(id) => { root.activated(id); }
+        step-request(c, d) => { return root.step-request(c, d); }
+        close-request => { root.close(); }
+    }
 }

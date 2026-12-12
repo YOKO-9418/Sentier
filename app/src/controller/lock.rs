@@ -177,7 +177,7 @@ impl App {
             st.locked_now = true;
             st.idle.lock_now();
             st.idle_timer.stop();
-            st.lock = LockScreen::default();
+            st.lock = LockScreen::relock();
         }
         // Coffre fermé : plus aucun déchiffrement possible.
         self.set_vault_locked(true);

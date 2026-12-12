@@ -7,6 +7,8 @@
 //!   AVX-512 ; non atteignable dans l'exe livré, corrigé quand même).
 //! - `url` ≥ 2.5.9 : RUSTSEC-2026-0592 (V5.2.1).
 //! - `pin-project-lite` ≥ 0.2.19 : 0.2.16 à 0.2.18 retirées (« yanked ») de crates.io.
+//! - 7.1.1 : `serde_json` ≥ 1.0.157 : RUSTSEC-2026-0649, -0650, -0659 ; `serde`,
+//!   `serde_core`, `serde_derive` ≥ 1.0.230 : 1.0.229 retirées de crates.io.
 
 const LOCK: &str = include_str!("../../Cargo.lock");
 
@@ -42,6 +44,18 @@ fn v7_rustsec_fixed_versions_floor() {
     assert_floor("curve25519-dalek", (5, 1, 0), "RUSTSEC-2026-0620");
     assert_floor("url", (2, 5, 9), "RUSTSEC-2026-0592");
     assert_floor("pin-project-lite", (0, 2, 19), "versions 0.2.16 à 0.2.18 retirées");
+}
+
+/// 7.1.1 (audit, passe outils) : avant la mise à jour, `serde_json` 1.0.154 et
+/// `serde*` 1.0.229 faisaient échouer ce test (et `cargo deny check advisories`).
+#[test]
+fn v711_rustsec_fixed_versions_floor() {
+    for id in ["RUSTSEC-2026-0649", "RUSTSEC-2026-0650", "RUSTSEC-2026-0659"] {
+        assert_floor("serde_json", (1, 0, 157), id);
+    }
+    for name in ["serde", "serde_core", "serde_derive"] {
+        assert_floor(name, (1, 0, 230), "1.0.229 retirée de crates.io");
+    }
 }
 
 #[test]

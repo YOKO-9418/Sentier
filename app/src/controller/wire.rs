@@ -104,6 +104,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_session_edit(|i| with_app(|a| a.session_edit(i)));
     ui.on_session_delete(|i| with_app(|a| a.session_delete(i)));
     ui.on_session_details(|i| with_app(|a| a.session_details(i)));
+    ui.on_session_preview(|i| with_app_ret(false, |a| a.session_preview(i)));
     ui.on_session_wt(|i| with_app(|a| a.session_wt(i)));
     ui.on_session_reset_layout(|i| {
         with_app(|a| {
@@ -218,6 +219,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_sidebar_toggled(|| with_app(|a| a.settings_changed()));
     ui.on_menu(|cmd| with_app(|a| a.menu(cmd.as_str())));
     ui.on_main_menu(|i, x, y| with_app(|a| a.main_menu(i, x, y)));
+    ui.on_main_menu_switch(|i, x, y| with_app(|a| a.main_menu_switch(i, x, y)));
     ui.on_perms_apply(|| with_app(|a| a.perms_apply()));
     ui.on_perms_cancel(|| with_app(|a| a.perms_cancel()));
 

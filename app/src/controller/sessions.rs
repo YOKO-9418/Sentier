@@ -238,6 +238,16 @@ impl App {
     }
 
     /// Détails : valeurs résolues, avertissements (Match ignoré…), directives ignorées.
+    /// 7.1.1 : Espace dans la liste des sessions = aperçu « Détails » (lecture
+    /// seule). Refusé (faux) verrouillé, sous un modal ou sur un en-tête de section.
+    pub fn session_preview(self: &Rc<Self>, i: i32) -> bool {
+        if self.keys_blocked() || self.st.borrow().locked_now || self.session_at(i).is_none() {
+            return false;
+        }
+        self.session_details(i);
+        true
+    }
+
     pub fn session_details(self: &Rc<Self>, i: i32) {
         let Some(s) = self.session_at(i) else { return };
         let ctx = self.ctx.clone();
@@ -253,6 +263,8 @@ impl App {
                 resolve(&resolve_ctx(&ctx), &s.alias).map(|r| (s.alias.clone(), r, chain))
             },
             |app, r| match r {
+                // 7.1.1 : verrouillé pendant la résolution : rien n'est affiché.
+                _ if !app.ui.get_unlocked() || app.st.borrow().locked_now => {}
                 Ok((alias, r, chain)) => {
                     let line = tx::detail_line;
                     let mut d = line("HostName", &r.host_name);

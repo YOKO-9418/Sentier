@@ -98,9 +98,6 @@ pub fn server_message(first: &str) -> String {
         Lang::EnUs => format!("Server message: {first}"),
     }
 }
-pub fn authentication() -> &'static str {
-    t("Authentification", "Authentication")
-}
 pub fn without_stored() -> &'static str {
     t("Sans passphrase stockée", "Without saved passphrase")
 }
@@ -120,9 +117,46 @@ pub fn verify_text(message: &str) -> String {
     }
 }
 
+/// 7.1.1 (audit R2-2) : titre FIXE des invites keyboard-interactive (jamais le
+/// titre choisi par le serveur, qui pourrait imiter une invite locale).
+pub fn kbd_title() -> &'static str {
+    t("Question du serveur distant", "Remote server prompt")
+}
+/// Texte d'une invite keyboard-interactive : provenance, puis le titre et les
+/// instructions du serveur (déjà nettoyés), dans le CORPS du dialogue.
+pub fn kbd_text(name: &str, instructions: &str) -> String {
+    let mut s = String::from(t(
+        "Le serveur demande la réponse ci-dessous ; elle lui sera ENVOYÉE (ce n'est pas une invite de Sentier).",
+        "The server asks for the answer below; it will be SENT to the server (this is not a Sentier prompt).",
+    ));
+    for part in [name.trim(), instructions.trim()] {
+        if !part.is_empty() {
+            s.push_str("\n\n");
+            s.push_str(part);
+        }
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 7.1.1 (audit R2-2) : un serveur qui se fait passer pour l'invite locale
+    /// de passphrase ne choisit plus le titre (avant : `name` = titre, tel quel).
+    #[test]
+    fn v711_kbd_prompt_cannot_spoof_local_title() {
+        let spoof = key_passphrase_title();
+        assert_ne!(kbd_title(), spoof);
+        let text = kbd_text(spoof, "%USERPROFILE%\\.ssh\\id_ed25519");
+        assert!(text.starts_with("Le serveur demande"), "{text}");
+        assert!(text.contains(spoof) && text.contains("id_ed25519"));
+        assert_eq!(kbd_text("", " "), kbd_text(" ", ""), "parties vides omises");
+        super::super::actions::tests::english(|| {
+            assert_eq!(kbd_title(), "Remote server prompt");
+            assert!(kbd_text("x", "").starts_with("The server asks"));
+        });
+    }
 
     #[test]
     fn english_texts() {

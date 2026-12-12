@@ -90,6 +90,10 @@ pub struct LockScreen {
     password_failures: u32,
     password_allowed: bool,
     hello_unavailable: bool,
+    /// 7.1.1 (audit R2-1) : reverrouillage (manuel ou inactivité) : les
+    /// terminaux et vues déjà ouverts sont derrière l'écran ; « Ouvrir en mode
+    /// verrouillé » les rendrait sans vérification : refusé.
+    relock: bool,
 }
 
 impl Default for LockScreen {
@@ -99,11 +103,18 @@ impl Default for LockScreen {
             password_failures: 0,
             password_allowed: true,
             hello_unavailable: false,
+            relock: false,
         }
     }
 }
 
 impl LockScreen {
+    /// Écran d'un REverrouillage : seuls Hello, le mot de passe Windows ou
+    /// « Quitter » en sortent (jamais « Ouvrir en mode verrouillé »).
+    pub fn relock() -> Self {
+        Self { relock: true, ..Self::default() }
+    }
+
     pub fn on_hello(&mut self, r: VerifyOutcome) {
         self.state = match r {
             VerifyOutcome::Verified => LockState::Unlocked,
@@ -155,9 +166,10 @@ impl LockScreen {
         };
     }
 
-    /// « Ouvrir en mode verrouillé » (seulement si Hello est indisponible).
+    /// « Ouvrir en mode verrouillé » (seulement au démarrage, si Hello est
+    /// indisponible ; jamais au reverrouillage : audit 7.1.1 R2-1).
     pub fn open_locked(&mut self) -> bool {
-        if matches!(self.state, LockState::Unavailable { .. }) {
+        if !self.relock && matches!(self.state, LockState::Unavailable { .. }) {
             self.state = LockState::LockedMode;
             true
         } else {
@@ -306,6 +318,25 @@ mod tests {
         l.on_hello(VerifyOutcome::Unavailable);
         assert!(l.open_locked());
         assert_eq!(l.state, LockState::LockedMode);
+    }
+
+    /// 7.1.1 (audit R2-1) : au REverrouillage, Hello indisponible ne permet pas
+    /// d'« ouvrir en mode verrouillé » (avant : accepté, et l'interface entière,
+    /// terminaux connectés compris, revenait sans aucune vérification).
+    #[test]
+    fn v711_relock_never_opens_locked_mode() {
+        let mut l = LockScreen::relock();
+        l.on_hello(VerifyOutcome::Unavailable);
+        assert!(matches!(l.state, LockState::Unavailable { .. }));
+        assert!(!l.open_locked(), "reverrouillage : mode verrouillé refusé");
+        assert!(matches!(l.state, LockState::Unavailable { .. }), "état inchangé");
+        // Les sorties vérifiées restent possibles.
+        l.on_hello(VerifyOutcome::Verified);
+        assert_eq!(l.state, LockState::Unlocked);
+        // Démarrage : comportement inchangé.
+        let mut l = LockScreen::default();
+        l.on_hello(VerifyOutcome::Unavailable);
+        assert!(l.open_locked());
     }
 
     #[test]

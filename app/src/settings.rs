@@ -236,7 +236,7 @@ fn lenient_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Erro
     })
 }
 
-/// V7 : opacité de l'interface : nombre fini → borné (50–100) et arrondi au
+/// V7 : opacité de l'interface : nombre fini → borné (30–100) et arrondi au
 /// pas ; autre → 100 (opaque).
 fn lenient_ui_opacity<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
     use sshclient_core::limits::{bounded_ui_opacity, MAX_UI_OPACITY_PCT};

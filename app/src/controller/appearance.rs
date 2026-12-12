@@ -268,6 +268,15 @@ impl App {
         self.ui.set_prefs_scheme_preview(ModelRc::default());
     }
 
+    /// 7.1.1 : la fenêtre revient d'une réduction (`window_restore::RestoreWatch`) :
+    /// toute la fenêtre est marquée à redessiner (propriété `repaint-epoch` lue par
+    /// un rectangle transparent plein cadre, `app.slint`) ; un seul rendu complet,
+    /// aucun minuteur.
+    pub fn force_full_repaint(&self) {
+        let e = self.ui.get_repaint_epoch();
+        self.ui.set_repaint_epoch(crate::window_restore::next_epoch(e));
+    }
+
     /// Transparence : DWM d'abord (fenêtre créée), puis l'interface et les
     /// terminaux (un rendu complet chacun, seulement si l'état change).
     /// Appelée au premier évènement de la fenêtre et à chaque changement.
