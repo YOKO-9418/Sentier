@@ -187,6 +187,8 @@ async fn shell_pty_echo_resize_and_flood() {
     let c = connect(t, tx, replacer()).await.unwrap();
     let mut sh = c.open_shell(100, 30).await.unwrap();
     assert!(srv.events.contains("pty xterm-256color 100x30"));
+    // Annoncé avant le shell (reçu quand `open_shell` rend la main).
+    assert!(srv.events.all().iter().any(|e| e == "env COLORTERM=truecolor"));
 
     let mut got = Vec::new();
     while !String::from_utf8_lossy(&got).contains("$ ") {
