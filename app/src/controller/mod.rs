@@ -306,7 +306,7 @@ impl App {
     /// effectif dépend aussi du réglage `ui_theme` (`ui_theme_apply`).
     pub fn apply_theme(self: &Rc<Self>, windows_dark: bool) {
         self.st.borrow_mut().windows_dark = windows_dark;
-        self.ui_theme_apply();
+        self.ui_theme_apply(true);
     }
 
     /// Démarre l'application : écran de verrouillage, thème, police.

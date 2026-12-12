@@ -248,7 +248,7 @@ impl App {
             self.logo_apply();
         }
         if before.theme != a.theme || before.colors != a.colors {
-            self.ui_theme_apply();
+            self.ui_theme_apply(false);
         }
     }
 
@@ -266,7 +266,10 @@ impl App {
     /// 7.1.1 : thème de l'interface d'après le réglage et le thème de Windows :
     /// 11 couleurs du global `Theme`, mode sombre des widgets standard et des
     /// jeux de couleurs du terminal (`st.dark`). Sur évènement seulement.
-    pub fn ui_theme_apply(self: &Rc<Self>) {
+    ///
+    /// `retheme` : terminaux recolorés même sans changement clair/sombre (thème de
+    /// Windows : démarrage et changement en direct ; pose aussi le fond `TermLook`).
+    pub fn ui_theme_apply(self: &Rc<Self>, retheme: bool) {
         let (p, keys) = {
             let st = self.st.borrow();
             let p = UiPalette::resolve(&st.settings.ui_theme, st.windows_dark);
@@ -292,7 +295,7 @@ impl App {
             changed
         };
         self.ui.set_dark(c.dark);
-        if dark_changed {
+        if dark_changed || retheme {
             self.retheme_terminals();
             // Aperçu du jeu de couleurs du terminal (variante claire ou sombre).
             if self.ui.get_prefs_visible() {
