@@ -267,6 +267,11 @@ impl App {
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
+        self.ui.set_prefs_hello_each(s.hello_each_connection);
+        self.ui.set_prefs_hello_grace(
+            i32::try_from(sshclient_core::limits::hello_grace_index(i64::from(s.hello_grace_min)))
+                .unwrap_or(0),
+        );
         let d = s.display_prefs();
         self.ui.set_prefs_lang(d.lang.index());
         self.ui.set_prefs_date(d.date.index());
@@ -299,10 +304,17 @@ impl App {
             units: SizeUnits::from_index(self.ui.get_prefs_units()),
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
+        let hello_each = self.ui.get_prefs_hello_each();
+        let hello_grace = sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace()));
         self.ui.set_prefs_visible(false);
         self.security_clear();
         self.appearance_commit();
         self.apply_prefs(p);
+        {
+            let mut st = self.st.borrow_mut();
+            st.settings.hello_each_connection = hello_each;
+            st.settings.hello_grace_min = hello_grace;
+        }
         self.apply_display_prefs(d);
         self.settings_changed();
         self.status(crate::i18n::prefs::applied(), false);

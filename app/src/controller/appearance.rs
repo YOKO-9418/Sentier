@@ -14,11 +14,13 @@
 
 use std::rc::Rc;
 
-use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use sshclient_core::limits::{
-    bounded_opacity, bounded_ui_opacity, logo_id, logo_index, MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT,
+    bounded_opacity, bounded_ui_opacity, logo_id, logo_index, ui_theme_id, ui_theme_index,
+    MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT,
 };
 use sshclient_core::schemes;
+use sshclient_core::uitheme::{self, UiPalette};
 
 use super::App;
 
@@ -40,6 +42,10 @@ pub struct Appearance {
     pub ui_opacity: u8,
     /// 7.1.0 : variante du logo (identifiant de `limits::LOGO_IDS`).
     pub logo: String,
+    /// 7.1.1 : thème de l'interface (`limits::UI_THEME_IDS`) et couleurs enregistrées
+    /// des thèmes clair, sombre et bleu (ordre de `UiPalette::ALL` ; vide = origine).
+    pub theme: String,
+    pub colors: [String; 3],
 }
 
 impl Appearance {
@@ -54,6 +60,8 @@ impl Appearance {
             wheel_plain: s.wheel_zoom_plain,
             ui_opacity: s.ui_opacity,
             logo: s.ui_logo.clone(),
+            theme: s.ui_theme.clone(),
+            colors: [s.ui_colors_light.clone(), s.ui_colors_dark.clone(), s.ui_colors_blue.clone()],
         }
     }
 
@@ -67,6 +75,11 @@ impl Appearance {
         s.wheel_zoom_plain = self.wheel_plain;
         s.ui_opacity = self.ui_opacity;
         s.ui_logo.clone_from(&self.logo);
+        s.ui_theme.clone_from(&self.theme);
+        let [l, d, b] = &self.colors;
+        s.ui_colors_light.clone_from(l);
+        s.ui_colors_dark.clone_from(d);
+        s.ui_colors_blue.clone_from(b);
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -116,6 +129,7 @@ impl App {
         self.ui.set_prefs_acrylic_ok(sshclient_platform::backdrop::acrylic_supported());
         self.appearance_to_ui(&a);
         self.st.borrow_mut().appearance_before = Some(a);
+        self.theme_edit_follow_effective();
     }
 
     fn appearance_to_ui(self: &Rc<Self>, a: &Appearance) {
@@ -128,6 +142,7 @@ impl App {
         self.ui.set_prefs_wheel_plain(a.wheel_plain);
         self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
         self.ui.set_prefs_ui_logo(i32::try_from(logo_index(&a.logo)).unwrap_or(0));
+        self.ui.set_prefs_ui_theme(i32::try_from(ui_theme_index(&a.theme)).unwrap_or(0));
         self.appearance_preview_colors(a);
     }
 
@@ -152,6 +167,9 @@ impl App {
                 self.ui.get_prefs_ui_opacity().round(),
             ))),
             logo: logo_id(i64::from(self.ui.get_prefs_ui_logo())).to_owned(),
+            theme: ui_theme_id(i64::from(self.ui.get_prefs_ui_theme())).to_owned(),
+            // Couleurs : copie de travail (modifiées champ par champ, `theme_color_edited`).
+            colors: Appearance::of(&self.st.borrow().settings).colors,
         }
     }
 
@@ -161,11 +179,16 @@ impl App {
             return;
         }
         let a = self.appearance_from_ui();
+        let theme_changed = a.theme != self.st.borrow().settings.ui_theme;
         // Valeurs arrondies au pas affichées telles qu'appliquées.
         self.ui.set_prefs_opacity(f32::from(a.opacity));
         self.ui.set_prefs_ui_opacity(f32::from(a.ui_opacity));
         self.appearance_preview_colors(&a);
         self.appearance_apply(&a);
+        if theme_changed {
+            // Le thème modifié suit le thème choisi.
+            self.theme_edit_follow_effective();
+        }
     }
 
     /// « Réinitialiser l'apparence de la console » (V7 ; V6 : tout) : jeu,
@@ -189,16 +212,20 @@ impl App {
     /// V7 : « Réinitialiser l'apparence de l'interface » : opacité du fond de
     /// la vue Fichiers, acrylique (réglage de fenêtre) et (7.1.0) logo aux
     /// défauts, le reste gardé.
+    /// 7.1.1 : aussi le thème (« Système ») et les couleurs des 3 thèmes (origine).
     pub fn appearance_reset_ui(self: &Rc<Self>) {
         let d = Appearance::defaults();
         let a = Appearance {
             acrylic: d.acrylic,
             ui_opacity: d.ui_opacity,
             logo: d.logo,
+            theme: d.theme,
+            colors: d.colors,
             ..self.appearance_from_ui()
         };
         self.appearance_to_ui(&a);
         self.appearance_apply(&a);
+        self.theme_edit_follow_effective();
     }
 
     /// Applique `a` aux terminaux ouverts (seulement ce qui change).
@@ -220,6 +247,9 @@ impl App {
         if before.logo != a.logo {
             self.logo_apply();
         }
+        if before.theme != a.theme || before.colors != a.colors {
+            self.ui_theme_apply();
+        }
     }
 
     /// 7.1.0 : logo d'après le réglage : dessin de l'interface (global `Brand`)
@@ -231,6 +261,140 @@ impl App {
         if let Some(h) = super::window_hwnd(self.ui.window()) {
             self.window_icon_apply(h);
         }
+    }
+
+    /// 7.1.1 : thème de l'interface d'après le réglage et le thème de Windows :
+    /// 11 couleurs du global `Theme`, mode sombre des widgets standard et des
+    /// jeux de couleurs du terminal (`st.dark`). Sur évènement seulement.
+    pub fn ui_theme_apply(self: &Rc<Self>) {
+        let (p, keys) = {
+            let st = self.st.borrow();
+            let p = UiPalette::resolve(&st.settings.ui_theme, st.windows_dark);
+            (p, uitheme::keys_for(p, st.settings.ui_colors(p)))
+        };
+        let c = uitheme::colors(p, &keys);
+        let t = self.ui.global::<crate::ui::Theme>();
+        t.set_bg(color(c.keys.bg));
+        t.set_surface(color(c.keys.surface));
+        t.set_surface_alt(color(c.derived.surface_alt));
+        t.set_hover(color(c.derived.hover));
+        t.set_border(color(c.keys.border));
+        t.set_text(color(c.keys.text));
+        t.set_muted(color(c.derived.muted));
+        t.set_accent(color(c.keys.accent));
+        t.set_accent_text(color(c.derived.accent_text));
+        t.set_selection(color(c.keys.selection));
+        t.set_selection_text(color(c.derived.selection_text));
+        let dark_changed = {
+            let mut st = self.st.borrow_mut();
+            let changed = st.dark != c.dark;
+            st.dark = c.dark;
+            changed
+        };
+        self.ui.set_dark(c.dark);
+        if dark_changed {
+            self.retheme_terminals();
+            // Aperçu du jeu de couleurs du terminal (variante claire ou sombre).
+            if self.ui.get_prefs_visible() {
+                let a = Appearance::of(&self.st.borrow().settings);
+                self.appearance_preview_colors(&a);
+            }
+        }
+    }
+
+    /// Thème modifié (Réglages) = thème effectif ; champs remplis.
+    fn theme_edit_follow_effective(&self) {
+        let p = {
+            let st = self.st.borrow();
+            UiPalette::resolve(&st.settings.ui_theme, st.windows_dark)
+        };
+        self.ui.set_prefs_theme_edit(i32::try_from(p.index()).unwrap_or(0));
+        self.theme_rows_fill();
+    }
+
+    /// Les 6 couleurs clés du thème modifié dans les champs (nouveau modèle :
+    /// champs recréés avec le texte normalisé « #RRGGBB »).
+    fn theme_rows_fill(&self) {
+        let p = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        let keys = {
+            let st = self.st.borrow();
+            uitheme::keys_for(p, st.settings.ui_colors(p))
+        };
+        let rows: Vec<crate::ui::ThemeColorRow> = keys
+            .to_array()
+            .iter()
+            .zip(crate::i18n::prefs::theme_color_labels())
+            .map(|(c, label)| crate::ui::ThemeColorRow {
+                label: label.into(),
+                hex: uitheme::format_hex(*c).into(),
+                swatch: color(*c),
+            })
+            .collect();
+        let m = Rc::new(VecModel::from(rows));
+        self.ui.set_prefs_theme_rows(ModelRc::from(m.clone()));
+        self.ui.set_prefs_theme_error(SharedString::default());
+        self.st.borrow_mut().theme_rows = Some(m);
+    }
+
+    /// Autre thème choisi dans « Thème à modifier » (rang borné).
+    pub fn theme_edit_changed(&self) {
+        if !self.ui.get_prefs_visible() {
+            return;
+        }
+        let p = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        self.ui.set_prefs_theme_edit(i32::try_from(p.index()).unwrap_or(0));
+        self.theme_rows_fill();
+    }
+
+    /// Couleur `i` du thème modifié saisie : appliquée (aperçu) si elle est au
+    /// format « #RRGGBB » et garde le texte lisible ; sinon message, rien changé.
+    pub fn theme_color_edited(self: &Rc<Self>, i: i32, text: &str) {
+        if !self.ui.get_prefs_visible() {
+            return;
+        }
+        let Some(idx) = usize::try_from(i).ok().filter(|i| *i < uitheme::KEY_COUNT) else { return };
+        let p = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        let Some(c) = uitheme::parse_hex(text) else {
+            self.ui.set_prefs_theme_error(crate::i18n::prefs::theme_color_invalid().into());
+            return;
+        };
+        let keys = {
+            let st = self.st.borrow();
+            uitheme::keys_for(p, st.settings.ui_colors(p)).with(idx, c)
+        };
+        if !uitheme::readable(&keys) {
+            self.ui.set_prefs_theme_error(crate::i18n::prefs::theme_color_unreadable().into());
+            return;
+        }
+        self.ui.set_prefs_theme_error(SharedString::default());
+        // Pastille mise à jour ; texte gardé tel que saisi (pas de saut du curseur).
+        let model = self.st.borrow().theme_rows.clone();
+        if let Some(m) = model {
+            if let Some(mut r) = m.row_data(idx) {
+                r.swatch = color(c);
+                r.hex = text.into();
+                m.set_row_data(idx, r);
+            }
+        }
+        let mut a = self.appearance_from_ui();
+        if let Some(s) = a.colors.get_mut(p.index()) {
+            *s = uitheme::store_keys(p, &keys);
+        }
+        self.appearance_apply(&a);
+    }
+
+    /// « Couleurs d'origine de ce thème » (aperçu ; « Annuler » rétablit).
+    pub fn theme_colors_reset(self: &Rc<Self>) {
+        if !self.ui.get_prefs_visible() {
+            return;
+        }
+        let p = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        let mut a = self.appearance_from_ui();
+        if let Some(s) = a.colors.get_mut(p.index()) {
+            s.clear();
+        }
+        self.appearance_apply(&a);
+        self.theme_rows_fill();
     }
 
     /// 7.1.0 : icône de la fenêtre `hwnd` = groupe d'icônes du logo choisi
@@ -266,6 +430,9 @@ impl App {
         self.ui.set_prefs_font_info(SharedString::default());
         self.ui.set_prefs_scheme_names(ModelRc::default());
         self.ui.set_prefs_scheme_preview(ModelRc::default());
+        self.st.borrow_mut().theme_rows = None;
+        self.ui.set_prefs_theme_rows(ModelRc::default());
+        self.ui.set_prefs_theme_error(SharedString::default());
     }
 
     /// 7.1.1 : la fenêtre revient d'une réduction (`window_restore::RestoreWatch`) :

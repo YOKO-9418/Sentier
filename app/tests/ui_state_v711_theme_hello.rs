@@ -1,0 +1,197 @@
+//! 7.1.1 — thèmes de l'interface (Système, Clair, Sombre, Bleu ; couleurs
+//! modifiables) et Windows Hello facultatif à la connexion : état de
+//! l'interface RÉELLE (UI Slint + contrôleur) en headless. Un seul banc par
+//! processus (plateforme Slint unique).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "harness/mod.rs"]
+mod harness;
+
+use harness::Harness;
+use slint::{ComponentHandle, Model};
+use sshclient_app::settings::Settings;
+use sshclient_app::ui::Theme;
+
+fn c(rgb: u32) -> slint::Color {
+    let [_, r, g, b] = rgb.to_be_bytes();
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
+#[test]
+fn v711_ui_state_theme_hello() {
+    // Thème du réglage appliqué dès le démarrage (Windows « clair » dans le banc).
+    let h = Harness::with_settings(
+        "ui-state-v711-theme",
+        Settings { ui_theme: "blue".to_owned(), ..Settings::default() },
+    );
+    let t = h.ui.global::<Theme>();
+    assert_eq!(t.get_bg(), c(0x0b1a33), "fond bleu nuit");
+    assert_eq!(t.get_accent(), c(0x0064ff), "accent #0064FF");
+    assert_eq!(t.get_accent_text(), c(0xffffff));
+    assert!(h.ui.get_dark(), "bleu = widgets sombres");
+    assert!(h.app.st.borrow().dark, "jeux du terminal en variante sombre");
+    theme_live_cancel_apply(&h);
+    color_edit(&h);
+    hello_settings(&h);
+}
+
+/// Thème : aperçu EN DIRECT, « Annuler » rétablit, « Système » suit Windows,
+/// rang hostile → « Système ».
+fn theme_live_cancel_apply(h: &Harness) {
+    let t = h.ui.global::<Theme>();
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_ui_theme(), 3);
+    assert_eq!(h.ui.get_prefs_theme_edit(), 2, "thème modifié = thème affiché");
+    let rows = h.ui.get_prefs_theme_rows();
+    assert_eq!(rows.row_count(), 6);
+    assert_eq!(rows.row_data(4).unwrap().hex, "#0064FF");
+    h.ui.set_prefs_ui_theme(1);
+    h.app.appearance_preview();
+    h.pump(30);
+    assert_eq!(t.get_bg(), c(0xf3f3f3), "aperçu : clair");
+    assert!(!h.ui.get_dark());
+    assert_eq!(h.ui.get_prefs_theme_edit(), 0, "le thème modifié suit le choix");
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert_eq!(t.get_bg(), c(0x0b1a33), "annulé");
+    assert_eq!(h.app.settings_snapshot().ui_theme, "blue");
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0, "champs vidés à la fermeture");
+
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_ui_theme(0);
+    h.app.appearance_preview();
+    h.app.prefs_apply();
+    h.pump(30);
+    assert_eq!(h.app.settings_snapshot().ui_theme, "system");
+    assert_eq!(t.get_bg(), c(0xf3f3f3), "Système + Windows clair");
+    h.app.apply_theme(true);
+    h.pump(30);
+    assert_eq!(t.get_bg(), c(0x1c1c1c), "Windows passe en sombre : suivi");
+    assert!(h.ui.get_dark());
+    h.app.apply_theme(false);
+    h.pump(30);
+    assert_eq!(t.get_bg(), c(0xf3f3f3));
+
+    for bad in [-1, 4, 99, i32::MIN, i32::MAX] {
+        h.app.prefs_open();
+        h.pump(10);
+        h.ui.set_prefs_ui_theme(2);
+        h.app.appearance_preview();
+        h.ui.set_prefs_ui_theme(bad);
+        h.app.appearance_preview();
+        h.app.prefs_apply();
+        h.pump(10);
+        assert_eq!(h.app.settings_snapshot().ui_theme, "system", "{bad}");
+        assert_eq!(t.get_bg(), c(0xf3f3f3), "{bad}");
+    }
+}
+
+/// Couleurs : saisie valide appliquée en direct ; mal formée, illisible ou
+/// rang hostile refusés sans effet ; « Annuler », thème non affiché,
+/// « Couleurs d'origine », « Réinitialiser l'apparence de l'interface ».
+fn color_edit(h: &Harness) {
+    let t = h.ui.global::<Theme>();
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_theme_edit(), 0, "clair affiché");
+    h.app.theme_color_edited(4, " #0064ff ");
+    h.pump(30);
+    assert_eq!(t.get_accent(), c(0x0064ff), "aperçu immédiat");
+    assert_eq!(t.get_accent_text(), c(0xffffff), "texte sur l'accent déduit");
+    assert_eq!(t.get_hover(), c(0xebebeb), "couleur sans rapport : d'origine");
+    assert_eq!(h.ui.get_prefs_theme_rows().row_data(4).unwrap().swatch, c(0x0064ff));
+    assert!(h.ui.get_prefs_theme_error().is_empty());
+    let huge = "f".repeat(10_000);
+    for bad in ["", "#12345", "0x0064ff", "#GGGGGG", "#0064ff0", "#\u{202E}0064ff", huge.as_str()] {
+        h.app.theme_color_edited(4, bad);
+        assert!(!h.ui.get_prefs_theme_error().is_empty(), "{:?}", bad.get(..20));
+        assert_eq!(t.get_accent(), c(0x0064ff), "rien changé");
+    }
+    h.app.theme_color_edited(3, "#f3f3f3");
+    assert!(!h.ui.get_prefs_theme_error().is_empty(), "texte illisible refusé");
+    assert_eq!(t.get_text(), c(0x1b1b1b));
+    for bad in [-1, 6, 99, i32::MIN, i32::MAX] {
+        h.app.theme_color_edited(bad, "#ff0000");
+    }
+    assert_eq!(t.get_bg(), c(0xf3f3f3), "rang hostile ignoré");
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert_eq!(t.get_accent(), c(0x005fb8), "annulé : couleurs d'origine");
+    assert_eq!(h.app.settings_snapshot().ui_colors_light, "");
+
+    // Bleu modifié depuis le thème clair : enregistré, affichage inchangé.
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_theme_edit(2);
+    h.app.theme_edit_changed();
+    h.pump(10);
+    assert_eq!(h.ui.get_prefs_theme_rows().row_data(0).unwrap().hex, "#0B1A33");
+    h.app.theme_color_edited(0, "#000000");
+    assert_eq!(t.get_bg(), c(0xf3f3f3), "thème non affiché : inchangé");
+    h.app.prefs_apply();
+    h.pump(30);
+    assert_eq!(h.app.settings_snapshot().ui_colors_blue, "000000 12264a 23407a ffffff 0064ff 1d4fa8");
+    // Rang hostile du thème modifié : clair.
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_theme_edit(-7);
+    h.app.theme_edit_changed();
+    assert_eq!(h.ui.get_prefs_theme_edit(), 0);
+    h.ui.set_prefs_theme_edit(2);
+    h.app.theme_edit_changed();
+    h.app.theme_colors_reset();
+    h.pump(10);
+    assert_eq!(h.ui.get_prefs_theme_rows().row_data(0).unwrap().hex, "#0B1A33", "origine");
+    h.app.prefs_apply();
+    h.pump(30);
+    assert_eq!(h.app.settings_snapshot().ui_colors_blue, "", "couleurs d'origine");
+
+    // « Réinitialiser l'apparence de l'interface » : thème « Système », origine.
+    h.app.prefs_open();
+    h.pump(30);
+    h.ui.set_prefs_ui_theme(2);
+    h.app.appearance_preview();
+    h.app.theme_color_edited(4, "#ff8800");
+    h.app.appearance_reset_ui();
+    h.app.prefs_apply();
+    h.pump(30);
+    let s = h.app.settings_snapshot();
+    assert_eq!((s.ui_theme.as_str(), s.ui_colors_dark.as_str()), ("system", ""));
+    assert_eq!(t.get_bg(), c(0xf3f3f3));
+}
+
+/// Windows Hello à la connexion : réglages lus, appliqués, annulés, bornés ;
+/// vérification datée au déverrouillage et oubliée au verrouillage.
+fn hello_settings(h: &Harness) {
+    assert!(h.app.st.borrow().hello_verified_at.is_some(), "ouverture = vérification");
+    h.app.prefs_open();
+    h.pump(30);
+    assert!(h.ui.get_prefs_hello_each());
+    assert_eq!(h.ui.get_prefs_hello_grace(), 0);
+    h.ui.set_prefs_hello_grace(2);
+    h.app.prefs_apply();
+    h.pump(30);
+    let s = h.app.settings_snapshot();
+    assert_eq!((s.hello_each_connection, s.hello_grace_min), (true, 15));
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_hello_grace(), 2, "relu");
+    h.ui.set_prefs_hello_each(false);
+    h.ui.set_prefs_hello_grace(99);
+    h.app.prefs_apply();
+    h.pump(30);
+    let s = h.app.settings_snapshot();
+    assert_eq!((s.hello_each_connection, s.hello_grace_min), (false, 0), "rang hostile → aucun délai");
+    h.app.prefs_open();
+    h.pump(30);
+    assert!(!h.ui.get_prefs_hello_each());
+    h.ui.set_prefs_hello_each(true);
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert!(!h.app.settings_snapshot().hello_each_connection, "annulé");
+    h.app.lock_now();
+    h.pump(30);
+    assert!(h.app.st.borrow().hello_verified_at.is_none(), "verrouillage : délai oublié");
+}

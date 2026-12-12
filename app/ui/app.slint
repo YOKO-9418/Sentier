@@ -7,7 +7,7 @@ import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
 import { MenuPopup, MenuEntry, MainMenuBar, MainMenuPopup } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
-import { PrefsDialog, SecFinding } from "prefs.slint";
+import { PrefsDialog, SecFinding, ThemeColorRow } from "prefs.slint";
 import { SessionList } from "sessions.slint";
 import { JournalPanel } from "journal.slint";
 import { ActionBar, ActionsPanel, ActionButton, ActionItem } from "actions.slint";
@@ -414,6 +414,8 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-parallel: 2;
     in-out property <int> prefs-refresh: 0;
     in-out property <int> prefs-autolock: 10;
+    in-out property <bool> prefs-hello-each: true;
+    in-out property <int> prefs-hello-grace: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> prefs-lang: 0;
     in-out property <int> prefs-date: 0;
@@ -435,6 +437,13 @@ export component AppWindow inherits Window {
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
     in-out property <int> prefs-ui-logo: 0;
+    in-out property <int> prefs-ui-theme: 0;
+    in-out property <int> prefs-theme-edit: 0;
+    in property <[ThemeColorRow]> prefs-theme-rows;
+    in property <string> prefs-theme-error;
+    callback prefs-theme-edit-changed();
+    callback prefs-theme-color-edited(int, string);
+    callback prefs-theme-colors-reset();
     in property <bool> prefs-acrylic-ok;
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
@@ -1132,6 +1141,8 @@ export component AppWindow inherits Window {
         parallel <=> root.prefs-parallel;
         refresh <=> root.prefs-refresh;
         autolock <=> root.prefs-autolock;
+        hello-each <=> root.prefs-hello-each;
+        hello-grace <=> root.prefs-hello-grace;
         lang <=> root.prefs-lang;
         date-fmt <=> root.prefs-date;
         time-fmt <=> root.prefs-time;
@@ -1151,6 +1162,13 @@ export component AppWindow inherits Window {
         acrylic <=> root.prefs-acrylic;
         ui-opacity <=> root.prefs-ui-opacity;
         ui-logo <=> root.prefs-ui-logo;
+        ui-theme <=> root.prefs-ui-theme;
+        theme-edit <=> root.prefs-theme-edit;
+        theme-rows: root.prefs-theme-rows;
+        theme-error: root.prefs-theme-error;
+        theme-edit-changed => { root.prefs-theme-edit-changed(); }
+        theme-color-edited(i, t) => { root.prefs-theme-color-edited(i, t); }
+        theme-colors-reset => { root.prefs-theme-colors-reset(); }
         acrylic-ok: root.prefs-acrylic-ok;
         current-tab <=> root.prefs-tab;
         sec-busy: root.prefs-sec-busy;

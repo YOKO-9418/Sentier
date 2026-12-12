@@ -5,7 +5,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use sshclient_core::access::{obtain_stored_passphrase, FallbackChoice, FallbackPrompt, StoredDecision};
+use sshclient_core::access::{
+    obtain_stored_passphrase, stored_passphrase_unverified, FallbackChoice, FallbackPrompt, StoredDecision,
+};
 use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
 use sshclient_core::secret::SecretString;
@@ -486,7 +488,22 @@ impl App {
             let _ = reply.send(StoredDecision::PromptInstead);
             return;
         }
+        // 2026-12-12 : Hello facultatif (Réglages > Sécurité) ; aucune
+        // vérification depuis le dernier verrouillage → toujours exigée.
+        let must_verify = {
+            let st = self.st.borrow();
+            st.settings.hello_policy().must_verify(st.hello_verified_at.map(|t| t.elapsed()))
+        };
         let ctx = self.ctx.clone();
+        if !must_verify {
+            self.blocking(
+                move || stored_passphrase_unverified(ctx.vault.as_ref(), &key_s),
+                move |_, decision| {
+                    let _ = reply.send(decision);
+                },
+            );
+            return;
+        }
         let alias = alias.to_owned();
         self.blocking(
             move || {
@@ -505,7 +522,16 @@ impl App {
                     &mut choose,
                 )
             },
-            move |_, decision| {
+            move |app, decision| {
+                // Identité vérifiée (Hello ou mot de passe Windows) : point de
+                // départ du délai de grâce, sauf si l'application s'est
+                // verrouillée entre-temps.
+                if matches!(decision, StoredDecision::Use(_)) {
+                    let mut st = app.st.borrow_mut();
+                    if st.unlocked && !st.locked_now && !st.locked_mode {
+                        st.hello_verified_at = Some(std::time::Instant::now());
+                    }
+                }
                 let _ = reply.send(decision);
             },
         );

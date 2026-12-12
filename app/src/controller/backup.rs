@@ -139,7 +139,11 @@ const DISPLAY_KEYS: [&str; 5] = ["lang", "date_format", "time_format", "size_uni
 fn settings_for_backup(s: &Settings) -> serde_json::Value {
     let mut v = serde_json::to_value(s).unwrap_or(serde_json::Value::Null);
     if let Some(o) = v.as_object_mut() {
-        for k in DISPLAY_KEYS.iter().chain(crate::settings::APPEARANCE_KEYS.iter()) {
+        for k in DISPLAY_KEYS
+            .iter()
+            .chain(crate::settings::APPEARANCE_KEYS.iter())
+            .chain(crate::settings::LOCAL_SECURITY_KEYS.iter())
+        {
             o.remove(*k);
         }
     }
@@ -400,6 +404,8 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
             s.set_display_prefs(local.display_prefs());
             // V6 : apparence (jeu, transparence, police, zoom) propre à ce poste.
             s.keep_appearance_of(&local);
+            // 2026-12-12 : politique Windows Hello de ce poste, jamais importée.
+            s.keep_local_security_of(&local);
             let s = s.sanitized();
             s.save(&ctx.settings_path(), ctx.replacer.as_ref()).map_err(|e| e.to_string())?;
             report.push(tx::report_settings().into());

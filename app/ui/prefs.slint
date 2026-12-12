@@ -1,4 +1,4 @@
-import { Button, SpinBox, ComboBox, Slider, CheckBox } from "std-widgets.slint";
+import { Button, SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
@@ -16,6 +16,14 @@ export struct SecFinding {
     fix: string,
 }
 
+// 7.1.1 : une couleur clé du thème en cours de modification (Réglages).
+export struct ThemeColorRow {
+    label: string,
+    // Texte du champ (« #RRGGBB » ; tel que saisi pendant la frappe).
+    hex: string,
+    swatch: color,
+}
+
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
 // V7 : 5 onglets (regroupement validé par l'utilisateur) : Interface (GUI) ·
 // Général, Interface (GUI) · Apparence, Console (CLI) · Apparence, Console
@@ -30,6 +38,9 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> parallel: 2;
     in-out property <int> refresh: 0;
     in-out property <int> autolock: 10;
+    // 2026-12-12 : Windows Hello à la connexion (interrupteur, rang du délai de grâce).
+    in-out property <bool> hello-each: true;
+    in-out property <int> hello-grace: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> lang: 0;
     in-out property <int> date-fmt: 0;
@@ -59,6 +70,15 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <float> ui-opacity: 100;
     // 7.1.0 : logo (rang de `core::limits::LOGO_IDS`).
     in-out property <int> ui-logo: 0;
+    // 7.1.1 : thème (rang de `limits::UI_THEME_IDS`), thème modifié (Clair, Sombre, Bleu)
+    // et ses 6 couleurs clés (modèle posé par Rust ; vidé à la fermeture).
+    in-out property <int> ui-theme: 0;
+    in-out property <int> theme-edit: 0;
+    in property <[ThemeColorRow]> theme-rows;
+    in property <string> theme-error;
+    callback theme-edit-changed();
+    callback theme-color-edited(int, string);
+    callback theme-colors-reset();
     in property <bool> acrylic-ok;
     // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
     // et sur « Recalculer », jamais ailleurs).
@@ -170,6 +190,15 @@ export component PrefsDialog inherits DialogFrame {
         spacing: 10px;
         GridLayout {
             spacing: 8px;
+            // 7.1.1 : thème de l'interface (ordre = `limits::UI_THEME_IDS`).
+            Row {
+                FieldLabel { text: @tr("Thème de l'interface"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Système (suit Windows)"), @tr("Clair"), @tr("Sombre"), @tr("Bleu")];
+                    current-index <=> root.ui-theme;
+                    selected => { root.appearance-changed(); }
+                }
+            }
             Row {
                 FieldLabel { text: @tr("Logo de Sentier"); vertical-alignment: center; }
                 HorizontalLayout {
@@ -228,8 +257,63 @@ export component PrefsDialog inherits DialogFrame {
             font-size: 11px;
             wrap: word-wrap;
         }
+        // 7.1.1 : couleurs clés modifiables de chaque thème (aperçu immédiat ;
+        // « Annuler » rétablit, « Appliquer » enregistre).
+        Text {
+            text: @tr("Couleurs des thèmes");
+            color: Theme.text;
+            font-weight: 600;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            FieldLabel { text: @tr("Thème à modifier"); vertical-alignment: center; }
+            ComboBox {
+                horizontal-stretch: 1;
+                model: [@tr("Clair"), @tr("Sombre"), @tr("Bleu")];
+                current-index <=> root.theme-edit;
+                selected => { root.theme-edit-changed(); }
+            }
+        }
+        for row[i] in root.theme-rows: HorizontalLayout {
+            spacing: 8px;
+            FieldLabel { text: row.label; vertical-alignment: center; min-width: 150px; }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    background: row.swatch;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 4px;
+                }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                text: row.hex;
+                accessible-label: row.label;
+                edited(t) => { root.theme-color-edited(i, t); }
+            }
+        }
+        if root.theme-error != "": Text {
+            text: root.theme-error;
+            color: Theme.danger;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Format #RRGGBB, aperçu immédiat. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites. Un texte trop peu lisible sur le fond ou les surfaces est refusé.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
         HorizontalLayout {
             alignment: start;
+            spacing: 8px;
+            Button {
+                text: @tr("Couleurs d'origine de ce thème");
+                clicked => { root.theme-colors-reset(); }
+            }
             Button {
                 text: @tr("Réinitialiser l'apparence de l'interface");
                 clicked => { root.ui-reset(); }
@@ -399,6 +483,30 @@ export component PrefsDialog inherits DialogFrame {
                 FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
                 autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
             }
+            // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
+            Row {
+                FieldLabel { text: @tr("Windows Hello à la connexion"); vertical-alignment: center; }
+                CheckBox {
+                    text: @tr("Redemander à chaque connexion");
+                    checked <=> root.hello-each;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Délai sans nouvelle demande");  vertical-alignment: center; }
+                ComboBox {
+                    enabled: root.hello-each;
+                    model: [@tr("Aucun (toujours demander)"), @tr("Pendant 5 minutes"), @tr("Pendant 15 minutes"), @tr("Pendant 60 minutes")];
+                    current-index <=> root.hello-grace;
+                }
+            }
+        }
+        Text {
+            text: root.hello-each
+                ? @tr("Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
+                : @tr("Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
+            color: root.hello-each ? Theme.muted : Theme.danger;
+            font-size: 11px;
+            wrap: word-wrap;
         }
         Text {
             text: @tr("Bilan de sécurité");

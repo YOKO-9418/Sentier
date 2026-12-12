@@ -159,7 +159,12 @@ pub struct State {
     /// V6 : crans de zoom en attente et minuteur monocoup armé (un par image).
     pub zoom: crate::term::zoom::ZoomAcc,
     pub zoom_armed: bool,
+    /// Mode sombre EFFECTIF (7.1.1 : du thème choisi ; terminaux, widgets standard).
     pub dark: bool,
+    /// 7.1.1 : thème de Windows (clair/sombre), suivi en direct ; sert au choix « Système ».
+    pub windows_dark: bool,
+    /// 7.1.1 : champs des couleurs du thème modifié (Réglages ouverts seulement).
+    pub theme_rows: Option<Rc<slint::VecModel<crate::ui::ThemeColorRow>>>,
     pub config: Option<Loaded>,
     pub sessions: Vec<Session>,
     /// Lignes affichées (en-têtes de section, sessions → index dans `sessions`).
@@ -172,6 +177,10 @@ pub struct State {
     pub reach: list::ReachState,
     /// Verrouillage manuel/automatique en cours (vues masquées, saisies suspendues).
     pub locked_now: bool,
+    /// 2026-12-12 : dernière vérification d'identité réussie (ouverture,
+    /// déverrouillage, connexion) ; effacée à chaque verrouillage. Départ du
+    /// délai de grâce de Windows Hello (`access::HelloPolicy`).
+    pub hello_verified_at: Option<std::time::Instant>,
     /// V7 : le plein écran a été mis PAR le mode épuré (à sa sortie, la
     /// fenêtre revient alors à l'état d'avant ; F11 entre-temps l'efface).
     pub clean_set_fullscreen: bool,
@@ -293,10 +302,11 @@ impl App {
         });
     }
 
-    pub fn apply_theme(self: &Rc<Self>, dark: bool) {
-        self.st.borrow_mut().dark = dark;
-        self.ui.set_dark(dark);
-        self.retheme_terminals();
+    /// Thème de Windows (démarrage, changement en direct) ; 7.1.1 : le thème
+    /// effectif dépend aussi du réglage `ui_theme` (`ui_theme_apply`).
+    pub fn apply_theme(self: &Rc<Self>, windows_dark: bool) {
+        self.st.borrow_mut().windows_dark = windows_dark;
+        self.ui_theme_apply();
     }
 
     /// Démarre l'application : écran de verrouillage, thème, police.

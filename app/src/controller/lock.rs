@@ -124,6 +124,8 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.unlocked = true;
             st.locked_mode = locked_mode;
+            // Hello ou mot de passe Windows vérifié à l'instant (pas en mode verrouillé).
+            st.hello_verified_at = (!locked_mode).then(Instant::now);
         }
         self.journal(
             "deverrouillage",
@@ -175,6 +177,8 @@ impl App {
                 return;
             }
             st.locked_now = true;
+            // Délai de grâce de Hello oublié : la prochaine connexion revérifie.
+            st.hello_verified_at = None;
             st.idle.lock_now();
             st.idle_timer.stop();
             st.lock = LockScreen::relock();
@@ -219,6 +223,7 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.locked_now = false;
             st.locked_mode = locked_mode;
+            st.hello_verified_at = (!locked_mode).then(Instant::now);
         }
         self.ui.set_lock_relock(false);
         self.ui.set_locked_mode(locked_mode);

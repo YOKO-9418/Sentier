@@ -790,3 +790,57 @@ msgstr "Monochrome white"
 
 msgid "Celui du logo Sentier (bleu nuit)"
 msgstr "The Sentier logo's (night blue)"
+
+msgid "Windows Hello à la connexion"
+msgstr "Windows Hello when connecting"
+
+msgid "Redemander à chaque connexion"
+msgstr "Ask again on every connection"
+
+msgid "Délai sans nouvelle demande"
+msgstr "Delay without asking again"
+
+msgid "Aucun (toujours demander)"
+msgstr "None (always ask)"
+
+msgid "Pendant 5 minutes"
+msgstr "For 5 minutes"
+
+msgid "Pendant 15 minutes"
+msgstr "For 15 minutes"
+
+msgid "Pendant 60 minutes"
+msgstr "For 60 minutes"
+
+msgid "Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
+msgstr "Windows Hello is required before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
+
+msgid "Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
+msgstr "Less secure: Windows Hello is only required when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
+
+msgid "Thème de l'interface"
+msgstr "Interface theme"
+
+msgid "Système (suit Windows)"
+msgstr "System (follows Windows)"
+
+msgid "Clair"
+msgstr "Light"
+
+msgid "Sombre"
+msgstr "Dark"
+
+msgid "Bleu"
+msgstr "Blue"
+
+msgid "Couleurs des thèmes"
+msgstr "Theme colors"
+
+msgid "Thème à modifier"
+msgstr "Theme to edit"
+
+msgid "Format #RRGGBB, aperçu immédiat. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites. Un texte trop peu lisible sur le fond ou les surfaces est refusé."
+msgstr "Format #RRGGBB, previewed immediately. The other colors (hover, dimmed text, text on the accent…) are derived from them. Text that would be too hard to read on the background or surfaces is refused."
+
+msgid "Couleurs d'origine de ce thème"
+msgstr "Original colors of this theme"

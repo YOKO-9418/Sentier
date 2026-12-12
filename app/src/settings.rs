@@ -132,11 +132,33 @@ pub struct Settings {
     /// la sauvegarde chiffrée (réglage d'apparence de ce poste).
     #[serde(deserialize_with = "lenient_logo")]
     pub ui_logo: String,
+    /// 2026-12-12 : thème de l'interface : identifiant de la liste FERMÉE
+    /// `limits::UI_THEME_IDS` (« system » = suit Windows, défaut). Lecture tolérante.
+    #[serde(deserialize_with = "lenient_ui_theme")]
+    pub ui_theme: String,
+    /// 2026-12-12 : couleurs clés modifiées de chaque thème (`core::uitheme` :
+    /// 6 × « rrggbb » séparés par une espace ; vide = couleurs d'origine).
+    /// Valeur illisible, mal formée ou texte trop peu contrasté → vide.
+    #[serde(deserialize_with = "lenient_ui_colors")]
+    pub ui_colors_light: String,
+    #[serde(deserialize_with = "lenient_ui_colors")]
+    pub ui_colors_dark: String,
+    #[serde(deserialize_with = "lenient_ui_colors")]
+    pub ui_colors_blue: String,
+    /// 2026-12-12 : Windows Hello redemandé à chaque connexion utilisant une
+    /// passphrase enregistrée (défaut ; seul `false` le coupe). PROPRE à ce
+    /// poste : jamais exporté ni importé (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub hello_each_connection: bool,
+    /// Délai de grâce de Hello (minutes, liste fermée
+    /// `limits::HELLO_GRACE_CHOICES_MIN` ; autre valeur → 0 = à chaque connexion).
+    #[serde(deserialize_with = "lenient_hello_grace")]
+    pub hello_grace_min: u32,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
-/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`.
-pub const APPEARANCE_KEYS: [&str; 9] = [
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 2026-12-12 : + thème et couleurs.
+pub const APPEARANCE_KEYS: [&str; 13] = [
     "term_scheme",
     "term_bg",
     "term_opacity",
@@ -146,7 +168,15 @@ pub const APPEARANCE_KEYS: [&str; 9] = [
     "wheel_zoom_plain",
     "ui_opacity",
     "ui_logo",
+    "ui_theme",
+    "ui_colors_light",
+    "ui_colors_dark",
+    "ui_colors_blue",
 ];
+
+/// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
+/// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
+pub const LOCAL_SECURITY_KEYS: [&str; 2] = ["hello_each_connection", "hello_grace_min"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -258,6 +288,35 @@ fn lenient_logo<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Err
     })
 }
 
+/// 2026-12-12 : thème de l'interface : identifiant connu, sinon « system ».
+fn lenient_ui_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::limits::sanitize_ui_theme(&s).to_owned(),
+        _ => sshclient_core::limits::DEFAULT_UI_THEME.to_owned(),
+    })
+}
+
+/// 2026-12-12 : couleurs d'un thème : texte valide et lisible, sinon vide (origine).
+fn lenient_ui_colors<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::uitheme::sanitize_stored(&s),
+        _ => String::new(),
+    })
+}
+
+/// 2026-12-12 : délai de grâce de Hello : entier de la liste fermée, sinon 0.
+fn lenient_hello_grace<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    use sshclient_core::limits::{hello_grace_index, hello_grace_min};
+    Ok(match scalar_in(d)? {
+        Scalar::Num(v) if v.is_finite() => {
+            #[allow(clippy::cast_possible_truncation)]
+            let m = v.round().clamp(-1.0e6, 1.0e6) as i64;
+            hello_grace_min(i64::try_from(hello_grace_index(m)).unwrap_or(0))
+        }
+        _ => 0,
+    })
+}
+
 /// V6 : police : nom de famille valide (borné, sans contrôle ni caractère
 /// invisible), sinon police intégrée.
 fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -311,6 +370,12 @@ impl Default for Settings {
             wheel_zoom_plain: false,
             ui_opacity: sshclient_core::limits::MAX_UI_OPACITY_PCT,
             ui_logo: sshclient_core::limits::DEFAULT_LOGO.to_owned(),
+            ui_theme: sshclient_core::limits::DEFAULT_UI_THEME.to_owned(),
+            ui_colors_light: String::new(),
+            ui_colors_dark: String::new(),
+            ui_colors_blue: String::new(),
+            hello_each_connection: true,
+            hello_grace_min: 0,
         }
     }
 }
@@ -403,6 +468,49 @@ impl Settings {
         self.wheel_zoom_plain = local.wheel_zoom_plain;
         self.ui_opacity = local.ui_opacity;
         self.ui_logo.clone_from(&local.ui_logo);
+        self.ui_theme.clone_from(&local.ui_theme);
+        self.ui_colors_light.clone_from(&local.ui_colors_light);
+        self.ui_colors_dark.clone_from(&local.ui_colors_dark);
+        self.ui_colors_blue.clone_from(&local.ui_colors_blue);
+    }
+
+    /// 2026-12-12 : recopie la politique Windows Hello de `local` (import).
+    pub fn keep_local_security_of(&mut self, local: &Settings) {
+        self.hello_each_connection = local.hello_each_connection;
+        self.hello_grace_min = local.hello_grace_min;
+    }
+
+    /// 2026-12-12 : politique Windows Hello à la connexion.
+    pub fn hello_policy(&self) -> sshclient_core::access::HelloPolicy {
+        sshclient_core::access::HelloPolicy {
+            each_connection: self.hello_each_connection,
+            grace_min: self.hello_grace_min,
+        }
+    }
+
+    /// 2026-12-12 : couleurs enregistrées d'un thème (texte, vide = origine).
+    pub fn ui_colors(&self, p: sshclient_core::uitheme::UiPalette) -> &str {
+        use sshclient_core::uitheme::UiPalette;
+        match p {
+            UiPalette::Light => &self.ui_colors_light,
+            UiPalette::Dark => &self.ui_colors_dark,
+            UiPalette::Blue => &self.ui_colors_blue,
+        }
+    }
+
+    /// 2026-12-12 : enregistre les couleurs d'un thème (normalisées ; origine → vide).
+    pub fn set_ui_colors(
+        &mut self,
+        p: sshclient_core::uitheme::UiPalette,
+        k: &sshclient_core::uitheme::Keys,
+    ) {
+        use sshclient_core::uitheme::UiPalette;
+        let s = sshclient_core::uitheme::store_keys(p, k);
+        match p {
+            UiPalette::Light => self.ui_colors_light = s,
+            UiPalette::Dark => self.ui_colors_dark = s,
+            UiPalette::Blue => self.ui_colors_blue = s,
+        }
     }
 
     /// V5.2 : enregistre les 5 réglages d'affichage.
@@ -446,6 +554,13 @@ impl Settings {
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
         self.ui_opacity = sshclient_core::limits::bounded_ui_opacity(i64::from(self.ui_opacity));
         self.ui_logo = sshclient_core::limits::sanitize_logo(&self.ui_logo).to_owned();
+        self.ui_theme = sshclient_core::limits::sanitize_ui_theme(&self.ui_theme).to_owned();
+        self.ui_colors_light = sshclient_core::uitheme::sanitize_stored(&self.ui_colors_light);
+        self.ui_colors_dark = sshclient_core::uitheme::sanitize_stored(&self.ui_colors_dark);
+        self.ui_colors_blue = sshclient_core::uitheme::sanitize_stored(&self.ui_colors_blue);
+        if !sshclient_core::limits::HELLO_GRACE_CHOICES_MIN.contains(&self.hello_grace_min) {
+            self.hello_grace_min = 0;
+        }
         self
     }
 
@@ -837,5 +952,107 @@ mod tests {
         imported.keep_appearance_of(&Settings { ui_logo: "symbole".to_owned(), ..Settings::default() });
         assert_eq!(imported.ui_logo, "symbole", "réglage local gardé à l'import");
         assert!(APPEARANCE_KEYS.contains(&"ui_logo"), "exclue de la sauvegarde");
+    }
+
+    /// 7.1.1 : thème, couleurs des thèmes et Windows Hello à la connexion :
+    /// lecture tolérante (valeurs hostiles → défaut sûr, jamais la quarantaine),
+    /// bornés par `sanitized`, propres au poste (exclus de la sauvegarde, gardés à l'import).
+    #[test]
+    fn v711_theme_and_hello_lenient() {
+        let d = TempDir::new("v711-theme-hello");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let blue = sshclient_core::uitheme::format_stored(&sshclient_core::uitheme::default_keys(
+            sshclient_core::uitheme::UiPalette::Blue,
+        ));
+        let unreadable = "1c1c1c 2b2b2b 444444 1c1c1c 4cc2ff 264f78";
+        let cases: Vec<(String, &str, &str, bool, u32)> = vec![
+            (String::new(), "system", "", true, 0),
+            ("\"ui_theme\": \"blue\",".into(), "blue", "", true, 0),
+            ("\"ui_theme\": \"Blue\",".into(), "system", "", true, 0),
+            ("\"ui_theme\": 2,".into(), "system", "", true, 0),
+            (format!("\"ui_theme\": {deep},"), "system", "", true, 0),
+            (format!("\"ui_colors_blue\": \"{blue}\","), "system", blue.as_str(), true, 0),
+            (format!("\"ui_colors_blue\": \"{}\",", blue.to_uppercase()), "system", blue.as_str(), true, 0),
+            (format!("\"ui_colors_blue\": \"{unreadable}\","), "system", "", true, 0),
+            (format!("\"ui_colors_blue\": \"{blue} ffffff\","), "system", "", true, 0),
+            ("\"ui_colors_blue\": \"#0064ff\",".into(), "system", "", true, 0),
+            ("\"ui_colors_blue\": [1, 2],".into(), "system", "", true, 0),
+            (format!("\"ui_colors_blue\": \"{}\",", "f".repeat(100_000)), "system", "", true, 0),
+            ("\"hello_each_connection\": false,".into(), "system", "", false, 0),
+            ("\"hello_each_connection\": \"false\",".into(), "system", "", true, 0),
+            ("\"hello_each_connection\": 0,".into(), "system", "", true, 0),
+            ("\"hello_each_connection\": null,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": 15,".into(), "system", "", true, 15),
+            ("\"hello_grace_min\": 60,".into(), "system", "", true, 60),
+            ("\"hello_grace_min\": 7,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": 240,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": -5,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": 1e300,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": 18446744073709551615,".into(), "system", "", true, 0),
+            ("\"hello_grace_min\": \"15\",".into(), "system", "", true, 0),
+            (format!("\"hello_grace_min\": {deep},"), "system", "", true, 0),
+        ];
+        for (field, theme, colors, each, grace) in cases {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            let what = field.get(..60).unwrap_or(&field).to_owned();
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!(s.font_px, 20, "{what}");
+            assert_eq!(s.ui_theme, theme, "{what}");
+            assert_eq!(s.ui_colors_blue, colors, "{what}");
+            assert_eq!((s.hello_each_connection, s.hello_grace_min), (each, grace), "{what}");
+        }
+        // Valeurs construites à la main : bornées.
+        let s = Settings {
+            ui_theme: "../blue".into(),
+            ui_colors_dark: unreadable.into(),
+            hello_grace_min: 7,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!((s.ui_theme.as_str(), s.ui_colors_dark.as_str(), s.hello_grace_min), ("system", "", 0));
+        // Import : apparence et politique Hello de CE poste gardées.
+        let local = Settings {
+            ui_theme: "blue".into(),
+            ui_colors_blue: blue.clone(),
+            hello_each_connection: true,
+            hello_grace_min: 0,
+            ..Settings::default()
+        };
+        let mut imported = Settings {
+            ui_theme: "light".into(),
+            hello_each_connection: false,
+            hello_grace_min: 60,
+            ..Settings::default()
+        };
+        imported.keep_appearance_of(&local);
+        imported.keep_local_security_of(&local);
+        assert_eq!((imported.ui_theme.as_str(), imported.ui_colors_blue.as_str()), ("blue", blue.as_str()));
+        assert!(imported.hello_each_connection, "une sauvegarde n'affaiblit jamais Hello");
+        assert_eq!(imported.hello_grace_min, 0);
+        for k in ["ui_theme", "ui_colors_light", "ui_colors_dark", "ui_colors_blue"] {
+            assert!(APPEARANCE_KEYS.contains(&k), "{k} exclue de la sauvegarde");
+        }
+        for k in LOCAL_SECURITY_KEYS {
+            assert!(serde_json::to_value(Settings::default()).unwrap().get(k).is_some(), "{k}");
+        }
+        // Aller-retour.
+        let mut s = Settings { ui_theme: "blue".into(), hello_grace_min: 15, ..Settings::default() };
+        s.set_ui_colors(
+            sshclient_core::uitheme::UiPalette::Light,
+            &sshclient_core::uitheme::default_keys(sshclient_core::uitheme::UiPalette::Light)
+                .with(4, 0x0064ff),
+        );
+        s.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0, s);
+        assert_eq!(
+            s.ui_colors(sshclient_core::uitheme::UiPalette::Light),
+            "f3f3f3 ffffff d0d0d0 1b1b1b 0064ff cce4f7"
+        );
+        assert_eq!(
+            s.hello_policy(),
+            sshclient_core::access::HelloPolicy { each_connection: true, grace_min: 15 }
+        );
     }
 }
