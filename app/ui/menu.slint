@@ -112,6 +112,9 @@ export component MenuPanel inherits Rectangle {
                 padding: 4px;
                 for e[i] in root.entries: Rectangle {
                     height: e.separator ? root.sep-h : root.row-h;
+                    // 7.1.1 : largeur minimale de la ligne remontée au menu (un élément
+                    // ne transmet pas celle d'une disposition conditionnelle).
+                    min-width: hl.min-width;
                     border-radius: 4px;
                     background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
                     accessible-role: list-item;
@@ -131,7 +134,8 @@ export component MenuPanel inherits Rectangle {
                         }
                         moved => { root.current = i; }
                     }
-                    if !e.separator: HorizontalLayout {
+                    // Toujours présente (séparateur : icône et textes vides, rien dessiné).
+                    hl := HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 10px;
                         spacing: 10px;
@@ -147,6 +151,9 @@ export component MenuPanel inherits Rectangle {
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
+                            // 7.1.1 : libellé entier jusqu'à 260 px (le menu s'élargit,
+                            // 480 px au plus), tronqué au-delà.
+                            min-width: min(self.preferred-width, 260px);
                         }
                         if e.shortcut != "": Text {
                             text: e.shortcut;
@@ -187,10 +194,12 @@ export component MenuPopup inherits PopupWindow {
             }
         }
     }
+    // 7.1.1 : largeur selon le contenu (libellés traduits, raccourcis personnalisés
+    // longs) : 290 à 480 px, jamais plus large que la fenêtre.
     panel := MenuPanel {
-        x: max(0px, min(root.menu-x, root.width - 294px));
+        x: max(0px, min(root.menu-x, root.width - self.width - 4px));
         y: max(0px, min(root.menu-y, root.height - root.entries.length * 28px - 12px));
-        width: 290px;
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
         height: self.preferred-height;
         entries: root.entries;
         activated(id) => { root.activated(id); }
@@ -286,10 +295,12 @@ export component MainMenuPopup inherits PopupWindow {
             }
         }
     }
+    // 7.1.1 : largeur selon le contenu (libellés traduits, raccourcis personnalisés
+    // longs) : 290 à 480 px, jamais plus large que la fenêtre.
     panel := MenuPanel {
-        x: max(0px, min(root.menu-x, root.width - 294px));
+        x: max(0px, min(root.menu-x, root.width - self.width - 4px));
         y: max(0px, min(root.menu-y, root.height - root.entries.length * 28px - 12px));
-        width: 290px;
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
         height: self.preferred-height;
         entries: root.entries;
         activated(id) => { root.activated(id); }

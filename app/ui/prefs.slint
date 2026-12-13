@@ -609,10 +609,14 @@ export component PrefsDialog inherits DialogFrame {
                     wrap: word-wrap;
                 }
             }
-            Button {
-                text: @tr("Recalculer");
-                enabled: !root.sec-busy;
-                clicked => { root.sec-recompute(); }
+            // Hauteur naturelle, centré (le résumé peut tenir sur plusieurs lignes).
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: @tr("Recalculer");
+                    enabled: !root.sec-busy;
+                    clicked => { root.sec-recompute(); }
+                }
             }
         }
         for f in root.sec-findings: Rectangle {
@@ -658,9 +662,12 @@ export component PrefsDialog inherits DialogFrame {
                     min-width: 64px;
                     horizontal-alignment: right;
                 }
-                if f.fix == "autolock": Button {
-                    text: @tr("Régler");
-                    clicked => { autolock-spin.focus(); }
+                if f.fix == "autolock": VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("Régler");
+                        clicked => { autolock-spin.focus(); }
+                    }
                 }
             }
         }

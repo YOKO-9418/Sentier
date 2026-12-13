@@ -166,11 +166,15 @@ component TabGroup inherits Rectangle {
                 reconnect => { root.reconnect(); }
                 activated => { root.activated(); }
             }
+            // 7.1.1 : renvoi à la ligne (zone étroite : panneau ouvert, côte à côte).
             if !root.is-term && !root.is-files: Text {
+                x: 12px;
+                width: max(0px, parent.width - 24px);
                 text: @tr("Double-cliquez sur une session pour ouvrir un terminal.");
                 color: Theme.muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                wrap: word-wrap;
             }
         }
     }
@@ -1407,9 +1411,10 @@ export component AppWindow inherits Window {
     }
     if root.unlocked && root.menu-ghost && Theme.animations: MenuPanel {
         ghost: true;
-        x: max(0px, min(root.ctx-menu-x, root.width - 294px));
+        x: max(0px, min(root.ctx-menu-x, root.width - self.width - 4px));
         y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
-        width: 290px;
+        // Même largeur que le menu réel (`menu.slint`).
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
         height: self.preferred-height;
         entries: root.ctx-menu-entries;
     }
