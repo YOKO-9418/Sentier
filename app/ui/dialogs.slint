@@ -55,12 +55,17 @@ export component GenericDialog inherits DialogFrame {
         color: Theme.text;
         wrap: word-wrap;
     }
+    // 7.1.1 (retour de test) : un élément qui CONTIENT une disposition n'en reprend
+    // que la hauteur minimale (texte sur plusieurs lignes sous-estimé) ; la hauteur
+    // préférée est annoncée comme minimum : le détail (empreintes, avertissement)
+    // n'est jamais coupé (`ui_layout_guard`).
     if root.detail != "": Rectangle {
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
         border-radius: Theme.radius;
-        VerticalLayout {
+        min-height: detail-box.preferred-height;
+        detail-box := VerticalLayout {
             padding: 8px;
             Text {
                 text: root.detail;

@@ -619,7 +619,11 @@ export component PrefsDialog inherits DialogFrame {
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
-            HorizontalLayout {
+            // 7.1.1 (retour de test) : hauteur préférée de la carte annoncée comme
+            // minimum ; sinon les cartes à texte sur plusieurs lignes sont sous-estimées
+            // et les dernières sont inaccessibles (`ui_layout_guard`).
+            min-height: card.preferred-height;
+            card := HorizontalLayout {
                 padding: 8px;
                 spacing: 10px;
                 VerticalLayout {
