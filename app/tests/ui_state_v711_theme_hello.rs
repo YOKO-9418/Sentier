@@ -9,6 +9,7 @@ mod harness;
 
 use harness::Harness;
 use slint::{ComponentHandle, Model};
+use sshclient_app::prefs_tabs::TAB_SECURITY;
 use sshclient_app::settings::Settings;
 use sshclient_app::ui::Theme;
 
@@ -34,6 +35,7 @@ fn v711_ui_state_theme_hello() {
     color_edit(&h);
     prefs_about_link(&h);
     animations_setting(&h);
+    reopen_during_closing(&h);
     theme_edit_hidden_notice(&h);
     hello_settings(&h);
 }
@@ -101,6 +103,33 @@ fn animations_setting(h: &Harness) {
     h.pump(30);
     assert!(!h.ui.get_prefs_visible());
     assert!(h.app.settings_snapshot().ui_animations);
+}
+
+/// 7.1.1 (fermeture « Miroir », retour de CI du 2026-12-13) : Réglages rouverts
+/// PENDANT les 100 ms de leur fermeture : instance NEUVE, donc la page Sécurité
+/// relance son bilan (une seule fois). Avant le correctif, l'instance en cours de
+/// fermeture était reprise : bilan jamais relancé (`v61_ui_state` rouge en x64).
+fn reopen_during_closing(h: &Harness) {
+    let runs = || h.app.st.borrow().security.runs;
+    let tab = h.ui.get_prefs_tab();
+    assert!(h.ui.global::<Theme>().get_animations(), "fermeture animée active");
+    h.ui.set_prefs_tab(TAB_SECURITY);
+    h.app.prefs_open();
+    assert!(h.wait_for(5000, || h.ui.get_prefs_sec_has_score()), "bilan à l'ouverture");
+    let r0 = runs();
+    h.app.prefs_cancel();
+    h.pump(20);
+    assert!(!h.ui.get_prefs_visible());
+    h.app.prefs_open();
+    assert!(
+        h.wait_for(5000, || runs() > r0 && h.ui.get_prefs_sec_has_score()),
+        "rouverts pendant la fermeture : bilan relancé"
+    );
+    h.pump(150);
+    assert_eq!(runs(), r0 + 1, "une seule instance créée à la réouverture");
+    h.app.prefs_cancel();
+    h.pump(150);
+    h.ui.set_prefs_tab(tab);
 }
 
 /// 7.1.1 : version en bas de la navigation des Réglages ; le lien ouvre

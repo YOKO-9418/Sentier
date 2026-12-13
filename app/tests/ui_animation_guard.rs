@@ -115,20 +115,36 @@ fn v711_animations_bounded() {
     // dialogues ordinaires et palette seulement, minuteur qui désarme tout.
     let app =
         code(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/app.slint")).unwrap());
-    for line in app
-        .lines()
-        .filter(|l| l.trim_start().starts_with("if ") && l.contains("-ghost") && l.trim_end().ends_with('{'))
-    {
+    let lines: Vec<&str> = app.lines().collect();
+    let mut keyed = 0;
+    for (i, line) in lines.iter().enumerate().filter(|(_, l)| {
+        l.trim_start().starts_with("if ") && l.contains("-ghost") && l.trim_end().ends_with('{')
+    }) {
         assert!(line.contains("Theme.animations"), "copie hors réglage : {line}");
+        let mut comp = line.rsplit(':').next().unwrap_or("").trim().trim_end_matches('{').trim().to_owned();
+        // Instance NUMÉROTÉE par ouverture (`for k in [root.X-opens]`) : la copie
+        // qui se ferme garde son instance, une réouverture en crée une neuve ; le
+        // crochet qui incrémente le numéro précède l'instance.
+        if comp == "Rectangle" {
+            let next = lines[i + 1].trim();
+            let name =
+                next.strip_prefix("for k in [root.").and_then(|r| r.split("-opens]").next()).unwrap_or("");
+            assert!(!name.is_empty(), "instance non numérotée : {next}");
+            let hook = format!("init => {{ root.{name}-opens += 1; }}");
+            let h = lines.iter().position(|l| l.contains(&hook)).unwrap_or_else(|| panic!("crochet {name}"));
+            assert!(h + 1 == i, "crochet de {name} juste avant l'instance");
+            comp = next.rsplit(':').next().unwrap_or("").trim().trim_end_matches('{').trim().to_owned();
+            keyed += 1;
+        }
         if !line.contains("panel-ghost") {
             assert!(line.contains("root.unlocked &&"), "copie visible verrouillé : {line}");
-            let comp = line.rsplit(':').next().unwrap_or("").trim().trim_end_matches('{').trim();
             assert!(
-                OPT_IN.contains(&comp) || comp == "CommandPalette" || comp == "MenuPanel",
+                OPT_IN.contains(&comp.as_str()) || comp == "CommandPalette" || comp == "MenuPanel",
                 "copie de fermeture sur un dialogue non autorisé : {comp}"
             );
         }
     }
+    assert_eq!(keyed, 9, "4 dialogues, palette, 4 panneaux : instances numérotées");
     for c in ["GenericDialog", "KeygenDialog", "BackupDialog", "ImportDialog"] {
         let line = app.lines().find(|l| l.contains(&format!(": {c} {{"))).unwrap_or_else(|| panic!("{c}"));
         assert!(!line.contains("ghost"), "{c} : dialogue de sécurité jamais animé à la fermeture");
