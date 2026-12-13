@@ -36,6 +36,7 @@ fn v711_ui_state_theme_hello() {
     prefs_about_link(&h);
     animations_setting(&h);
     reopen_during_closing(&h);
+    closing_keeps_content(&h);
     theme_edit_hidden_notice(&h);
     hello_settings(&h);
 }
@@ -59,7 +60,7 @@ fn theme_edit_hidden_notice(h: &Harness) {
     h.ui.set_prefs_theme_edit((shown + 2) % 3);
     h.app.theme_edit_changed();
     h.app.prefs_cancel();
-    h.pump(30);
+    h.pump(200);
     assert!(!h.ui.get_prefs_theme_edit_hidden(), "effacé à la fermeture");
 }
 
@@ -132,6 +133,60 @@ fn reopen_during_closing(h: &Harness) {
     h.ui.set_prefs_tab(tab);
 }
 
+/// 7.1.1 (retour de test : clignotement à la fermeture) : la copie qui se ferme
+/// garde son contenu (vidé JUSTE APRÈS l'animation), une réouverture n'est jamais
+/// vidée par une fermeture précédente, le verrouillage vide tout sur-le-champ,
+/// sans animation le vidage est immédiat.
+fn closing_keeps_content(h: &Harness) {
+    let t = h.ui.global::<Theme>();
+    assert!(t.get_animations());
+    // Palette : lignes gardées pendant la fermeture, vidées après.
+    h.app.palette_open();
+    h.pump(30);
+    let n = h.ui.get_palette_rows().row_count();
+    assert!(n > 0);
+    h.app.palette_close();
+    assert!(!h.ui.get_palette_visible());
+    assert_eq!(h.ui.get_palette_rows().row_count(), n, "contenu gardé pendant la fermeture");
+    assert_ne!(h.app.tidy_pending(), 0);
+    h.pump(200);
+    assert_eq!(h.ui.get_palette_rows().row_count(), 0, "vidé après la fermeture");
+    assert_eq!(h.app.tidy_pending(), 0);
+    // Réglages rouverts pendant la fermeture : listes NEUVES, jamais vidées.
+    h.app.prefs_open();
+    h.pump(30);
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 6);
+    h.app.prefs_cancel();
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 6, "gardées pendant la fermeture");
+    h.pump(20);
+    h.app.prefs_open();
+    h.pump(200);
+    assert!(h.ui.get_prefs_visible());
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 6, "réouverture non vidée");
+    assert_eq!(h.app.tidy_pending(), 0);
+    h.app.prefs_cancel();
+    h.pump(200);
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0);
+    // Verrouillage pendant une fermeture : tout vidé sur-le-champ.
+    h.app.palette_open();
+    h.pump(30);
+    h.app.palette_close();
+    h.app.lock_now();
+    assert_eq!(h.ui.get_palette_rows().row_count(), 0, "vidé au verrouillage");
+    assert_eq!(h.app.tidy_pending(), 0);
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillage attendu");
+    // Sans animation : vidage immédiat.
+    t.set_animations(false);
+    h.app.palette_open();
+    h.pump(30);
+    h.app.palette_close();
+    assert_eq!(h.ui.get_palette_rows().row_count(), 0, "sans animation : immédiat");
+    assert_eq!(h.app.tidy_pending(), 0);
+    t.set_animations(true);
+    h.pump(50);
+}
+
 /// 7.1.1 : version en bas de la navigation des Réglages ; le lien ouvre
 /// « À propos » PAR-DESSUS les Réglages, dont la saisie en cours est gardée ;
 /// refusé Réglages fermés.
@@ -180,7 +235,8 @@ fn theme_live_cancel_apply(h: &Harness) {
     h.pump(30);
     assert_eq!(t.get_bg(), c(0x0b1a33), "annulé");
     assert_eq!(h.app.settings_snapshot().ui_theme, "blue");
-    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0, "champs vidés à la fermeture");
+    h.pump(200);
+    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0, "champs vidés après la fermeture");
 
     h.app.prefs_open();
     h.pump(30);

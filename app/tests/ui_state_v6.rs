@@ -47,9 +47,9 @@ fn appearance_live_cancel_apply_reset(h: &Harness) {
     h.app.appearance_preview();
     assert_eq!(look_bg(h), before);
     assert_eq!(h.app.settings_snapshot().term_scheme, "campbell-ps");
-    // Annuler : tout rétabli, listes vidées.
+    // Annuler : tout rétabli, listes vidées (7.1.1 : juste après la fermeture animée).
     h.app.prefs_cancel();
-    h.pump(30);
+    h.pump(200);
     let s = h.app.settings_snapshot();
     assert_eq!((s.term_scheme.as_str(), s.term_bg.as_str()), ("sentier", "scheme"));
     assert_eq!(look_bg(h), before);

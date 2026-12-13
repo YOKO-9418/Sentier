@@ -439,10 +439,11 @@ impl App {
 
     /// « Appliquer » : l'apparence affichée devient le réglage (enregistré par
     /// l'appelant) ; la copie d'ouverture est oubliée.
+    /// (Listes vidées par l'appelant : `Tidy::Prefs`, après la fermeture animée.)
     pub(crate) fn appearance_commit(self: &Rc<Self>) {
         let a = self.appearance_from_ui();
         self.appearance_apply(&a);
-        self.appearance_close();
+        self.st.borrow_mut().appearance_before = None;
     }
 
     /// « Annuler » : état d'ouverture rétabli.
@@ -451,11 +452,10 @@ impl App {
         if let Some(b) = before {
             self.appearance_apply(&b);
         }
-        self.appearance_close();
     }
 
     /// Fenêtre fermée : listes et aperçu vidés.
-    fn appearance_close(&self) {
+    pub(crate) fn appearance_close(&self) {
         self.st.borrow_mut().appearance_before = None;
         self.st.borrow_mut().font_choices.clear();
         self.ui.set_prefs_font_names(ModelRc::default());

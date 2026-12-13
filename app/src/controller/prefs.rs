@@ -295,8 +295,9 @@ impl App {
 
     pub fn prefs_cancel(self: &Rc<Self>) {
         self.ui.set_prefs_visible(false);
-        self.security_clear();
         self.appearance_cancel();
+        // 7.1.1 : listes et bilan vidés après la fermeture animée (`closing`).
+        self.tidy_later(super::closing::Tidy::Prefs);
     }
 
     /// Applique les valeurs saisies (bornées ici, quelle que soit l'UI).
@@ -318,8 +319,8 @@ impl App {
         let hello_each = self.ui.get_prefs_hello_each();
         let hello_grace = sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace()));
         self.ui.set_prefs_visible(false);
-        self.security_clear();
         self.appearance_commit();
+        self.tidy_later(super::closing::Tidy::Prefs);
         self.apply_prefs(p);
         {
             let mut st = self.st.borrow_mut();

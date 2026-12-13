@@ -126,7 +126,12 @@ fn v711_animations_bounded() {
         // qui se ferme garde son instance, une réouverture en crée une neuve ; le
         // crochet qui incrémente le numéro précède l'instance.
         if comp == "Rectangle" {
-            let next = lines[i + 1].trim();
+            // Seule la géométrie (panneaux : `x`, `width`) précède l'instance.
+            let next = lines[i + 1..]
+                .iter()
+                .map(|l| l.trim())
+                .find(|l| !l.starts_with("x: ") && !l.starts_with("width: "))
+                .unwrap_or("");
             let name =
                 next.strip_prefix("for k in [root.").and_then(|r| r.split("-opens]").next()).unwrap_or("");
             assert!(!name.is_empty(), "instance non numérotée : {next}");

@@ -202,6 +202,8 @@ impl App {
         self.menu_close();
         // V6.1 : bilan de sécurité vidé (recalculé à la réouverture de l'onglet).
         self.security_clear();
+        // 7.1.1 : rien n'attend la fin d'une fermeture animée : tout est vidé maintenant.
+        self.tidy_flush();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -479,6 +481,7 @@ impl App {
 
     pub fn journal_close(self: &Rc<Self>) {
         self.ui.set_journal_visible(false);
-        self.ui.set_journal_lines(slint::ModelRc::default());
+        // 7.1.1 : lignes vidées après la fermeture animée (`closing`).
+        self.tidy_later(super::closing::Tidy::Panels);
     }
 }

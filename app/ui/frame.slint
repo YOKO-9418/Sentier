@@ -462,7 +462,9 @@ export component PanelFrame inherits Rectangle {
     // 7.1.1 : animation d'ouverture (le panneau glisse depuis la droite, ~150 ms)
     // si `Theme.animations` ; figée à la création, minuteur à UN déclenchement.
     // Fermeture « Miroir » (`closing`, posé par `app.slint`) : il repart vers la
-    // droite en 100 ms, INERTE. Fond de l'emplacement OPAQUE pendant le glissement.
+    // droite en 100 ms, INERTE. Fond de l'emplacement OPAQUE pendant le glissement
+    // d'ouverture ; transparent à la fermeture : la copie glisse par-dessus la zone
+    // des onglets déjà élargie (`app.slint`), qui apparaît derrière elle.
     in property <bool> closing;
     property <bool> opened;
     init => {
@@ -484,7 +486,7 @@ export component PanelFrame inherits Rectangle {
     preferred-width: lay.preferred-width;
     preferred-height: lay.preferred-height;
 
-    background: Theme.bg;
+    background: root.closing ? transparent : Theme.bg;
     clip: true;
 
     sheet := Rectangle {

@@ -10,6 +10,7 @@
 pub mod actions;
 pub mod appearance;
 pub mod backup;
+pub mod closing;
 pub mod conns;
 pub mod dialogs;
 pub mod disposition;
@@ -177,6 +178,10 @@ pub struct State {
     pub reach: list::ReachState,
     /// Verrouillage manuel/automatique en cours (vues masquées, saisies suspendues).
     pub locked_now: bool,
+    /// 7.1.1 : contenus à vider après la fermeture animée (`closing::Tidy`,
+    /// un bit chacun) et SON minuteur monocoup (un seul).
+    pub tidy: u8,
+    pub tidy_timer: slint::Timer,
     /// 2026-12-12 : dernière vérification d'identité réussie (ouverture,
     /// déverrouillage, connexion) ; effacée à chaque verrouillage. Départ du
     /// délai de grâce de Windows Hello (`access::HelloPolicy`).
