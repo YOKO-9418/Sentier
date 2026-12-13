@@ -845,8 +845,11 @@ msgstr "Theme colors"
 msgid "Thème à modifier"
 msgstr "Theme to edit"
 
-msgid "Format #RRGGBB, aperçu immédiat. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites. Un texte trop peu lisible sur le fond ou les surfaces est refusé."
-msgstr "Format #RRGGBB, previewed immediately. The other colors (hover, dimmed text, text on the accent…) are derived from them. Text that would be too hard to read on the background or surfaces is refused."
+msgid "Tapez une couleur au format #RRGGBB (par exemple #0064FF) dans un champ : l'aperçu est immédiat, « Appliquer » l'enregistre, « Annuler » rétablit. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites ; une couleur qui rendrait le texte illisible est refusée."
+msgstr "Type a color as #RRGGBB (for example #0064FF) in a field: the preview is immediate, \"Apply\" saves it, \"Cancel\" restores. The other colors (hover, dimmed text, text on the accent…) are derived from them; a color that would make the text unreadable is refused."
+
+msgid "Ce thème n'est pas celui affiché : ses couleurs se verront quand il sera choisi dans « Thème de l'interface »."
+msgstr "This theme is not the one displayed: its colors will show once it is chosen in \"Interface theme\"."
 
 msgid "Couleurs d'origine de ce thème"
 msgstr "Original colors of this theme"

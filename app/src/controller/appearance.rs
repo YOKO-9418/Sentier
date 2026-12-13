@@ -308,6 +308,10 @@ impl App {
             changed
         };
         self.ui.set_dark(c.dark);
+        // Thème de Windows changé pendant que les Réglages sont ouverts : avis à jour.
+        if self.ui.get_prefs_visible() {
+            self.theme_edit_hidden_update();
+        }
         if dark_changed || retheme {
             self.retheme_terminals();
             // Aperçu du jeu de couleurs du terminal (variante claire ou sombre).
@@ -350,6 +354,18 @@ impl App {
         self.ui.set_prefs_theme_rows(ModelRc::from(m.clone()));
         self.ui.set_prefs_theme_error(SharedString::default());
         self.st.borrow_mut().theme_rows = Some(m);
+        self.theme_edit_hidden_update();
+    }
+
+    /// Avis « ce thème n'est pas celui affiché » : le thème modifié diffère du
+    /// thème effectif (aperçu invisible tant qu'il n'est pas choisi).
+    fn theme_edit_hidden_update(&self) {
+        let shown = {
+            let st = self.st.borrow();
+            UiPalette::resolve(&st.settings.ui_theme, st.windows_dark)
+        };
+        let edited = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        self.ui.set_prefs_theme_edit_hidden(self.ui.get_prefs_visible() && edited != shown);
     }
 
     /// Autre thème choisi dans « Thème à modifier » (rang borné).
@@ -448,6 +464,7 @@ impl App {
         self.ui.set_prefs_scheme_preview(ModelRc::default());
         self.st.borrow_mut().theme_rows = None;
         self.ui.set_prefs_theme_rows(ModelRc::default());
+        self.ui.set_prefs_theme_edit_hidden(false);
         self.ui.set_prefs_theme_error(SharedString::default());
     }
 

@@ -70,7 +70,10 @@ export component GenericDialog inherits DialogFrame {
             }
         }
     }
+    // 7.1.1 : hauteur préférée annoncée comme minimum (libellé sur plusieurs
+    // lignes : le champ n'est jamais coupé ; voir `prefs.slint`).
     if root.has-input: VerticalLayout {
+        min-height: self.preferred-height;
         spacing: 4px;
         Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
         // V5 I (revue) : une instance NEUVE du champ à chaque dialogue (le

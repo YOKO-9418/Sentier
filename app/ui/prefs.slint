@@ -78,6 +78,8 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> theme-edit: 0;
     in property <[ThemeColorRow]> theme-rows;
     in property <string> theme-error;
+    // Le thème modifié n'est pas celui affiché (aperçu invisible) : avis.
+    in property <bool> theme-edit-hidden;
     callback theme-edit-changed();
     callback theme-color-edited(int, string);
     callback theme-colors-reset();
@@ -132,6 +134,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Interface (GUI) · Général ──
     if root.current-tab == 0: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
@@ -197,7 +200,12 @@ export component PrefsDialog inherits DialogFrame {
     }
 
     // ── Interface (GUI) · Apparence (V7) ──
+    // 7.1.1 : chaque page annonce sa hauteur PRÉFÉRÉE comme minimum : sinon le
+    // cadre ne voit, dans un bloc `if`, que la hauteur minimale des textes sur
+    // plusieurs lignes et le bas de page devient inaccessible (retour de test
+    // du 2026-12-13 ; garde-fou : `prefs_tabs::tests::v7_slint_pages_match_the_table`).
     if root.current-tab == 1: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
@@ -278,11 +286,18 @@ export component PrefsDialog inherits DialogFrame {
             wrap: word-wrap;
         }
         // 7.1.1 : couleurs clés modifiables de chaque thème (aperçu immédiat ;
-        // « Annuler » rétablit, « Appliquer » enregistre).
+        // « Annuler » rétablit, « Appliquer » enregistre). Mode d'emploi, avis
+        // « thème non affiché » et erreur AU-DESSUS des champs (toujours visibles).
         Text {
             text: @tr("Couleurs des thèmes");
             color: Theme.text;
             font-weight: 600;
+        }
+        Text {
+            text: @tr("Tapez une couleur au format #RRGGBB (par exemple #0064FF) dans un champ : l'aperçu est immédiat, « Appliquer » l'enregistre, « Annuler » rétablit. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites ; une couleur qui rendrait le texte illisible est refusée.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
         }
         HorizontalLayout {
             spacing: 8px;
@@ -293,6 +308,18 @@ export component PrefsDialog inherits DialogFrame {
                 current-index <=> root.theme-edit;
                 selected => { root.theme-edit-changed(); }
             }
+        }
+        if root.theme-edit-hidden: Text {
+            text: @tr("Ce thème n'est pas celui affiché : ses couleurs se verront quand il sera choisi dans « Thème de l'interface ».");
+            color: Theme.warning-text;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        if root.theme-error != "": Text {
+            text: root.theme-error;
+            color: Theme.danger;
+            font-size: 11px;
+            wrap: word-wrap;
         }
         for row[i] in root.theme-rows: HorizontalLayout {
             spacing: 8px;
@@ -311,32 +338,27 @@ export component PrefsDialog inherits DialogFrame {
             LineEdit {
                 horizontal-stretch: 1;
                 text: row.hex;
+                placeholder-text: "#RRGGBB";
                 accessible-label: row.label;
                 edited(t) => { root.theme-color-edited(i, t); }
             }
         }
-        if root.theme-error != "": Text {
-            text: root.theme-error;
-            color: Theme.danger;
-            font-size: 11px;
-            wrap: word-wrap;
-        }
-        Text {
-            text: @tr("Format #RRGGBB, aperçu immédiat. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites. Un texte trop peu lisible sur le fond ou les surfaces est refusé.");
-            color: Theme.muted;
-            font-size: 11px;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            alignment: start;
+        // Boutons l'un sous l'autre : la colonne de contenu est étroite (navigation latérale).
+        VerticalLayout {
             spacing: 8px;
-            Button {
-                text: @tr("Couleurs d'origine de ce thème");
-                clicked => { root.theme-colors-reset(); }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Couleurs d'origine de ce thème");
+                    clicked => { root.theme-colors-reset(); }
+                }
             }
-            Button {
-                text: @tr("Réinitialiser l'apparence de l'interface");
-                clicked => { root.ui-reset(); }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Réinitialiser l'apparence de l'interface");
+                    clicked => { root.ui-reset(); }
+                }
             }
         }
         Text {
@@ -349,6 +371,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Console (CLI) · Apparence (V6 : appliquée en direct) ──
     if root.current-tab == 2: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
@@ -457,6 +480,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Console (CLI) · Comportement ──
     if root.current-tab == 3: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
@@ -493,6 +517,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Sécurité (V6.1) ──
     if root.current-tab == 4: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         // Calcul à la construction de la page (ouverture de l'onglet) seulement.

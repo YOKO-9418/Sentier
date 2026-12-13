@@ -147,6 +147,11 @@ mod tests {
             assert!(start < end, "pages dans l'ordre");
             pages.push(text.get(start..end).unwrap());
         }
+        // 7.1.1 : chaque page annonce sa hauteur préférée comme minimum (sinon
+        // bas de page inaccessible : textes sur plusieurs lignes sous-estimés).
+        for (n, page) in pages.iter().enumerate() {
+            assert!(page.contains("min-height: self.preferred-height;"), "page {n} : hauteur minimale");
+        }
         for x in &WINDOW_SETTINGS {
             let bind = format!("<=> root.{};", x.slint_property);
             assert_eq!(text.matches(&bind).count(), 1, "{} lié une seule fois", x.id);

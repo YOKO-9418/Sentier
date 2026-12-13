@@ -34,7 +34,31 @@ fn v711_ui_state_theme_hello() {
     color_edit(&h);
     prefs_about_link(&h);
     animations_setting(&h);
+    theme_edit_hidden_notice(&h);
     hello_settings(&h);
+}
+
+/// 2026-12-13 (retour de test : « je ne comprends pas ») : avis quand le thème
+/// dont on modifie les couleurs n'est pas celui affiché ; jamais à l'ouverture
+/// (le thème modifié suit le thème affiché), effacé à la fermeture.
+fn theme_edit_hidden_notice(h: &Harness) {
+    h.app.prefs_open();
+    h.pump(30);
+    let shown = h.ui.get_prefs_theme_edit();
+    assert!(!h.ui.get_prefs_theme_edit_hidden(), "ouverture : thème affiché");
+    h.ui.set_prefs_theme_edit((shown + 1) % 3);
+    h.app.theme_edit_changed();
+    h.pump(10);
+    assert!(h.ui.get_prefs_theme_edit_hidden(), "autre thème : avis");
+    h.ui.set_prefs_theme_edit(shown);
+    h.app.theme_edit_changed();
+    h.pump(10);
+    assert!(!h.ui.get_prefs_theme_edit_hidden());
+    h.ui.set_prefs_theme_edit((shown + 2) % 3);
+    h.app.theme_edit_changed();
+    h.app.prefs_cancel();
+    h.pump(30);
+    assert!(!h.ui.get_prefs_theme_edit_hidden(), "effacé à la fermeture");
 }
 
 /// 7.1.1 : « Animer l'ouverture… » : activé par défaut, appliqué EN DIRECT

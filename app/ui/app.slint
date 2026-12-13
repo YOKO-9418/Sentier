@@ -442,6 +442,7 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-theme-edit: 0;
     in property <[ThemeColorRow]> prefs-theme-rows;
     in property <string> prefs-theme-error;
+    in property <bool> prefs-theme-edit-hidden;
     callback prefs-theme-edit-changed();
     callback prefs-theme-color-edited(int, string);
     callback prefs-theme-colors-reset();
@@ -1171,6 +1172,7 @@ export component AppWindow inherits Window {
         theme-edit <=> root.prefs-theme-edit;
         theme-rows: root.prefs-theme-rows;
         theme-error: root.prefs-theme-error;
+        theme-edit-hidden: root.prefs-theme-edit-hidden;
         theme-edit-changed => { root.prefs-theme-edit-changed(); }
         theme-color-edited(i, t) => { root.prefs-theme-color-edited(i, t); }
         theme-colors-reset => { root.prefs-theme-colors-reset(); }
