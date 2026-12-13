@@ -61,7 +61,7 @@ fn theme_edit_hidden_notice(h: &Harness) {
     assert!(!h.ui.get_prefs_theme_edit_hidden(), "effacé à la fermeture");
 }
 
-/// 7.1.1 : « Animer l'ouverture… » : activé par défaut, appliqué EN DIRECT
+/// 7.1.1 : « Animer l'ouverture et la fermeture… » : activé par défaut, appliqué EN DIRECT
 /// (global `Theme.animations`), « Annuler » rétablit, « Appliquer » enregistre,
 /// « Réinitialiser l'apparence de l'interface » réactive ; les cadres
 /// s'ouvrent et se ferment normalement dans les deux cas.

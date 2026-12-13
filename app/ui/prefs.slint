@@ -263,9 +263,9 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Effets d'ouverture"); vertical-alignment: center; }
+                FieldLabel { text: @tr("Effets d'animation"); vertical-alignment: center; }
                 CheckBox {
-                    text: @tr("Animer l'ouverture des menus, panneaux et fenêtres");
+                    text: @tr("Animer l'ouverture et la fermeture des menus, panneaux et fenêtres");
                     checked <=> root.ui-animations;
                     toggled => { root.appearance-changed(); }
                 }

@@ -1,9 +1,10 @@
 //! 7.1.1 — exception ENCADRÉE à « aucune animation » (CLAUDE.md) : animation
-//! d'OUVERTURE seulement, réglable, rien au repos, jamais au verrouillage ni sur
-//! un dialogue de sécurité. Garde-fou statique (lecture des `.slint`, sans
-//! plateforme Slint) : il échoue si une animation ou un minuteur apparaît
-//! ailleurs, si un minuteur peut se répéter, ou si un dialogue de sécurité
-//! active l'animation.
+//! d'OUVERTURE (~150 ms) et de FERMETURE « Miroir » (100 ms), réglable, rien au
+//! repos, jamais au verrouillage ni sur un dialogue de sécurité. Garde-fou
+//! statique (lecture des `.slint`, sans plateforme Slint) : il échoue si une
+//! animation ou un minuteur apparaît ailleurs, si un minuteur peut se répéter,
+//! si un dialogue de sécurité s'anime, ou si une copie de fermeture échappe au
+//! réglage ou au verrouillage.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
@@ -52,13 +53,21 @@ fn v711_animations_bounded() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let text = code(&std::fs::read_to_string(&path).unwrap());
         let animates = text.contains("animate ") || text.contains("Timer {");
-        if !ANIMATED.contains(&name.as_str()) {
+        if name == "app.slint" {
+            // Seul minuteur de la fenêtre : celui des fermetures (voir plus bas).
+            assert!(!text.contains("animate "), "app.slint : aucune animation directe");
+            assert_eq!(text.matches("Timer {").count(), 1, "app.slint : un seul minuteur");
+        } else if !ANIMATED.contains(&name.as_str()) {
             assert!(!animates, "{name} : animation ou minuteur hors exception");
         }
-        // Chaque minuteur : UN déclenchement (arrêté dès l'ouverture faite).
+        // Chaque minuteur : UN déclenchement (arrêté dès l'ouverture faite, ou
+        // dès les copies de fermeture désarmées).
         for (i, _) in text.match_indices("Timer {") {
             let block = &text[i..text[i..].find('}').map_or(text.len(), |e| i + e)];
-            assert!(block.contains("running: !root.opened;"), "{name} : minuteur répétitif");
+            assert!(
+                block.contains("running: !root.opened;") || block.contains("running: root.closing-any;"),
+                "{name} : minuteur répétitif"
+            );
         }
         // Chaque composant animé : animations coupées par le réglage.
         for (i, _) in text.match_indices("property <bool> opened;") {
@@ -92,6 +101,46 @@ fn v711_animations_bounded() {
         component(&frame, "DialogFrame").contains("Theme.animations && root.animate-open"),
         "dialogue : réglage ET choix du dialogue"
     );
+    // Fermeture « Miroir » : seulement avec `animate-open` (jamais un dialogue de
+    // sécurité), 100 ms.
+    let dframe = component(&frame, "DialogFrame");
+    assert!(
+        dframe.contains("root.closing && root.animate-open"),
+        "fermeture : dialogues ordinaires seulement"
+    );
+    assert!(dframe.contains("duration: 100ms"), "fermeture : 100 ms");
+    assert!(component(&frame, "PanelFrame").contains("duration: 100ms"), "panneau : 100 ms");
+
+    // Copies de fermeture (app.slint) : réglage respecté, verrouillage immédiat,
+    // dialogues ordinaires et palette seulement, minuteur qui désarme tout.
+    let app =
+        code(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/app.slint")).unwrap());
+    for line in app
+        .lines()
+        .filter(|l| l.trim_start().starts_with("if ") && l.contains("-ghost") && l.trim_end().ends_with('{'))
+    {
+        assert!(line.contains("Theme.animations"), "copie hors réglage : {line}");
+        if !line.contains("panel-ghost") {
+            assert!(line.contains("root.unlocked &&"), "copie visible verrouillé : {line}");
+            let comp = line.rsplit(':').next().unwrap_or("").trim().trim_end_matches('{').trim();
+            assert!(
+                OPT_IN.contains(&comp) || comp == "CommandPalette" || comp == "MenuPanel",
+                "copie de fermeture sur un dialogue non autorisé : {comp}"
+            );
+        }
+    }
+    for c in ["GenericDialog", "KeygenDialog", "BackupDialog", "ImportDialog"] {
+        let line = app.lines().find(|l| l.contains(&format!(": {c} {{"))).unwrap_or_else(|| panic!("{c}"));
+        assert!(!line.contains("ghost"), "{c} : dialogue de sécurité jamais animé à la fermeture");
+    }
+    let timer = &app[app.find("closing-timer := Timer {").expect("minuteur des fermetures")..];
+    let timer = &timer[..timer.find("\n    }").unwrap_or(timer.len())];
+    assert!(timer.contains("interval: 100ms;"), "fermeture : 100 ms");
+    for flag in ["form", "perms", "prefs", "shortcuts", "palette", "menu"] {
+        assert!(timer.contains(&format!("root.{flag}-ghost = false;")), "{flag} désarmé");
+    }
+    assert!(timer.contains("root.panel-ghost = 0;"), "panneau désarmé");
+
     // Verrouillage : écran jamais animé.
     let dialogs = code(
         &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/dialogs.slint")).unwrap(),

@@ -19,10 +19,13 @@ export component CommandPalette inherits Rectangle {
     callback edited(string);
     callback run(int);
     callback close();
+    // 7.1.1 : fermeture « Miroir » (posé par `app.slint`) : palette INERTE.
+    in property <bool> closing;
 
     // 7.1.1 : animation d'ouverture (carte qui descend de 16 px, voile en fondu,
     // ~150 ms) si `Theme.animations` ; figée à la création, minuteur à UN
-    // déclenchement ; fermeture instantanée ; carte opaque dès la première image.
+    // déclenchement ; carte opaque dès la première image. Fermeture « Miroir » :
+    // la carte remonte de 16 px, le voile s'efface, 100 ms.
     property <bool> opened;
     init => {
         if !Theme.animations {
@@ -32,13 +35,16 @@ export component CommandPalette inherits Rectangle {
     property <length> drop: root.opened ? 0px : -16px;
     property <float> fade: root.opened ? 1 : 0;
     animate drop, fade { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    property <length> lift: root.closing ? -16px : 0px;
+    property <float> vanish: root.closing ? 1 : 0;
+    animate lift, vanish { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
     Timer {
         interval: 1ms;
         running: !root.opened;
         triggered => { root.opened = true; }
     }
 
-    background: Theme.overlay.transparentize(1 - root.fade);
+    background: Theme.overlay.transparentize(1 - root.fade * (1 - root.vanish));
     accessible-role: none;
     // Clic hors de la carte : fermer (aucune action exécutée).
     TouchArea { clicked => { root.close(); } }
@@ -72,7 +78,7 @@ export component CommandPalette inherits Rectangle {
             width: min(640px, root.width * 0.9);
             height: box.preferred-height;
             x: (root.width - self.width) / 2;
-            y: min(60px, root.height * 0.1) + root.drop;
+            y: min(60px, root.height * 0.1) + root.drop + root.lift;
             background: Theme.surface;
             border-color: Theme.border;
             border-width: 1px;
@@ -159,4 +165,6 @@ export component CommandPalette inherits Rectangle {
             list.content-y = -((root.selected + 1) * 30px - list.visible-height);
         }
     }
+    // Fermeture en cours : rien n'est cliquable.
+    if root.closing: TouchArea { }
 }

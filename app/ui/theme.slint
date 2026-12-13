@@ -40,10 +40,10 @@ export global Theme {
     out property <color> ok: dark ? #6ccb5f : #0f7b0f;
     out property <color> overlay: dark ? #000000a0 : #00000060;
     out property <length> radius: 4px;
-    // 7.1.1 : animation d'OUVERTURE des menus, panneaux, palette et fenêtres
-    // ordinaires (réglage `ui_animations`, posé par Rust). Une seule fois,
-    // ~150 ms, puis plus rien au repos ; jamais sur un dialogue de sécurité ni
-    // au verrouillage ; fermeture toujours instantanée.
+    // 7.1.1 : animations d'OUVERTURE (~150 ms) et de FERMETURE « Miroir »
+    // (100 ms) des menus, panneaux, palette et fenêtres ordinaires (réglage
+    // `ui_animations`, posé par Rust). Une seule fois, puis plus rien au repos ;
+    // jamais sur un dialogue de sécurité ni au verrouillage (instantané).
     in-out property <bool> animations: true;
 }
 

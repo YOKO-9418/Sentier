@@ -175,6 +175,11 @@ pub fn wire(ui: &AppWindow) {
             with_app(|a| a.files_menu(g, side, row, sel, x, y));
         }
     });
+    ui.on_files_view_menu(|g, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.files_view_menu(g, x, y));
+        }
+    });
     ui.on_term_menu(|g, shift, x, y| {
         let mut r = false;
         if let Ok(g) = usize::try_from(g) {

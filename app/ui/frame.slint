@@ -76,9 +76,12 @@ export component DialogFrame inherits Rectangle {
     // en fondu, ~150 ms) si `Theme.animations`. FAUX par défaut : seuls les
     // dialogues ordinaires l'activent (Réglages, session, droits, raccourcis) ;
     // jamais un dialogue de sécurité (empreinte, phrase de passe, confirmation,
-    // sauvegarde, génération de clé). La carte est opaque dès la première image ;
-    // fermeture toujours instantanée.
+    // sauvegarde, génération de clé). La carte est opaque dès la première image.
+    // Fermeture « Miroir » (`closing`, posé par `app.slint`) : la carte
+    // redescend de 16 px et le voile s'efface en 100 ms, cadre INERTE ; seulement
+    // avec `animate-open` (un dialogue de sécurité se ferme toujours d'un coup).
     in property <bool> animate-open: false;
+    in property <bool> closing;
     in-out property <int> current-tab: 0;
     callback close();
     callback nav-footer-activated();
@@ -113,16 +116,20 @@ export component DialogFrame inherits Rectangle {
         running: !root.opened;
         triggered => { root.opened = true; }
     }
+    property <bool> leaving: root.closing && root.animate-open;
+    property <length> sink: root.leaving ? 16px : 0px;
+    property <float> vanish: root.leaving ? 1 : 0;
+    animate sink, vanish { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
 
     // Nouvelle page : corps remis en haut.
     changed current-tab => { sv.content-y = 0; }
     changed covered => {
-        if !root.covered {
+        if !root.covered && !root.closing {
             fs.focus();
         }
     }
 
-    background: Theme.overlay.transparentize(1 - root.fade);
+    background: Theme.overlay.transparentize(1 - root.fade * (1 - root.vanish));
     // Le fond capte la souris (rien n'atteint l'interface du dessous) sans fermer.
     TouchArea { }
 
@@ -157,7 +164,7 @@ export component DialogFrame inherits Rectangle {
                 : hdr.preferred-height + (root.tabs.length > 0 ? 1px : 0px) + body.preferred-height + ftr.preferred-height + 2px,
                 root.height - 32px);
             x: (root.width - self.width) / 2;
-            y: max(16px, (root.height - self.height) / 4) + root.rise;
+            y: max(16px, (root.height - self.height) / 4) + root.rise + root.sink;
             background: Theme.surface;
             border-color: root.danger ? Theme.danger : Theme.border;
             border-width: root.danger ? 2px : 1px;
@@ -430,6 +437,8 @@ export component DialogFrame inherits Rectangle {
             }
         }
     }
+    // Fermeture en cours : rien n'est cliquable (au-dessus de tout le cadre).
+    if root.closing: TouchArea { }
 }
 
 // V4 E : panneau latéral NON modal (Journal, Tunnels, Actions, Hôtes connus) :
@@ -451,8 +460,10 @@ export component PanelFrame inherits Rectangle {
     callback button(string);
 
     // 7.1.1 : animation d'ouverture (le panneau glisse depuis la droite, ~150 ms)
-    // si `Theme.animations` ; figée à la création, minuteur à UN déclenchement ;
-    // fermeture instantanée. Fond de l'emplacement OPAQUE pendant le glissement.
+    // si `Theme.animations` ; figée à la création, minuteur à UN déclenchement.
+    // Fermeture « Miroir » (`closing`, posé par `app.slint`) : il repart vers la
+    // droite en 100 ms, INERTE. Fond de l'emplacement OPAQUE pendant le glissement.
+    in property <bool> closing;
     property <bool> opened;
     init => {
         if !Theme.animations {
@@ -461,6 +472,8 @@ export component PanelFrame inherits Rectangle {
     }
     property <float> slide: root.opened ? 0 : 1;
     animate slide { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    property <float> slide-out: root.closing ? 1 : 0;
+    animate slide-out { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
     Timer {
         interval: 1ms;
         running: !root.opened;
@@ -475,7 +488,7 @@ export component PanelFrame inherits Rectangle {
     clip: true;
 
     sheet := Rectangle {
-        x: root.width * root.slide;
+        x: root.width * (root.slide + root.slide-out);
         width: root.width;
         height: root.height;
         background: Theme.surface;
@@ -559,6 +572,8 @@ export component PanelFrame inherits Rectangle {
             }
         }
     }
+    // Fermeture en cours : rien n'est cliquable.
+    if root.closing: TouchArea { }
 }
 
 // Libellé de champ.

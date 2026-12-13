@@ -72,9 +72,10 @@ component Panel inherits Rectangle {
     callback focus-me();
     callback row-menu(int, int, bool, length, length);
 
-    property <length> c-size: root.width < 360px ? 0px : 80px;
-    property <length> c-date: root.width < 560px ? 0px : 125px;
-    property <length> c-perm: root.width < 460px ? 0px : 85px;
+    // 7.1.1 : colonnes retirées par priorité (Droits, puis Modifié, puis Taille).
+    property <length> c-size: root.width < 250px ? 0px : 80px;
+    property <length> c-date: root.width < 380px ? 0px : 125px;
+    property <length> c-perm: root.width < 480px ? 0px : 85px;
     property <int> drag-from: -1;
     property <length> drag-x;
     property <length> drag-y;
@@ -238,6 +239,87 @@ component Panel inherits Rectangle {
     }
 }
 
+// 7.1.1 : bouton « Affichage » (vue étroite) : ouvre le menu de l'application
+// (panneau local, fichiers cachés), aligné à droite sous le bouton.
+component ViewButton inherits Rectangle {
+    in property <bool> show-label;
+    in property <string> text;
+    in property <string> label;
+    callback clicked(length, length);
+
+    height: 30px;
+    min-width: vlay.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: ta.pressed ? Theme.border : ta.has-hover ? Theme.hover : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(root.absolute-position.x + root.width, root.absolute-position.y + root.height + 2px); }
+
+    vlay := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Icon { y: (parent.height - self.height) / 2; name: IconName.view; size: 16px; tint: Theme.text; }
+        if root.show-label: Text { text: root.text; color: Theme.text; vertical-alignment: center; }
+        Icon { y: (parent.height - self.height) / 2; name: IconName.chevron-down; size: 10px; tint: Theme.muted; }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(root.absolute-position.x + root.width, root.absolute-position.y + root.height + 2px); }
+    }
+}
+
+// 7.1.1 : un des deux choix « Local » / « Distant » (vue étroite : un seul panneau).
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 28px;
+    min-width: sl.preferred-width + 28px;
+    background: root.checked ? Theme.selection : ta.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    sl := Text {
+        text: root.text;
+        color: root.checked ? Theme.selection-text : root.enabled ? Theme.text : Theme.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 7.1.1 : commandes de la file de transferts (une ligne ou sous le résumé).
+component QueueTools inherits HorizontalLayout {
+    in property <bool> compact;
+    in property <int> parallel;
+    callback action(string, int, string);
+
+    spacing: 6px;
+    Text { text: @tr("Simultanés :"); color: Theme.muted; vertical-alignment: center; }
+    SpinBox {
+        width: 80px;
+        horizontal-stretch: 0;
+        minimum: 1;
+        maximum: 4;
+        value: root.parallel;
+        edited(v) => { root.action("parallel", 0, "\{v}"); }
+    }
+    ToolButton { compact: root.compact; y: (parent.height - self.height) / 2; height: 24px; icon: IconName.cancel; text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
+    ToolButton { compact: root.compact; y: (parent.height - self.height) / 2; height: 24px; icon: IconName.retry; text: @tr("Relancer les erreurs"); clicked => { root.action("retry", 0, ""); } }
+}
+
 // Vue Fichiers (style « Commander ») : deux panneaux, barre d'outils,
 // barre de touches, file de transferts repliable, barre d'état.
 export component FilesPane inherits Rectangle {
@@ -257,6 +339,33 @@ export component FilesPane inherits Rectangle {
     callback activated();
     // V4 I : menu contextuel d'une ligne (côté, ligne, sélectionnée, position).
     callback row-menu(int, int, bool, length, length);
+    // 7.1.1 : menu « Affichage » (position du coin haut gauche du menu).
+    callback view-menu(length, length);
+
+    // 7.1.1 : regroupement selon la largeur (calcul direct, aucun minuteur) :
+    // ce qui ne tient pas passe en icône ou dans un menu, jamais hors de portée.
+    // Barre d'outils : largeurs RÉELLES des libellés (langue, police) ; étapes
+    // 0 tout affiché ; 1 cases dans « Affichage » ; 2 Dossier, Renommer,
+    // Propriétés en icône ; 3 six icônes ; 4 « Affichage » en icône.
+    property <length> tb-avail: root.width - 8px - 8 * 4px;
+    property <length> tb-full6: b-copy.full-width + b-move.full-width + b-mkdir.full-width
+        + b-rename.full-width + b-delete.full-width + b-props.full-width;
+    property <length> tb-view: m-view.preferred-width + 58px;
+    property <int> tb-stage: root.tb-full6 + m-hide.preferred-width + m-hidden.preferred-width + 2 * 36px <= root.tb-avail ? 0
+        : root.tb-full6 + root.tb-view <= root.tb-avail ? 1
+        : b-copy.full-width + b-move.full-width + b-delete.full-width + 3 * 30px + root.tb-view <= root.tb-avail ? 2
+        : 6 * 30px + root.tb-view <= root.tb-avail ? 3 : 4;
+    // Un seul panneau à la fois sous 520 px (choix Local / Distant, Tab bascule).
+    property <bool> narrow: root.width < 520px;
+    property <bool> show-local: !root.state.hide-local && (!root.narrow || root.state.active-side == 0);
+    property <bool> show-remote: !root.narrow || root.state.hide-local || root.state.active-side == 1;
+    // Transferts : 0 une ligne nommée ; 1 boutons en icône ; 2 deux lignes.
+    property <int> q-mode: root.width >= 720px ? 0 : root.width >= 480px ? 1 : 2;
+    // Touches : 0 toutes ; 1 F2 à F8 nommées ; 2 F2 à F8 seules (+ « Tous les raccourcis… »).
+    property <int> k-mode: root.width >= 890px ? 0 : root.width >= 600px ? 1 : 2;
+    m-hide := Text { visible: false; width: 0px; height: 0px; text: @tr("Masquer le panneau local"); }
+    m-hidden := Text { visible: false; width: 0px; height: 0px; text: @tr("Fichiers cachés"); }
+    m-view := Text { visible: false; width: 0px; height: 0px; text: @tr("Affichage"); }
 
     // V7 : fond de la vue Fichiers à l'opacité réglée (`ui_opacity` ; 1 hors transparence).
     background: Theme.bg.with-alpha(UiLook.alpha);
@@ -289,30 +398,69 @@ export component FilesPane inherits Rectangle {
                     if !root.banner-info: ToolButton { y: (parent.height - self.height) / 2; icon: IconName.connect; text: @tr("Reconnecter"); clicked => { root.reconnect(); } }
                 }
             }
-            // Barre d'outils (défilable : n'impose pas de largeur minimale à la vue).
-            Flickable {
+            // Barre d'outils : regroupée selon la largeur (voir `tb-stage`) ; le
+            // conteneur n'impose aucune largeur minimale à la vue.
+            tbf := Flickable {
                 height: tb.preferred-height;
-                content-width: tb.preferred-width;
+                content-width: max(self.width, tb.min-width);
                 tb := HorizontalLayout {
+                width: max(tbf.width, self.min-width);
                 padding: 4px;
                 spacing: 4px;
-                alignment: start;
-                ToolButton { icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
-                ToolButton { icon: IconName.info; text: @tr("Propriétés"); tip: @tr("Alt+Entrée"); clicked => { root.action("props", root.state.active-side, ""); } }
-                CheckBox {
+                b-copy := ToolButton { compact: root.tb-stage >= 3; icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
+                b-move := ToolButton { compact: root.tb-stage >= 3; icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
+                b-mkdir := ToolButton { compact: root.tb-stage >= 2; icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
+                b-rename := ToolButton { compact: root.tb-stage >= 2; icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
+                b-delete := ToolButton { compact: root.tb-stage >= 3; icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
+                b-props := ToolButton { compact: root.tb-stage >= 2; icon: IconName.info; text: @tr("Propriétés"); tip: @tr("Alt+Entrée"); clicked => { root.action("props", root.state.active-side, ""); } }
+                if root.tb-stage == 0: CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
                     toggled => { root.action("hide-local", 1, self.checked ? "1" : "0"); }
                 }
-                CheckBox {
+                if root.tb-stage == 0: CheckBox {
                     text: @tr("Fichiers cachés");
                     checked: root.state.show-hidden;
                     toggled => { root.action("show-hidden", 0, self.checked ? "1" : "0"); }
                 }
+                Rectangle { horizontal-stretch: 1; }
+                if root.tb-stage > 0: ViewButton {
+                    y: (parent.height - self.height) / 2;
+                    show-label: root.tb-stage < 4;
+                    text: @tr("Affichage");
+                    label: @tr("Affichage : panneau local et fichiers cachés");
+                    clicked(x, y) => { fs.focus(); root.activated(); root.view-menu(x - 290px, y); }
+                }
+                }
+            }
+            // Vue étroite : un seul panneau, choisi ici (Tab bascule toujours).
+            if root.narrow: HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                padding-bottom: 4px;
+                alignment: start;
+                Rectangle {
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: Theme.radius;
+                    clip: true;
+                    HorizontalLayout {
+                        padding: 1px;
+                        Segment {
+                            text: @tr("Local");
+                            checked: root.show-local;
+                            enabled: !root.state.hide-local;
+                            clicked => { fs.focus(); root.activated(); root.action("side", 0, ""); }
+                        }
+                        Rectangle { width: 1px; background: Theme.border; }
+                        Segment {
+                            text: @tr("Distant");
+                            checked: !root.show-local;
+                            clicked => { fs.focus(); root.activated(); root.action("side", 1, ""); }
+                        }
+                        Rectangle { width: 1px; background: Theme.border; }
+                        Text { text: "Tab"; color: Theme.muted; font-size: 11px; vertical-alignment: center; horizontal-alignment: center; min-width: self.preferred-width + 20px; }
+                    }
                 }
             }
             panels := HorizontalLayout {
@@ -322,9 +470,9 @@ export component FilesPane inherits Rectangle {
                 spacing: 4px;
                 lp := Panel {
                     min-width: 0px;
-                    visible: !root.state.hide-local;
+                    visible: root.show-local;
                     horizontal-stretch: 1;
-                    max-width: root.state.hide-local ? 0px : 100000px;
+                    max-width: root.show-local ? 100000px : 0px;
                     side: 0;
                     active: root.state.active-side == 0;
                     path: root.state.local-path;
@@ -335,7 +483,7 @@ export component FilesPane inherits Rectangle {
                     info: root.state.local-info;
                     loading: root.state.loading-local;
                     other-x: rp.absolute-position.x;
-                    other-width: rp.width;
+                    other-width: root.show-remote ? rp.width : 0px;
                     action(a, s, t) => { root.action(a, s, t); }
                     row-event(s, i, c, sh, d) => { fs.focus(); root.activated(); root.row-event(s, i, c, sh, d); }
                     row-menu(s, r, sel, x, y) => { fs.focus(); root.activated(); root.row-menu(s, r, sel, x, y); }
@@ -344,7 +492,9 @@ export component FilesPane inherits Rectangle {
                 }
                 rp := Panel {
                     min-width: 0px;
+                    visible: root.show-remote;
                     horizontal-stretch: 1;
+                    max-width: root.show-remote ? 100000px : 0px;
                     side: 1;
                     active: root.state.active-side == 1;
                     path: root.state.remote-path;
@@ -354,8 +504,8 @@ export component FilesPane inherits Rectangle {
                     desc: root.state.remote-desc;
                     info: root.state.remote-info;
                     loading: root.state.loading-remote;
-                    other-x: root.state.hide-local ? 0px : lp.absolute-position.x;
-                    other-width: root.state.hide-local ? 0px : lp.width;
+                    other-x: root.show-local ? lp.absolute-position.x : 0px;
+                    other-width: root.show-local ? lp.width : 0px;
                     action(a, s, t) => { root.action(a, s, t); }
                     row-event(s, i, c, sh, d) => { fs.focus(); root.activated(); root.row-event(s, i, c, sh, d); }
                     row-menu(s, r, sel, x, y) => { fs.focus(); root.activated(); root.row-menu(s, r, sel, x, y); }
@@ -363,22 +513,20 @@ export component FilesPane inherits Rectangle {
                     focus-me => { fs.focus(); root.activated(); }
                 }
             }
-            // File de transferts (repliable).
+            // File de transferts (repliable) ; vue étroite : boutons en icône,
+            // puis deux lignes (le résumé, puis les commandes).
             Rectangle {
-                height: root.state.queue-visible ? 170px : 28px;
+                height: (root.q-mode == 2 ? 56px : 28px) + (root.state.queue-visible ? 142px : 0px);
                 background: UiLook.see-through ? transparent : Theme.surface;
                 VerticalLayout {
-                    Flickable {
-                    height: 28px;
-                    content-width: qh.preferred-width;
-                    qh := HorizontalLayout {
+                    HorizontalLayout {
                         height: 28px;
                         padding-left: 6px;
                         padding-right: 6px;
                         spacing: 6px;
                         Rectangle {
                             horizontal-stretch: 1;
-                            min-width: qlbl.preferred-width + 22px;
+                            min-width: 60px;
                             accessible-role: button;
                             accessible-label: root.state.queue-visible ? @tr("Replier la file de transferts") : @tr("Déplier la file de transferts");
                             accessible-action-default => { root.action("toggle-queue", 0, ""); }
@@ -388,7 +536,7 @@ export component FilesPane inherits Rectangle {
                                 name: root.state.queue-visible ? IconName.chevron-down : IconName.chevron-right;
                                 tint: Theme.text;
                             }
-                            qlbl := Text {
+                            Text {
                                 x: 20px;
                                 width: parent.width - 20px;
                                 text: @tr("Transferts") + " — " + root.state.queue-summary;
@@ -398,16 +546,22 @@ export component FilesPane inherits Rectangle {
                             }
                             TouchArea { clicked => { root.action("toggle-queue", 0, ""); } }
                         }
-                        Text { text: @tr("Simultanés :"); color: Theme.muted; vertical-alignment: center; }
-                        SpinBox {
-                            minimum: 1;
-                            maximum: 4;
-                            value: root.state.parallel;
-                            edited(v) => { root.action("parallel", 0, "\{v}"); }
+                        if root.q-mode < 2: QueueTools {
+                            compact: root.q-mode == 1;
+                            parallel: root.state.parallel;
+                            action(a, s, t) => { root.action(a, s, t); }
                         }
-                        ToolButton { y: (parent.height - self.height) / 2; height: 24px; icon: IconName.cancel; text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
-                        ToolButton { y: (parent.height - self.height) / 2; height: 24px; icon: IconName.retry; text: @tr("Relancer les erreurs"); clicked => { root.action("retry", 0, ""); } }
                     }
+                    if root.q-mode == 2: HorizontalLayout {
+                        height: 28px;
+                        padding-left: 26px;
+                        padding-right: 6px;
+                        alignment: start;
+                        QueueTools {
+                            compact: true;
+                            parallel: root.state.parallel;
+                            action(a, s, t) => { root.action(a, s, t); }
+                        }
                     }
                     if root.state.queue-visible: ListView {
                         vertical-stretch: 1;
@@ -471,24 +625,53 @@ export component FilesPane inherits Rectangle {
                 }
                 Rectangle { y: 0; height: 1px; background: Theme.border; }
             }
-            // Barre de touches.
+            // Barre de touches : vue étroite, touches secondaires remplacées par
+            // « Tous les raccourcis… » (toujours visible, jamais repoussé).
             Rectangle {
                 height: 24px;
                 background: Theme.surface-alt.with-alpha(UiLook.alpha);
                 Flickable {
-                content-width: kb.preferred-width;
-                kb := HorizontalLayout {
-                    padding-left: 6px;
-                    spacing: 18px;
-                    for k in [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
-                              @tr("F8 Supprimer"), @tr("Alt+Entrée Propriétés"), @tr("Ctrl+Alt+H Cachés"),
-                              @tr("Tab Changer de panneau")]: Text {
-                        text: k;
-                        color: Theme.muted;
+                    x: 0;
+                    width: root.k-mode == 0 ? parent.width : max(0px, parent.width - klink.width - 12px);
+                    interactive: false;
+                    content-width: max(self.width, kb.preferred-width);
+                    kb := HorizontalLayout {
+                        padding-left: 6px;
+                        spacing: 18px;
+                        alignment: start;
+                        for k in root.k-mode == 0
+                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
+                               @tr("F8 Supprimer"), @tr("Alt+Entrée Propriétés"), @tr("Ctrl+Alt+H Cachés"),
+                               @tr("Tab Changer de panneau")]
+                            : root.k-mode == 1
+                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
+                               @tr("F8 Supprimer")]
+                            : ["F2", "F5", "F6", "F7", "F8"]: Text {
+                            text: k;
+                            color: Theme.muted;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                klink := Rectangle {
+                    visible: root.k-mode != 0;
+                    x: parent.width - self.width - 6px;
+                    width: klt.preferred-width;
+                    accessible-role: button;
+                    accessible-label: klt.text;
+                    accessible-action-default => { root.action("shortcuts", 0, ""); }
+                    klt := Text {
+                        text: @tr("Tous les raccourcis…");
+                        color: Theme.accent;
                         font-size: 12px;
                         vertical-alignment: center;
                     }
-                }
+                    TouchArea {
+                        enabled: root.k-mode != 0;
+                        mouse-cursor: pointer;
+                        clicked => { root.action("shortcuts", 0, ""); }
+                    }
                 }
             }
             if root.state.status != "": Rectangle {

@@ -5,7 +5,7 @@ import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
-import { MenuPopup, MenuEntry, MainMenuBar, MainMenuPopup } from "menu.slint";
+import { MenuPopup, MenuPanel, MenuEntry, MainMenuBar, MainMenuPopup } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
 import { PrefsDialog, SecFinding, ThemeColorRow } from "prefs.slint";
 import { SessionList } from "sessions.slint";
@@ -95,6 +95,7 @@ component TabGroup inherits Rectangle {
     // V4 I : menus contextuels.
     callback tab-menu(int, length, length);
     callback files-menu(int, int, bool, length, length);
+    callback files-view-menu(length, length);
     callback term-menu(bool, length, length) -> bool;
 
     property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
@@ -159,6 +160,7 @@ component TabGroup inherits Rectangle {
                 action(a, side, arg) => { root.files-action(a, side, arg); }
                 key(t, c, a, s) => { return root.files-key(t, c, a, s); }
                 row-menu(s, r, sel, x, y) => { root.files-menu(s, r, sel, x, y); }
+                view-menu(x, y) => { root.files-view-menu(x, y); }
                 row-event(side, i, c, s, dbl) => { root.files-row(side, i, c, s, dbl); }
                 sort(side, col) => { root.files-sort(side, col); }
                 reconnect => { root.reconnect(); }
@@ -251,6 +253,40 @@ export component AppWindow inherits Window {
     // --- V4 E : panneau latéral non modal (Journal, Tunnels, Actions, Hôtes connus) ---
     out property <bool> panel-open: root.journal-visible || root.tunnels-visible || root.actions-visible
         || root.kh-visible;
+    // 7.1.1 : fermeture « Miroir » (100 ms) si `Theme.animations` : à sa création,
+    // chaque menu, dialogue ordinaire, palette ou panneau animé arme son
+    // drapeau `*-ghost` ; à la fermeture (`*-visible` faux), l'instance reste
+    // 100 ms, INERTE (`closing` : ni clic ni touche ; `modal-open` est déjà faux,
+    // le clavier revient tout de suite), puis `closing-timer` (UN déclenchement)
+    // désarme les drapeaux et elle disparaît. Verrouillage : tout est sous
+    // `root.unlocked`, donc détruit sur-le-champ ; jamais de dialogue de
+    // sécurité (seuls les quatre dialogues `animate-open` ont un drapeau).
+    property <bool> form-ghost;
+    property <bool> perms-ghost;
+    property <bool> prefs-ghost;
+    property <bool> shortcuts-ghost;
+    property <bool> palette-ghost;
+    property <bool> menu-ghost;
+    // Code du dernier panneau ouvert (1 Journal, 2 Tunnels, 3 Actions, 4 Hôtes connus).
+    property <int> panel-ghost;
+    property <bool> panel-shown: root.panel-open || (root.panel-ghost != 0 && Theme.animations);
+    property <bool> closing-any: (root.form-ghost && !root.form-visible) || (root.perms-ghost && !root.perms-visible)
+        || (root.prefs-ghost && !root.prefs-visible) || (root.shortcuts-ghost && !root.shortcuts-visible)
+        || (root.palette-ghost && !root.palette-visible) || root.menu-ghost
+        || (root.panel-ghost != 0 && !root.panel-open);
+    closing-timer := Timer {
+        interval: 100ms;
+        running: root.closing-any;
+        triggered => {
+            if !root.form-visible { root.form-ghost = false; }
+            if !root.perms-visible { root.perms-ghost = false; }
+            if !root.prefs-visible { root.prefs-ghost = false; }
+            if !root.shortcuts-visible { root.shortcuts-ghost = false; }
+            if !root.palette-visible { root.palette-ghost = false; }
+            if !root.panel-open { root.panel-ghost = 0; }
+            root.menu-ghost = false;
+        }
+    }
     in-out property <float> panel-ratio: 0.3;
     // Code : 1 Journal, 2 Tunnels, 3 Actions, 4 Hôtes connus.
     callback panel-toggle(int);
@@ -276,6 +312,8 @@ export component AppWindow inherits Window {
     callback tab-menu(int, int, length, length);
     callback action-menu(int, length, length);
     callback files-menu(int, int, int, bool, length, length);
+    // 7.1.1 : menu « Affichage » de la vue Fichiers (groupe, position).
+    callback files-view-menu(int, length, length);
     callback term-menu(int, bool, length, length) -> bool;
     changed panel-open => {
         if !self.panel-open {
@@ -822,6 +860,7 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
+                        files-view-menu(x, y) => { root.files-view-menu(0, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
                         other-x: area.absolute-position.x + (root.layout == 1 ? ga.width + area.div : 0px);
                         other-y: area.absolute-position.y + (root.layout == 2 ? ga.height + area.div : 0px);
@@ -890,6 +929,7 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
+                        files-view-menu(x, y) => { root.files-view-menu(1, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }
                         other-x: area.absolute-position.x;
                         other-y: area.absolute-position.y;
@@ -913,7 +953,7 @@ export component AppWindow inherits Window {
                 // V4 E : panneau latéral NON modal (un seul à la fois) : réduit la
                 // zone des onglets ; largeur = part de la fenêtre bornée 20–50 %
                 // (au moins 320 px), poignée à capture du pointeur.
-                if root.panel-open && !root.clean-view: Rectangle {
+                if root.panel-shown && !root.clean-view: Rectangle {
                     width: 6px;
                     background: pta.has-hover || pta.pressed ? Theme.accent : Theme.border;
                     accessible-role: none;
@@ -932,9 +972,11 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if root.panel-open && !root.clean-view: Rectangle {
+                if root.panel-shown && !root.clean-view: Rectangle {
                     width: min(root.width * 0.5, max(root.width * root.panel-ratio, 320px));
-                    if root.actions-visible: ActionsPanel {
+                    if root.actions-visible || (root.panel-ghost == 3 && Theme.animations): ActionsPanel {
+                        init => { root.panel-ghost = 3; }
+                        closing: !root.actions-visible;
                         items: root.actions-items;
                         selected <=> root.actions-selected;
                         f-name <=> root.af-name;
@@ -959,7 +1001,9 @@ export component AppWindow inherits Window {
                         delete => { root.actions-delete(); }
                         cancel => { root.panel-close(); }
                     }
-                    if root.tunnels-visible: TunnelsPanel {
+                    if root.tunnels-visible || (root.panel-ghost == 2 && Theme.animations): TunnelsPanel {
+                        init => { root.panel-ghost = 2; }
+                        closing: !root.tunnels-visible;
                         rows: root.tunnels-rows;
                         selected <=> root.tunnels-selected;
                         f-name <=> root.tf-name;
@@ -985,7 +1029,9 @@ export component AppWindow inherits Window {
                         refresh => { root.tunnels-refresh(); }
                         cancel => { root.panel-close(); }
                     }
-                    if root.kh-visible: KnownHostsPanel {
+                    if root.kh-visible || (root.panel-ghost == 4 && Theme.animations): KnownHostsPanel {
+                        init => { root.panel-ghost = 4; }
+                        closing: !root.kh-visible;
                         rows: root.kh-rows;
                         selected <=> root.kh-selected;
                         filter <=> root.kh-filter;
@@ -999,7 +1045,9 @@ export component AppWindow inherits Window {
                         refresh => { root.kh-refresh(); }
                         cancel => { root.panel-close(); }
                     }
-                    if root.journal-visible: JournalPanel {
+                    if root.journal-visible || (root.panel-ghost == 1 && Theme.animations): JournalPanel {
+                        init => { root.panel-ghost = 1; }
+                        closing: !root.journal-visible;
                         lines: root.journal-lines;
                         info: root.journal-info;
                         refresh => { root.journal-refresh(); }
@@ -1109,7 +1157,9 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.unlocked && root.form-visible: SessionForm {
+    if root.unlocked && (root.form-visible || (root.form-ghost && Theme.animations)): SessionForm {
+        init => { root.form-ghost = true; }
+        closing: !root.form-visible;
         editing: root.form-editing;
         alias <=> root.form-alias;
         host <=> root.form-host;
@@ -1129,7 +1179,9 @@ export component AppWindow inherits Window {
         cancel => { root.form-cancel(); }
     }
 
-    if root.unlocked && root.perms-visible: PermsDialog {
+    if root.unlocked && (root.perms-visible || (root.perms-ghost && Theme.animations)): PermsDialog {
+        init => { root.perms-ghost = true; }
+        closing: !root.perms-visible;
         title: root.perms-title;
         info: root.perms-info;
         editable: root.perms-editable;
@@ -1140,7 +1192,9 @@ export component AppWindow inherits Window {
         cancel => { root.perms-cancel(); }
     }
 
-    if root.unlocked && root.prefs-visible: PrefsDialog {
+    if root.unlocked && (root.prefs-visible || (root.prefs-ghost && Theme.animations)): PrefsDialog {
+        init => { root.prefs-ghost = true; }
+        closing: !root.prefs-visible;
         font <=> root.prefs-font;
         scrollback <=> root.prefs-scrollback;
         parallel <=> root.prefs-parallel;
@@ -1199,7 +1253,9 @@ export component AppWindow inherits Window {
         cancel => { root.prefs-cancel(); }
     }
 
-    if root.unlocked && root.shortcuts-visible: ShortcutsDialog {
+    if root.unlocked && (root.shortcuts-visible || (root.shortcuts-ghost && Theme.animations)): ShortcutsDialog {
+        init => { root.shortcuts-ghost = true; }
+        closing: !root.shortcuts-visible;
         rows: root.shortcuts-rows;
         selected <=> root.shortcuts-selected;
         capture-combo: root.shortcuts-combo;
@@ -1246,13 +1302,19 @@ export component AppWindow inherits Window {
 
     // V4 I : menu contextuel de l'application (lignes fournies à l'ouverture).
     ctx-menu := MenuPopup {
-        x: max(0px, min(root.ctx-menu-x, root.width - 294px));
-        y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        menu-x: root.ctx-menu-x;
+        menu-y: root.ctx-menu-y;
         entries: root.ctx-menu-entries;
         activated(id) => { root.ctx-menu-activated(id); }
         step-request(c, d) => { return root.ctx-menu-step(c, d); }
+        dismiss => { root.menu-dismiss(); }
     }
     public function open-ctx-menu() {
+        root.menu-ghost = false;
         ctx-menu.show();
     }
     // 7.1.1 : barre de menus ouverte (mêmes lignes et position que `ctx-menu`).
@@ -1271,17 +1333,39 @@ export component AppWindow inherits Window {
         activated(id) => { root.ctx-menu-activated(id); }
         step-request(c, d) => { return root.ctx-menu-step(c, d); }
         switch(i, x, y) => { root.main-menu-switch(i, x, y); }
+        dismiss => { root.menu-dismiss(); }
     }
     public function open-main-menu() {
+        root.menu-ghost = false;
         main-menu-popup.show();
     }
+    // Fermeture demandée par le contrôleur (verrouillage, modal, nouvel état) :
+    // immédiate, sans copie animée.
     public function close-ctx-menu() {
+        root.menu-ghost = false;
         ctx-menu.close();
         main-menu-popup.close();
     }
+    // 7.1.1 : Échap ou clic hors du menu : le menu réel se ferme tout de suite
+    // (le clavier revient), sa copie inerte se replie (mêmes lignes, même place).
+    function menu-dismiss() {
+        root.menu-ghost = Theme.animations;
+        ctx-menu.close();
+        main-menu-popup.close();
+    }
+    if root.unlocked && root.menu-ghost && Theme.animations: MenuPanel {
+        ghost: true;
+        x: max(0px, min(root.ctx-menu-x, root.width - 294px));
+        y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
+        width: 290px;
+        height: self.preferred-height;
+        entries: root.ctx-menu-entries;
+    }
 
     // V4 G : palette de commandes (au-dessus de la vue, sous les dialogues de confirmation).
-    if root.unlocked && root.palette-visible: CommandPalette {
+    if root.unlocked && (root.palette-visible || (root.palette-ghost && Theme.animations)): CommandPalette {
+        init => { root.palette-ghost = true; }
+        closing: !root.palette-visible;
         rows: root.palette-rows;
         query <=> root.palette-query;
         selected <=> root.palette-selected;

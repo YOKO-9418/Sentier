@@ -92,6 +92,13 @@ pub fn properties() -> &'static str {
 pub fn refresh() -> &'static str {
     t("Actualiser", "Refresh")
 }
+// 7.1.1 : menu « Affichage » de la vue Fichiers (vue étroite).
+pub fn files_hide_local() -> &'static str {
+    t("Masquer le panneau local", "Hide local pane")
+}
+pub fn files_show_hidden() -> &'static str {
+    t("Fichiers cachés", "Hidden files")
+}
 pub fn copy() -> &'static str {
     t("Copier", "Copy")
 }
