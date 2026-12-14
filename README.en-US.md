@@ -60,6 +60,8 @@ These project documents are written in French.
   lightened if it would be unreadable).
 - Tabs, side-by-side groups, full screen (F11) and distraction-free mode
   (Ctrl+Shift+F11).
+- Interface theme: System (follows Windows), Light, Dark or Blue; six key colors
+  editable per theme (unreadable text is refused).
 
 **Files (SFTP)**
 - Two-pane "Commander" view: copy, move, rename, delete, properties and permissions.
@@ -98,7 +100,9 @@ These project documents are written in French.
 - **Passphrases protected** by DPAPI (encryption tied to your Windows account) and
   wiped from memory after use. Limit: a program running under your Windows account
   can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
-- **Lock** with Windows Hello or your Windows password.
+- **Lock** with Windows Hello or your Windows password. Before each connection that
+  uses a saved passphrase, Hello is asked again by default; a grace period (5 to
+  60 min, reset on lock) or turning this off is set in Settings > Security.
 - **Encrypted backup** of sessions (Argon2id + ChaCha20-Poly1305).
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)
   coming from a file or an import are rejected.

@@ -57,6 +57,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   molette ; fond au choix : celui du jeu, celui de Sentier ou celui du logo (bleu
   nuit, texte éclairci s'il serait illisible).
 - Onglets, groupes côte à côte, plein écran (F11) et mode épuré (Ctrl+Maj+F11).
+- Thème de l'interface : Système (suit Windows), Clair, Sombre ou Bleu ; six couleurs
+  clés modifiables par thème (un texte illisible est refusé).
 
 **Fichiers (SFTP)**
 - Vue « Commander » à deux panneaux : copier, déplacer, renommer, supprimer,
@@ -97,7 +99,10 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - **Passphrases protégées** par DPAPI (chiffrement lié à votre compte Windows) et
   effacées de la mémoire après usage. Limite : un programme lancé sous votre compte
   Windows peut les déchiffrer ; détail dans [SECURITY.md](SECURITY.md).
-- **Verrouillage** par Windows Hello ou mot de passe Windows.
+- **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
+  utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
+  grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
+  règlent dans Réglages > Sécurité.
 - **Sauvegarde chiffrée** des sessions (Argon2id + ChaCha20-Poly1305).
 - **Entrées non fiables bornées et validées** (module `limits`). Les chemins réseau
   (UNC) venant d'un fichier ou d'un import sont refusés.

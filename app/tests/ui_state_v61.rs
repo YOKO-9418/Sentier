@@ -168,7 +168,8 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     h.ui.set_prefs_tab(TAB_SECURITY);
     assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
     h.app.prefs_cancel();
-    h.pump(40);
+    // 7.1.1 : vidé juste après la fermeture animée (`closing`).
+    h.pump(200);
     assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0);
     let r1 = runs(h);
     h.pump(300);

@@ -15,19 +15,24 @@ export global UiLook {
     out property <bool> see-through: root.alpha < 1.0;
 }
 
+// 7.1.1 : thèmes Clair, Sombre, Bleu (choix « Système » = suit Windows) aux
+// couleurs modifiables : les 11 couleurs ci-dessous sont posées par Rust
+// (`core::uitheme`, `controller/appearance.rs::ui_theme_apply`) ; valeurs
+// initiales = thème clair d'origine. Les couleurs d'état (danger,
+// avertissement, succès, voile) suivent seulement `dark`.
 export global Theme {
     in-out property <bool> dark: false;
-    out property <color> bg: dark ? #1c1c1c : #f3f3f3;
-    out property <color> surface: dark ? #2b2b2b : #ffffff;
-    out property <color> surface-alt: dark ? #242424 : #f7f7f7;
-    out property <color> hover: dark ? #353535 : #ebebeb;
-    out property <color> border: dark ? #444444 : #d0d0d0;
-    out property <color> text: dark ? #f2f2f2 : #1b1b1b;
-    out property <color> muted: dark ? #b0b0b0 : #595959;
-    out property <color> accent: dark ? #4cc2ff : #005fb8;
-    out property <color> accent-text: dark ? #001a2b : #ffffff;
-    out property <color> selection: dark ? #264f78 : #cce4f7;
-    out property <color> selection-text: dark ? #ffffff : #000000;
+    in-out property <color> bg: #f3f3f3;
+    in-out property <color> surface: #ffffff;
+    in-out property <color> surface-alt: #f7f7f7;
+    in-out property <color> hover: #ebebeb;
+    in-out property <color> border: #d0d0d0;
+    in-out property <color> text: #1b1b1b;
+    in-out property <color> muted: #595959;
+    in-out property <color> accent: #005fb8;
+    in-out property <color> accent-text: #ffffff;
+    in-out property <color> selection: #cce4f7;
+    in-out property <color> selection-text: #000000;
     out property <color> danger: dark ? #ff99a4 : #c42b1c;
     out property <color> danger-bg: dark ? #442726 : #fde7e9;
     out property <color> warning-bg: dark ? #433519 : #fff4ce;
@@ -35,6 +40,11 @@ export global Theme {
     out property <color> ok: dark ? #6ccb5f : #0f7b0f;
     out property <color> overlay: dark ? #000000a0 : #00000060;
     out property <length> radius: 4px;
+    // 7.1.1 : animations d'OUVERTURE (~150 ms) et de FERMETURE « Miroir »
+    // (100 ms) des menus, panneaux, palette et fenêtres ordinaires (réglage
+    // `ui_animations`, posé par Rust). Une seule fois, puis plus rien au repos ;
+    // jamais sur un dialogue de sécurité ni au verrouillage (instantané).
+    in-out property <bool> animations: true;
 }
 
 // Ligne de la liste des sessions. kind : 0 session, 1 en-tête de section

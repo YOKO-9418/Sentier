@@ -14,11 +14,19 @@ export struct MenuEntry {
 // Contenu d'un menu (V4 I) : icône + libellé + raccourci aligné à droite ;
 // ↑/↓ sautent les séparateurs et les lignes inactives, Entrée active, Échap
 // ferme (`close-request`). Partagé par `MenuPopup` et `MainMenuPopup` (7.1.1).
-component MenuPanel inherits Rectangle {
+export component MenuPanel inherits Rectangle {
     in property <[MenuEntry]> entries;
     in-out property <int> current: -1;
+    // 7.1.1 : copie INERTE d'un menu qui vient d'être fermé par Échap ou par un
+    // clic hors du menu (`app.slint`, `menu-ghost`) : elle se replie en 100 ms
+    // (fermeture « Miroir »), ne prend ni le clavier ni la souris (le menu réel
+    // est déjà fermé, le clavier est déjà revenu).
+    in property <bool> ghost;
     callback activated(string);
+    // Fermeture immédiate (ligne choisie : l'action part tout de suite).
     callback close-request();
+    // Fermeture par Échap : animée si `Theme.animations` (`dismiss` des popups).
+    callback dismiss-request();
 
     property <length> row-h: 28px;
     property <length> sep-h: 9px;
@@ -32,81 +40,128 @@ component MenuPanel inherits Rectangle {
         return i >= 0 && i < root.entries.length && root.entries[i].enabled && !root.entries[i].separator;
     }
 
-    background: Theme.surface;
-    border-color: Theme.border;
-    border-width: 1px;
-    border-radius: 6px;
-    drop-shadow-blur: 12px;
-    drop-shadow-color: #00000050;
-    fs := FocusScope {
-        init => { self.focus(); }
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.close-request();
-                return accept;
-            }
-            if e.text == Key.DownArrow {
-                root.step(1);
-                return accept;
-            }
-            if e.text == Key.UpArrow {
-                root.step(-1);
-                return accept;
-            }
-            if e.text == Key.Return && root.ok(root.current) {
-                root.activated(root.entries[root.current].id);
-                root.close-request();
-                return accept;
-            }
-            // Rien ne traverse vers le terminal ou la fenêtre.
-            accept
+    // 7.1.1 : animation d'ouverture en rideau (le menu se déroule de haut en
+    // bas, ~150 ms) si `Theme.animations` : la feuille (fond, bord, ombre) a la
+    // hauteur révélée et rogne le contenu, posé à sa hauteur finale. Figée à la
+    // création, minuteur à UN déclenchement. La taille du menu (popup) reste
+    // celle du contenu. Copie inerte (`ghost`) : pleine hauteur à la création,
+    // puis repli (`fold`, 100 ms, courbe qui accélère) par le même minuteur.
+    property <bool> opened;
+    init => {
+        if !Theme.animations && !root.ghost {
+            root.opened = true;
         }
-        VerticalLayout {
-            padding: 4px;
-            for e[i] in root.entries: Rectangle {
-                height: e.separator ? root.sep-h : root.row-h;
-                border-radius: 4px;
-                background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
-                accessible-role: list-item;
-                accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
-                accessible-enabled: e.enabled;
-                accessible-item-selected: i == root.current;
-                if e.separator: Rectangle {
-                    height: 1px;
-                    background: Theme.border;
+    }
+    property <float> reveal: root.opened ? 1 : 0;
+    animate reveal { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    property <float> fold: root.ghost && root.opened ? 1 : 0;
+    animate fold { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
+    Timer {
+        interval: 1ms;
+        running: !root.opened;
+        triggered => { root.opened = true; }
+    }
+    min-width: lay.min-width;
+    min-height: lay.min-height;
+    preferred-width: lay.preferred-width;
+    preferred-height: lay.preferred-height;
+    max-height: lay.max-height;
+
+    sheet := Rectangle {
+        y: 0;
+        height: root.height * (root.ghost ? 1 - root.fold : root.reveal);
+        background: Theme.surface;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #00000050;
+        clip: true;
+        fs := FocusScope {
+            y: 0;
+            width: root.width;
+            height: root.height;
+            enabled: !root.ghost;
+            init => {
+                if !root.ghost {
+                    self.focus();
                 }
-                ta := TouchArea {
-                    enabled: e.enabled && !e.separator;
-                    clicked => {
-                        // Identifiant lu avant la fermeture du menu.
-                        root.activated(e.id);
-                        root.close-request();
-                    }
-                    moved => { root.current = i; }
+            }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.dismiss-request();
+                    return accept;
                 }
-                if !e.separator: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 10px;
-                    spacing: 10px;
-                    Icon {
-                        y: (parent.height - self.height) / 2;
-                        name: e.icon;
-                        size: 16px;
-                        tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                if e.text == Key.DownArrow {
+                    root.step(1);
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    root.step(-1);
+                    return accept;
+                }
+                if e.text == Key.Return && root.ok(root.current) {
+                    root.activated(root.entries[root.current].id);
+                    root.close-request();
+                    return accept;
+                }
+                // Rien ne traverse vers le terminal ou la fenêtre.
+                accept
+            }
+            lay := VerticalLayout {
+                padding: 4px;
+                for e[i] in root.entries: Rectangle {
+                    height: e.separator ? root.sep-h : root.row-h;
+                    // 7.1.1 : largeur minimale de la ligne remontée au menu (un élément
+                    // ne transmet pas celle d'une disposition conditionnelle).
+                    min-width: hl.min-width;
+                    border-radius: 4px;
+                    background: !e.separator && e.enabled && (i == root.current || ta.has-hover) ? Theme.selection : transparent;
+                    accessible-role: list-item;
+                    accessible-label: e.shortcut == "" ? e.label : e.label + " (" + e.shortcut + ")";
+                    accessible-enabled: e.enabled;
+                    accessible-item-selected: i == root.current;
+                    if e.separator: Rectangle {
+                        height: 1px;
+                        background: Theme.border;
                     }
-                    Text {
-                        text: e.label;
-                        color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
-                        vertical-alignment: center;
-                        overflow: elide;
-                        horizontal-stretch: 1;
+                    ta := TouchArea {
+                        enabled: e.enabled && !e.separator && !root.ghost;
+                        clicked => {
+                            // Identifiant lu avant la fermeture du menu.
+                            root.activated(e.id);
+                            root.close-request();
+                        }
+                        moved => { root.current = i; }
                     }
-                    if e.shortcut != "": Text {
-                        text: e.shortcut;
-                        color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
-                        font-family: "Consolas";
-                        font-size: 12px;
-                        vertical-alignment: center;
+                    // Toujours présente (séparateur : icône et textes vides, rien dessiné).
+                    hl := HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: e.icon;
+                            size: 16px;
+                            tint: !e.enabled ? Theme.border : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                        }
+                        Text {
+                            text: e.label;
+                            color: !e.enabled ? Theme.muted : (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            // 7.1.1 : libellé entier jusqu'à 260 px (le menu s'élargit,
+                            // 480 px au plus), tronqué au-delà.
+                            min-width: min(self.preferred-width, 260px);
+                        }
+                        if e.shortcut != "": Text {
+                            text: e.shortcut;
+                            color: (i == root.current || ta.has-hover) ? Theme.selection-text : Theme.muted;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
                     }
                 }
             }
@@ -120,16 +175,37 @@ component MenuPanel inherits Rectangle {
 // À L'OUVERTURE.
 export component MenuPopup inherits PopupWindow {
     in property <[MenuEntry]> entries;
+    in property <length> menu-x;
+    in property <length> menu-y;
     callback activated(string);
     callback step-request(int, int) -> int;
+    // 7.1.1 : Échap ou clic hors du menu (fermeture animée par `app.slint`).
+    callback dismiss();
 
-    width: 290px;
-
-    MenuPanel {
+    // 7.1.1 : couvre toute la fenêtre (comme `MainMenuPopup`), sans fond, pour
+    // recevoir le clic hors du menu ; fermeture gérée ici (`no-auto-close`) :
+    // une ligne choisie ferme tout de suite, Échap ou un clic ailleurs passe
+    // par `dismiss`.
+    close-policy: no-auto-close;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.dismiss();
+            }
+        }
+    }
+    // 7.1.1 : largeur selon le contenu (libellés traduits, raccourcis personnalisés
+    // longs) : 290 à 480 px, jamais plus large que la fenêtre.
+    panel := MenuPanel {
+        x: max(0px, min(root.menu-x, root.width - self.width - 4px));
+        y: max(0px, min(root.menu-y, root.height - root.entries.length * 28px - 12px));
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
+        height: self.preferred-height;
         entries: root.entries;
         activated(id) => { root.activated(id); }
         step-request(c, d) => { return root.step-request(c, d); }
         close-request => { root.close(); }
+        dismiss-request => { root.dismiss(); }
     }
 }
 
@@ -181,7 +257,7 @@ export component MainMenuBar inherits Rectangle {
 // d'un popup), avec une copie de la barre au même endroit (même composant, même
 // largeur, donc mêmes titres) et le menu sous le titre ouvert. Survoler un autre
 // titre ouvre son menu (`switch` : lignes reconstruites par le contrôleur) ; un
-// clic, sur un titre ou ailleurs, ferme (fermeture au clic par défaut) ; Échap
+// clic, sur un titre ou ailleurs, ferme (`dismiss`, fermeture animée) ; Échap
 // ferme. Instancié seulement à l'ouverture, comme `MenuPopup`.
 export component MainMenuPopup inherits PopupWindow {
     in property <[MenuEntry]> entries;
@@ -194,12 +270,23 @@ export component MainMenuPopup inherits PopupWindow {
     callback activated(string);
     callback step-request(int, int) -> int;
     callback switch(int, length, length);
+    // 7.1.1 : Échap, clic sur un titre ou ailleurs (fermeture animée par `app.slint`).
+    callback dismiss();
 
+    close-policy: no-auto-close;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.dismiss();
+            }
+        }
+    }
     MainMenuBar {
         x: root.bar-x;
         y: root.bar-y;
         width: root.bar-width;
         active: root.active;
+        open(i, px, py) => { root.dismiss(); }
         hovered(i, px, py) => {
             if i != root.active {
                 root.active = i;
@@ -208,14 +295,17 @@ export component MainMenuPopup inherits PopupWindow {
             }
         }
     }
+    // 7.1.1 : largeur selon le contenu (libellés traduits, raccourcis personnalisés
+    // longs) : 290 à 480 px, jamais plus large que la fenêtre.
     panel := MenuPanel {
-        x: max(0px, min(root.menu-x, root.width - 294px));
+        x: max(0px, min(root.menu-x, root.width - self.width - 4px));
         y: max(0px, min(root.menu-y, root.height - root.entries.length * 28px - 12px));
-        width: 290px;
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
         height: self.preferred-height;
         entries: root.entries;
         activated(id) => { root.activated(id); }
         step-request(c, d) => { return root.step-request(c, d); }
         close-request => { root.close(); }
+        dismiss-request => { root.dismiss(); }
     }
 }

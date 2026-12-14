@@ -74,3 +74,34 @@ pub fn font_scan_result(found: usize, excluded: usize) -> String {
         ),
     }
 }
+/// 7.1.1 : noms des 6 couleurs clés d'un thème (ordre de `uitheme::Keys`).
+pub fn theme_color_labels() -> [&'static str; 6] {
+    [
+        t("Fond", "Background"),
+        t("Surfaces (listes, champs)", "Surfaces (lists, fields)"),
+        t("Bordures", "Borders"),
+        t("Texte", "Text"),
+        t("Accent", "Accent color"),
+        t("Sélection", "Selection"),
+    ]
+}
+/// 7.1.1 : saisie de couleur mal formée.
+pub fn theme_color_invalid() -> &'static str {
+    t("Couleur non appliquée : format attendu #RRGGBB.", "Color not applied: expected format #RRGGBB.")
+}
+/// 7.1.1 : couleur refusée (texte trop peu lisible).
+pub fn theme_color_unreadable() -> &'static str {
+    t(
+        "Couleur non appliquée : le texte serait trop peu lisible sur le fond ou les surfaces (contraste \
+         minimal 4,5:1).",
+        "Color not applied: text would be too hard to read on the background or surfaces (minimum \
+         contrast 4.5:1).",
+    )
+}
+/// 7.1.1 : version en bas de la navigation des Réglages (nom de produit non traduit).
+pub fn version_label(version: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Sentier, version {version}"),
+        Lang::EnUs => format!("Sentier version {version}"),
+    }
+}

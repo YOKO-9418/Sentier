@@ -1,4 +1,4 @@
-import { Button, SpinBox, ComboBox, Slider, CheckBox } from "std-widgets.slint";
+import { Button, SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName } from "icons.slint";
@@ -16,6 +16,14 @@ export struct SecFinding {
     fix: string,
 }
 
+// 7.1.1 : une couleur clé du thème en cours de modification (Réglages).
+export struct ThemeColorRow {
+    label: string,
+    // Texte du champ (« #RRGGBB » ; tel que saisi pendant la frappe).
+    hex: string,
+    swatch: color,
+}
+
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
 // V7 : 5 onglets (regroupement validé par l'utilisateur) : Interface (GUI) ·
 // Général, Interface (GUI) · Apparence, Console (CLI) · Apparence, Console
@@ -30,6 +38,9 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> parallel: 2;
     in-out property <int> refresh: 0;
     in-out property <int> autolock: 10;
+    // 2026-12-12 : Windows Hello à la connexion (interrupteur, rang du délai de grâce).
+    in-out property <bool> hello-each: true;
+    in-out property <int> hello-grace: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> lang: 0;
     in-out property <int> date-fmt: 0;
@@ -59,6 +70,23 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <float> ui-opacity: 100;
     // 7.1.0 : logo (rang de `core::limits::LOGO_IDS`).
     in-out property <int> ui-logo: 0;
+    // 7.1.1 : thème (rang de `limits::UI_THEME_IDS`), thème modifié (Clair, Sombre, Bleu)
+    // et ses 6 couleurs clés (modèle posé par Rust ; vidé à la fermeture).
+    in-out property <int> ui-theme: 0;
+    // 7.1.1 : animation à l'ouverture (menus, panneaux, palette, fenêtres).
+    in-out property <bool> ui-animations: true;
+    in-out property <int> theme-edit: 0;
+    in property <[ThemeColorRow]> theme-rows;
+    in property <string> theme-error;
+    // Le thème modifié n'est pas celui affiché (aperçu invisible) : avis.
+    in property <bool> theme-edit-hidden;
+    callback theme-edit-changed();
+    callback theme-color-edited(int, string);
+    callback theme-colors-reset();
+    // 7.1.1 : version affichée en bas de la navigation (posée par le contrôleur)
+    // et lien vers « À propos » (ouvert PAR-DESSUS les Réglages).
+    in property <string> version;
+    callback about();
     in property <bool> acrylic-ok;
     // V6.1 : bilan de sécurité (calculé à la construction de la page Sécurité
     // et sur « Recalculer », jamais ailleurs).
@@ -83,11 +111,17 @@ export component PrefsDialog inherits DialogFrame {
 
     title: @tr("Réglages");
     icon: IconName.settings;
-    card-width: 600px;
+    // 7.1.1 : + 190 px de navigation latérale (largeur du contenu inchangée).
+    card-width: 760px;
+    animate-open: true;
     card-height: 600px;
     tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
     tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield];
     close => { root.cancel(); }
+    nav-footer: root.version;
+    nav-footer-link: @tr("À propos de Sentier…");
+    nav-footer-activated => { root.about(); }
     buttons: [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },
         { id: "cancel", label: @tr("Annuler"), primary: false, enabled: true },
@@ -100,6 +134,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Interface (GUI) · Général ──
     if root.current-tab == 0: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         // V5.2 : ordre des listes = ordre des valeurs de `core::display` (`ALL`).
@@ -165,11 +200,25 @@ export component PrefsDialog inherits DialogFrame {
     }
 
     // ── Interface (GUI) · Apparence (V7) ──
+    // 7.1.1 : chaque page annonce sa hauteur PRÉFÉRÉE comme minimum : sinon le
+    // cadre ne voit, dans un bloc `if`, que la hauteur minimale des textes sur
+    // plusieurs lignes et le bas de page devient inaccessible (retour de test
+    // du 2026-12-13 ; garde-fou : `prefs_tabs::tests::v7_slint_pages_match_the_table`).
     if root.current-tab == 1: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
             spacing: 8px;
+            // 7.1.1 : thème de l'interface (ordre = `limits::UI_THEME_IDS`).
+            Row {
+                FieldLabel { text: @tr("Thème de l'interface"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Système (suit Windows)"), @tr("Clair"), @tr("Sombre"), @tr("Bleu")];
+                    current-index <=> root.ui-theme;
+                    selected => { root.appearance-changed(); }
+                }
+            }
             Row {
                 FieldLabel { text: @tr("Logo de Sentier"); vertical-alignment: center; }
                 HorizontalLayout {
@@ -213,6 +262,14 @@ export component PrefsDialog inherits DialogFrame {
                     toggled => { root.appearance-changed(); }
                 }
             }
+            Row {
+                FieldLabel { text: @tr("Effets d'animation"); vertical-alignment: center; }
+                CheckBox {
+                    text: @tr("Animer l'ouverture et la fermeture des menus, panneaux et fenêtres");
+                    checked <=> root.ui-animations;
+                    toggled => { root.appearance-changed(); }
+                }
+            }
         }
         Text {
             text: @tr("Seul le fond de la vue Fichiers devient translucide, comme celui de la console (onglet Console · Apparence) ; barres, panneaux, onglets et texte restent opaques.");
@@ -228,11 +285,80 @@ export component PrefsDialog inherits DialogFrame {
             font-size: 11px;
             wrap: word-wrap;
         }
+        // 7.1.1 : couleurs clés modifiables de chaque thème (aperçu immédiat ;
+        // « Annuler » rétablit, « Appliquer » enregistre). Mode d'emploi, avis
+        // « thème non affiché » et erreur AU-DESSUS des champs (toujours visibles).
+        Text {
+            text: @tr("Couleurs des thèmes");
+            color: Theme.text;
+            font-weight: 600;
+        }
+        Text {
+            text: @tr("Tapez une couleur au format #RRGGBB (par exemple #0064FF) dans un champ : l'aperçu est immédiat, « Appliquer » l'enregistre, « Annuler » rétablit. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites ; une couleur qui rendrait le texte illisible est refusée.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
         HorizontalLayout {
-            alignment: start;
-            Button {
-                text: @tr("Réinitialiser l'apparence de l'interface");
-                clicked => { root.ui-reset(); }
+            spacing: 8px;
+            FieldLabel { text: @tr("Thème à modifier"); vertical-alignment: center; }
+            ComboBox {
+                horizontal-stretch: 1;
+                model: [@tr("Clair"), @tr("Sombre"), @tr("Bleu")];
+                current-index <=> root.theme-edit;
+                selected => { root.theme-edit-changed(); }
+            }
+        }
+        if root.theme-edit-hidden: Text {
+            text: @tr("Ce thème n'est pas celui affiché : ses couleurs se verront quand il sera choisi dans « Thème de l'interface ».");
+            color: Theme.warning-text;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        if root.theme-error != "": Text {
+            text: root.theme-error;
+            color: Theme.danger;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        for row[i] in root.theme-rows: HorizontalLayout {
+            spacing: 8px;
+            FieldLabel { text: row.label; vertical-alignment: center; min-width: 150px; }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 24px;
+                    height: 24px;
+                    background: row.swatch;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 4px;
+                }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                text: row.hex;
+                placeholder-text: "#RRGGBB";
+                accessible-label: row.label;
+                edited(t) => { root.theme-color-edited(i, t); }
+            }
+        }
+        // Boutons l'un sous l'autre : la colonne de contenu est étroite (navigation latérale).
+        VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Couleurs d'origine de ce thème");
+                    clicked => { root.theme-colors-reset(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    text: @tr("Réinitialiser l'apparence de l'interface");
+                    clicked => { root.ui-reset(); }
+                }
             }
         }
         Text {
@@ -245,6 +371,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Console (CLI) · Apparence (V6 : appliquée en direct) ──
     if root.current-tab == 2: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
@@ -353,6 +480,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Console (CLI) · Comportement ──
     if root.current-tab == 3: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         GridLayout {
@@ -389,6 +517,7 @@ export component PrefsDialog inherits DialogFrame {
 
     // ── Sécurité (V6.1) ──
     if root.current-tab == 4: VerticalLayout {
+        min-height: self.preferred-height;
         alignment: start;
         spacing: 10px;
         // Calcul à la construction de la page (ouverture de l'onglet) seulement.
@@ -399,6 +528,30 @@ export component PrefsDialog inherits DialogFrame {
                 FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
                 autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
             }
+            // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
+            Row {
+                FieldLabel { text: @tr("Windows Hello à la connexion"); vertical-alignment: center; }
+                CheckBox {
+                    text: @tr("Redemander à chaque connexion");
+                    checked <=> root.hello-each;
+                }
+            }
+            Row {
+                FieldLabel { text: @tr("Délai sans nouvelle demande");  vertical-alignment: center; }
+                ComboBox {
+                    enabled: root.hello-each;
+                    model: [@tr("Aucun (toujours demander)"), @tr("Pendant 5 minutes"), @tr("Pendant 15 minutes"), @tr("Pendant 60 minutes")];
+                    current-index <=> root.hello-grace;
+                }
+            }
+        }
+        Text {
+            text: root.hello-each
+                ? @tr("Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
+                : @tr("Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
+            color: root.hello-each ? Theme.muted : Theme.danger;
+            font-size: 11px;
+            wrap: word-wrap;
         }
         Text {
             text: @tr("Bilan de sécurité");
@@ -456,17 +609,25 @@ export component PrefsDialog inherits DialogFrame {
                     wrap: word-wrap;
                 }
             }
-            Button {
-                text: @tr("Recalculer");
-                enabled: !root.sec-busy;
-                clicked => { root.sec-recompute(); }
+            // Hauteur naturelle, centré (le résumé peut tenir sur plusieurs lignes).
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    text: @tr("Recalculer");
+                    enabled: !root.sec-busy;
+                    clicked => { root.sec-recompute(); }
+                }
             }
         }
         for f in root.sec-findings: Rectangle {
             border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.border;
-            HorizontalLayout {
+            // 7.1.1 (retour de test) : hauteur préférée de la carte annoncée comme
+            // minimum ; sinon les cartes à texte sur plusieurs lignes sont sous-estimées
+            // et les dernières sont inaccessibles (`ui_layout_guard`).
+            min-height: card.preferred-height;
+            card := HorizontalLayout {
                 padding: 8px;
                 spacing: 10px;
                 VerticalLayout {
@@ -501,9 +662,12 @@ export component PrefsDialog inherits DialogFrame {
                     min-width: 64px;
                     horizontal-alignment: right;
                 }
-                if f.fix == "autolock": Button {
-                    text: @tr("Régler");
-                    clicked => { autolock-spin.focus(); }
+                if f.fix == "autolock": VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("Régler");
+                        clicked => { autolock-spin.focus(); }
+                    }
                 }
             }
         }

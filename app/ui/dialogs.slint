@@ -55,12 +55,17 @@ export component GenericDialog inherits DialogFrame {
         color: Theme.text;
         wrap: word-wrap;
     }
+    // 7.1.1 (retour de test) : un élément qui CONTIENT une disposition n'en reprend
+    // que la hauteur minimale (texte sur plusieurs lignes sous-estimé) ; la hauteur
+    // préférée est annoncée comme minimum : le détail (empreintes, avertissement)
+    // n'est jamais coupé (`ui_layout_guard`).
     if root.detail != "": Rectangle {
         background: Theme.surface-alt;
         border-color: Theme.border;
         border-width: 1px;
         border-radius: Theme.radius;
-        VerticalLayout {
+        min-height: detail-box.preferred-height;
+        detail-box := VerticalLayout {
             padding: 8px;
             Text {
                 text: root.detail;
@@ -70,7 +75,10 @@ export component GenericDialog inherits DialogFrame {
             }
         }
     }
+    // 7.1.1 : hauteur préférée annoncée comme minimum (libellé sur plusieurs
+    // lignes : le champ n'est jamais coupé ; voir `prefs.slint`).
     if root.has-input: VerticalLayout {
+        min-height: self.preferred-height;
         spacing: 4px;
         Text { text: root.input-label; color: Theme.muted; wrap: word-wrap; }
         // V5 I (revue) : une instance NEUVE du champ à chaque dialogue (le
@@ -130,6 +138,7 @@ export component SessionForm inherits DialogFrame {
     title: root.editing ? @tr("Modifier la session") : @tr("Nouvelle session");
     icon: root.editing ? IconName.edit : IconName.plus;
     card-width: 600px;
+    animate-open: true;
     close => { root.cancel(); }
     buttons: [
         { id: "save", label: @tr("Enregistrer"), primary: true, enabled: true },
@@ -302,6 +311,7 @@ export component PermsDialog inherits DialogFrame {
 
     icon: IconName.info;
     card-width: 480px;
+    animate-open: true;
     close => { root.cancel(); }
     buttons: root.editable ? [
         { id: "apply", label: @tr("Appliquer"), primary: true, enabled: true },

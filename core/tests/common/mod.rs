@@ -280,6 +280,17 @@ impl server::Handler for TestHandler {
         Ok(())
     }
 
+    async fn env_request(
+        &mut self,
+        _channel: ChannelId,
+        variable_name: &str,
+        variable_value: &str,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        self.events.push(format!("env {variable_name}={variable_value}"));
+        Ok(())
+    }
+
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         if self.opts.early_flood > 0 {
             let mut left = self.opts.early_flood;

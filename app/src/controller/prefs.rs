@@ -256,17 +256,33 @@ impl App {
         }
     }
 
+    /// 7.1.1 : lien « À propos » de la navigation des Réglages : dialogue ouvert
+    /// PAR-DESSUS les Réglages (modifications en cours gardées). Refusé si les
+    /// Réglages sont fermés ou l'application verrouillée.
+    pub fn prefs_about(self: &Rc<Self>) {
+        if !self.ui.get_prefs_visible() || !self.can_run_background() {
+            return;
+        }
+        self.about_open();
+    }
+
     /// Ouvre la fenêtre « Réglages ».
     pub fn prefs_open(self: &Rc<Self>) {
         if !self.can_run_background() {
             return;
         }
         let s = self.st.borrow().settings.clone();
+        self.ui.set_prefs_version(crate::i18n::prefs::version_label(env!("CARGO_PKG_VERSION")).into());
         self.ui.set_prefs_font(i32::from(s.font_px));
         self.ui.set_prefs_scrollback(i32::try_from(s.scrollback).unwrap_or(i32::MAX));
         self.ui.set_prefs_parallel(i32::from(s.parallel_transfers));
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
+        self.ui.set_prefs_hello_each(s.hello_each_connection);
+        self.ui.set_prefs_hello_grace(
+            i32::try_from(sshclient_core::limits::hello_grace_index(i64::from(s.hello_grace_min)))
+                .unwrap_or(0),
+        );
         let d = s.display_prefs();
         self.ui.set_prefs_lang(d.lang.index());
         self.ui.set_prefs_date(d.date.index());
@@ -279,8 +295,9 @@ impl App {
 
     pub fn prefs_cancel(self: &Rc<Self>) {
         self.ui.set_prefs_visible(false);
-        self.security_clear();
         self.appearance_cancel();
+        // 7.1.1 : listes et bilan vidés après la fermeture animée (`closing`).
+        self.tidy_later(super::closing::Tidy::Prefs);
     }
 
     /// Applique les valeurs saisies (bornées ici, quelle que soit l'UI).
@@ -299,10 +316,17 @@ impl App {
             units: SizeUnits::from_index(self.ui.get_prefs_units()),
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
+        let hello_each = self.ui.get_prefs_hello_each();
+        let hello_grace = sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace()));
         self.ui.set_prefs_visible(false);
-        self.security_clear();
         self.appearance_commit();
+        self.tidy_later(super::closing::Tidy::Prefs);
         self.apply_prefs(p);
+        {
+            let mut st = self.st.borrow_mut();
+            st.settings.hello_each_connection = hello_each;
+            st.settings.hello_grace_min = hello_grace;
+        }
         self.apply_display_prefs(d);
         self.settings_changed();
         self.status(crate::i18n::prefs::applied(), false);

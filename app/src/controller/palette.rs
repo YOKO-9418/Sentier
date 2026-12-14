@@ -259,10 +259,16 @@ impl App {
     /// Ferme la palette et détruit son contenu (requête, lignes, éléments).
     pub fn palette_close(&self) {
         self.ui.set_palette_visible(false);
+        self.st.borrow_mut().pal = PaletteState::default();
+        // 7.1.1 : requête et lignes vidées après la fermeture animée (`closing`).
+        self.tidy_later(super::closing::Tidy::Palette);
+    }
+
+    /// Requête et lignes affichées vidées (palette fermée).
+    pub(crate) fn palette_clear(&self) {
         self.ui.set_palette_query(SharedString::default());
         self.ui.set_palette_rows(ModelRc::default());
         self.ui.set_palette_selected(0);
-        self.st.borrow_mut().pal = PaletteState::default();
     }
 
     /// Entrée ou clic sur la ligne `row` : la palette se ferme, puis la commande

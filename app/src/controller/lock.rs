@@ -124,6 +124,8 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.unlocked = true;
             st.locked_mode = locked_mode;
+            // Hello ou mot de passe Windows vérifié à l'instant (pas en mode verrouillé).
+            st.hello_verified_at = (!locked_mode).then(Instant::now);
         }
         self.journal(
             "deverrouillage",
@@ -175,6 +177,8 @@ impl App {
                 return;
             }
             st.locked_now = true;
+            // Délai de grâce de Hello oublié : la prochaine connexion revérifie.
+            st.hello_verified_at = None;
             st.idle.lock_now();
             st.idle_timer.stop();
             st.lock = LockScreen::relock();
@@ -198,6 +202,8 @@ impl App {
         self.menu_close();
         // V6.1 : bilan de sécurité vidé (recalculé à la réouverture de l'onglet).
         self.security_clear();
+        // 7.1.1 : rien n'attend la fin d'une fermeture animée : tout est vidé maintenant.
+        self.tidy_flush();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         self.ui.set_lock_mode(1);
@@ -219,6 +225,7 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.locked_now = false;
             st.locked_mode = locked_mode;
+            st.hello_verified_at = (!locked_mode).then(Instant::now);
         }
         self.ui.set_lock_relock(false);
         self.ui.set_locked_mode(locked_mode);
@@ -474,6 +481,7 @@ impl App {
 
     pub fn journal_close(self: &Rc<Self>) {
         self.ui.set_journal_visible(false);
-        self.ui.set_journal_lines(slint::ModelRc::default());
+        // 7.1.1 : lignes vidées après la fermeture animée (`closing`).
+        self.tidy_later(super::closing::Tidy::Panels);
     }
 }

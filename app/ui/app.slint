@@ -5,9 +5,9 @@ import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
 import { FrameButton } from "frame.slint";
 import { CommandPalette, PaletteRow } from "palette.slint";
-import { MenuPopup, MenuEntry, MainMenuBar, MainMenuPopup } from "menu.slint";
+import { MenuPopup, MenuPanel, MenuEntry, MainMenuBar, MainMenuPopup } from "menu.slint";
 import { FilesPane, FileRow, TransferRow, FilesState } from "files.slint";
-import { PrefsDialog, SecFinding } from "prefs.slint";
+import { PrefsDialog, SecFinding, ThemeColorRow } from "prefs.slint";
 import { SessionList } from "sessions.slint";
 import { JournalPanel } from "journal.slint";
 import { ActionBar, ActionsPanel, ActionButton, ActionItem } from "actions.slint";
@@ -95,6 +95,7 @@ component TabGroup inherits Rectangle {
     // V4 I : menus contextuels.
     callback tab-menu(int, length, length);
     callback files-menu(int, int, bool, length, length);
+    callback files-view-menu(length, length);
     callback term-menu(bool, length, length) -> bool;
 
     property <bool> is-term: root.active >= 0 && root.active < root.tabs.length && root.tabs[root.active].kind == 0;
@@ -159,16 +160,21 @@ component TabGroup inherits Rectangle {
                 action(a, side, arg) => { root.files-action(a, side, arg); }
                 key(t, c, a, s) => { return root.files-key(t, c, a, s); }
                 row-menu(s, r, sel, x, y) => { root.files-menu(s, r, sel, x, y); }
+                view-menu(x, y) => { root.files-view-menu(x, y); }
                 row-event(side, i, c, s, dbl) => { root.files-row(side, i, c, s, dbl); }
                 sort(side, col) => { root.files-sort(side, col); }
                 reconnect => { root.reconnect(); }
                 activated => { root.activated(); }
             }
+            // 7.1.1 : renvoi à la ligne (zone étroite : panneau ouvert, côte à côte).
             if !root.is-term && !root.is-files: Text {
+                x: 12px;
+                width: max(0px, parent.width - 24px);
                 text: @tr("Double-cliquez sur une session pour ouvrir un terminal.");
                 color: Theme.muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                wrap: word-wrap;
             }
         }
     }
@@ -251,6 +257,48 @@ export component AppWindow inherits Window {
     // --- V4 E : panneau latéral non modal (Journal, Tunnels, Actions, Hôtes connus) ---
     out property <bool> panel-open: root.journal-visible || root.tunnels-visible || root.actions-visible
         || root.kh-visible;
+    // 7.1.1 : fermeture « Miroir » (100 ms) si `Theme.animations` : à sa création,
+    // chaque menu, dialogue ordinaire, palette ou panneau animé arme son
+    // drapeau `*-ghost` ; à la fermeture (`*-visible` faux), l'instance reste
+    // 100 ms, INERTE (`closing` : ni clic ni touche ; `modal-open` est déjà faux,
+    // le clavier revient tout de suite), puis `closing-timer` (UN déclenchement)
+    // désarme les drapeaux et elle disparaît. Verrouillage : tout est sous
+    // `root.unlocked`, donc détruit sur-le-champ ; jamais de dialogue de
+    // sécurité (seuls les quatre dialogues `animate-open` ont un drapeau).
+    property <bool> form-ghost;
+    property <bool> perms-ghost;
+    property <bool> prefs-ghost;
+    property <bool> shortcuts-ghost;
+    property <bool> palette-ghost;
+    property <bool> menu-ghost;
+    // Numéros d'ouverture : la copie qui se ferme garde son instance ; une
+    // réouverture pendant la fermeture en crée une NEUVE (création complète :
+    // focus, calculs d'ouverture), jamais l'instance en cours de fermeture.
+    property <int> form-opens; property <int> perms-opens; property <int> prefs-opens;
+    property <int> shortcuts-opens; property <int> palette-opens; property <int> actions-opens;
+    property <int> tunnels-opens; property <int> kh-opens; property <int> journal-opens;
+    // Code du dernier panneau ouvert (1 Journal, 2 Tunnels, 3 Actions, 4 Hôtes connus).
+    property <int> panel-ghost;
+    property <bool> panel-shown: root.panel-open || (root.panel-ghost != 0 && Theme.animations);
+    // Largeur du panneau (part de la fenêtre bornée 20–50 %, au moins 320 px).
+    property <length> panel-w: min(root.width * 0.5, max(root.width * root.panel-ratio, 320px));
+    property <bool> closing-any: (root.form-ghost && !root.form-visible) || (root.perms-ghost && !root.perms-visible)
+        || (root.prefs-ghost && !root.prefs-visible) || (root.shortcuts-ghost && !root.shortcuts-visible)
+        || (root.palette-ghost && !root.palette-visible) || root.menu-ghost
+        || (root.panel-ghost != 0 && !root.panel-open);
+    closing-timer := Timer {
+        interval: 100ms;
+        running: root.closing-any;
+        triggered => {
+            if !root.form-visible { root.form-ghost = false; }
+            if !root.perms-visible { root.perms-ghost = false; }
+            if !root.prefs-visible { root.prefs-ghost = false; }
+            if !root.shortcuts-visible { root.shortcuts-ghost = false; }
+            if !root.palette-visible { root.palette-ghost = false; }
+            if !root.panel-open { root.panel-ghost = 0; }
+            root.menu-ghost = false;
+        }
+    }
     in-out property <float> panel-ratio: 0.3;
     // Code : 1 Journal, 2 Tunnels, 3 Actions, 4 Hôtes connus.
     callback panel-toggle(int);
@@ -276,6 +324,8 @@ export component AppWindow inherits Window {
     callback tab-menu(int, int, length, length);
     callback action-menu(int, length, length);
     callback files-menu(int, int, int, bool, length, length);
+    // 7.1.1 : menu « Affichage » de la vue Fichiers (groupe, position).
+    callback files-view-menu(int, length, length);
     callback term-menu(int, bool, length, length) -> bool;
     changed panel-open => {
         if !self.panel-open {
@@ -414,6 +464,8 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-parallel: 2;
     in-out property <int> prefs-refresh: 0;
     in-out property <int> prefs-autolock: 10;
+    in-out property <bool> prefs-hello-each: true;
+    in-out property <int> prefs-hello-grace: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> prefs-lang: 0;
     in-out property <int> prefs-date: 0;
@@ -435,6 +487,18 @@ export component AppWindow inherits Window {
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
     in-out property <int> prefs-ui-logo: 0;
+    in-out property <int> prefs-ui-theme: 0;
+    in-out property <bool> prefs-ui-animations: true;
+    in-out property <int> prefs-theme-edit: 0;
+    in property <[ThemeColorRow]> prefs-theme-rows;
+    in property <string> prefs-theme-error;
+    in property <bool> prefs-theme-edit-hidden;
+    callback prefs-theme-edit-changed();
+    callback prefs-theme-color-edited(int, string);
+    callback prefs-theme-colors-reset();
+    // 7.1.1 : version (navigation des Réglages) et lien « À propos ».
+    in property <string> prefs-version;
+    callback prefs-about();
     in property <bool> prefs-acrylic-ok;
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
@@ -808,6 +872,7 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
+                        files-view-menu(x, y) => { root.files-view-menu(0, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
                         other-x: area.absolute-position.x + (root.layout == 1 ? ga.width + area.div : 0px);
                         other-y: area.absolute-position.y + (root.layout == 2 ? ga.height + area.div : 0px);
@@ -876,6 +941,7 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
+                        files-view-menu(x, y) => { root.files-view-menu(1, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }
                         other-x: area.absolute-position.x;
                         other-y: area.absolute-position.y;
@@ -899,6 +965,7 @@ export component AppWindow inherits Window {
                 // V4 E : panneau latéral NON modal (un seul à la fois) : réduit la
                 // zone des onglets ; largeur = part de la fenêtre bornée 20–50 %
                 // (au moins 320 px), poignée à capture du pointeur.
+                // 7.1.1 : poignée retirée dès la fermeture (la copie qui se ferme est inerte).
                 if root.panel-open && !root.clean-view: Rectangle {
                     width: 6px;
                     background: pta.has-hover || pta.pressed ? Theme.accent : Theme.border;
@@ -918,78 +985,113 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if root.panel-open && !root.clean-view: Rectangle {
-                    width: min(root.width * 0.5, max(root.width * root.panel-ratio, 320px));
-                    if root.actions-visible: ActionsPanel {
-                        items: root.actions-items;
-                        selected <=> root.actions-selected;
-                        f-name <=> root.af-name;
-                        f-kind <=> root.af-kind;
-                        f-session <=> root.af-session;
-                        f-command <=> root.af-command;
-                        f-args <=> root.af-args;
-                        f-delay <=> root.af-delay;
-                        f-confirm <=> root.af-confirm;
-                        f-shortcut: root.af-shortcut;
-                        f-capturing: root.af-capturing;
-                        start-capture => { root.af-start-capture(); }
-                        capture-key(t, c, a, s, m) => { root.af-key(t, c, a, s, m); }
-                        clear-shortcut => { root.af-clear-shortcut(); }
-                        cancel-capture => { root.af-cancel-capture(); }
-                        f-error: root.af-error;
-                        editing: root.af-editing;
-                        select(i) => { root.actions-select(i); }
-                        new-action => { root.actions-new(); }
-                        save => { root.actions-save(); }
-                        test => { root.actions-test(); }
-                        delete => { root.actions-delete(); }
-                        cancel => { root.panel-close(); }
+                // 7.1.1 : à la fermeture, l'emplacement prend 0 px (la zone des onglets
+                // s'élargit tout de suite, une seule fois) et la copie qui se ferme glisse
+                // PAR-DESSUS, à la même place : ni bande vide ni saut en fin d'animation.
+                if root.panel-shown && !root.clean-view: Rectangle {
+                    width: root.panel-open ? root.panel-w : 0px;
+                    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+                    if root.actions-visible: Rectangle { width: 0; height: 0; init => { root.actions-opens += 1; } }
+                    if root.actions-visible || (root.panel-ghost == 3 && Theme.animations): Rectangle {
+                        x: parent.width - root.panel-w;
+                        width: root.panel-w;
+                        for k in [root.actions-opens]: ActionsPanel {
+                            init => { root.panel-ghost = 3; }
+                            closing: !root.actions-visible;
+                            items: root.actions-items;
+                            selected <=> root.actions-selected;
+                            f-name <=> root.af-name;
+                            f-kind <=> root.af-kind;
+                            f-session <=> root.af-session;
+                            f-command <=> root.af-command;
+                            f-args <=> root.af-args;
+                            f-delay <=> root.af-delay;
+                            f-confirm <=> root.af-confirm;
+                            f-shortcut: root.af-shortcut;
+                            f-capturing: root.af-capturing;
+                            start-capture => { root.af-start-capture(); }
+                            capture-key(t, c, a, s, m) => { root.af-key(t, c, a, s, m); }
+                            clear-shortcut => { root.af-clear-shortcut(); }
+                            cancel-capture => { root.af-cancel-capture(); }
+                            f-error: root.af-error;
+                            editing: root.af-editing;
+                            select(i) => { root.actions-select(i); }
+                            new-action => { root.actions-new(); }
+                            save => { root.actions-save(); }
+                            test => { root.actions-test(); }
+                            delete => { root.actions-delete(); }
+                            cancel => { root.panel-close(); }
+                        }
                     }
-                    if root.tunnels-visible: TunnelsPanel {
-                        rows: root.tunnels-rows;
-                        selected <=> root.tunnels-selected;
-                        f-name <=> root.tf-name;
-                        f-kind <=> root.tf-kind;
-                        f-session <=> root.tf-session;
-                        f-port-local <=> root.tf-port-local;
-                        f-target <=> root.tf-target;
-                        f-port-target <=> root.tf-port-target;
-                        f-error: root.tf-error;
-                        editing: root.tf-editing;
-                        running: root.tf-running;
-                        f-no-auth <=> root.tf-no-auth;
-                        cred-user: root.tf-cred-user;
-                        cred-pass: root.tf-cred-pass;
-                        cred-revealed: root.tf-cred-revealed;
-                        reveal-toggle => { root.tunnels-reveal-toggle(); }
-                        select(i) => { root.tunnels-select(i); }
-                        new-tunnel => { root.tunnels-new(); }
-                        save => { root.tunnels-save(); }
-                        delete => { root.tunnels-delete(); }
-                        start => { root.tunnels-start(); }
-                        stop => { root.tunnels-stop(); }
-                        refresh => { root.tunnels-refresh(); }
-                        cancel => { root.panel-close(); }
+                    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+                    if root.tunnels-visible: Rectangle { width: 0; height: 0; init => { root.tunnels-opens += 1; } }
+                    if root.tunnels-visible || (root.panel-ghost == 2 && Theme.animations): Rectangle {
+                        x: parent.width - root.panel-w;
+                        width: root.panel-w;
+                        for k in [root.tunnels-opens]: TunnelsPanel {
+                            init => { root.panel-ghost = 2; }
+                            closing: !root.tunnels-visible;
+                            rows: root.tunnels-rows;
+                            selected <=> root.tunnels-selected;
+                            f-name <=> root.tf-name;
+                            f-kind <=> root.tf-kind;
+                            f-session <=> root.tf-session;
+                            f-port-local <=> root.tf-port-local;
+                            f-target <=> root.tf-target;
+                            f-port-target <=> root.tf-port-target;
+                            f-error: root.tf-error;
+                            editing: root.tf-editing;
+                            running: root.tf-running;
+                            f-no-auth <=> root.tf-no-auth;
+                            cred-user: root.tf-cred-user;
+                            cred-pass: root.tf-cred-pass;
+                            cred-revealed: root.tf-cred-revealed;
+                            reveal-toggle => { root.tunnels-reveal-toggle(); }
+                            select(i) => { root.tunnels-select(i); }
+                            new-tunnel => { root.tunnels-new(); }
+                            save => { root.tunnels-save(); }
+                            delete => { root.tunnels-delete(); }
+                            start => { root.tunnels-start(); }
+                            stop => { root.tunnels-stop(); }
+                            refresh => { root.tunnels-refresh(); }
+                            cancel => { root.panel-close(); }
+                        }
                     }
-                    if root.kh-visible: KnownHostsPanel {
-                        rows: root.kh-rows;
-                        selected <=> root.kh-selected;
-                        filter <=> root.kh-filter;
-                        info: root.kh-info;
-                        sources: root.kh-sources;
-                        source-index <=> root.kh-source-index;
-                        source-changed(i) => { root.kh-source-changed(i); }
-                        filter-edited(t) => { root.kh-filter-edited(t); }
-                        select(i) => { root.kh-select(i); }
-                        delete => { root.kh-delete(); }
-                        refresh => { root.kh-refresh(); }
-                        cancel => { root.panel-close(); }
+                    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+                    if root.kh-visible: Rectangle { width: 0; height: 0; init => { root.kh-opens += 1; } }
+                    if root.kh-visible || (root.panel-ghost == 4 && Theme.animations): Rectangle {
+                        x: parent.width - root.panel-w;
+                        width: root.panel-w;
+                        for k in [root.kh-opens]: KnownHostsPanel {
+                            init => { root.panel-ghost = 4; }
+                            closing: !root.kh-visible;
+                            rows: root.kh-rows;
+                            selected <=> root.kh-selected;
+                            filter <=> root.kh-filter;
+                            info: root.kh-info;
+                            sources: root.kh-sources;
+                            source-index <=> root.kh-source-index;
+                            source-changed(i) => { root.kh-source-changed(i); }
+                            filter-edited(t) => { root.kh-filter-edited(t); }
+                            select(i) => { root.kh-select(i); }
+                            delete => { root.kh-delete(); }
+                            refresh => { root.kh-refresh(); }
+                            cancel => { root.panel-close(); }
+                        }
                     }
-                    if root.journal-visible: JournalPanel {
-                        lines: root.journal-lines;
-                        info: root.journal-info;
-                        refresh => { root.journal-refresh(); }
-                        cancel => { root.panel-close(); }
+                    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+                    if root.journal-visible: Rectangle { width: 0; height: 0; init => { root.journal-opens += 1; } }
+                    if root.journal-visible || (root.panel-ghost == 1 && Theme.animations): Rectangle {
+                        x: parent.width - root.panel-w;
+                        width: root.panel-w;
+                        for k in [root.journal-opens]: JournalPanel {
+                            init => { root.panel-ghost = 1; }
+                            closing: !root.journal-visible;
+                            lines: root.journal-lines;
+                            info: root.journal-info;
+                            refresh => { root.journal-refresh(); }
+                            cancel => { root.panel-close(); }
+                        }
                     }
                 }
                 // Bande d'icônes : bascule des panneaux (toujours visible, 4 boutons).
@@ -1095,93 +1197,132 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.unlocked && root.form-visible: SessionForm {
-        editing: root.form-editing;
-        alias <=> root.form-alias;
-        host <=> root.form-host;
-        port <=> root.form-port;
-        user <=> root.form-user;
-        identity <=> root.form-identity;
-        passphrase <=> root.form-passphrase;
-        forget <=> root.form-forget;
-        favorite <=> root.form-favorite;
-        group <=> root.form-group;
-        tags <=> root.form-tags;
-        has-stored: root.form-has-stored;
-        vault-locked: root.locked-mode;
-        errors: root.form-errors;
-        browse => { root.form-browse(); }
-        save => { root.form-save(); }
-        cancel => { root.form-cancel(); }
+    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+    if root.unlocked && root.form-visible: Rectangle { width: 0; height: 0; init => { root.form-opens += 1; } }
+    if root.unlocked && (root.form-visible || (root.form-ghost && Theme.animations)): Rectangle {
+        for k in [root.form-opens]: SessionForm {
+            init => { root.form-ghost = true; }
+            closing: !root.form-visible;
+            editing: root.form-editing;
+            alias <=> root.form-alias;
+            host <=> root.form-host;
+            port <=> root.form-port;
+            user <=> root.form-user;
+            identity <=> root.form-identity;
+            passphrase <=> root.form-passphrase;
+            forget <=> root.form-forget;
+            favorite <=> root.form-favorite;
+            group <=> root.form-group;
+            tags <=> root.form-tags;
+            has-stored: root.form-has-stored;
+            vault-locked: root.locked-mode;
+            errors: root.form-errors;
+            browse => { root.form-browse(); }
+            save => { root.form-save(); }
+            cancel => { root.form-cancel(); }
+        }
     }
 
-    if root.unlocked && root.perms-visible: PermsDialog {
-        title: root.perms-title;
-        info: root.perms-info;
-        editable: root.perms-editable;
-        can-recurse: root.perms-can-recurse;
-        mode <=> root.perms-mode;
-        recursive <=> root.perms-recursive;
-        apply => { root.perms-apply(); }
-        cancel => { root.perms-cancel(); }
+    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+    if root.unlocked && root.perms-visible: Rectangle { width: 0; height: 0; init => { root.perms-opens += 1; } }
+    if root.unlocked && (root.perms-visible || (root.perms-ghost && Theme.animations)): Rectangle {
+        for k in [root.perms-opens]: PermsDialog {
+            init => { root.perms-ghost = true; }
+            closing: !root.perms-visible;
+            title: root.perms-title;
+            info: root.perms-info;
+            editable: root.perms-editable;
+            can-recurse: root.perms-can-recurse;
+            mode <=> root.perms-mode;
+            recursive <=> root.perms-recursive;
+            apply => { root.perms-apply(); }
+            cancel => { root.perms-cancel(); }
+        }
     }
 
-    if root.unlocked && root.prefs-visible: PrefsDialog {
-        font <=> root.prefs-font;
-        scrollback <=> root.prefs-scrollback;
-        parallel <=> root.prefs-parallel;
-        refresh <=> root.prefs-refresh;
-        autolock <=> root.prefs-autolock;
-        lang <=> root.prefs-lang;
-        date-fmt <=> root.prefs-date;
-        time-fmt <=> root.prefs-time;
-        units <=> root.prefs-units;
-        sep <=> root.prefs-sep;
-        scheme <=> root.prefs-scheme;
-        scheme-names: root.prefs-scheme-names;
-        scheme-preview: root.prefs-scheme-preview;
-        term-bg <=> root.prefs-term-bg;
-        font-family-names: root.prefs-font-names;
-        font-family <=> root.prefs-font-family;
-        font-family-info: root.prefs-font-info;
-        font-scan => { root.prefs-font-scan(); }
-        wheel-zoom <=> root.prefs-wheel-zoom;
-        wheel-plain <=> root.prefs-wheel-plain;
-        bg-opacity <=> root.prefs-opacity;
-        acrylic <=> root.prefs-acrylic;
-        ui-opacity <=> root.prefs-ui-opacity;
-        ui-logo <=> root.prefs-ui-logo;
-        acrylic-ok: root.prefs-acrylic-ok;
-        current-tab <=> root.prefs-tab;
-        sec-busy: root.prefs-sec-busy;
-        sec-has-score: root.prefs-sec-has-score;
-        sec-score: root.prefs-sec-score;
-        sec-level: root.prefs-sec-level;
-        sec-level-kind: root.prefs-sec-level-kind;
-        sec-cap: root.prefs-sec-cap;
-        sec-summary: root.prefs-sec-summary;
-        sec-findings: root.prefs-sec-findings;
-        sec-open => { root.prefs-sec-open(); }
-        sec-recompute => { root.prefs-sec-recompute(); }
-        appearance-changed => { root.prefs-appearance(); }
-        appearance-reset => { root.prefs-appearance-reset(); }
-        ui-reset => { root.prefs-ui-reset(); }
-        apply => { root.prefs-apply(); }
-        cancel => { root.prefs-cancel(); }
+    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+    if root.unlocked && root.prefs-visible: Rectangle { width: 0; height: 0; init => { root.prefs-opens += 1; } }
+    if root.unlocked && (root.prefs-visible || (root.prefs-ghost && Theme.animations)): Rectangle {
+        for k in [root.prefs-opens]: PrefsDialog {
+            init => { root.prefs-ghost = true; }
+            closing: !root.prefs-visible;
+            font <=> root.prefs-font;
+            scrollback <=> root.prefs-scrollback;
+            parallel <=> root.prefs-parallel;
+            refresh <=> root.prefs-refresh;
+            autolock <=> root.prefs-autolock;
+            hello-each <=> root.prefs-hello-each;
+            hello-grace <=> root.prefs-hello-grace;
+            lang <=> root.prefs-lang;
+            date-fmt <=> root.prefs-date;
+            time-fmt <=> root.prefs-time;
+            units <=> root.prefs-units;
+            sep <=> root.prefs-sep;
+            scheme <=> root.prefs-scheme;
+            scheme-names: root.prefs-scheme-names;
+            scheme-preview: root.prefs-scheme-preview;
+            term-bg <=> root.prefs-term-bg;
+            font-family-names: root.prefs-font-names;
+            font-family <=> root.prefs-font-family;
+            font-family-info: root.prefs-font-info;
+            font-scan => { root.prefs-font-scan(); }
+            wheel-zoom <=> root.prefs-wheel-zoom;
+            wheel-plain <=> root.prefs-wheel-plain;
+            bg-opacity <=> root.prefs-opacity;
+            acrylic <=> root.prefs-acrylic;
+            ui-opacity <=> root.prefs-ui-opacity;
+            ui-logo <=> root.prefs-ui-logo;
+            ui-theme <=> root.prefs-ui-theme;
+            ui-animations <=> root.prefs-ui-animations;
+            theme-edit <=> root.prefs-theme-edit;
+            theme-rows: root.prefs-theme-rows;
+            theme-error: root.prefs-theme-error;
+            theme-edit-hidden: root.prefs-theme-edit-hidden;
+            theme-edit-changed => { root.prefs-theme-edit-changed(); }
+            theme-color-edited(i, t) => { root.prefs-theme-color-edited(i, t); }
+            theme-colors-reset => { root.prefs-theme-colors-reset(); }
+            version: root.prefs-version;
+            about => { root.prefs-about(); }
+            // Dialogue (ex. « À propos ») au-dessus : clavier rendu aux Réglages à sa fermeture.
+            covered: root.dialog-visible;
+            acrylic-ok: root.prefs-acrylic-ok;
+            current-tab <=> root.prefs-tab;
+            sec-busy: root.prefs-sec-busy;
+            sec-has-score: root.prefs-sec-has-score;
+            sec-score: root.prefs-sec-score;
+            sec-level: root.prefs-sec-level;
+            sec-level-kind: root.prefs-sec-level-kind;
+            sec-cap: root.prefs-sec-cap;
+            sec-summary: root.prefs-sec-summary;
+            sec-findings: root.prefs-sec-findings;
+            sec-open => { root.prefs-sec-open(); }
+            sec-recompute => { root.prefs-sec-recompute(); }
+            appearance-changed => { root.prefs-appearance(); }
+            appearance-reset => { root.prefs-appearance-reset(); }
+            ui-reset => { root.prefs-ui-reset(); }
+            apply => { root.prefs-apply(); }
+            cancel => { root.prefs-cancel(); }
+        }
     }
 
-    if root.unlocked && root.shortcuts-visible: ShortcutsDialog {
-        rows: root.shortcuts-rows;
-        selected <=> root.shortcuts-selected;
-        capture-combo: root.shortcuts-combo;
-        capturing: root.shortcuts-capturing;
-        message: root.shortcuts-message;
-        select(i) => { root.shortcuts-select(i); }
-        start-capture => { root.shortcuts-start(); }
-        key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
-        clear => { root.shortcuts-clear(); }
-        cancel-capture => { root.shortcuts-cancel-capture(); }
-        cancel => { root.shortcuts-close(); }
+    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+    if root.unlocked && root.shortcuts-visible: Rectangle { width: 0; height: 0; init => { root.shortcuts-opens += 1; } }
+    if root.unlocked && (root.shortcuts-visible || (root.shortcuts-ghost && Theme.animations)): Rectangle {
+        for k in [root.shortcuts-opens]: ShortcutsDialog {
+            init => { root.shortcuts-ghost = true; }
+            closing: !root.shortcuts-visible;
+            rows: root.shortcuts-rows;
+            selected <=> root.shortcuts-selected;
+            capture-combo: root.shortcuts-combo;
+            capturing: root.shortcuts-capturing;
+            message: root.shortcuts-message;
+            select(i) => { root.shortcuts-select(i); }
+            start-capture => { root.shortcuts-start(); }
+            key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+            clear => { root.shortcuts-clear(); }
+            cancel-capture => { root.shortcuts-cancel-capture(); }
+            cancel => { root.shortcuts-close(); }
+        }
     }
 
     if root.unlocked && root.keygen-visible: KeygenDialog {
@@ -1217,13 +1358,19 @@ export component AppWindow inherits Window {
 
     // V4 I : menu contextuel de l'application (lignes fournies à l'ouverture).
     ctx-menu := MenuPopup {
-        x: max(0px, min(root.ctx-menu-x, root.width - 294px));
-        y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        menu-x: root.ctx-menu-x;
+        menu-y: root.ctx-menu-y;
         entries: root.ctx-menu-entries;
         activated(id) => { root.ctx-menu-activated(id); }
         step-request(c, d) => { return root.ctx-menu-step(c, d); }
+        dismiss => { root.menu-dismiss(); }
     }
     public function open-ctx-menu() {
+        root.menu-ghost = false;
         ctx-menu.show();
     }
     // 7.1.1 : barre de menus ouverte (mêmes lignes et position que `ctx-menu`).
@@ -1242,23 +1389,50 @@ export component AppWindow inherits Window {
         activated(id) => { root.ctx-menu-activated(id); }
         step-request(c, d) => { return root.ctx-menu-step(c, d); }
         switch(i, x, y) => { root.main-menu-switch(i, x, y); }
+        dismiss => { root.menu-dismiss(); }
     }
     public function open-main-menu() {
+        root.menu-ghost = false;
         main-menu-popup.show();
     }
+    // Fermeture demandée par le contrôleur (verrouillage, modal, nouvel état) :
+    // immédiate, sans copie animée.
     public function close-ctx-menu() {
+        root.menu-ghost = false;
         ctx-menu.close();
         main-menu-popup.close();
     }
+    // 7.1.1 : Échap ou clic hors du menu : le menu réel se ferme tout de suite
+    // (le clavier revient), sa copie inerte se replie (mêmes lignes, même place).
+    function menu-dismiss() {
+        root.menu-ghost = Theme.animations;
+        ctx-menu.close();
+        main-menu-popup.close();
+    }
+    if root.unlocked && root.menu-ghost && Theme.animations: MenuPanel {
+        ghost: true;
+        x: max(0px, min(root.ctx-menu-x, root.width - self.width - 4px));
+        y: max(0px, min(root.ctx-menu-y, root.height - root.ctx-menu-entries.length * 28px - 12px));
+        // Même largeur que le menu réel (`menu.slint`).
+        width: clamp(self.min-width, 290px, max(290px, min(480px, root.width - 8px)));
+        height: self.preferred-height;
+        entries: root.ctx-menu-entries;
+    }
 
     // V4 G : palette de commandes (au-dessus de la vue, sous les dialogues de confirmation).
-    if root.unlocked && root.palette-visible: CommandPalette {
-        rows: root.palette-rows;
-        query <=> root.palette-query;
-        selected <=> root.palette-selected;
-        edited(q) => { root.palette-edited(q); }
-        run(i) => { root.palette-run(i); }
-        close => { root.palette-close(); }
+    // Numéro d'ouverture (crochet AVANT l'instance) : rouvert pendant sa fermeture = instance NEUVE.
+    if root.unlocked && root.palette-visible: Rectangle { width: 0; height: 0; init => { root.palette-opens += 1; } }
+    if root.unlocked && (root.palette-visible || (root.palette-ghost && Theme.animations)): Rectangle {
+        for k in [root.palette-opens]: CommandPalette {
+            init => { root.palette-ghost = true; }
+            closing: !root.palette-visible;
+            rows: root.palette-rows;
+            query <=> root.palette-query;
+            selected <=> root.palette-selected;
+            edited(q) => { root.palette-edited(q); }
+            run(i) => { root.palette-run(i); }
+            close => { root.palette-close(); }
+        }
     }
 
     if root.unlocked && root.dialog-visible: GenericDialog {

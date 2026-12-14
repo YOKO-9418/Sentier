@@ -193,17 +193,29 @@ pub fn detail(f: &Finding, names: &str) -> String {
                  the host key is known."
             ),
         },
-        Criterion::AccessGate => if !ok {
-            inactive()
-        } else {
-            t(
-            "Windows Hello ou le mot de passe Windows est exigé à l'ouverture et avant chaque usage d'une \
-             passphrase enregistrée (non désactivable).",
-            "Windows Hello or the Windows password is required at startup and before each use of a saved \
-             passphrase (cannot be turned off).",
-        )
-        .to_owned()
-        }
+        // 7.1.1 : réglable (onglet Sécurité) ; `value` = délai de grâce (minutes).
+        Criterion::AccessGate => match (fr, ok, value) {
+            (true, true, _) => "Windows Hello ou le mot de passe Windows est exigé à l'ouverture et avant chaque \
+                                usage d'une passphrase enregistrée."
+                .to_owned(),
+            (false, true, _) => "Windows Hello or the Windows password is required at startup and before each \
+                                 use of a saved passphrase."
+                .to_owned(),
+            (true, false, 0) => "Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage : cocher « \
+                                 Redemander à chaque connexion » ci-dessus."
+                .to_owned(),
+            (false, false, 0) => "Windows Hello is only required at startup and unlock: check “Ask again on \
+                                  every connection” above."
+                .to_owned(),
+            (true, false, m) => format!(
+                "Windows Hello n'est pas redemandé pendant {m} minutes après une vérification : choisir « Aucun \
+                 (toujours demander) » pour tous les points."
+            ),
+            (false, false, m) => format!(
+                "Windows Hello is not asked again for {m} minutes after a verification: choose “None (always \
+                 ask)” for all the points."
+            ),
+        },
         Criterion::AutoLock => match (fr, value) {
             (true, 0) => format!(
                 "Verrouillage automatique désactivé : régler un délai de {AUTOLOCK_FULL_MAX_MIN} minutes au plus."

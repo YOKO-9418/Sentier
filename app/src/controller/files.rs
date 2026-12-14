@@ -903,6 +903,14 @@ impl App {
                 self.rebuild_rows(tab, REMOTE);
                 self.refresh_files_views();
             }
+            // 7.1.1 : vue étroite, choix « Local » / « Distant » (comme Tab :
+            // le panneau local masqué reste masqué).
+            "side" => {
+                self.with_files(tab, |f| f.active = if f.hide_local { REMOTE } else { side });
+                self.refresh_files_views();
+            }
+            // 7.1.1 : « Tous les raccourcis… » de la barre de touches.
+            "shortcuts" => self.shortcuts_open(),
             "toggle-queue" => {
                 self.with_files(tab, |f| f.queue_visible = !f.queue_visible);
                 self.refresh_files_views();

@@ -76,8 +76,11 @@ pub struct SecurityInputs {
     pub stored_passphrases: Option<usize>,
     /// Une entrée par session évaluée.
     pub host_keys: Vec<HostKeyMode>,
-    /// Windows Hello / mot de passe Windows exigé avant tout secret.
+    /// Windows Hello / mot de passe Windows exigé avant chaque usage d'une
+    /// passphrase enregistrée (2026-12-12 : désactivable, `HelloPolicy`).
     pub access_gate: Option<bool>,
+    /// 2026-12-12 : délai de grâce de Hello (minutes ; `None` ou 0 = aucun).
+    pub hello_grace_min: Option<u32>,
     /// Verrouillage automatique (minutes, 0 = désactivé).
     pub autolock_min: Option<u32>,
     /// Agent jamais transmis, redirections de `ssh_config` ignorées : seul
@@ -142,6 +145,22 @@ pub const AUTOLOCK_FULL_MAX_MIN: u32 = 15;
 pub const AUTOLOCK_HALF_MAX_MIN: u32 = 60;
 pub const NOTE_AUTOLOCK_HALF: u32 = 500;
 pub const NOTE_AUTOLOCK_LONG: u32 = 250;
+/// 2026-12-12 : Hello avec délai de grâce : ≤ 15 min trois quarts, au-delà moitié ;
+/// Hello à l'ouverture seulement (interrupteur coupé) : 0.
+pub const HELLO_GRACE_SHORT_MAX_MIN: u32 = 15;
+pub const NOTE_HELLO_GRACE_SHORT: u32 = 750;
+pub const NOTE_HELLO_GRACE_LONG: u32 = 500;
+
+/// Note du critère « Windows Hello avant tout secret ».
+#[must_use]
+pub fn access_gate_note(each_connection: bool, grace_min: u32) -> u32 {
+    match (each_connection, grace_min) {
+        (false, _) => 0,
+        (true, 0) => NOTE_FULL,
+        (true, m) if m <= HELLO_GRACE_SHORT_MAX_MIN => NOTE_HELLO_GRACE_SHORT,
+        (true, _) => NOTE_HELLO_GRACE_LONG,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -343,7 +362,13 @@ fn evaluate(c: Criterion, i: &SecurityInputs) -> Result<(u32, Counts), NotEvalua
             let good = i.host_keys.iter().filter(|m| **m == HostKeyMode::Strict).count();
             Ok((mean(&notes), Counts { good, total: notes.len(), ..Counts::default() }))
         }
-        Criterion::AccessGate => constant(i.access_gate),
+        Criterion::AccessGate => match i.access_gate {
+            None => Err(NotEvaluated::Unknown),
+            Some(each) => {
+                let grace = if each { i.hello_grace_min.unwrap_or(0) } else { 0 };
+                Ok((access_gate_note(each, grace), Counts { value: grace, ..Counts::default() }))
+            }
+        },
         Criterion::AutoLock => match i.autolock_min {
             None => Err(NotEvaluated::Unknown),
             Some(m) => Ok((autolock_note(m), Counts { value: m, ..Counts::default() })),
@@ -514,6 +539,7 @@ mod tests {
             stored_passphrases: Some(0),
             host_keys: vec![HostKeyMode::Strict; 3],
             access_gate: Some(true),
+            hello_grace_min: Some(0),
             autolock_min: Some(5),
             socks: Some(SocksFacts { total: 1, without_auth: 0 }),
             paste_guard: Some(true),
@@ -530,6 +556,7 @@ mod tests {
             stored_passphrases: Some(3),
             host_keys: vec![HostKeyMode::AskFirst],
             access_gate: Some(false),
+            hello_grace_min: Some(60),
             autolock_min: Some(0),
             socks: Some(SocksFacts { total: 2, without_auth: 2 }),
             paste_guard: Some(false),
@@ -566,17 +593,56 @@ mod tests {
     /// documentait 17, valeur du cas théorique où ces 3 critères échouent).
     /// Calcul : 15×600 + 15×500 + 10×1000 + 5×1000 + 5×1000 = 36 500 ‰·pt
     /// sur 100 000 → 36,5 → 37 (demi arrondi vers le haut).
+    /// 7.1.1 (2026-12-12) : Windows Hello à la connexion devient un RÉGLAGE ; le
+    /// plancher réel est donc 27 (Hello coupé : 36,5 − 10 = 26,5 → 27) ; il
+    /// reste 37 tant que Hello est redemandé à chaque connexion sans délai.
     #[test]
     fn v7_real_floor_is_37() {
         let mut i = worst();
         i.access_gate = Some(true);
+        i.hello_grace_min = Some(0);
         i.paste_guard = Some(true);
         i.minimal_journal = Some(true);
         let r = score(&i);
         assert_eq!(r.score, Some(37));
         assert_eq!(r.level, Some(Level::Weak));
+        i.access_gate = Some(false);
+        assert_eq!(score(&i).score, Some(27), "plancher réel avec Hello coupé");
         // Le cas théorique (critères fixés à faux, impossible dans Sentier) reste 17.
         assert_eq!(score(&worst()).score, Some(17));
+    }
+
+    /// 7.1.1 : note graduée de « Windows Hello avant tout secret » ; délai
+    /// ignoré quand l'interrupteur est coupé ; non évalué reste non évalué.
+    #[test]
+    fn v711_access_gate_graded() {
+        for (each, grace, want) in [
+            (true, 0, NOTE_FULL),
+            (true, 5, NOTE_HELLO_GRACE_SHORT),
+            (true, 15, NOTE_HELLO_GRACE_SHORT),
+            (true, 16, NOTE_HELLO_GRACE_LONG),
+            (true, 60, NOTE_HELLO_GRACE_LONG),
+            (true, u32::MAX, NOTE_HELLO_GRACE_LONG),
+            (false, 0, 0),
+            (false, 60, 0),
+        ] {
+            assert_eq!(access_gate_note(each, grace), want, "{each} {grace}");
+            let i = SecurityInputs { access_gate: Some(each), hello_grace_min: Some(grace), ..best() };
+            let f = find(&score(&i), Criterion::AccessGate);
+            assert_eq!(f.note, want, "{each} {grace}");
+            assert_eq!(f.counts.value, if each { grace } else { 0 });
+        }
+        let i = SecurityInputs { access_gate: Some(true), hello_grace_min: None, ..best() };
+        assert_eq!(find(&score(&i), Criterion::AccessGate).note, NOTE_FULL, "délai absent = aucun");
+        let i = SecurityInputs { access_gate: None, hello_grace_min: Some(60), ..best() };
+        assert!(matches!(
+            find(&score(&i), Criterion::AccessGate).status,
+            Status::NotEvaluated(NotEvaluated::Unknown)
+        ));
+        // Meilleur réglage = 100 ; délai de 60 min = 95 ; coupé = 90.
+        assert_eq!(score(&best()).score, Some(100));
+        assert_eq!(score(&SecurityInputs { hello_grace_min: Some(60), ..best() }).score, Some(95));
+        assert_eq!(score(&SecurityInputs { access_gate: Some(false), ..best() }).score, Some(90));
     }
 
     /// Tableau de cas : maximum, minimum théorique, valeurs partielles.
@@ -718,6 +784,8 @@ mod tests {
                 .map(|_| if rng.below(2) == 0 { HostKeyMode::Strict } else { HostKeyMode::AskFirst })
                 .collect(),
             access_gate: opt(rng),
+            hello_grace_min: (rng.below(4) != 0)
+                .then(|| [0, 5, 15, 60, 7][usize::try_from(rng.below(5)).unwrap()]),
             autolock_min: (rng.below(4) != 0).then(|| u32::try_from(rng.below(300)).unwrap()),
             socks: (rng.below(4) != 0)
                 .then(|| SocksFacts { total, without_auth: pick(rng, u64::try_from(total).unwrap() + 1) }),
@@ -754,7 +822,10 @@ mod tests {
                     *m = HostKeyMode::Strict;
                 }
             }
-            4 => j.access_gate = j.access_gate.map(|_| true),
+            4 => {
+                j.access_gate = j.access_gate.map(|_| true);
+                j.hello_grace_min = j.hello_grace_min.map(|_| 0);
+            }
             5 => {
                 j.autolock_min = j.autolock_min.map(|m| match m {
                     0 => u32::try_from(rng.below(240)).unwrap().saturating_add(1),

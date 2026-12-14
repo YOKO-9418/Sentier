@@ -731,7 +731,7 @@ impl Connection {
         self.handle.is_closed() || matches!(*self.state.borrow(), ConnState::Disconnected(_))
     }
 
-    /// Ouvre un shell avec PTY `xterm-256color`.
+    /// Ouvre un shell avec PTY `xterm-256color` et annonce `COLORTERM=truecolor`.
     pub async fn open_shell(&self, cols: u16, rows: u16) -> Result<ShellChannel, ConnError> {
         let work = async {
             let ch =
@@ -739,6 +739,10 @@ impl Connection {
             ch.request_pty(false, "xterm-256color", u32::from(cols), u32::from(rows), 0, 0, &[])
                 .await
                 .map_err(|e| ConnError::Channel(e.to_string()))?;
+            // Le rendu accepte le 24 bits (`Color::Spec`). Sans réponse demandée : un
+            // serveur qui refuse (OpenSSH : `AcceptEnv` sans `COLORTERM`) l'ignore et la
+            // session continue ; une erreur d'envoi (canal fermé) ressort à `request_shell`.
+            let _ = ch.set_env(false, "COLORTERM", "truecolor").await;
             ch.request_shell(true).await.map_err(|e| ConnError::Channel(e.to_string()))?;
             ShellChannel::start(ch).await
         };

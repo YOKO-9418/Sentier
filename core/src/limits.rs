@@ -196,6 +196,23 @@ pub const JOURNAL_VIEW_LINES: usize = 500;
 pub const MAX_AUTOLOCK_MIN: u32 = 240;
 pub const DEFAULT_AUTOLOCK_MIN: u32 = 10;
 
+/// 2026-12-12 : délai de grâce de Windows Hello à la connexion (minutes ;
+/// 0 = redemander à chaque connexion, défaut). Liste FERMÉE.
+pub const HELLO_GRACE_CHOICES_MIN: [u32; 4] = [0, 5, 15, 60];
+
+/// Rang d'un délai de grâce LU (fichier non fiable ou interface) : valeur
+/// exacte de [`HELLO_GRACE_CHOICES_MIN`], sinon 0 (« à chaque connexion »).
+#[must_use]
+pub fn hello_grace_index(min: i64) -> usize {
+    HELLO_GRACE_CHOICES_MIN.iter().position(|&c| i64::from(c) == min).unwrap_or(0)
+}
+
+/// Délai de grâce de rang `index` (valeur de l'interface) ; hors bornes → 0.
+#[must_use]
+pub fn hello_grace_min(index: i64) -> u32 {
+    usize::try_from(index).ok().and_then(|i| HELLO_GRACE_CHOICES_MIN.get(i)).copied().unwrap_or(0)
+}
+
 // --- V4 : disposition de l'interface ---
 
 /// Part de la largeur de la fenêtre occupée par le panneau latéral (Journal,
@@ -290,6 +307,39 @@ pub fn logo_id(index: i64) -> &'static str {
 pub fn sanitize_logo(id: &str) -> &'static str {
     LOGO_IDS.get(logo_index(id)).copied().unwrap_or(DEFAULT_LOGO)
 }
+
+/// 2026-12-12 : thèmes de l'interface, liste FERMÉE (ordre de la liste des
+/// Réglages) : « system » (suit Windows : clair ou sombre), clair, sombre, bleu.
+pub const UI_THEME_IDS: [&str; 4] = ["system", "light", "dark", "blue"];
+/// Thème par défaut : suit Windows (comportement d'avant).
+pub const DEFAULT_UI_THEME: &str = "system";
+
+/// Rang d'un thème LU (fichier non fiable) : correspondance EXACTE, sinon 0.
+#[must_use]
+pub fn ui_theme_index(id: &str) -> usize {
+    UI_THEME_IDS.iter().position(|x| *x == id).unwrap_or(0)
+}
+
+/// Thème de rang `index` (valeur de l'interface) ; hors bornes → défaut.
+#[must_use]
+pub fn ui_theme_id(index: i64) -> &'static str {
+    usize::try_from(index).ok().and_then(|i| UI_THEME_IDS.get(i)).copied().unwrap_or(DEFAULT_UI_THEME)
+}
+
+/// Thème retenu pour un texte lu : connu, sinon [`DEFAULT_UI_THEME`].
+#[must_use]
+pub fn sanitize_ui_theme(id: &str) -> &'static str {
+    UI_THEME_IDS.get(ui_theme_index(id)).copied().unwrap_or(DEFAULT_UI_THEME)
+}
+
+/// 2026-12-12 : couleurs clés d'un thème enregistrées (`core::uitheme`) :
+/// 6 couleurs « rrggbb » séparées par une espace = 41 octets ; au-delà : refus.
+pub const MAX_UI_COLORS_BYTES: usize = 41;
+/// Saisie d'UNE couleur dans les Réglages (« #rrggbb », espaces autour tolérées).
+pub const MAX_UI_COLOR_INPUT_BYTES: usize = 16;
+/// Contraste minimal (×100, WCAG) du texte sur le fond et sur les surfaces :
+/// en dessous, les couleurs sont refusées (interface toujours lisible).
+pub const MIN_UI_TEXT_CONTRAST_X100: u32 = 450;
 
 /// V6 : nom de famille de police enregistré (`settings.json`) ; au-delà : police intégrée.
 pub const MAX_FONT_FAMILY_BYTES: usize = 64;
@@ -421,6 +471,50 @@ mod tests {
         }
         for bad in [-1, 4, 5, i64::MIN, i64::MAX] {
             assert_eq!(logo_id(bad), DEFAULT_LOGO, "{bad}");
+        }
+    }
+
+    /// Thème de l'interface : liste fermée, correspondance exacte, défaut « system ».
+    #[test]
+    fn ui_theme_closed_list() {
+        assert_eq!(UI_THEME_IDS[0], DEFAULT_UI_THEME);
+        for (i, id) in UI_THEME_IDS.iter().enumerate() {
+            assert_eq!(ui_theme_index(id), i);
+            assert_eq!(ui_theme_id(i64::try_from(i).unwrap()), *id);
+            assert_eq!(sanitize_ui_theme(id), *id);
+        }
+        for bad in [
+            "",
+            "Blue",
+            "BLUE",
+            " blue",
+            "blue\u{0}",
+            "bleu",
+            "../dark",
+            "\u{202E}dark",
+            "x".repeat(10_000).as_str(),
+        ] {
+            assert_eq!(sanitize_ui_theme(bad), DEFAULT_UI_THEME, "{bad:?}");
+        }
+        for bad in [-1, 4, i64::MIN, i64::MAX] {
+            assert_eq!(ui_theme_id(bad), DEFAULT_UI_THEME, "{bad}");
+        }
+    }
+
+    /// Délai de grâce de Hello : liste fermée, défaut 0 (à chaque connexion) ;
+    /// toute valeur inconnue, négative ou énorme → 0, jamais un délai plus long.
+    #[test]
+    fn hello_grace_closed_list() {
+        assert_eq!(HELLO_GRACE_CHOICES_MIN[0], 0, "le défaut est le premier");
+        for (i, m) in HELLO_GRACE_CHOICES_MIN.iter().enumerate() {
+            assert_eq!(hello_grace_index(i64::from(*m)), i);
+            assert_eq!(hello_grace_min(i64::try_from(i).unwrap()), *m);
+        }
+        for bad in [-1, 1, 4, 6, 14, 59, 61, 240, i64::MIN, i64::MAX] {
+            assert_eq!(hello_grace_index(bad), 0, "{bad}");
+        }
+        for bad in [-1, 4, 5, i64::MIN, i64::MAX] {
+            assert_eq!(hello_grace_min(bad), 0, "{bad}");
         }
     }
 

@@ -97,31 +97,53 @@ impl App {
             Some(Panel::KnownHosts) => self.kh_close(),
             None => {}
         }
-        self.panel_clear_models();
+        // 7.1.1 : modèles vidés après la fermeture animée (`closing`) ; les
+        // identifiants SOCKS sont déjà effacés (`tunnels_close`).
+        self.tidy_later(super::closing::Tidy::Panels);
     }
 
     /// Vide les modèles des quatre panneaux (fermés), y compris les champs des
     /// formulaires Actions et Tunnels : rien ne reste interrogeable.
     pub fn panel_clear_models(&self) {
+        self.panel_clear_models_except(None);
+    }
+
+    /// Vide les modèles de chaque panneau sauf `keep` (celui ouvert).
+    pub(crate) fn panel_clear_models_except(&self, keep: Option<Panel>) {
         let ui = &self.ui;
-        ui.set_journal_lines(ModelRc::default());
-        ui.set_journal_info(SharedString::default());
-        ui.set_tunnels_rows(ModelRc::default());
-        self.clear_tunnel_credentials();
-        ui.set_actions_items(ModelRc::default());
-        ui.set_af_name(SharedString::default());
-        ui.set_af_session(SharedString::default());
-        ui.set_af_command(SharedString::default());
-        ui.set_af_args(SharedString::default());
-        ui.set_af_shortcut(SharedString::default());
-        ui.set_af_error(SharedString::default());
-        ui.set_tf_name(SharedString::default());
-        ui.set_tf_session(SharedString::default());
-        ui.set_tf_error(SharedString::default());
-        ui.set_kh_rows(ModelRc::default());
-        ui.set_kh_sources(ModelRc::default());
-        ui.set_kh_info(SharedString::default());
-        ui.set_kh_filter(SharedString::default());
+        for p in Panel::ALL {
+            if Some(p) == keep {
+                continue;
+            }
+            match p {
+                Panel::Journal => {
+                    ui.set_journal_lines(ModelRc::default());
+                    ui.set_journal_info(SharedString::default());
+                }
+                Panel::Tunnels => {
+                    ui.set_tunnels_rows(ModelRc::default());
+                    self.clear_tunnel_credentials();
+                    ui.set_tf_name(SharedString::default());
+                    ui.set_tf_session(SharedString::default());
+                    ui.set_tf_error(SharedString::default());
+                }
+                Panel::Actions => {
+                    ui.set_actions_items(ModelRc::default());
+                    ui.set_af_name(SharedString::default());
+                    ui.set_af_session(SharedString::default());
+                    ui.set_af_command(SharedString::default());
+                    ui.set_af_args(SharedString::default());
+                    ui.set_af_shortcut(SharedString::default());
+                    ui.set_af_error(SharedString::default());
+                }
+                Panel::KnownHosts => {
+                    ui.set_kh_rows(ModelRc::default());
+                    ui.set_kh_sources(ModelRc::default());
+                    ui.set_kh_info(SharedString::default());
+                    ui.set_kh_filter(SharedString::default());
+                }
+            }
+        }
     }
 
     /// Verrouillage : panneau fermé et vidé ; mémorisé pour le déverrouillage.

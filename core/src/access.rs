@@ -204,8 +204,57 @@ pub enum StoredDecision {
     Cancel(String),
 }
 
+/// 2026-12-12 (demande de l'utilisateur) : Hello à la connexion rendu
+/// FACULTATIF. Défaut = comportement d'avant (vérification à chaque connexion).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HelloPolicy {
+    /// Faux : seule la vérification de l'ouverture ou du déverrouillage compte
+    /// (jusqu'au prochain verrouillage, manuel ou automatique).
+    pub each_connection: bool,
+    /// Délai de grâce (minutes, liste fermée `limits::HELLO_GRACE_CHOICES_MIN`) :
+    /// pas de nouvelle vérification s'il s'en est fait une depuis moins longtemps.
+    pub grace_min: u32,
+}
+
+impl Default for HelloPolicy {
+    fn default() -> Self {
+        Self { each_connection: true, grace_min: 0 }
+    }
+}
+
+impl HelloPolicy {
+    /// Une vérification d'identité est-elle exigée avant de déchiffrer ?
+    /// `since_verified` : temps écoulé depuis la dernière vérification réussie
+    /// (ouverture, déverrouillage ou connexion) ; `None` = aucune depuis le
+    /// dernier verrouillage → TOUJOURS exigée. Délai hors liste → 0.
+    #[must_use]
+    pub fn must_verify(&self, since_verified: Option<std::time::Duration>) -> bool {
+        let Some(elapsed) = since_verified else { return true };
+        if !self.each_connection {
+            return false;
+        }
+        let grace =
+            if crate::limits::HELLO_GRACE_CHOICES_MIN.contains(&self.grace_min) { self.grace_min } else { 0 };
+        elapsed >= std::time::Duration::from_secs(u64::from(grace).saturating_mul(60))
+    }
+}
+
+/// Hello facultatif : passphrase déchiffrée SANS nouvelle vérification (la
+/// politique l'autorise ; l'application est déverrouillée). Coffre fermé ou
+/// entrée absente → invite masquée, comme `obtain_stored_passphrase`.
+pub fn stored_passphrase_unverified(vault: &dyn PassphraseSource, key_path: &str) -> StoredDecision {
+    if !vault.available(key_path) {
+        return StoredDecision::PromptInstead;
+    }
+    match vault.decrypt(key_path) {
+        Ok(Some(p)) => StoredDecision::Use(p),
+        _ => StoredDecision::PromptInstead,
+    }
+}
+
 /// À CHAQUE nouvelle connexion utilisant une passphrase stockée : nouvelle
 /// vérification d'identité AVANT tout déchiffrement. Aucun repli moins sûr.
+/// (2026-12-12 : sauf si `HelloPolicy::must_verify` est faux, choix de l'utilisateur.)
 pub fn obtain_stored_passphrase(
     auth: &dyn Authenticator,
     vault: &dyn PassphraseSource,
@@ -431,6 +480,52 @@ mod tests {
             FallbackChoice::WindowsPassword
         });
         assert!(matches!(r, StoredDecision::Use(_)));
+    }
+
+    /// Hello facultatif (2026-12-12) : défaut = à chaque connexion ; délai de
+    /// grâce respecté à la seconde près ; aucune vérification depuis le dernier
+    /// verrouillage → TOUJOURS exigée, même interrupteur coupé ; délai hors
+    /// liste (fichier modifié à la main) → 0, jamais un délai plus long.
+    #[test]
+    fn hello_policy_must_verify() {
+        use std::time::Duration;
+        let min = |m: u64| Duration::from_secs(m * 60);
+        let d = HelloPolicy::default();
+        assert_eq!(d, HelloPolicy { each_connection: true, grace_min: 0 });
+        for since in [None, Some(Duration::ZERO), Some(min(1)), Some(min(10_000))] {
+            assert!(d.must_verify(since), "défaut : {since:?}");
+        }
+        let g15 = HelloPolicy { each_connection: true, grace_min: 15 };
+        assert!(!g15.must_verify(Some(Duration::ZERO)));
+        assert!(!g15.must_verify(Some(min(15) - Duration::from_secs(1))));
+        assert!(g15.must_verify(Some(min(15))));
+        assert!(g15.must_verify(Some(Duration::MAX)));
+        assert!(g15.must_verify(None), "verrouillé depuis : exigée");
+        let off = HelloPolicy { each_connection: false, grace_min: 0 };
+        assert!(!off.must_verify(Some(Duration::MAX)));
+        assert!(off.must_verify(None), "interrupteur coupé mais aucune vérification : exigée");
+        for bad in [1, 7, 59, 61, 240, u32::MAX] {
+            let p = HelloPolicy { each_connection: true, grace_min: bad };
+            assert!(p.must_verify(Some(Duration::ZERO)), "délai hors liste {bad} → 0");
+        }
+    }
+
+    /// Sans vérification : déchiffre seulement un secret disponible ; coffre
+    /// fermé (verrouillé, mode verrouillé) ou clé inconnue → invite, aucun
+    /// déchiffrement.
+    #[test]
+    fn unverified_only_when_vault_open() {
+        let d = TempDir::new("acc-unverified");
+        let (mut v, spy) = setup(&d);
+        let StoredDecision::Use(p) = stored_passphrase_unverified(&v, "C:/h/.ssh/k") else {
+            panic!("déchiffrement attendu")
+        };
+        assert_eq!(p.expose(), "pp-test");
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1);
+        assert!(matches!(stored_passphrase_unverified(&v, "C:/h/.ssh/autre"), StoredDecision::PromptInstead));
+        v.lock();
+        assert!(matches!(stored_passphrase_unverified(&v, "C:/h/.ssh/k"), StoredDecision::PromptInstead));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1, "coffre fermé : aucun déchiffrement");
     }
 
     /// V5.2 D : textes de `core` (périmètre configuration, données, accès) en

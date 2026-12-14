@@ -175,6 +175,11 @@ pub fn wire(ui: &AppWindow) {
             with_app(|a| a.files_menu(g, side, row, sel, x, y));
         }
     });
+    ui.on_files_view_menu(|g, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.files_view_menu(g, x, y));
+        }
+    });
     ui.on_term_menu(|g, shift, x, y| {
         let mut r = false;
         if let Ok(g) = usize::try_from(g) {
@@ -212,6 +217,10 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_appearance(|| with_app(|a| a.appearance_preview()));
     ui.on_prefs_appearance_reset(|| with_app(|a| a.appearance_reset()));
     ui.on_prefs_ui_reset(|| with_app(|a| a.appearance_reset_ui()));
+    ui.on_prefs_theme_edit_changed(|| with_app(|a| a.theme_edit_changed()));
+    ui.on_prefs_theme_color_edited(|i, t| with_app(|a| a.theme_color_edited(i, &t)));
+    ui.on_prefs_theme_colors_reset(|| with_app(|a| a.theme_colors_reset()));
+    ui.on_prefs_about(|| with_app(|a| a.prefs_about()));
     ui.on_prefs_font_scan(|| with_app(|a| a.font_scan()));
     ui.on_prefs_tab_changed(|i| with_app(|a| a.prefs_tab_changed(i)));
     ui.on_prefs_sec_open(|| with_app(|a| a.security_open()));

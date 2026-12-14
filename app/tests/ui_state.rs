@@ -327,6 +327,8 @@ fn side_panel_exclusive_non_modal_and_lock(h: &Harness) {
     // Bascule : un second clic ferme.
     app.panel_toggle(Panel::KnownHosts);
     assert_eq!(app.current_panel(), None);
+    // 7.1.1 : vidé juste après la fermeture animée (`closing`).
+    h.pump(200);
     assert_eq!(ui.get_kh_rows().row_count(), 0);
 
     // Tunnels ouvert, identifiants SOCKS « affichés », puis verrouillage.

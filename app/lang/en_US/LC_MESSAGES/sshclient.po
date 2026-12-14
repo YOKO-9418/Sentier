@@ -374,6 +374,12 @@ msgstr "Hide local pane"
 msgid "Fichiers cachés"
 msgstr "Hidden files"
 
+msgid "Affichage : panneau local et fichiers cachés"
+msgstr "View: local pane and hidden files"
+
+msgid "Tous les raccourcis…"
+msgstr "All shortcuts…"
+
 msgid "Replier la file de transferts"
 msgstr "Collapse transfer queue"
 
@@ -725,6 +731,12 @@ msgstr "Console (CLI)"
 msgid "Activer le flou"
 msgstr "Enable blur"
 
+msgid "Effets d'animation"
+msgstr "Animation effects"
+
+msgid "Animer l'ouverture et la fermeture des menus, panneaux et fenêtres"
+msgstr "Animate opening and closing of menus, panels and windows"
+
 msgid "Flou indisponible : Windows 11 version 22H2 ou ultérieure requise."
 msgstr "Blur unavailable: requires Windows 11 version 22H2 or later."
 
@@ -790,3 +802,63 @@ msgstr "Monochrome white"
 
 msgid "Celui du logo Sentier (bleu nuit)"
 msgstr "The Sentier logo's (night blue)"
+
+msgid "Windows Hello à la connexion"
+msgstr "Windows Hello when connecting"
+
+msgid "Redemander à chaque connexion"
+msgstr "Ask again on every connection"
+
+msgid "Délai sans nouvelle demande"
+msgstr "Delay without asking again"
+
+msgid "Aucun (toujours demander)"
+msgstr "None (always ask)"
+
+msgid "Pendant 5 minutes"
+msgstr "For 5 minutes"
+
+msgid "Pendant 15 minutes"
+msgstr "For 15 minutes"
+
+msgid "Pendant 60 minutes"
+msgstr "For 60 minutes"
+
+msgid "Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
+msgstr "Windows Hello is required before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
+
+msgid "Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
+msgstr "Less secure: Windows Hello is only required when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
+
+msgid "Thème de l'interface"
+msgstr "Interface theme"
+
+msgid "Système (suit Windows)"
+msgstr "System (follows Windows)"
+
+msgid "Clair"
+msgstr "Light"
+
+msgid "Sombre"
+msgstr "Dark"
+
+msgid "Bleu"
+msgstr "Blue"
+
+msgid "Couleurs des thèmes"
+msgstr "Theme colors"
+
+msgid "Thème à modifier"
+msgstr "Theme to edit"
+
+msgid "Tapez une couleur au format #RRGGBB (par exemple #0064FF) dans un champ : l'aperçu est immédiat, « Appliquer » l'enregistre, « Annuler » rétablit. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites ; une couleur qui rendrait le texte illisible est refusée."
+msgstr "Type a color as #RRGGBB (for example #0064FF) in a field: the preview is immediate, \"Apply\" saves it, \"Cancel\" restores. The other colors (hover, dimmed text, text on the accent…) are derived from them; a color that would make the text unreadable is refused."
+
+msgid "Ce thème n'est pas celui affiché : ses couleurs se verront quand il sera choisi dans « Thème de l'interface »."
+msgstr "This theme is not the one displayed: its colors will show once it is chosen in \"Interface theme\"."
+
+msgid "Couleurs d'origine de ce thème"
+msgstr "Original colors of this theme"
+
+msgid "À propos de Sentier…"
+msgstr "About Sentier…"

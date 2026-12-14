@@ -49,7 +49,10 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   SOCKS authentifié ; dépôt Explorateur après confirmation. Raccourcis jamais globaux ; V7 : plein
   écran, mode épuré, raccourcis de session jamais envoyés au distant, refusés sous un modal et verrouillé.
 - Interface : icônes `Icon` (`ui/icons.slint`, un `Path`), aucune crate d'icônes/d'images,
-  aucune animation ni minuteur répétitif (repos N → N ; sauf curseur clignotant focalisé).
+  aucune animation ni minuteur répétitif (repos N → N ; sauf curseur clignotant focalisé). Exception
+  7.1.1 : ouverture (~150 ms) et fermeture « Miroir » (100 ms, élément inerte) des menus, panneaux, palette et
+  dialogues ordinaires (réglage `ui_animations`, minuteurs à un déclenchement), jamais au verrouillage ni sur un
+  dialogue de sécurité (`tests/ui_animation_guard.rs`).
   Icône de fenêtre = ressource de l'exe (`platform::window_icon`), jamais la propriété `icon`.
 - Panneaux, palette, menus (barre de menus comprise) : instanciés ouverts seulement, VIDÉS au
   verrouillage, appellent les fonctions existantes. V6 : polices système = entrée non fiable.

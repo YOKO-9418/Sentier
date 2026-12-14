@@ -40,6 +40,11 @@ pub enum MenuTarget {
     RunningActions,
     /// V6 : barre de menus de la fenêtre (Fichier, Affichage, Outils).
     Main,
+    /// 7.1.1 : menu « Affichage » de la vue Fichiers (vue étroite).
+    FilesView {
+        group: usize,
+        tab: u64,
+    },
 }
 
 #[derive(Default)]
@@ -217,6 +222,19 @@ impl App {
         ];
         let Some(tab) = self.files_tab_of(group) else { return };
         self.menu_show(MenuTarget::Files { group, tab, side }, e, x, y);
+    }
+
+    /// 7.1.1 : bouton « Affichage » de la vue Fichiers (vue étroite) : les deux
+    /// cases de la barre d'outils, état coché lu À L'OUVERTURE (coche = icône).
+    pub fn files_view_menu(self: &Rc<Self>, group: usize, x: f32, y: f32) {
+        let Some(tab) = self.files_tab_of(group) else { return };
+        let Some((hide, hidden)) = self.with_files(tab, |f| (f.hide_local, f.show_hidden)) else { return };
+        let mark = |on: bool| if on { IconName::Check } else { IconName::None };
+        let e = vec![
+            entry("hide-local", mark(hide), tx::files_hide_local(), String::new()),
+            entry("show-hidden", mark(hidden), tx::files_show_hidden(), "Ctrl+Alt+H".into()),
+        ];
+        self.menu_show(MenuTarget::FilesView { group, tab }, e, x, y);
     }
 
     /// Clic droit dans un terminal : menu Copier/Coller, sauf si le programme
@@ -417,6 +435,22 @@ impl App {
                 }
                 if matches!(id, "copy" | "move" | "rename" | "mkdir" | "props" | "refresh" | "delete") {
                     self.files_action(group, id, side, "");
+                }
+            }
+            Some(MenuTarget::FilesView { group, tab }) => {
+                // Mêmes actions que les cases de la barre d'outils (bascule de
+                // l'état COURANT, relu à l'activation).
+                if self.files_tab_of(group) != Some(tab) {
+                    return;
+                }
+                let Some((hide, hidden)) = self.with_files(tab, |f| (f.hide_local, f.show_hidden)) else {
+                    return;
+                };
+                let flag = |on: bool| if on { "0" } else { "1" };
+                match id {
+                    "hide-local" => self.files_action(group, "hide-local", 1, flag(hide)),
+                    "show-hidden" => self.files_action(group, "show-hidden", 0, flag(hidden)),
+                    _ => {}
                 }
             }
             Some(MenuTarget::Term { group, tab }) => {

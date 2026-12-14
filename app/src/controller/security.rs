@@ -68,7 +68,13 @@ fn dedup_key(p: &Path) -> String {
 }
 
 /// Collecte (hors du fil de l'interface) puis calcul pur.
-fn collect(ctx: &Ctx, aliases: &[String], socks: SocksFacts, autolock_min: u32) -> Outcome {
+fn collect(
+    ctx: &Ctx,
+    aliases: &[String],
+    socks: SocksFacts,
+    autolock_min: u32,
+    hello: (bool, u32),
+) -> Outcome {
     let rc = super::sessions::resolve_ctx(ctx);
     let mut host_keys = Vec::new();
     let mut paths: Vec<PathBuf> = Vec::new();
@@ -130,8 +136,10 @@ fn collect(ctx: &Ctx, aliases: &[String], socks: SocksFacts, autolock_min: u32) 
         keys_over_limit: over,
         stored_passphrases: Some(stored),
         host_keys,
+        // 7.1.1 : Windows Hello à la connexion, valeurs AFFICHÉES dans l'onglet.
+        access_gate: Some(hello.0),
+        hello_grace_min: Some(hello.1),
         // Fonctions sans réglage, toujours actives (inventaire V6.1 A.3).
-        access_gate: Some(true),
         autolock_min: Some(autolock_min),
         socks: Some(socks),
         paste_guard: Some(true),
@@ -172,11 +180,15 @@ impl App {
         // Valeur AFFICHÉE dans l'onglet (bornée comme à « Appliquer »).
         let autolock =
             crate::settings::Prefs::from_ui(14, 2000, 2, 0, self.ui.get_prefs_autolock()).autolock_min;
+        let hello = (
+            self.ui.get_prefs_hello_each(),
+            sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace())),
+        );
         self.ui.set_prefs_sec_busy(true);
         self.ui.set_prefs_sec_summary(crate::i18n::security::computing().into());
         let ctx = self.ctx.clone();
         self.blocking(
-            move || collect(&ctx, &aliases, socks, autolock),
+            move || collect(&ctx, &aliases, socks, autolock, hello),
             move |app, outcome| app.security_show(gen, &outcome),
         );
     }

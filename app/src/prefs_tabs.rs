@@ -27,9 +27,11 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 19 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
-/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`).
-pub const WINDOW_SETTINGS: [TabSetting; 19] = [
+/// Les 23 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
+/// `hello_each_connection`, `hello_grace_min`, `ui_animations`). Les couleurs des thèmes
+/// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
+pub const WINDOW_SETTINGS: [TabSetting; 23] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -37,9 +39,11 @@ pub const WINDOW_SETTINGS: [TabSetting; 19] = [
     s("decimal_separator", "sep", TAB_UI_GENERAL),
     s("status_refresh_min", "refresh", TAB_UI_GENERAL),
     s("parallel_transfers", "parallel", TAB_UI_GENERAL),
+    s("ui_theme", "ui-theme", TAB_UI_APPEARANCE),
     s("ui_logo", "ui-logo", TAB_UI_APPEARANCE),
     s("ui_opacity", "ui-opacity", TAB_UI_APPEARANCE),
     s("term_acrylic", "acrylic", TAB_UI_APPEARANCE),
+    s("ui_animations", "ui-animations", TAB_UI_APPEARANCE),
     s("term_scheme", "scheme", TAB_CONSOLE_APPEARANCE),
     s("term_bg", "term-bg", TAB_CONSOLE_APPEARANCE),
     s("term_font", "font-family", TAB_CONSOLE_APPEARANCE),
@@ -49,6 +53,8 @@ pub const WINDOW_SETTINGS: [TabSetting; 19] = [
     s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
+    s("hello_each_connection", "hello-each", TAB_SECURITY),
+    s("hello_grace_min", "hello-grace", TAB_SECURITY),
 ];
 
 /// Onglet d'un réglage (`None` : pas dans la fenêtre Réglages).
@@ -73,7 +79,7 @@ mod tests {
     use crate::settings::Settings;
     use std::collections::BTreeSet;
 
-    /// Les 19 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo`) = l'union des onglets, chacun dans
+    /// Les 23 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4) = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
     fn v7_every_setting_in_exactly_one_tab() {
@@ -97,6 +103,10 @@ mod tests {
             "autolock_min",
             "ui_opacity",
             "ui_logo",
+            "ui_theme",
+            "hello_each_connection",
+            "hello_grace_min",
+            "ui_animations",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -111,7 +121,7 @@ mod tests {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 3, 5, 3, 1], "aucun onglet vide");
+        assert_eq!(per_tab, [7, 5, 5, 3, 3], "aucun onglet vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -136,6 +146,11 @@ mod tests {
             let end = text.find(&marker(n + 1)).unwrap_or(text.len());
             assert!(start < end, "pages dans l'ordre");
             pages.push(text.get(start..end).unwrap());
+        }
+        // 7.1.1 : chaque page annonce sa hauteur préférée comme minimum (sinon
+        // bas de page inaccessible : textes sur plusieurs lignes sous-estimés).
+        for (n, page) in pages.iter().enumerate() {
+            assert!(page.contains("min-height: self.preferred-height;"), "page {n} : hauteur minimale");
         }
         for x in &WINDOW_SETTINGS {
             let bind = format!("<=> root.{};", x.slint_property);
@@ -211,7 +226,29 @@ mod tests {
         // chacune au comportement d'avant.
         let added: BTreeSet<String> = keys.difference(&v6_keys).cloned().collect();
         assert!(v6_keys.is_subset(&keys), "aucune clé renommée ni retirée");
-        assert_eq!(added, BTreeSet::from(["ui_opacity".to_owned(), "ui_logo".to_owned()]));
+        // 7.1.1 : + thème (« system » = suit Windows, comme avant), couleurs des
+        // thèmes (vides = origine) et Windows Hello à chaque connexion sans délai
+        // (comportement d'avant) ; animation d'ouverture (activée par défaut).
+        let want: BTreeSet<String> = [
+            "ui_opacity",
+            "ui_logo",
+            "ui_theme",
+            "ui_colors_light",
+            "ui_colors_dark",
+            "ui_colors_blue",
+            "hello_each_connection",
+            "hello_grace_min",
+            "ui_animations",
+        ]
+        .iter()
+        .map(|k| (*k).to_owned())
+        .collect();
+        assert_eq!(added, want);
         assert_eq!((s.ui_opacity, s.ui_logo.as_str()), (100, "original"));
+        assert_eq!(s.ui_theme, "system");
+        assert!(s.ui_colors_light.is_empty() && s.ui_colors_dark.is_empty() && s.ui_colors_blue.is_empty());
+        assert!(s.hello_each_connection);
+        assert_eq!(s.hello_grace_min, 0);
+        assert!(s.ui_animations);
     }
 }
