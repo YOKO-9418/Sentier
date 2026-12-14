@@ -1,10 +1,39 @@
 [🇫🇷 Français](README.md) · 🇺🇸 **English (US)**
 
 <p align="center">
-  <img src="assets/logos/sentier.svg" alt="Sentier logo" width="128" height="128">
+  <img src="assets/logos/sentier.svg" alt="Sentier logo" width="96" height="96">
 </p>
 
-# Sentier
+<h1 align="center">Sentier</h1>
+
+<p align="center"><b>Native SSH and SFTP client for Windows</b></p>
+
+<p align="center">Terminal and files side by side, on your OpenSSH files, nothing to install.</p>
+
+<p align="center">
+  <a href="https://github.com/YOKO-9418/Sentier/releases/latest"><img src="assets/readme/download-x64.svg" alt="Download for Windows x64" height="28"></a>
+  <a href="https://github.com/YOKO-9418/Sentier/releases/latest"><img src="assets/readme/download-arm64.svg" alt="Download for Windows ARM64 (experimental)" height="28"></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="assets/readme/license.svg" alt="License: GPL-3.0-only" height="20"></a>
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#security">Security</a> ·
+  <a href="#verifying-a-download">Verifying a download</a> ·
+  <a href="#windows-arm64-experimental">ARM64</a> ·
+  <a href="#building-from-source">Building</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/sentier-en.png" alt="Sentier with the Blue theme: an SSH terminal on the left, the two-pane SFTP Files view on the right" width="900">
+</p>
+
+<p align="center"><sub>On the left, the terminal (CLI); on the right, the SFTP Files view (GUI); side-by-side groups, Blue theme.</sub></p>
 
 **Native SSH and SFTP client for Windows 10/11 (x64; ARM64 experimental), written in Rust.**
 
@@ -28,7 +57,7 @@ by line.
 What this means, honestly:
 - **No human or independent security audit** has been carried out. The "audits"
   mentioned in `REPRISE.md` were performed by the AI itself on its own code.
-- Automated tests (about 410 test functions), `clippy` in strict mode and `cargo deny`
+- Automated tests (about 440), `clippy` in strict mode and `cargo deny`
   reduce the risk, but **do not eliminate it**.
 - The software is provided **without any warranty** (see the license). Do not trust it
   with critical servers or data without evaluating it yourself.
@@ -60,11 +89,15 @@ These project documents are written in French.
   lightened if it would be unreadable).
 - Tabs, side-by-side groups, full screen (F11) and distraction-free mode
   (Ctrl+Shift+F11).
+- 24-bit colors announced to the server (`COLORTERM=truecolor`): vim, htop, bat… use
+  all of them.
 - Interface theme: System (follows Windows), Light, Dark or Blue; six key colors
   editable per theme (unreadable text is refused).
 
 **Files (SFTP)**
 - Two-pane "Commander" view: copy, move, rename, delete, properties and permissions.
+- View that fits its width (narrow window, side by side): icon buttons, options in the
+  "View" menu, one pane at a time, no command out of reach.
 - Transfer queue with conflict handling.
 - Drag and drop from File Explorer (after confirmation).
 - Downloads marked by Windows as "from the Internet".
@@ -86,7 +119,11 @@ These project documents are written in French.
   and automatic lock.
 - User interface in **French** and **English (US)**, configurable date and number
   formats.
-- Settings in 5 tabs, including a **Security** tab that shows a score from 0 to 100.
+- Settings with navigation on the left (Interface, Console, Security), including a
+  **security** review scored from 0 to 100.
+- Short opening and closing animations for menus, panels and windows (can be turned
+  off); never on a security dialog nor when locking.
+- Space on a session: preview of its details; menu bar browsed by hovering.
 - Choice of logo (original, symbol without background, black or white monochrome),
   shown on the lock screen, in "About" and as the window icon. The logo is drawn by
   the application (no image file is loaded); the executable's icon in File Explorer
@@ -120,7 +157,8 @@ These project documents are written in French.
 
 Measured with one open, idle session and a local test server (details and method in
 `MESURES.md`):
-- **CPU: 0 ms** in total over 30 s, no animations and no repeating timers.
+- **CPU: 0 ms** in total over 30 s; no repeating timers, nothing moves at rest (the
+  opening and closing animations only use one-shot timers).
 - **Private memory: about 19 MiB**, not counting the server.
 - Software rendering (no GPU required), single executable, no installation.
 
@@ -129,7 +167,7 @@ measured again); they may vary with your configuration.
 
 ## Architecture
 
-A Cargo workspace of three crates (≈ 53,000 lines of Rust, ≈ 5,000 lines of Slint user
+A Cargo workspace of three crates (≈ 56,000 lines of Rust, ≈ 6,000 lines of Slint user
 interface):
 
 | Crate | Role |

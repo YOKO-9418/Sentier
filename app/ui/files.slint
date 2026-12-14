@@ -74,7 +74,9 @@ component Panel inherits Rectangle {
 
     // 7.1.1 : colonnes retirées par priorité (Droits, puis Modifié, puis Taille).
     property <length> c-size: root.width < 250px ? 0px : 80px;
-    property <length> c-date: root.width < 380px ? 0px : 125px;
+    // 7.1.1 : 145 px, la date anglaise la plus longue (« 12/30/2026 12:59 PM ») y tient
+    // (125 px tronquaient l'heure).
+    property <length> c-date: root.width < 380px ? 0px : 145px;
     property <length> c-perm: root.width < 480px ? 0px : 85px;
     property <int> drag-from: -1;
     property <length> drag-x;

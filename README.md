@@ -1,10 +1,39 @@
 🇫🇷 **Français** · [🇺🇸 English (US)](README.en-US.md)
 
 <p align="center">
-  <img src="assets/logos/sentier.svg" alt="Logo de Sentier" width="128" height="128">
+  <img src="assets/logos/sentier.svg" alt="Logo de Sentier" width="96" height="96">
 </p>
 
-# Sentier
+<h1 align="center">Sentier</h1>
+
+<p align="center"><b>Client SSH et SFTP natif pour Windows</b></p>
+
+<p align="center">Terminal et fichiers côte à côte, sur vos fichiers OpenSSH, sans installation.</p>
+
+<p align="center">
+  <a href="https://github.com/YOKO-9418/Sentier/releases/latest"><img src="assets/readme/telecharger-x64.svg" alt="Télécharger pour Windows x64" height="28"></a>
+  <a href="https://github.com/YOKO-9418/Sentier/releases/latest"><img src="assets/readme/telecharger-arm64.svg" alt="Télécharger pour Windows ARM64 (expérimental)" height="28"></a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="assets/readme/licence.svg" alt="Licence : GPL-3.0-only" height="20"></a>
+</p>
+
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#fonctionnalités">Fonctionnalités</a> ·
+  <a href="#sécurité">Sécurité</a> ·
+  <a href="#vérifier-lauthenticité-dun-téléchargement">Vérifier un téléchargement</a> ·
+  <a href="#windows-arm64-expérimental">ARM64</a> ·
+  <a href="#compiler-depuis-les-sources">Compiler</a> ·
+  <a href="#contribuer">Contribuer</a>
+</p>
+
+<p align="center">
+  <img src="assets/readme/sentier-fr.png" alt="Sentier en thème Bleu : à gauche un terminal SSH, à droite la vue Fichiers SFTP à deux panneaux" width="900">
+</p>
+
+<p align="center"><sub>À gauche, le terminal (CLI) ; à droite, la vue Fichiers SFTP (GUI) ; groupes côte à côte, thème Bleu.</sub></p>
 
 **Client SSH et SFTP natif pour Windows 10/11 (x64 ; ARM64 expérimental), écrit en Rust.**
 
@@ -27,7 +56,7 @@ main et validé ou refusé chaque étape ; il n'a ni écrit ni relu le code lign
 Ce que cela implique, honnêtement :
 - **Aucun audit de sécurité humain ou indépendant** n'a été réalisé. Les « audits »
   mentionnés dans `REPRISE.md` ont été menés par l'IA elle-même sur son propre code.
-- Les tests automatiques (environ 410 fonctions de test), `clippy` en mode strict et
+- Les tests automatiques (environ 440), `clippy` en mode strict et
   `cargo deny` réduisent le risque, mais **ne le suppriment pas**.
 - Le logiciel est fourni **sans aucune garantie** (voir la licence). N'y confiez pas,
   sans l'avoir évalué vous-même, des serveurs ou des données critiques.
@@ -57,12 +86,17 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   molette ; fond au choix : celui du jeu, celui de Sentier ou celui du logo (bleu
   nuit, texte éclairci s'il serait illisible).
 - Onglets, groupes côte à côte, plein écran (F11) et mode épuré (Ctrl+Maj+F11).
+- Couleurs 24 bits annoncées au serveur (`COLORTERM=truecolor`) : vim, htop, bat… les
+  utilisent toutes.
 - Thème de l'interface : Système (suit Windows), Clair, Sombre ou Bleu ; six couleurs
   clés modifiables par thème (un texte illisible est refusé).
 
 **Fichiers (SFTP)**
 - Vue « Commander » à deux panneaux : copier, déplacer, renommer, supprimer,
   propriétés et permissions.
+- Vue adaptée à la largeur (fenêtre étroite, côte à côte) : boutons en icônes,
+  options dans le menu « Affichage », un panneau à la fois, aucune commande hors de
+  portée.
 - File de transferts avec gestion des conflits.
 - Glisser-déposer depuis l'Explorateur (après confirmation).
 - Téléchargements marqués « provenance Internet » par Windows.
@@ -84,7 +118,11 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   journal local, verrouillage manuel et automatique.
 - Interface en **français** et en **anglais (États-Unis)**, formats de date et de
   nombre réglables.
-- Réglages en 5 onglets, dont un onglet **Sécurité** qui affiche un score de 0 à 100.
+- Réglages avec navigation à gauche (Interface, Console, Sécurité), dont un bilan de
+  **sécurité** noté de 0 à 100.
+- Animations brèves à l'ouverture et à la fermeture des menus, panneaux et fenêtres
+  (désactivables) ; jamais sur un dialogue de sécurité ni au verrouillage.
+- Espace sur une session : aperçu de ses détails ; barre de menus parcourue au survol.
 - Logo au choix (original, symbole sans fond, monochrome noir ou blanc), affiché à
   l'écran de verrouillage, dans « À propos » et comme icône de la fenêtre. Le logo
   est dessiné par l'application (aucun fichier image chargé) ; l'icône de l'exe dans
@@ -122,7 +160,9 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 
 Mesurées sur une session ouverte et au repos, avec un serveur de test local
 (détails et méthode dans `MESURES.md`) :
-- **CPU : 0 ms** cumulé sur 30 s, aucune animation et aucun minuteur répétitif.
+- **CPU : 0 ms** cumulé sur 30 s ; aucun minuteur répétitif, rien ne bouge au repos
+  (les animations d'ouverture et de fermeture n'utilisent que des minuteurs à un seul
+  déclenchement).
 - **Mémoire privée : environ 19 Mio**, sans compter le serveur.
 - Rendu logiciel (pas de GPU requis), exe unique, sans installation.
 
@@ -131,7 +171,7 @@ pas été remesurées) ; ils peuvent varier selon votre configuration.
 
 ## Architecture
 
-Un espace de travail Cargo de trois crates (≈ 53 000 lignes de Rust, ≈ 5 000 lignes
+Un espace de travail Cargo de trois crates (≈ 56 000 lignes de Rust, ≈ 6 000 lignes
 d'interface Slint) :
 
 | Crate | Rôle |

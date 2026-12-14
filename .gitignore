@@ -6,6 +6,8 @@ _sandbox/
 dist/
 _a_supprimer/
 *.png
+# 7.1.1 : seule exception, les captures du README (livrables, données neutres).
+!assets/readme/*.png
 .claude/
 NETTOYAGE-VALIDE.txt
 # V7 : fichier de Windows Terminal fourni par l'utilisateur (MIT, voir NOTICE) : jamais publié

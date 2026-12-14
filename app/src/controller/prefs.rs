@@ -271,6 +271,9 @@ impl App {
         if !self.can_run_background() {
             return;
         }
+        // 7.1.1 : rouverts pendant leur fermeture animée : ancien bilan et listes
+        // vidés avant le remplissage.
+        self.tidy_before_open(super::closing::Tidy::Prefs);
         let s = self.st.borrow().settings.clone();
         self.ui.set_prefs_version(crate::i18n::prefs::version_label(env!("CARGO_PKG_VERSION")).into());
         self.ui.set_prefs_font(i32::from(s.font_px));

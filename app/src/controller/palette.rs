@@ -227,6 +227,7 @@ impl App {
         if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
             return;
         }
+        self.tidy_before_open(super::closing::Tidy::Palette);
         let items = self.palette_items();
         self.st.borrow_mut().pal = PaletteState { items, shown: Vec::new() };
         self.ui.set_palette_query(SharedString::default());
