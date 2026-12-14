@@ -200,6 +200,22 @@ fn finding(h: &Harness, title: &str) -> sshclient_app::ui::SecFinding {
 /// `id_rsa`), une RSA 2048 protégée (IdentityFile d'une session stricte),
 /// une clé corrompue, une absente : plafond, noms sans chemin, non évalués.
 fn security_with_sandbox_keys(h: &Harness) {
+    // 7.1.1 (CI rouge du 2026-12-14) : Réglages fermés puis rouverts AUSSITÔT
+    // (fermeture animée en cours, vidage en attente) : l'ancien bilan est vidé
+    // AVANT le nouveau calcul, jamais affiché ni lu comme s'il était à jour.
+    // Sans pompage entre les deux appels : scénario déterministe.
+    h.ui.set_prefs_tab(TAB_SECURITY);
+    h.app.prefs_open();
+    assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
+    h.app.prefs_cancel();
+    assert_ne!(h.app.tidy_pending(), 0, "fermeture animée en cours");
+    assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 10, "gardé pendant la fermeture");
+    h.app.prefs_open();
+    assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0, "ancien bilan vidé à la réouverture");
+    assert!(!h.ui.get_prefs_sec_has_score(), "ancien score vidé à la réouverture");
+    assert_eq!(h.app.tidy_pending(), 0);
+    h.app.prefs_cancel();
+    h.pump(200);
     let ssh = h.app.ctx.ssh_dir.clone();
     // Clés créées comme Sentier les crée (DACL protégée « utilisateur seul ») :
     // leurs permissions ne dépendent pas de celles du bac à sable.
@@ -225,13 +241,6 @@ fn security_with_sandbox_keys(h: &Harness) {
     assert!(h.wait_for(5000, || h.app.st.borrow().sessions.len() == 2), "2 sessions");
     h.ui.set_prefs_autolock(0);
     h.ui.set_prefs_tab(TAB_SECURITY);
-    // 7.1.1 (CI rouge du 2026-12-14) : les Réglages viennent d'être fermés (fermeture
-    // animée en cours, vidage en attente) ; rouverts, l'ancien bilan est vidé AVANT
-    // le nouveau calcul, jamais affiché ni lu comme s'il était à jour.
-    assert_ne!(h.app.tidy_pending(), 0, "fermeture animée en cours");
-    h.app.prefs_open();
-    assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0, "ancien bilan vidé à la réouverture");
-    assert!(!h.ui.get_prefs_sec_has_score(), "ancien score vidé à la réouverture");
     // `prefs_open` remet le champ au réglage enregistré (20) : le bilan suit le champ affiché.
     assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
     assert!(h.ui.get_prefs_sec_has_score());
