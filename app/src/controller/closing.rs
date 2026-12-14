@@ -4,7 +4,8 @@
 //! test du 2026-12-13). Les listes et champs NON secrets (panneaux, palette,
 //! listes des Réglages) sont donc vidés JUSTE APRÈS l'animation (minuteur
 //! monocoup de 120 ms, un seul, relancé à chaque fermeture), sauf si l'élément
-//! a été rouvert entre-temps. Sans animation, ou pendant un
+//! a été rouvert entre-temps (vidé alors avant d'être rempli,
+//! `tidy_before_open`). Sans animation, ou pendant un
 //! verrouillage : vidage IMMÉDIAT ; le verrouillage vide aussi tout ce qui
 //! attendait (`tidy_flush`). Secrets (phrase de passe, identifiants SOCKS) :
 //! toujours effacés sur-le-champ, jamais différés.
@@ -63,6 +64,21 @@ impl App {
             if bits & t.bit() != 0 && !self.tidy_reopened(t) {
                 self.tidy_now(t);
             }
+        }
+    }
+
+    /// Réouverture pendant la fermeture animée : le vidage en attente de cet
+    /// élément est fait TOUT DE SUITE, avant de le remplir (état neuf, jamais un
+    /// ancien contenu, p. ex. un bilan de sécurité périmé : CI rouge du 2026-12-14).
+    pub(crate) fn tidy_before_open(&self, t: Tidy) {
+        let pending = {
+            let mut st = self.st.borrow_mut();
+            let was = st.tidy & t.bit() != 0;
+            st.tidy &= !t.bit();
+            was
+        };
+        if pending {
+            self.tidy_now(t);
         }
     }
 

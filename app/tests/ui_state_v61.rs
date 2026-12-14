@@ -225,7 +225,13 @@ fn security_with_sandbox_keys(h: &Harness) {
     assert!(h.wait_for(5000, || h.app.st.borrow().sessions.len() == 2), "2 sessions");
     h.ui.set_prefs_autolock(0);
     h.ui.set_prefs_tab(TAB_SECURITY);
+    // 7.1.1 (CI rouge du 2026-12-14) : les Réglages viennent d'être fermés (fermeture
+    // animée en cours, vidage en attente) ; rouverts, l'ancien bilan est vidé AVANT
+    // le nouveau calcul, jamais affiché ni lu comme s'il était à jour.
+    assert_ne!(h.app.tidy_pending(), 0, "fermeture animée en cours");
     h.app.prefs_open();
+    assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0, "ancien bilan vidé à la réouverture");
+    assert!(!h.ui.get_prefs_sec_has_score(), "ancien score vidé à la réouverture");
     // `prefs_open` remet le champ au réglage enregistré (20) : le bilan suit le champ affiché.
     assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
     assert!(h.ui.get_prefs_sec_has_score());
