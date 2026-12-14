@@ -241,6 +241,7 @@ fn security_with_sandbox_keys(h: &Harness) {
     assert!(h.wait_for(5000, || h.app.st.borrow().sessions.len() == 2), "2 sessions");
     h.ui.set_prefs_autolock(0);
     h.ui.set_prefs_tab(TAB_SECURITY);
+    h.app.prefs_open();
     // `prefs_open` remet le champ au réglage enregistré (20) : le bilan suit le champ affiché.
     assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
     assert!(h.ui.get_prefs_sec_has_score());
