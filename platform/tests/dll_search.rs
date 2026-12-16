@@ -5,6 +5,8 @@
 //! dans le bac à sable pour simuler une DLL « plantée » dans le répertoire
 //! courant et dans le PATH.
 #![allow(unsafe_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// 7.1.2 : test Windows (platform n'est compilé que sous Windows).
+#![cfg(windows)]
 
 use std::path::Path;
 

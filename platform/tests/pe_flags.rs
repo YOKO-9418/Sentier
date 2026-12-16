@@ -9,6 +9,8 @@
 //! n'est exigé qu'en x64 : CET est une protection matérielle Intel/AMD absente
 //! d'ARM64 (voir `.cargo/config.toml`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+// 7.1.2 : test Windows (platform n'est compilé que sous Windows).
+#![cfg(windows)]
 
 /// Type de machine attendu dans l'en-tête COFF (`IMAGE_FILE_MACHINE_*`).
 #[cfg(target_arch = "x86_64")]
