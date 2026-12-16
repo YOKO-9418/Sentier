@@ -735,8 +735,19 @@ async fn try_agent(
     pipe: &str,
     tried: &mut Vec<String>,
 ) -> Result<Option<String>, ConnError> {
-    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect_agent(pipe)).await {
-        Ok(Ok(a)) => a,
+    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect_agent(pipe, t)).await {
+        Ok(Ok(Some(a))) => a,
+        // 7.1.2 (audit Rb-4) : tube détenu par un autre compte : ignoré ET signalé.
+        Ok(Ok(None)) => {
+            tried.push(
+                tr(
+                    "agent ignoré : son canal appartient à un autre compte Windows",
+                    "agent ignored: its channel belongs to another Windows account",
+                )
+                .into(),
+            );
+            return Ok(None);
+        }
         // Agent absent ou injoignable : ignoré.
         _ => return Ok(None),
     };
@@ -759,8 +770,12 @@ async fn try_agent(
         }
         let fut = handle.authenticate_publickey_with(&t.user, key, None::<HashAlg>, &mut agent);
         match tokio::time::timeout(AGENT_TIMEOUT, fut).await {
-            Ok(Ok(r)) if r.success() => return Ok(Some(format!("agent ({comment})"))),
+            // 7.1.2 (audit Rb-8) : commentaire fourni par l'agent = texte non fiable.
+            Ok(Ok(r)) if r.success() => {
+                return Ok(Some(format!("agent ({})", crate::sanitize::clean_display(&comment, 64))))
+            }
             Ok(Ok(_)) => {
+                let comment = crate::sanitize::clean_display(&comment, 64);
                 tried.push(tr_fmt!("clé de l'agent {comment} refusée", "agent key {comment} rejected"))
             }
             _ => tried.push(tr("agent : signature impossible", "agent: could not sign").into()),
@@ -902,21 +917,49 @@ impl Connection {
 /// Chemin du pipe de l'agent OpenSSH pour Windows.
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 
+/// 7.1.2 (audit Rb-4) : propriétaires admis du tube de l'agent : le compte
+/// courant (agent tiers lancé par l'utilisateur), LocalSystem (service
+/// `ssh-agent` d'OpenSSH) ou Administrateurs. Un AUTRE compte local pourrait
+/// créer ce tube avant l'agent et se faire passer pour lui (menace 5). Pur.
+#[must_use]
+pub fn agent_pipe_owner_trusted(owner_sid: &str, current_user_sid: &str) -> bool {
+    !owner_sid.is_empty()
+        && (owner_sid == current_user_sid || owner_sid == "S-1-5-18" || owner_sid == "S-1-5-32-544")
+}
+
 /// 7.1.2 : SEULE fonction de connexion à l'agent : pipe nommé sous Windows,
-/// socket Unix sous Unix. Délai (`AGENT_TIMEOUT`) et bornes : appelant.
+/// socket Unix sous Unix. `Ok(None)` = tube refusé par le contrôle (Rb-4).
+/// Délai (`AGENT_TIMEOUT`) et bornes : appelant.
 #[cfg(windows)]
 async fn connect_agent(
     endpoint: &str,
-) -> Result<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>, russh::keys::Error> {
-    AgentClient::connect_named_pipe(endpoint).await
+    t: &ConnectTarget,
+) -> Result<Option<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>>, russh::keys::Error> {
+    // Comme `AgentClient::connect_named_pipe`, mais le tube est contrôlé AVANT
+    // le moindre échange (aucune identité demandée, aucun nom d'utilisateur envoyé).
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let pipe = loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(endpoint) {
+            Ok(p) => break p,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
+            Err(e) => return Err(e.into()),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    if !(t.agent_pipe_check)(&pipe) {
+        return Ok(None);
+    }
+    Ok(Some(AgentClient::connect(pipe)))
 }
 
-/// 7.1.2 : voir la variante Windows.
+/// 7.1.2 : voir la variante Windows (socket Unix : contrôle du propriétaire à
+/// prévoir en 7.1.6, REPRISE section 9).
 #[cfg(unix)]
 async fn connect_agent(
     endpoint: &str,
-) -> Result<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>, russh::keys::Error> {
-    AgentClient::connect_uds(endpoint).await
+    _t: &ConnectTarget,
+) -> Result<Option<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>>, russh::keys::Error> {
+    AgentClient::connect_uds(endpoint).await.map(Some)
 }
 
 /// 7.1.2 : point d'accès par défaut de l'agent : le pipe OpenSSH sous Windows.
@@ -955,6 +998,21 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.2 (audit Rb-4) : seuls le compte courant, LocalSystem et
+    /// Administrateurs peuvent détenir le tube de l'agent ; tout autre compte
+    /// (ou un propriétaire illisible) est refusé.
+    #[test]
+    fn v712_agent_pipe_owner_trusted() {
+        let me = "S-1-5-21-1-2-3-1001";
+        for ok in [me, "S-1-5-18", "S-1-5-32-544"] {
+            assert!(agent_pipe_owner_trusted(ok, me), "{ok}");
+        }
+        for bad in ["S-1-5-21-1-2-3-1002", "S-1-5-32-545", "S-1-1-0", "S-1-5-19", "S-1-5-20", ""] {
+            assert!(!agent_pipe_owner_trusted(bad, me), "{bad}");
+        }
+        assert!(!agent_pipe_owner_trusted("", ""), "propriétaire et compte illisibles");
     }
 
     /// 7.1.2 (audit Ra-1) : un échange classique APRÈS un échange post-quantique

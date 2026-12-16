@@ -97,6 +97,8 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
         identity_files: r.identity_files.clone(),
         default_identity_files: default_identity_files(&ctx.ssh_dir),
         agent_pipe: if agent { default_agent_endpoint() } else { None },
+        // 7.1.2 (audit Rb-4) : propriétaire du tube contrôlé avant tout échange.
+        agent_pipe_check: sshclient_platform::agentpipe::trusted,
         try_pubkey: r.pubkey_authentication.unwrap_or(true),
         try_password: r.password_authentication.unwrap_or(true),
         try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),

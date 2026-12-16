@@ -9,6 +9,8 @@
 #![allow(unsafe_code)]
 
 #[cfg(windows)]
+pub mod agentpipe;
+#[cfg(windows)]
 pub mod auth;
 #[cfg(windows)]
 pub mod backdrop;

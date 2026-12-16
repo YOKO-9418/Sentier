@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 
-pub use client::{connect, default_agent_endpoint, is_post_quantum_kex, Connection, OPENSSH_AGENT_PIPE};
+pub use client::{
+    agent_pipe_owner_trusted, connect, default_agent_endpoint, is_post_quantum_kex, Connection,
+    OPENSSH_AGENT_PIPE,
+};
 
 use crate::access::StoredDecision;
 use crate::limits::PROMPT_TIMEOUT;
@@ -53,6 +56,11 @@ pub struct ConnectTarget {
     /// Point d'accès de l'agent : pipe nommé (Windows) ou socket Unix (Unix) ;
     /// `None` = agent non utilisé (7.1.2 : voir `default_agent_endpoint`).
     pub agent_pipe: Option<String>,
+    /// 7.1.2 (audit Rb-4) : contrôle du tube OUVERT avant tout échange avec
+    /// l'agent (`platform::agentpipe::trusted` : propriétaire admis) ; `false` =
+    /// agent ignoré et signalé. Obligatoire : aucun agent sans contrôle.
+    #[cfg(windows)]
+    pub agent_pipe_check: fn(&dyn std::os::windows::io::AsRawHandle) -> bool,
     pub try_pubkey: bool,
     pub try_password: bool,
     pub try_keyboard_interactive: bool,

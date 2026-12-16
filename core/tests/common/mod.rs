@@ -553,6 +553,9 @@ pub fn target(port: u16, ssh_dir: &Path) -> ConnectTarget {
         identity_files: Vec::new(),
         default_identity_files: Vec::new(),
         agent_pipe: None,
+        // 7.1.2 : aucun tube d'agent admis par défaut dans les tests.
+        #[cfg(windows)]
+        agent_pipe_check: |_| false,
         try_pubkey: true,
         try_password: true,
         try_keyboard_interactive: true,

@@ -764,3 +764,63 @@ async fn v712_post_quantum_indicator() {
     assert!(!c.post_quantum(), "un saut classique rend la chaîne classique");
     c.disconnect().await;
 }
+
+/// 7.1.2 (audit Rb-4) : sous Windows, le tube de l'agent est contrôlé AVANT tout
+/// échange. FAUX agent (serveur d'agent de russh) sur un tube de test propre au
+/// processus ; jamais le vrai agent. Contrôle accepté : la clé de l'agent
+/// authentifie. Contrôle refusé (tube d'un autre compte) : agent ignoré, aucune
+/// identité demandée, mot de passe ensuite. Avant le correctif : agent utilisé.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_windows_agent_pipe_checked() {
+    use russh::keys::agent::client::AgentClient;
+    use russh::keys::agent::server::{serve, Agent};
+    use russh::keys::{Algorithm, PrivateKey};
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    #[derive(Clone)]
+    struct FakeAgent;
+    impl Agent for FakeAgent {}
+
+    let name = format!(r"\\.\pipe\sentier-test-agent-{}", std::process::id());
+    let first = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+    let incoming = Box::pin(futures_util::stream::unfold((first, name.clone()), |(srv, name)| async move {
+        let r = srv.connect().await;
+        let next = ServerOptions::new().create(&name).unwrap();
+        Some((r.map(|()| srv), (next, name)))
+    }));
+    let server = tokio::spawn(serve(incoming, FakeAgent));
+
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let mut admin = AgentClient::connect_named_pipe(&name).await.unwrap();
+    admin.add_identity(&key, &[]).await.unwrap();
+
+    let d = TempDir::new("ssh-agent-pipe");
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![key.public_key().clone()],
+        password: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+    t.agent_pipe = Some(name.clone());
+
+    // Contrôle accepté : la clé de l'agent authentifie.
+    t.agent_pipe_check = |_| true;
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert!(c.auth_method.starts_with("agent ("), "{}", c.auth_method);
+    assert!(!seen.contains("password"));
+    c.disconnect().await;
+
+    // Contrôle refusé : agent ignoré, mot de passe ensuite.
+    t.agent_pipe_check = |_| false;
+    let (tx, seen) = auto_user(Answers { password: Some(PASSWORD.into()), ..Default::default() });
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    // L'agent passe avant le mot de passe : s'il avait servi, il aurait authentifié.
+    assert!(seen.contains("password"));
+    c.disconnect().await;
+    server.abort();
+}
