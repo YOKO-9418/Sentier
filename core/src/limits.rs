@@ -83,10 +83,13 @@ pub const MAX_PROMPT_INPUT_BYTES: usize = 1024;
 pub const MAX_KBD_INTERACTIVE_PROMPTS: usize = 16;
 /// Texte collé maximal envoyé au terminal.
 pub const MAX_PASTE_BYTES: usize = 4 * 1024 * 1024;
-/// 7.1.2 (audit Rb-1) : aperçu d'un collage multiligne : lignes montrées, puis
-/// caractères montrés par ligne (le reste est signalé, jamais caché).
+/// 7.1.2 (audit Rb-1, Rc-1) : aperçu d'un collage ou d'une commande d'action :
+/// lignes montrées (dont les dernières), puis caractères montrés au début et à
+/// la fin de chaque ligne ; le reste est compté, jamais caché.
 pub const PASTE_PREVIEW_LINES: usize = 12;
-pub const PASTE_PREVIEW_LINE_CHARS: usize = 160;
+pub const PASTE_PREVIEW_TAIL_LINES: usize = 4;
+pub const PASTE_PREVIEW_HEAD_CHARS: usize = 80;
+pub const PASTE_PREVIEW_TAIL_CHARS: usize = 60;
 /// Bannière d'authentification affichée (octets).
 pub const MAX_BANNER_BYTES: usize = 8 * 1024;
 /// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;

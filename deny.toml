@@ -1,5 +1,5 @@
 # cargo-deny : configuration minimale (licences compatibles GPL-3.0-only, avis de sécurité).
-# Usage : cargo deny check advisories licenses bans sources
+# Usage (CI « Sécurité » et release) : cargo deny check advisories licenses sources
 
 [graph]
 # 7.1.0 : les deux cibles livrées (x64 et ARM64) ; leurs dépendances ne diffèrent que de
