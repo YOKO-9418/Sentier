@@ -68,19 +68,21 @@ pub fn confirm_remote(session: &str, command: &str) -> String {
         Lang::EnUs => format!("On “{session}”:\n{command}"),
     }
 }
-/// 7.1.2 (audit Rb-2, Rc-2, Rd-4, Rd-6) : exécutable puis arguments NUMÉROTÉS et
-/// délimités (un argument vide, à blancs finaux ou contenant un saut de ligne se
-/// voit), chaque vraie ligne marquée (`sanitize::PREVIEW_LINE_START`).
+/// 7.1.2 (audit Rb-2, Rc-2, Rd-4, Rd-6, Re-1) : exécutable puis arguments
+/// NUMÉROTÉS et délimités (un argument vide, à blancs finaux ou contenant un saut
+/// de ligne se voit), chaque ligne marquée et coupée par `sanitize::preview_wrap`.
 pub fn confirm_local(exe: &str, args: &[String]) -> String {
-    use sshclient_core::sanitize::PREVIEW_LINE_START as M;
-    let mut out = format!("{M}{exe}");
+    use sshclient_core::sanitize::preview_wrap;
+    let mut out = String::new();
+    preview_wrap(exe, &mut out);
     for (i, a) in args.iter().enumerate() {
         let n = i.saturating_add(1);
         out.push('\n');
-        out.push_str(&match lang() {
-            Lang::Fr => format!("{M}{n}. « {a} »"),
-            Lang::EnUs => format!("{M}{n}. “{a}”"),
-        });
+        let line = match lang() {
+            Lang::Fr => format!("{n}. « {a} »"),
+            Lang::EnUs => format!("{n}. “{a}”"),
+        };
+        preview_wrap(&line, &mut out);
     }
     out
 }
