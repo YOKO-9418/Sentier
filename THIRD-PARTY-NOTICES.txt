@@ -2,7 +2,7 @@ Sentier : avis des composants tiers (THIRD-PARTY-NOTICES)
 ==========================================================
 
 Fichier généré par app/examples/third_party_notices.rs : ne pas modifier à la main.
-Empreinte de Cargo.lock : fnv1a64:9209158018c8019f
+Empreinte de Cargo.lock : fnv1a64:c4c00918e8659e5c
 
 Sentier est distribué sous GPL-3.0-only (fichier LICENSE). Il contient les composants
 ci-dessous, chacun sous sa propre licence, dont le texte est reproduit en partie 2.
@@ -160,7 +160,7 @@ compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
 - document-features 0.2.12 : MIT OR Apache-2.0 : textes [54] [77]
     auteurs déclarés : Slint Developers <info@slint.dev>
 - dpi 0.1.2 : Apache-2.0 AND MIT : textes [78] [79]
-- ecdsa 0.17.0 : Apache-2.0 OR MIT : textes [80] [81]
+- ecdsa 0.17.1 : Apache-2.0 OR MIT : textes [80] [81]
     auteurs déclarés : RustCrypto Developers
 - ed25519 3.0.0 : Apache-2.0 OR MIT : textes [80] [81]
     auteurs déclarés : RustCrypto Developers
@@ -399,7 +399,7 @@ compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
     auteurs déclarés : RustCrypto Developers
 - p384 0.14.0 : Apache-2.0 OR MIT : textes [4] [162]
     auteurs déclarés : RustCrypto Developers, Frank Denis <github@pureftpd.org>
-- p521 0.14.0 : Apache-2.0 OR MIT : textes [4] [84]
+- p521 0.14.1 : Apache-2.0 OR MIT : textes [4] [84]
     auteurs déclarés : RustCrypto Developers
 - parking_lot 0.12.5 : MIT OR Apache-2.0 : textes [20] [144]
     auteurs déclarés : Amanieu d'Antras <amanieu@gmail.com>
@@ -1002,7 +1002,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-======== [4] aead 0.6.1 (LICENSE-APACHE) ; aes-gcm 0.11.1 (LICENSE-APACHE) ; aes 0.9.4 (LICENSE-APACHE) ; argon2 0.6.0 (LICENSE-APACHE) ; base16ct 1.0.0 (LICENSE-APACHE) ; base64ct 1.8.3 (LICENSE-APACHE) ; blake2 0.11.0 (LICENSE-APACHE) ; block-buffer 0.12.1 (LICENSE-APACHE) ; block-padding 0.4.2 (LICENSE-APACHE) ; blowfish 0.10.0 (LICENSE-APACHE) ; cbc 0.2.1 (LICENSE-APACHE) ; chacha20 0.10.2 (LICENSE-APACHE) ; chacha20poly1305 0.11.0 (LICENSE-APACHE) ; cipher 0.5.2 (LICENSE-APACHE) ; const-oid 0.10.3 (LICENSE-APACHE) ; cpubits 0.1.1 (LICENSE-APACHE) ; cpufeatures 0.3.1 (LICENSE-APACHE) ; crypto-bigint 0.7.11 (LICENSE-APACHE) ; crypto-common 0.2.2 (LICENSE-APACHE) ; ctr 0.10.1 (LICENSE-APACHE) ; der 0.8.3 (LICENSE-APACHE) ; digest 0.11.3 (LICENSE-APACHE) ; elliptic-curve 0.14.3 (LICENSE-APACHE) ; ghash 0.6.0 (LICENSE-APACHE) ; hex-literal 1.1.0 (LICENSE-APACHE) ; hkdf 0.13.0 (LICENSE-APACHE) ; hmac 0.13.0 (LICENSE-APACHE) ; hybrid-array 0.4.15 (LICENSE-APACHE) ; inout 0.2.6 (LICENSE-APACHE) ; keccak 0.2.2 (LICENSE-APACHE) ; ml-kem 0.3.4 (LICENSE-APACHE) ; module-lattice 0.2.4 (LICENSE-APACHE) ; p256 0.14.0 (LICENSE-APACHE) ; p384 0.14.0 (LICENSE-APACHE) ; p521 0.14.0 (LICENSE-APACHE) ; password-hash 0.6.1 (LICENSE-APACHE) ; pbkdf2 0.13.0 (LICENSE-APACHE) ; pem-rfc7468 1.0.0 (LICENSE-APACHE) ; phc 0.6.1 (LICENSE-APACHE) ; pkcs5 0.8.1 (LICENSE-APACHE) ; pkcs8 0.11.0 (LICENSE-APACHE) ; poly1305 0.9.1 (LICENSE-APACHE) ; polyval 0.7.3 (LICENSE-APACHE) ; primefield 0.14.0 (LICENSE-APACHE) ; primeorder 0.14.0 (LICENSE-APACHE) ; salsa20 0.11.0 (LICENSE-APACHE) ; scrypt 0.12.0 (LICENSE-APACHE) ; sec1 0.8.1 (LICENSE-APACHE) ; sha1 0.11.0 (LICENSE-APACHE) ; sha2 0.11.1 (LICENSE-APACHE) ; sha3 0.12.0 (LICENSE-APACHE) ; shake 0.1.0 (LICENSE-APACHE) ; signature 3.0.0 (LICENSE-APACHE) ; spki 0.8.1 (LICENSE-APACHE) ; sponge-cursor 0.1.0 (LICENSE-APACHE) ; ssh-cipher 0.3.0 (LICENSE-APACHE) ; ssh-encoding 0.3.0 (LICENSE-APACHE) ; ssh-key 0.7.0-rc.11 (LICENSE-APACHE) ; universal-hash 0.6.1 (LICENSE-APACHE) ; wnaf 0.14.1 (LICENSE-APACHE) ========
+======== [4] aead 0.6.1 (LICENSE-APACHE) ; aes-gcm 0.11.1 (LICENSE-APACHE) ; aes 0.9.4 (LICENSE-APACHE) ; argon2 0.6.0 (LICENSE-APACHE) ; base16ct 1.0.0 (LICENSE-APACHE) ; base64ct 1.8.3 (LICENSE-APACHE) ; blake2 0.11.0 (LICENSE-APACHE) ; block-buffer 0.12.1 (LICENSE-APACHE) ; block-padding 0.4.2 (LICENSE-APACHE) ; blowfish 0.10.0 (LICENSE-APACHE) ; cbc 0.2.1 (LICENSE-APACHE) ; chacha20 0.10.2 (LICENSE-APACHE) ; chacha20poly1305 0.11.0 (LICENSE-APACHE) ; cipher 0.5.2 (LICENSE-APACHE) ; const-oid 0.10.3 (LICENSE-APACHE) ; cpubits 0.1.1 (LICENSE-APACHE) ; cpufeatures 0.3.1 (LICENSE-APACHE) ; crypto-bigint 0.7.11 (LICENSE-APACHE) ; crypto-common 0.2.2 (LICENSE-APACHE) ; ctr 0.10.1 (LICENSE-APACHE) ; der 0.8.3 (LICENSE-APACHE) ; digest 0.11.3 (LICENSE-APACHE) ; elliptic-curve 0.14.3 (LICENSE-APACHE) ; ghash 0.6.0 (LICENSE-APACHE) ; hex-literal 1.1.0 (LICENSE-APACHE) ; hkdf 0.13.0 (LICENSE-APACHE) ; hmac 0.13.0 (LICENSE-APACHE) ; hybrid-array 0.4.15 (LICENSE-APACHE) ; inout 0.2.6 (LICENSE-APACHE) ; keccak 0.2.2 (LICENSE-APACHE) ; ml-kem 0.3.4 (LICENSE-APACHE) ; module-lattice 0.2.4 (LICENSE-APACHE) ; p256 0.14.0 (LICENSE-APACHE) ; p384 0.14.0 (LICENSE-APACHE) ; p521 0.14.1 (LICENSE-APACHE) ; password-hash 0.6.1 (LICENSE-APACHE) ; pbkdf2 0.13.0 (LICENSE-APACHE) ; pem-rfc7468 1.0.0 (LICENSE-APACHE) ; phc 0.6.1 (LICENSE-APACHE) ; pkcs5 0.8.1 (LICENSE-APACHE) ; pkcs8 0.11.0 (LICENSE-APACHE) ; poly1305 0.9.1 (LICENSE-APACHE) ; polyval 0.7.3 (LICENSE-APACHE) ; primefield 0.14.0 (LICENSE-APACHE) ; primeorder 0.14.0 (LICENSE-APACHE) ; salsa20 0.11.0 (LICENSE-APACHE) ; scrypt 0.12.0 (LICENSE-APACHE) ; sec1 0.8.1 (LICENSE-APACHE) ; sha1 0.11.0 (LICENSE-APACHE) ; sha2 0.11.1 (LICENSE-APACHE) ; sha3 0.12.0 (LICENSE-APACHE) ; shake 0.1.0 (LICENSE-APACHE) ; signature 3.0.0 (LICENSE-APACHE) ; spki 0.8.1 (LICENSE-APACHE) ; sponge-cursor 0.1.0 (LICENSE-APACHE) ; ssh-cipher 0.3.0 (LICENSE-APACHE) ; ssh-encoding 0.3.0 (LICENSE-APACHE) ; ssh-key 0.7.0-rc.11 (LICENSE-APACHE) ; universal-hash 0.6.1 (LICENSE-APACHE) ; wnaf 0.14.1 (LICENSE-APACHE) ========
 
                               Apache License
                         Version 2.0, January 2004
@@ -6363,7 +6363,7 @@ and labelled as such in comments in the individual source files. All
 have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 
-======== [80] ecdsa 0.17.0 (LICENSE-APACHE) ; ed25519 3.0.0 (LICENSE-APACHE) ; rfc6979 0.6.0 (LICENSE-APACHE) ========
+======== [80] ecdsa 0.17.1 (LICENSE-APACHE) ; ed25519 3.0.0 (LICENSE-APACHE) ; rfc6979 0.6.0 (LICENSE-APACHE) ========
 
                               Apache License
                         Version 2.0, January 2004
@@ -6567,7 +6567,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-======== [81] ecdsa 0.17.0 (LICENSE-MIT) ; ed25519 3.0.0 (LICENSE-MIT) ; rfc6979 0.6.0 (LICENSE-MIT) ; signature 3.0.0 (LICENSE-MIT) ========
+======== [81] ecdsa 0.17.1 (LICENSE-MIT) ; ed25519 3.0.0 (LICENSE-MIT) ; rfc6979 0.6.0 (LICENSE-MIT) ; signature 3.0.0 (LICENSE-MIT) ========
 
 Copyright (c) 2018-2026 RustCrypto Developers
 
@@ -6654,7 +6654,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-======== [84] elliptic-curve 0.14.3 (LICENSE-MIT) ; p256 0.14.0 (LICENSE-MIT) ; p521 0.14.0 (LICENSE-MIT) ; password-hash 0.6.1 (LICENSE-MIT) ========
+======== [84] elliptic-curve 0.14.3 (LICENSE-MIT) ; p256 0.14.0 (LICENSE-MIT) ; p521 0.14.1 (LICENSE-MIT) ; password-hash 0.6.1 (LICENSE-MIT) ========
 
 Copyright (c) 2020-2026 RustCrypto Developers
 
