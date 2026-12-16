@@ -44,6 +44,16 @@ struct ClientHandler {
     /// Détail d'un refus de clé d'hôte (le handshake échoue ensuite).
     failure: Arc<Mutex<Option<ConnError>>>,
     host_key_fp: Arc<Mutex<Option<String>>>,
+    /// 7.1.2 : échanges de clés post-quantiques ? `None` = aucun encore ; un seul
+    /// échange classique (rééchange compris) suffit à rendre `false`.
+    kex_pq: Arc<Mutex<Option<bool>>>,
+}
+
+/// 7.1.2 : échange de clés post-quantique hybride (ML-KEM-768 + X25519) ; tout
+/// autre algorithme est « classique ».
+#[must_use]
+pub fn is_post_quantum_kex(kex: &str) -> bool {
+    kex == russh::kex::MLKEM768X25519_SHA256.as_ref()
 }
 
 impl ClientHandler {
@@ -131,6 +141,20 @@ impl ClientHandler {
 
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
+
+    /// 7.1.2 : seul le NOM de l'algorithme négocié est lu ; le secret partagé n'est
+    /// jamais utilisé, copié ni journalisé.
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let pq = is_post_quantum_kex(names.kex.as_ref());
+        let mut g = self.kex_pq.lock().unwrap_or_else(PoisonError::into_inner);
+        *g = Some(g.unwrap_or(true) && pq);
+        Ok(())
+    }
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         match key {
@@ -265,6 +289,9 @@ pub struct Connection {
     /// V5.2 : clé IdentityFile qui a réussi (affichage du seul nom de fichier,
     /// sans dépendre du texte traduit de `auth_method`).
     auth_key: Option<PathBuf>,
+    /// 7.1.2 : échange de clés post-quantique (`mlkem768x25519-sha256`) pour cette
+    /// connexion ET chacun de ses sauts ProxyJump (« classique » dès qu'un seul l'est).
+    pub post_quantum: bool,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -335,6 +362,7 @@ pub async fn connect(
     };
     match r {
         Ok(mut c) => {
+            c.post_quantum = c.post_quantum && chain.iter().all(|j| j.post_quantum);
             c.jumps = chain;
             Ok(c)
         }
@@ -423,6 +451,7 @@ where
     let (state_tx, state_rx) = watch::channel(ConnState::Connected);
     let failure = Arc::new(Mutex::new(None));
     let fp = Arc::new(Mutex::new(None));
+    let kex_pq = Arc::new(Mutex::new(None));
     let handler = ClientHandler {
         target: Arc::clone(&target),
         interactor: interactor.clone(),
@@ -430,6 +459,7 @@ where
         state: state_tx,
         failure: Arc::clone(&failure),
         host_key_fp: Arc::clone(&fp),
+        kex_pq: Arc::clone(&kex_pq),
     };
 
     let work = async {
@@ -451,6 +481,7 @@ where
         }
     };
     let host_key_fingerprint = fp.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
+    let post_quantum = kex_pq.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(false);
     Ok(Connection {
         handle,
         state: state_rx,
@@ -458,6 +489,7 @@ where
         host_key_fingerprint,
         auth_method,
         auth_key,
+        post_quantum,
         jumps: Vec::new(),
     })
 }
@@ -896,6 +928,16 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.
+    #[test]
+    fn v712_post_quantum_kex_names() {
+        assert!(is_post_quantum_kex("mlkem768x25519-sha256"));
+        for classic in ["curve25519-sha256", "curve25519-sha256@libssh.org", "ecdh-sha2-nistp256", ""] {
+            assert!(!is_post_quantum_kex(classic), "{classic}");
+        }
+        assert!(!is_post_quantum_kex("MLKEM768X25519-SHA256"));
     }
 
     /// 7.1.2 D : `SSH_AUTH_SOCK` absent, vide ou trop long = pas d'agent.

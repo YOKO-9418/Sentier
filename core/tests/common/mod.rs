@@ -57,6 +57,8 @@ pub struct ServerOpts {
     pub server_opens: bool,
     /// V7 : `n` octets envoyés AVANT la confirmation du shell (0 = rien).
     pub early_flood: usize,
+    /// 7.1.2 : le serveur n'accepte qu'un échange de clés classique (curve25519).
+    pub classic_kex: bool,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -123,6 +125,14 @@ impl TestServer {
             auth_rejection_time: Duration::from_millis(10),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
             inactivity_timeout: None,
+            preferred: if opts.classic_kex {
+                russh::Preferred {
+                    kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
+                    ..russh::Preferred::DEFAULT
+                }
+            } else {
+                russh::Preferred::DEFAULT
+            },
             ..server::Config::default()
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

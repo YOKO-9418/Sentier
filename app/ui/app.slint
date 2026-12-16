@@ -54,6 +54,33 @@ component StatusSegment inherits Rectangle {
     }
 }
 
+// 7.1.2 : information de la barre d'état, NON cliquable, sans animation (icône + texte).
+component StatusInfo inherits Rectangle {
+    in property <IconName> icon;
+    in property <string> text;
+    in property <string> label;
+    in property <brush> tint: Theme.muted;
+    min-width: lay.preferred-width;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.label;
+    lay := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 4px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            name: root.icon;
+            size: 14px;
+            tint: root.tint;
+        }
+        Text {
+            text: root.text;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
     in property <[TabRow]> tabs;
@@ -415,6 +442,10 @@ export component AppWindow inherits Window {
     in property <string> status-transfers;
     in property <string> status-actions;
     in property <string> status-autolock;
+    // 7.1.2 : échange de clés de la session active (vide = masqué), post-quantique ou non.
+    in property <string> status-kex;
+    in property <string> status-kex-label;
+    in property <bool> status-kex-pq;
     callback status-segment(string, length, length);
     in property <bool> status-error;
 
@@ -1186,6 +1217,14 @@ export component AppWindow inherits Window {
                         tint: Theme.muted;
                         label: @tr("Verrouillage automatique : ouvrir les réglages");
                         clicked(x, y) => { root.status-segment("autolock", x, y); }
+                    }
+                    // 7.1.2 : échange de clés de la session active ; le texte dit l'état
+                    // (jamais la couleur seule).
+                    if root.status-kex != "": StatusInfo {
+                        icon: IconName.shield;
+                        text: root.status-kex;
+                        label: root.status-kex-label;
+                        tint: root.status-kex-pq ? Theme.ok : Theme.muted;
                     }
                     Text {
                         text: root.status-right;

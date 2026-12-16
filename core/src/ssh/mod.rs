@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 
-pub use client::{connect, default_agent_endpoint, Connection, OPENSSH_AGENT_PIPE};
+pub use client::{connect, default_agent_endpoint, is_post_quantum_kex, Connection, OPENSSH_AGENT_PIPE};
 
 use crate::access::StoredDecision;
 use crate::limits::PROMPT_TIMEOUT;

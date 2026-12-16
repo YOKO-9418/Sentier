@@ -726,3 +726,41 @@ async fn v712_unix_fake_agent_socket() {
     c.disconnect().await;
     server.abort();
 }
+
+/// 7.1.2 G : indicateur post-quantique. Serveur par défaut (ML-KEM-768 + X25519
+/// proposé en premier) = post-quantique ; serveur limité à curve25519 = classique ;
+/// avec un rebond, « classique » dès qu'un seul saut l'est.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v712_post_quantum_indicator() {
+    let d = TempDir::new("ssh-pq");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let opts = ServerOpts { authorized: vec![public], ..Default::default() };
+    let pq = TestServer::start(opts.clone()).await;
+    let classic = TestServer::start(ServerOpts { classic_kex: true, ..opts }).await;
+    let mk = |port: u16| {
+        let mut t = target(port, d.path());
+        t.identity_files = vec![key.clone()];
+        t
+    };
+    let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
+
+    let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
+    assert!(c.post_quantum, "mlkem768x25519-sha256 attendu");
+    c.disconnect().await;
+    let c = connect(mk(classic.port), ok(), replacer()).await.unwrap();
+    assert!(!c.post_quantum, "curve25519 : classique");
+    c.disconnect().await;
+
+    // Rebonds : saut post-quantique → cible post-quantique ; saut classique → classique.
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(pq.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert!(c.post_quantum);
+    c.disconnect().await;
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(classic.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert_eq!(c.jump_count(), 1);
+    assert!(!c.post_quantum, "un saut classique rend la chaîne classique");
+    c.disconnect().await;
+}
