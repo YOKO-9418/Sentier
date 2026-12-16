@@ -80,6 +80,28 @@ fn v712_github_advisories_russh_floor() {
     }
 }
 
+/// 7.1.2 (audit Ra-2) : le contrôle « sources » de cargo-deny (CI `security.yml`,
+/// job `securite` de la release) ne bloque que si `deny.toml` le demande ;
+/// sans section `[sources]`, une dépendance git passait avec un simple
+/// avertissement (vérifié avec cargo-deny 0.22.3). Avant le correctif : échec.
+#[test]
+fn v712_deny_sources_blocking() {
+    const DENY: &str = include_str!("../../deny.toml");
+    let section = DENY
+        .split("\n[")
+        .find(|s| s.starts_with("sources]"))
+        .expect("section [sources] absente de deny.toml");
+    let lines: Vec<&str> = section.lines().map(str::trim).collect();
+    for want in [
+        "unknown-registry = \"deny\"",
+        "unknown-git = \"deny\"",
+        "allow-registry = [\"https://github.com/rust-lang/crates.io-index\"]",
+        "allow-git = []",
+    ] {
+        assert!(lines.contains(&want), "deny.toml [sources] : « {want} » attendu");
+    }
+}
+
 #[test]
 fn v7_lock_parser_sees_known_crates() {
     // Témoin : le petit analyseur lit bien le lock (sinon le plancher ne prouverait rien).

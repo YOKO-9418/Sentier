@@ -1,5 +1,5 @@
 # cargo-deny : configuration minimale (licences compatibles GPL-3.0-only, avis de sécurité).
-# Usage : cargo deny check licenses advisories
+# Usage : cargo deny check advisories licenses bans sources
 
 [graph]
 # 7.1.0 : les deux cibles livrées (x64 et ARM64) ; leurs dépendances ne diffèrent que de
@@ -55,3 +55,12 @@ confidence-threshold = 0.9
 crate = "ring"
 expression = "Apache-2.0 AND ISC"
 license-files = []
+
+[sources]
+# 7.1.2 (audit Ra-2) : sans cette section, cargo-deny se contente d'AVERTIR pour un
+# registre ou un dépôt git inconnu (« sources ok », code 0). Seul crates.io est admis ;
+# aucune dépendance git. Test : deps_floor::v712_deny_sources_blocking.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
