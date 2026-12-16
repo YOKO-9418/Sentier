@@ -42,6 +42,29 @@ pub fn plan(
     Ok((wt, ssh))
 }
 
+/// 7.1.2 : arguments de `wt.exe` (nouvel onglet qui lance `ssh.exe [-F config] alias`).
+/// `wt.exe` lit `;` comme un séparateur de commandes, même dans un argument : refus si
+/// l'un des arguments en contient un (chemin de `ssh.exe`, de la configuration ou alias).
+pub fn wt_args(alias: &str, ssh: &Path, config: Option<&Path>) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = vec![
+        "-w".into(),
+        "0".into(),
+        "new-tab".into(),
+        "--title".into(),
+        alias.into(),
+        ssh.to_string_lossy().into_owned(),
+    ];
+    if let Some(c) = config {
+        args.push("-F".into());
+        args.push(c.to_string_lossy().into_owned());
+    }
+    args.push(alias.into());
+    if args.iter().any(|a| a.contains(';')) {
+        return Err(tr::wt_semicolon().to_owned());
+    }
+    Ok(args)
+}
+
 /// Plan réel à partir de l'environnement du processus.
 pub fn plan_from_env() -> Result<(PathBuf, PathBuf), String> {
     plan(std::env::var_os("SystemRoot").as_deref(), std::env::var_os("LOCALAPPDATA").as_deref(), |p| {
@@ -84,6 +107,35 @@ mod tests {
         assert!(e.contains("Windows Terminal"), "{e}");
     }
 
+    /// 7.1.2 (audit, Faible) : `;` = séparateur de commandes de `wt.exe` ; avant, un
+    /// chemin de configuration contenant `;` faisait exécuter la suite comme une
+    /// nouvelle commande de Windows Terminal.
+    #[test]
+    fn v712_semicolon_refused() {
+        let ssh = Path::new(r"C:\Windows\System32\OpenSSH\ssh.exe");
+        let args = wt_args("web", ssh, Some(Path::new(r"C:\ssh\config"))).unwrap();
+        assert_eq!(
+            args,
+            [
+                "-w",
+                "0",
+                "new-tab",
+                "--title",
+                "web",
+                r"C:\Windows\System32\OpenSSH\ssh.exe",
+                "-F",
+                r"C:\ssh\config",
+                "web"
+            ]
+        );
+        assert_eq!(wt_args("web", ssh, None).unwrap().len(), 7);
+        // Négatifs : chemin de configuration, chemin de ssh.exe, alias.
+        let e = wt_args("web", ssh, Some(Path::new(r"C:\a;b\config"))).unwrap_err();
+        assert!(e.contains(';'), "{e}");
+        assert!(wt_args("web", Path::new(r"C:\x;y\ssh.exe"), None).is_err());
+        assert!(wt_args("a;b", ssh, None).is_err());
+    }
+
     #[test]
     fn v52_messages_in_english() {
         use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
@@ -94,6 +146,8 @@ mod tests {
         let no_ssh = |p: &Path| !p.ends_with("ssh.exe");
         let e = plan(Some(OsStr::new(r"C:\Windows")), Some(OsStr::new(r"C:\x")), no_ssh).unwrap_err();
         assert!(e.starts_with("Windows OpenSSH client not found (") && e.contains("“OpenSSH Client”"), "{e}");
+        let e = wt_args("web", Path::new("ssh.exe"), Some(Path::new("a;b"))).unwrap_err();
+        assert!(e.starts_with("Opening refused: an argument passed to Windows Terminal contains “;”"), "{e}");
         assert_eq!(crate::i18n::app::arg_unknown("--foo"), "unknown argument: --foo");
         assert_eq!(crate::i18n::app::no_font(), "no Cascadia Mono or Consolas font found");
         set_thread_override(None);

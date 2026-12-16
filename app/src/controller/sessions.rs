@@ -341,19 +341,15 @@ impl App {
                 return;
             }
         };
-        let mut args: Vec<String> = vec![
-            "-w".into(),
-            "0".into(),
-            "new-tab".into(),
-            "--title".into(),
-            alias.into(),
-            ssh.to_string_lossy().into_owned(),
-        ];
-        if !self.ctx.default_ssh_dir {
-            args.push("-F".into());
-            args.push(self.ctx.config_path().to_string_lossy().into_owned());
-        }
-        args.push(alias.into());
+        let config = (!self.ctx.default_ssh_dir).then(|| self.ctx.config_path());
+        // 7.1.2 : `;` = séparateur de commandes de wt.exe : refusé dans tout argument.
+        let args = match crate::wt::wt_args(alias, &ssh, config.as_deref()) {
+            Ok(a) => a,
+            Err(e) => {
+                self.message("Windows Terminal", e, true);
+                return;
+            }
+        };
         match std::process::Command::new(&wt).args(&args).spawn() {
             Ok(_) => self.status(tx::opened_in_wt(alias), false),
             Err(e) => self.message(tx::wt_not_found(), e.to_string(), true),
