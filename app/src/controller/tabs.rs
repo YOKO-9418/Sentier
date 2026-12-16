@@ -780,7 +780,7 @@ impl App {
             return;
         }
         let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
-        // 7.1.2 (audit Rb-1) : chaque ligne montrée, coupures signalées, caractères cachés visibles.
+        // 7.1.2 (audit Rb-1, Rc, Rd) : chaque ligne montrée et marquée, coupures comptées, rien de caché.
         let preview = sshclient_core::sanitize::paste_preview(&p.text);
         let spec = DialogSpec {
             title: tr::paste_title(lines),

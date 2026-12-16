@@ -68,16 +68,18 @@ pub fn confirm_remote(session: &str, command: &str) -> String {
         Lang::EnUs => format!("On “{session}”:\n{command}"),
     }
 }
-/// 7.1.2 (audit Rb-2, Rc-2) : exécutable puis arguments NUMÉROTÉS et délimités
-/// (un argument vide, à blancs finaux ou contenant un saut de ligne se voit).
+/// 7.1.2 (audit Rb-2, Rc-2, Rd-4, Rd-6) : exécutable puis arguments NUMÉROTÉS et
+/// délimités (un argument vide, à blancs finaux ou contenant un saut de ligne se
+/// voit), chaque vraie ligne marquée (`sanitize::PREVIEW_LINE_START`).
 pub fn confirm_local(exe: &str, args: &[String]) -> String {
-    let mut out = exe.to_owned();
+    use sshclient_core::sanitize::PREVIEW_LINE_START as M;
+    let mut out = format!("{M}{exe}");
     for (i, a) in args.iter().enumerate() {
         let n = i.saturating_add(1);
         out.push('\n');
         out.push_str(&match lang() {
-            Lang::Fr => format!("{n}. « {a} »"),
-            Lang::EnUs => format!("{n}. “{a}”"),
+            Lang::Fr => format!("{M}{n}. « {a} »"),
+            Lang::EnUs => format!("{M}{n}. “{a}”"),
         });
     }
     out
@@ -239,8 +241,10 @@ pub(crate) mod tests {
     #[test]
     fn v712_confirm_local_numbered() {
         use super::*;
+        use sshclient_core::sanitize::PREVIEW_LINE_START as M;
         let args = vec![String::new(), "x y ".to_owned(), "a<U+000A>b".to_owned()];
-        assert_eq!(confirm_local("prog.exe", &args), "prog.exe\n1. «  »\n2. « x y  »\n3. « a<U+000A>b »");
-        english(|| assert_eq!(confirm_local("p", &["z".to_owned()]), "p\n1. “z”"));
+        let want = format!("{M}prog.exe\n{M}1. «  »\n{M}2. « x y  »\n{M}3. « a<U+000A>b »");
+        assert_eq!(confirm_local("prog.exe", &args), want);
+        english(|| assert_eq!(confirm_local("p", &["z".to_owned()]), format!("{M}p\n{M}1. “z”")));
     }
 }

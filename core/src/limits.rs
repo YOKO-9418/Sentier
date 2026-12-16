@@ -90,6 +90,9 @@ pub const PASTE_PREVIEW_LINES: usize = 12;
 pub const PASTE_PREVIEW_TAIL_LINES: usize = 4;
 pub const PASTE_PREVIEW_HEAD_CHARS: usize = 80;
 pub const PASTE_PREVIEW_TAIL_CHARS: usize = 60;
+/// 7.1.2 (audit Rd-5) : diacritiques empilés montrés tels quels (les suivants
+/// en `<U+XXXX>`, jamais de débordement sur les lignes voisines).
+pub const PASTE_PREVIEW_MAX_MARKS: usize = 4;
 /// Bannière d'authentification affichée (octets).
 pub const MAX_BANNER_BYTES: usize = 8 * 1024;
 /// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;
