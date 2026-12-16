@@ -525,7 +525,8 @@ pub(crate) fn write_backup(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
     let mut candidate = dir.join(&base);
     let mut n = 2u32;
     loop {
-        match fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+        // 7.1.2 : sauvegarde privée (0600 sous Unix dès la création).
+        match appfile::create_new_private(&candidate) {
             Ok(mut f) => {
                 let res = f.write_all(bytes).and_then(|()| f.sync_all());
                 if let Err(e) = res {
@@ -1079,5 +1080,20 @@ mod tests {
         assert_eq!(h.known_algorithms("srv", 22), vec!["ecdsa-sha2-nistp256", "ssh-ed25519", "ssh-rsa"]);
         assert_eq!(h.known_algorithms("srv", 2222), vec!["ssh-ed25519", "ssh-rsa"]);
         assert_eq!(h.known_algorithms("nobody", 22), vec!["ssh-ed25519"]);
+    }
+
+    /// 7.1.2 E : sous Unix, `known_hosts` et ses sauvegardes en 0600 dès la création.
+    #[cfg(unix)]
+    #[test]
+    fn v712_unix_known_hosts_and_backup_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = TempDir::new("kh-v712");
+        let p = d.path().join("known_hosts");
+        assert!(append(&p, "srv", 22, &ed(), &RenameReplacer).unwrap().is_none());
+        assert_eq!(mode(&p), 0o600);
+        let bak = append(&p, "srv2", 22, &ed(), &RenameReplacer).unwrap().unwrap();
+        assert_eq!(mode(&bak), 0o600);
+        assert_eq!(mode(&p), 0o600);
     }
 }

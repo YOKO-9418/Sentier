@@ -1135,3 +1135,44 @@ async fn v711_resume_never_overwrites_destination_appeared_meanwhile() {
     assert_eq!(std::fs::read(l.join("y.bin")).unwrap(), b"autre travail", "jamais écrasée");
     assert!(l.join("y.bin.part").exists(), "le .part repris est conservé");
 }
+
+/// 7.1.2 E : reprise d'un téléchargement sous Unix : le `.part` est remplacé par un
+/// lien symbolique APRÈS la vérification `lstat` (à l'ouverture distante). Avant :
+/// le lien était suivi (la cible, un fichier ordinaire, passait le contrôle) et la
+/// cible était écrasée. Maintenant : `O_NOFOLLOW`, travail en échec, cible intacte.
+/// Le fichier reçu garde les droits habituels (seuls les fichiers de l'application sont privés).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v712_unix_resume_part_symlink_never_followed() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = setup("sftp-v712-nofollow", false, Hooks::default()).await;
+    let l = &env.local;
+    write_rand(&env.root.join("p.bin"), 64 * 1024, 21);
+    let victim = env.d.path().join("victime.txt");
+    std::fs::write(&victim, b"ne pas toucher").unwrap();
+    let part = l.join("p.bin.part");
+    std::fs::write(&part, vec![0u8; 1024]).unwrap();
+    env.hooks.set_symlink_on_open("/p.bin", part.clone(), victim.clone());
+    let (tx, _) = responder(vec![choice(ConflictAction::Resume, false)]);
+    let q = TransferQueue::new(env.sftp().await, Some(tx), TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/p.bin", l)]).await;
+    assert!(
+        matches!(s.job(ids[0]).unwrap().state, JobState::Failed(_)),
+        "{:?}",
+        s.job(ids[0]).unwrap().state
+    );
+    assert_eq!(std::fs::read(&victim).unwrap(), b"ne pas toucher", "cible du lien intacte");
+    assert!(!l.join("p.bin").exists());
+    assert!(std::fs::symlink_metadata(&part).unwrap().file_type().is_symlink());
+    std::fs::remove_file(&part).unwrap();
+
+    // Sans lien : téléchargement normal, droits habituels (ceux d'un fichier créé
+    // normalement par le processus, quel que soit l'umask).
+    let q = TransferQueue::new(env.sftp().await, None, TransferOptions::default());
+    let (ids, s, _) = run(&q, vec![down("/p.bin", l)]).await;
+    assert_eq!(s.job(ids[0]).unwrap().state, JobState::Done);
+    let reference = env.d.path().join("reference.txt");
+    std::fs::write(&reference, b"r").unwrap();
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&l.join("p.bin")), mode(&reference), "fichier reçu : droits habituels");
+}

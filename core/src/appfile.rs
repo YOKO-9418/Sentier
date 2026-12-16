@@ -41,15 +41,62 @@ pub fn temp_path_for(target: &Path) -> io::Result<PathBuf> {
     Ok(dir.join(format!(".{leaf}.{}-{nanos:x}-{n}.tmp", std::process::id())))
 }
 
+/// 7.1.2 : droits Unix des fichiers de l'application et des clés privées générées
+/// (lecture et écriture du seul propriétaire), posés à l'OUVERTURE, jamais par un
+/// `chmod` après coup. Sous Windows : sans effet (DACL héritée, comportement inchangé).
+pub const PRIVATE_MODE: u32 = 0o600;
+
+/// 7.1.2 : création exclusive (`create_new`) d'un fichier privé : `PRIVATE_MODE`
+/// sous Unix dès la création ; sous Windows, comme avant.
+pub fn create_new_private(path: &Path) -> io::Result<fs::File> {
+    open_new_with_mode(path, PRIVATE_MODE)
+}
+
+/// 7.1.2 : écrit un NOUVEAU fichier privé (jamais d'écrasement) : rédacteur des clés
+/// privées générées sous Unix (`keygen::write_pair`) ; supprimé en cas d'échec.
+pub fn write_new_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut f = create_new_private(path)?;
+    let res = f.write_all(bytes).and_then(|()| f.sync_all());
+    if res.is_err() {
+        drop(f);
+        let _ = fs::remove_file(path);
+    }
+    res
+}
+
+fn open_new_with_mode(path: &Path, mode: u32) -> io::Result<fs::File> {
+    let mut o = fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, mode);
+    #[cfg(not(unix))]
+    let _ = mode;
+    o.open(path)
+}
+
+/// 7.1.2 : droits du temporaire d'un remplacement : `PRIVATE_MODE`, restreints à
+/// ceux de la cible existante (sous Unix, un remplacement n'élargit jamais les droits).
+fn replacement_mode(target: &Path) -> u32 {
+    #[cfg(unix)]
+    if let Ok(m) = fs::metadata(target) {
+        return std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & PRIVATE_MODE;
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+    PRIVATE_MODE
+}
+
 /// Écrit `bytes` dans `target` de façon atomique. Crée le dossier si besoin.
 /// En cas d'échec, la cible d'origine est intacte et le temporaire supprimé.
+/// 7.1.2 : sous Unix, le temporaire (donc le résultat) est créé en `PRIVATE_MODE`,
+/// jamais plus large que la cible remplacée.
 pub fn write_atomic(target: &Path, bytes: &[u8], replacer: &dyn FileReplacer) -> io::Result<()> {
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = temp_path_for(target)?;
     let result = (|| {
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut f = open_new_with_mode(&tmp, replacement_mode(target))?;
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
@@ -225,5 +272,34 @@ mod tests {
         // Absent : défaut silencieux.
         let l: Loaded<S> = load_json_tolerant(&d.path().join("absent.json"), 1000);
         assert!(l.warning.is_none());
+    }
+
+    /// 7.1.2 E : sous Unix, fichiers de l'application en 0600 dès la création ; un
+    /// remplacement atomique n'élargit jamais les droits de la cible (avant : droits
+    /// par défaut du processus, 0644 avec un umask 022).
+    #[cfg(unix)]
+    #[test]
+    fn v712_unix_private_modes_never_widened() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = TempDir::new("appfile-v712");
+        let p = d.path().join("settings.json");
+        write_atomic(&p, b"{}", &RenameReplacer).unwrap();
+        assert_eq!(mode(&p), 0o600);
+        // Cible plus large (0644) : remplacée en 0600.
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+        write_atomic(&p, b"{\"a\":1}", &RenameReplacer).unwrap();
+        assert_eq!(mode(&p), 0o600);
+        // Cible plus stricte (0400) : jamais élargie.
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o400)).unwrap();
+        write_atomic(&p, b"{\"a\":2}", &RenameReplacer).unwrap();
+        assert_eq!(mode(&p), 0o400);
+        assert_eq!(fs::read(&p).unwrap(), b"{\"a\":2}");
+        // Création exclusive : 0600, jamais d'écrasement.
+        let k = d.path().join("id_test");
+        write_new_private(&k, b"cle").unwrap();
+        assert_eq!(mode(&k), 0o600);
+        assert!(write_new_private(&k, b"autre").is_err());
+        assert_eq!(fs::read(&k).unwrap(), b"cle");
     }
 }
