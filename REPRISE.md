@@ -1246,7 +1246,7 @@ Versions réelles de `Cargo.lock` : **649 paquets** en V3 (`[[package]]` compté
 | Crate (directe) | Version | Licence | Justification |
 |---|---|---|---|
 | tokio | 1.54.1 | MIT | imposé ; features minimales (rt, sync, time, net, fs, io-util, macros ; rt-multi-thread dans app) |
-| russh | 0.65.1 | Apache-2.0 | imposé ; feature `ring` seule (V3 : `rsa` retirée, RUSTSEC-2023-0071) ; sans compression |
+| russh | 0.65.4 (7.1.2 : 0.65.1 → 0.65.4, avis GitHub, section 5) | Apache-2.0 | imposé ; feature `ring` seule (V3 : `rsa` retirée, RUSTSEC-2023-0071) ; sans compression |
 | russh-sftp | 3.0.1 | Apache-2.0 | imposé |
 | alacritty_terminal | 0.26.0 | Apache-2.0 | imposé (Term + vte), sans PTY local |
 | fontdue | 0.9.5 | MIT OR Apache-2.0 OR Zlib | imposé |
@@ -1262,7 +1262,7 @@ Versions réelles de `Cargo.lock` : **649 paquets** en V3 (`[[package]]` compté
 | tokio-util | 0.7.20 | MIT | `CancellationToken` ; déjà tiré par russh-sftp |
 | chacha20poly1305 (V2, NOUVELLE) | 0.11.0 | Apache-2.0 OR MIT | AEAD de la sauvegarde chiffrée ; seule crate téléchargée par la V2 ; dépend de `aead`, `chacha20`, `poly1305`, `cipher` déjà présents ; features `alloc` |
 | argon2 (directe, V2) | 0.6.0 | MIT OR Apache-2.0 | dérivation Argon2id de la sauvegarde ; déjà tiré par ssh-key ; features `alloc, zeroize` |
-| ssh-key (directe, V2) | =0.7.0-rc.11 | Apache-2.0 OR MIT | génération ed25519 et chiffrement OpenSSH (bcrypt) ; même version que celle tirée par russh (pré-version, anomalie 7) ; features `std, ed25519, encryption, rand_core` |
+| ssh-key (directe, V2) | =0.7.0-rc.12 (7.1.2 : exigée par russh 0.65.4) | Apache-2.0 OR MIT | génération ed25519 et chiffrement OpenSSH (bcrypt) ; même version que celle tirée par russh (pré-version, anomalie 7) ; features `std, ed25519, encryption, rand_core` |
 | getrandom (directe, V2) / rand_core | 0.4.3 / 0.10.1 | MIT OR Apache-2.0 | aléa système (`SysRng`) pour la génération de clé ; déjà dans `Cargo.lock` |
 | tokio, feature `process` (V2) | 1.54.1 | MIT | actions locales : attente du processus sans interrogation, `kill_on_drop` ; aucune nouvelle crate |
 | windows, feature `Win32_UI_Input_KeyboardAndMouse` (V2) | 0.62.2 | MIT OR Apache-2.0 | sonde `RegisterHotKey` (conflit 4 des raccourcis) |
@@ -1283,7 +1283,7 @@ Versions réelles de `Cargo.lock` : **649 paquets** en V3 (`[[package]]` compté
 | V5.2.1 : `url` (transitive) | 2.5.8 → **2.5.9** | MIT OR Apache-2.0 (relue dans le `Cargo.toml` du registre) | correctif de RUSTSEC-2026-0592 (section 5) ; tirée par `i-slint-compiler` (compilation) et `webbrowser` (exe) ; aucune crate ajoutée |
 | V5.2.1 : `form_urlencoded` (transitive) | 1.2.2 → **1.2.3** | MIT OR Apache-2.0 (relue dans le registre) | exigée par `url` 2.5.9 (`^1.2.3`) ; même dépôt `servo/rust-url` ; accepté par l'utilisateur |
 
-Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 0.7.0-rc.11 (pré-version, tirée par russh)**, ml-kem (V3 : `rsa`, `pkcs1`, `crypto-primes` retirés), winit, parley/fontique/skrifa (texte Slint), dashmap (russh-sftp).
+Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 0.7.0-rc.12 (pré-version, tirée par russh ; 7.1.2)**, ml-kem (V3 : `rsa`, `pkcs1`, `crypto-primes` retirés), winit, parley/fontique/skrifa (texte Slint), dashmap (russh-sftp).
 
 **Audit (V3)** : `cargo audit` a été exécuté HORS de cette machine le 2026-11-15 sur le `Cargo.lock` V2 (652 paquets) ; résultat (repris de `PROMPT-V3.md`) : RUSTSEC-2023-0071 (`rsa` 0.10.0-rc.18, Marvin, 5,9, aucune version corrigée) → **éliminé en V3** (B1) ; crates « non maintenues » sans correctif : `ttf-parser` 0.25.1 (via `fontdue`), `bincode` 2.0.1 (via `typed-index-collections`), `pin-utils` 0.1.1 (via `spin_on`), `zbus_names`, `zvariant`, `zvariant_derive` (D-Bus, Linux) → consignées et ignorées avec raison dans `deny.toml` (section 9) ; `ssh-key` 0.7.0-rc.11 pré-version tirée par russh. **Après V3 (2026-11-15)** : `cargo audit` 0.23.0 exécuté hors machine sur le `Cargo.lock` V3 (649 paquets) : 0 vulnérabilité, 6 avis « non maintenu », les 6 identifiants de `deny.toml` confirmés ; `cargo deny check licenses advisories` exécuté par l'utilisateur : « advisories ok, licenses ok » `[testé]` (relancé ici après resserrement : même résultat ; 4 avertissements « advisory not encountered » attendus pour les crates non compilées sous Windows). 7 licences jamais rencontrées retirées de `allow`. Ancienne mention V2 : non exécuté (section 9 anomalie 10). `deny.toml` à la racine (avis RustSec, licences autorisées : GPL-3.0-only, licences Slint, MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, CC0-1.0, Unlicense — seules les licences réellement rencontrées ; `ring` clarifié `Apache-2.0 AND ISC`). Commandes à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories` ; mise à jour ciblée `cargo update -p <crate>` si un avis a une version corrigée. `ssh-key` 0.7.0-rc.11 : pré-version consignée (anomalie 7).
 
@@ -1291,7 +1291,7 @@ Transitives notables : ring 0.17.14 (Apache-2.0 AND ISC), vte 0.15.0, **ssh-key 
 
 **Lock courant (V5.2.1, 2026-11-27)** : 649 paquets, SHA-256 `2b224a2cc622cfa3b68acd45533faa470fc1b8e31a3c22b2bac802a2d1ae04a6` `[testé]` ; empreinte `21881ace…790d0d` valable jusqu'à V5.2 (historique). Un `cargo audit` avec la base RustSec du 2026-11-25 sur le lock V5.2 signalait RUSTSEC-2026-0592 (`url` 2.5.8), corrigé en V5.2.1 ; audit avec base à jour du nouveau lock : à relancer par l'utilisateur (section 11).
 
-**Lock 7.1.2 (2026-12-16)** `[testé]` : 649 paquets, SHA-256 `47a541626442a89d30de543193451137cafdbf5217eb6d36f883ee11a4ff6a04` ; empreinte de `THIRD-PARTY-NOTICES.txt` `fnv1a64:69f0eb0827c21e57`.
+**Lock 7.1.2 (2026-12-16, après l'audit)** `[testé]` : 648 paquets (`generic-array` 1.4.5 retiré avec russh 0.65.4), SHA-256 `a339a1f12a555b35ecce8cf3cdcd18b3c443fee0f6126c0c6df566d07250291d` ; empreinte de `THIRD-PARTY-NOTICES.txt` `fnv1a64:6cda49482c556e7d` (avant l'audit : 649 paquets, `47a54162…6a04`, `fnv1a64:69f0eb0827c21e57`).
 
 ---
 
@@ -1577,7 +1577,7 @@ Revue indépendante (B6) faite par 3 sous-agents en lecture seule, qui n'ont pas
 **Ce qui reste côté dépendances (B7)** : audit `cargo audit` exécuté HORS machine le 2026-11-15 sur le `Cargo.lock` V2 (652 paquets ; voir `PROMPT-V3.md`) ; outils absents de cette machine (installation interdite). Après V3 (649 paquets) :
 - RUSTSEC-2023-0071 (`rsa`) : **éliminé** (crate hors du graphe, B1).
 - « Non maintenu », sans correctif, **consignés et ignorés avec raison dans `deny.toml`** : `ttf-parser` 0.25.1 (RUSTSEC-2026-0192, via `fontdue`, compilé), `pin-utils` 0.1.1 (RUSTSEC-2026-0441, via `spin_on`/Slint, compilé), `bincode` 2.0.1 (RUSTSEC-2025-0141, dans `Cargo.lock` via `typed-index-collections` mais non compilé), `zvariant` / `zbus_names` / `zvariant_derive` (RUSTSEC-2026-0370 / 0371 / 0372, D-Bus Linux, non compilés sous Windows). Identifiants relevés sur l'index rustsec.org le 2026-11-15, puis confirmés : audit `cargo audit` 0.23.0 hors machine (0 vulnérabilité sur le `Cargo.lock` V3 de 649 paquets, 6 avis « non maintenu », 6 identifiants confirmés) et `cargo deny check licenses advisories` exécuté par l'utilisateur le 2026-11-15 : « advisories ok, licenses ok » `[testé]`. Aucun `allow` de licence ajouté ; 7 licences jamais rencontrées retirées après V3.
-- `ssh-key` 0.7.0-rc.11 : pré-version tirée par russh (`=rc.11`), rc.12 disponible mais incompatible avec la contrainte de russh (anomalie 7).
+- `ssh-key` 0.7.0-rc.12 (7.1.2, avant : rc.11) : pré-version exigée par russh 0.65.4 (`=rc.12`) ; 0.7.0 stable disponible mais incompatible avec cette contrainte (anomalie 7).
 - V5.1 : 7e avis « non maintenu », RUSTSEC-2026-0543 (`chrono` 0.4.45, directe), ignoré avec raison dans `deny.toml` (section 5, « Avis de dépendances »).
 
 ### Anomalies du rapport V1 : état après l'étape B de la V2
@@ -1587,7 +1587,7 @@ Revue indépendante (B6) faite par 3 sous-agents en lecture seule, qui n'ont pas
 4. **Police et scrollback sans interface** — **corrigé** (F5 ci-dessus).
 5. **Feature `testutil` sans effet** — **corrigé** : `#[cfg(any(test, feature = "testutil"))] pub mod testutil;` ; la feature est activée par les dev-dependencies (`app`, `platform`, et `core` lui-même via une dev-dependency sur son propre chemin pour ses tests d'intégration et son exemple). Exe release : `testutil`, `_sandbox` : 0 occurrence `[testé]` (recherche binaire, étape B).
 6. **Lancement de Windows Terminal** — **corrigé** : `app/src/wt.rs` ; `%SystemRoot%\System32\OpenSSH\ssh.exe` et `%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe` par chemins absolus résolus à l'exécution, aucune recherche dans le PATH, message clair si absent ; alias `^[A-Za-z0-9._-]+$` sans `-` initial `[testé]` `wt::tests::absolute_paths_only_no_path_fallback`, `wt::tests::alias_validation`. Lancement réel `[non vérifié]`.
-7. **Dépendance en pré-version** `ssh-key 0.7.0-rc.11` (tirée par russh 0.65.1) — **consignée** : pas de version stable compatible avec russh 0.65 ; gravité faible (crate RustCrypto maintenue, utilisée pour le décodage des clés OpenSSH, entrées bornées à 256 Kio et refus `.ppk` avant décodage).
+7. **Dépendance en pré-version** `ssh-key 0.7.0-rc.12` (tirée par russh 0.65.4 ; rc.11 jusqu'à la 7.1.1) — **consignée** : pas de version stable compatible avec russh 0.65 ; gravité faible (crate RustCrypto maintenue, utilisée pour le décodage des clés OpenSSH, entrées bornées à 256 Kio et refus `.ppk` avant décodage).
 8. **Test du faux authentificateur** — **exécuté** : `cargo test -p sshclient-platform --features dev-fake-auth` → `fake_auth::tests::modes` OK (7 tests platform avec la feature) `[testé]`. Reste hors du décompte par défaut (feature).
 9. **Hello « appareil occupé » = refus** — **documenté** (section 4).
 10. **Audit des dépendances (B1) non exécuté** — **bloqué** : la commande `cargo install --locked cargo-audit cargo-deny`, autorisée par `PROMPT-V2.md`, a été refusée par le contrôle des permissions de l'environnement d'exécution (Claude Code, mode automatique). `deny.toml` minimal ajouté (licences compatibles GPL-3.0-only, avis RustSec) ; à lancer par l'utilisateur : `cargo install --locked cargo-audit cargo-deny`, puis `cargo audit` et `cargo deny check licenses advisories`. **Résolu après V3 (2026-11-15)** : audit hors machine (0 vulnérabilité, `Cargo.lock` V3 649 paquets) et `cargo deny` réel de l'utilisateur : « advisories ok, licenses ok » (section 7).
