@@ -21,6 +21,7 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   sans `REPRISE.md` à jour ; tout état étiqueté `[testé]` (test nommé), `[lu]`, `[non vérifié]`.
 - Releases : seulement par le workflow « Release » (brouillon attesté) ; jamais de tag, publication, modification
   ni suppression de release sans accord séparé de l'utilisateur ; releases et tags existants intouchables.
+- Audit de cybersécurité obligatoire à chaque changement de version, sur le code figé, avant la release. Tout constat Critique, Élevé, Moyen ou Faible est corrigé avant la release ; les Info sont consignés. Aucun détail exploitable d'une faille non corrigée dans le dépôt, la PR ou les journaux.
 ## Contraintes permanentes
 - Jamais le vrai `%USERPROFILE%\.ssh\` ni le vrai ssh-agent : tests et mesures dans
   `.\_sandbox` (`--ssh-dir`, `--data`), boucle locale `127.0.0.1` ; `_sandbox` et captures
