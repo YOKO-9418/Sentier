@@ -23,8 +23,8 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
-    MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PATH_BYTES, MAX_PROXY_JUMPS,
-    PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT,
+    TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -878,7 +878,7 @@ pub fn default_agent_endpoint() -> Option<String> {
 /// Partie pure de `default_agent_endpoint` (Unix) : valeur de `SSH_AUTH_SOCK`.
 #[cfg(any(unix, test))]
 fn agent_endpoint_from_env(v: Option<String>) -> Option<String> {
-    v.filter(|s| !s.is_empty() && s.len() <= MAX_PATH_BYTES)
+    v.filter(|s| !s.is_empty() && s.len() <= crate::limits::MAX_PATH_BYTES)
 }
 
 #[cfg(test)]
@@ -901,6 +901,7 @@ mod tests {
     /// 7.1.2 D : `SSH_AUTH_SOCK` absent, vide ou trop long = pas d'agent.
     #[test]
     fn v712_agent_endpoint_from_env() {
+        use crate::limits::MAX_PATH_BYTES;
         assert_eq!(agent_endpoint_from_env(None), None);
         assert_eq!(agent_endpoint_from_env(Some(String::new())), None);
         assert_eq!(agent_endpoint_from_env(Some("a".repeat(MAX_PATH_BYTES + 1))), None);
