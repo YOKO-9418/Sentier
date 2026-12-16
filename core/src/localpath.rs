@@ -234,6 +234,7 @@ mod tests {
     /// Piège de `Path::join` : un chemin enraciné remplace la base.
     #[test]
     #[allow(clippy::join_absolute_paths)] // démonstration volontaire du piège
+    #[cfg(windows)] // 7.1.2 : test Windows (chemins C:\ et UNC)
     fn v5_join_never_replaces_base() {
         let base = Path::new(r"C:\ssh");
         // Le piège existe bien dans la bibliothèque standard…

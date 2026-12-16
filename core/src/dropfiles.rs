@@ -141,6 +141,7 @@ pub fn validate(paths: &[PathBuf]) -> DropPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::testutil::TempDir;
 
     #[test]
@@ -187,6 +188,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // 7.1.2 : test Windows (jonction mklink /J, racine C:\)
     fn validation_refuses_reparse_hostile_and_missing() {
         let d = TempDir::new("dropfiles");
         let file = d.path().join("rapport.txt");

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 
-pub use client::{connect, Connection, OPENSSH_AGENT_PIPE};
+pub use client::{connect, default_agent_endpoint, Connection, OPENSSH_AGENT_PIPE};
 
 use crate::access::StoredDecision;
 use crate::limits::PROMPT_TIMEOUT;
@@ -50,7 +50,8 @@ pub struct ConnectTarget {
     /// IdentityFile explicites ; vides → `default_identity_files`.
     pub identity_files: Vec<PathBuf>,
     pub default_identity_files: Vec<PathBuf>,
-    /// Pipe nommé de l'agent OpenSSH (`None` = agent non utilisé).
+    /// Point d'accès de l'agent : pipe nommé (Windows) ou socket Unix (Unix) ;
+    /// `None` = agent non utilisé (7.1.2 : voir `default_agent_endpoint`).
     pub agent_pipe: Option<String>,
     pub try_pubkey: bool,
     pub try_password: bool,

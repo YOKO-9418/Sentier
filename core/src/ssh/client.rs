@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
+use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 
 use super::budget::TimeBudget;
@@ -21,8 +23,8 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
-    MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT,
-    TCP_CONNECT_TIMEOUT,
+    MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PATH_BYTES, MAX_PROXY_JUMPS,
+    PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -687,8 +689,7 @@ async fn try_agent(
     pipe: &str,
     tried: &mut Vec<String>,
 ) -> Result<Option<String>, ConnError> {
-    let connect = russh::keys::agent::client::AgentClient::connect_named_pipe(pipe);
-    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect).await {
+    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect_agent(pipe)).await {
         Ok(Ok(a)) => a,
         // Agent absent ou injoignable : ignoré.
         _ => return Ok(None),
@@ -842,6 +843,44 @@ impl Connection {
 /// Chemin du pipe de l'agent OpenSSH pour Windows.
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 
+/// 7.1.2 : SEULE fonction de connexion à l'agent : pipe nommé sous Windows,
+/// socket Unix sous Unix. Délai (`AGENT_TIMEOUT`) et bornes : appelant.
+#[cfg(windows)]
+async fn connect_agent(
+    endpoint: &str,
+) -> Result<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>, russh::keys::Error> {
+    AgentClient::connect_named_pipe(endpoint).await
+}
+
+/// 7.1.2 : voir la variante Windows.
+#[cfg(unix)]
+async fn connect_agent(
+    endpoint: &str,
+) -> Result<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>, russh::keys::Error> {
+    AgentClient::connect_uds(endpoint).await
+}
+
+/// 7.1.2 : point d'accès par défaut de l'agent : le pipe OpenSSH sous Windows.
+#[cfg(windows)]
+#[must_use]
+pub fn default_agent_endpoint() -> Option<String> {
+    Some(OPENSSH_AGENT_PIPE.to_owned())
+}
+
+/// 7.1.2 : point d'accès par défaut de l'agent sous Unix : `SSH_AUTH_SOCK`
+/// (absent, vide, non UTF-8 ou plus long que `MAX_PATH_BYTES` = pas d'agent).
+#[cfg(unix)]
+#[must_use]
+pub fn default_agent_endpoint() -> Option<String> {
+    agent_endpoint_from_env(std::env::var("SSH_AUTH_SOCK").ok())
+}
+
+/// Partie pure de `default_agent_endpoint` (Unix) : valeur de `SSH_AUTH_SOCK`.
+#[cfg(any(unix, test))]
+fn agent_endpoint_from_env(v: Option<String>) -> Option<String> {
+    v.filter(|s| !s.is_empty() && s.len() <= MAX_PATH_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,5 +896,17 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.2 D : `SSH_AUTH_SOCK` absent, vide ou trop long = pas d'agent.
+    #[test]
+    fn v712_agent_endpoint_from_env() {
+        assert_eq!(agent_endpoint_from_env(None), None);
+        assert_eq!(agent_endpoint_from_env(Some(String::new())), None);
+        assert_eq!(agent_endpoint_from_env(Some("a".repeat(MAX_PATH_BYTES + 1))), None);
+        let p = "/tmp/agent.sock".to_owned();
+        assert_eq!(agent_endpoint_from_env(Some(p.clone())), Some(p));
+        let edge = "a".repeat(MAX_PATH_BYTES);
+        assert_eq!(agent_endpoint_from_env(Some(edge.clone())), Some(edge));
     }
 }

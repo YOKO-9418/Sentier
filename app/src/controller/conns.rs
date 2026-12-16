@@ -12,8 +12,8 @@ use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh::{
-    connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy,
-    UserRequest, OPENSSH_AGENT_PIPE,
+    connect, default_agent_endpoint, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind,
+    UnknownHostPolicy, UserRequest,
 };
 use sshclient_core::ssh_config::{IdentityAgent, Resolved, StrictHostKeyChecking};
 use tokio::sync::{mpsc, oneshot};
@@ -96,7 +96,7 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
         },
         identity_files: r.identity_files.clone(),
         default_identity_files: default_identity_files(&ctx.ssh_dir),
-        agent_pipe: agent.then(|| OPENSSH_AGENT_PIPE.to_owned()),
+        agent_pipe: if agent { default_agent_endpoint() } else { None },
         try_pubkey: r.pubkey_authentication.unwrap_or(true),
         try_password: r.password_authentication.unwrap_or(true),
         try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),

@@ -285,6 +285,7 @@ mod tests {
     /// la borne de lecture, et se recharge entier, sans quarantaine (avant :
     /// écrit au-delà de 1 Mio, puis refusé et mis à l'écart au chargement).
     #[test]
+    #[cfg(windows)] // 7.1.2 : test Windows (normalisation Windows des chemins de clés)
     fn v711_vault_file_never_exceeds_read_bound() {
         let d = TempDir::new("vault-v711");
         let mut v = vault(&d);
@@ -328,6 +329,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // 7.1.2 : test Windows (normalisation Windows des chemins de clés)
     fn normalization() {
         let h = Path::new(r"C:\Users\Test");
         assert_eq!(normalize_key_path("~/.ssh/ID_ed25519", h), r"c:\users\test\.ssh\id_ed25519");
@@ -338,6 +340,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)] // 7.1.2 : test Windows (normalisation Windows des chemins de clés)
     fn roundtrip_and_conditional_removal() {
         let d = TempDir::new("vault");
         let mut v = vault(&d);

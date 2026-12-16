@@ -658,6 +658,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg(windows)] // 7.1.2 : test Windows (cmd.exe)
     async fn local_exit_code_timeout_and_cancel() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let c = CancellationToken::new();

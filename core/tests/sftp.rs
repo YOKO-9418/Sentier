@@ -395,6 +395,7 @@ async fn conflicts_overwrite_skip_rename_resume_for_all() {
 /// source) ; `.part` jonction jamais suivi ; collision de casse en parallèle
 /// jamais fusionnée.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg(windows)] // 7.1.2 : test Windows (jonction mklink /J, casse NTFS)
 async fn v3_skip_in_folder_part_junction_and_case_collision() {
     let env = setup("sftp-v3-local", false, Hooks::default()).await;
     let l = &env.local;
@@ -1049,6 +1050,7 @@ async fn fuzzed_sftp_replies_never_panic_or_hang() {
 /// annoncée + la marge voit le téléchargement arrêté (avant V7 : lu jusqu'à la
 /// fin, disque rempli possible) ; (3) nom bidi masqué à l'affichage.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[cfg(windows)] // 7.1.2 : test Windows (flux NTFS Zone.Identifier)
 async fn v7_download_marked_internet_zone_and_overrun_stopped() {
     let env = setup("sftp-v7", false, Hooks::default()).await;
     let q = TransferQueue::new(env.sftp().await, None, TransferOptions::default());

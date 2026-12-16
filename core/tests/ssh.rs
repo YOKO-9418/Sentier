@@ -667,3 +667,62 @@ async fn v7_server_opened_channels_refused_and_early_data_bounded() {
         "{e}"
     );
 }
+
+/// 7.1.2 D : agent SSH sous Unix = FAUX agent (serveur d'agent de russh) sur un
+/// socket du dossier temporaire ; jamais le vrai agent ni `SSH_AUTH_SOCK`.
+/// Clé de l'agent acceptée ; agent absent (socket inexistant) = ignoré sans
+/// attendre, la méthode suivante (mot de passe) prend le relais.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_unix_fake_agent_socket() {
+    use russh::keys::agent::client::AgentClient;
+    use russh::keys::agent::server::{serve, Agent};
+    use russh::keys::{Algorithm, PrivateKey};
+
+    #[derive(Clone)]
+    struct FakeAgent;
+    impl Agent for FakeAgent {}
+
+    let d = TempDir::new("ssh-agent-uds");
+    let sock = d.path().join("agent.sock");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let incoming = Box::pin(futures_util::stream::unfold(listener, |l| async move {
+        let next = l.accept().await.map(|(s, _)| s);
+        Some((next, l))
+    }));
+    let server = tokio::spawn(serve(incoming, FakeAgent));
+
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let mut admin = AgentClient::connect_uds(&sock).await.unwrap();
+    admin.add_identity(&key, &[]).await.unwrap();
+
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![key.public_key().clone()],
+        password: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+
+    // Agent présent : la clé de l'agent authentifie.
+    t.agent_pipe = Some(sock.to_string_lossy().into_owned());
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    // Le serveur d'agent de russh ne renvoie pas le commentaire de la clé.
+    assert!(c.auth_method.starts_with("agent ("), "{}", c.auth_method);
+    assert!(!seen.contains("password"));
+    assert!(srv.events.contains("auth publickey true"));
+    c.disconnect().await;
+
+    // Négatif : agent absent (socket inexistant) → ignoré, mot de passe ensuite.
+    t.agent_pipe = Some(d.path().join("absent.sock").to_string_lossy().into_owned());
+    let (tx, seen) = auto_user(Answers { password: Some(PASSWORD.into()), ..Default::default() });
+    let started = Instant::now();
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    assert!(seen.contains("password"));
+    assert!(started.elapsed() < Duration::from_secs(5), "agent absent : aucune attente");
+    c.disconnect().await;
+    server.abort();
+}
