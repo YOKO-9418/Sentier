@@ -745,22 +745,22 @@ async fn v712_post_quantum_indicator() {
     let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
 
     let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
-    assert!(c.post_quantum, "mlkem768x25519-sha256 attendu");
+    assert!(c.post_quantum(), "mlkem768x25519-sha256 attendu");
     c.disconnect().await;
     let c = connect(mk(classic.port), ok(), replacer()).await.unwrap();
-    assert!(!c.post_quantum, "curve25519 : classique");
+    assert!(!c.post_quantum(), "curve25519 : classique");
     c.disconnect().await;
 
     // Rebonds : saut post-quantique → cible post-quantique ; saut classique → classique.
     let mut t = mk(pq.port);
     t.jumps = vec![mk(pq.port)];
     let c = connect(t, ok(), replacer()).await.unwrap();
-    assert!(c.post_quantum);
+    assert!(c.post_quantum());
     c.disconnect().await;
     let mut t = mk(pq.port);
     t.jumps = vec![mk(classic.port)];
     let c = connect(t, ok(), replacer()).await.unwrap();
     assert_eq!(c.jump_count(), 1);
-    assert!(!c.post_quantum, "un saut classique rend la chaîne classique");
+    assert!(!c.post_quantum(), "un saut classique rend la chaîne classique");
     c.disconnect().await;
 }

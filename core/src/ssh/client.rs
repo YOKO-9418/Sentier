@@ -44,9 +44,25 @@ struct ClientHandler {
     /// Détail d'un refus de clé d'hôte (le handshake échoue ensuite).
     failure: Arc<Mutex<Option<ConnError>>>,
     host_key_fp: Arc<Mutex<Option<String>>>,
-    /// 7.1.2 : échanges de clés post-quantiques ? `None` = aucun encore ; un seul
-    /// échange classique (rééchange compris) suffit à rendre `false`.
-    kex_pq: Arc<Mutex<Option<bool>>>,
+    /// 7.1.2 : état post-quantique PARTAGÉ par toute la chaîne (sauts et cible).
+    kex_pq: KexState,
+}
+
+/// 7.1.2 (audit Ra-1) : échanges de clés post-quantiques de toute une chaîne
+/// ProxyJump : `None` = aucun encore ; un seul échange classique (saut, cible ou
+/// rééchange) rend `false` pour de bon. Les abonnés sont réveillés à chaque
+/// changement (barre d'état recalculée sans minuteur).
+type KexState = Arc<watch::Sender<Option<bool>>>;
+
+/// Enregistre un échange de clés négocié (nom seulement) ; `true` si l'état a changé.
+fn record_kex(state: &watch::Sender<Option<bool>>, kex: &str) -> bool {
+    let pq = is_post_quantum_kex(kex);
+    state.send_if_modified(|v| {
+        let next = Some(v.unwrap_or(true) && pq);
+        let changed = *v != next;
+        *v = next;
+        changed
+    })
 }
 
 /// 7.1.2 : échange de clés post-quantique hybride (ML-KEM-768 + X25519) ; tout
@@ -150,9 +166,7 @@ impl client::Handler for ClientHandler {
         names: &russh::Names,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
-        let pq = is_post_quantum_kex(names.kex.as_ref());
-        let mut g = self.kex_pq.lock().unwrap_or_else(PoisonError::into_inner);
-        *g = Some(g.unwrap_or(true) && pq);
+        record_kex(&self.kex_pq, names.kex.as_ref());
         Ok(())
     }
 
@@ -289,9 +303,8 @@ pub struct Connection {
     /// V5.2 : clé IdentityFile qui a réussi (affichage du seul nom de fichier,
     /// sans dépendre du texte traduit de `auth_method`).
     auth_key: Option<PathBuf>,
-    /// 7.1.2 : échange de clés post-quantique (`mlkem768x25519-sha256`) pour cette
-    /// connexion ET chacun de ses sauts ProxyJump (« classique » dès qu'un seul l'est).
-    pub post_quantum: bool,
+    /// 7.1.2 : état post-quantique de la chaîne (voir `post_quantum`).
+    kex_pq: KexState,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -336,13 +349,15 @@ pub async fn connect(
     }
     // Chaîne : TCP vers le premier saut, puis `direct-tcpip` de saut en saut.
     let mut chain: Vec<Arc<Connection>> = Vec::new();
+    let kex: KexState = Arc::new(watch::channel(None).0);
     for (i, hop) in jumps.into_iter().enumerate() {
         let label = tr_fmt!("saut {} ({}:{})", "jump {} ({}:{})", i.saturating_add(1), hop.host, hop.port);
         let conn = match chain.last() {
-            None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer)).await,
+            None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer), Arc::clone(&kex)).await,
             Some(prev) => {
                 let stream = prev.direct_tcpip(&hop.host, hop.port).await?;
-                connect_over(Arc::new(hop), stream, requests.clone(), Arc::clone(&replacer)).await
+                connect_over(Arc::new(hop), stream, requests.clone(), Arc::clone(&replacer), Arc::clone(&kex))
+                    .await
             }
         };
         match conn {
@@ -354,15 +369,14 @@ pub async fn connect(
         }
     }
     let r = match chain.last() {
-        None => return connect_tcp(target, requests, replacer).await,
+        None => return connect_tcp(target, requests, replacer, kex).await,
         Some(prev) => match prev.direct_tcpip(&target.host, target.port).await {
-            Ok(stream) => connect_over(Arc::new(target), stream, requests, replacer).await,
+            Ok(stream) => connect_over(Arc::new(target), stream, requests, replacer, kex).await,
             Err(e) => Err(e),
         },
     };
     match r {
         Ok(mut c) => {
-            c.post_quantum = c.post_quantum && chain.iter().all(|j| j.post_quantum);
             c.jumps = chain;
             Ok(c)
         }
@@ -397,6 +411,7 @@ async fn connect_tcp(
     target: ConnectTarget,
     requests: mpsc::Sender<UserRequest>,
     replacer: Arc<dyn FileReplacer>,
+    kex_pq: KexState,
 ) -> Result<Connection, ConnError> {
     let target = Arc::new(target);
     let addr = format!("{}:{}", target.host, target.port);
@@ -408,7 +423,7 @@ async fn connect_tcp(
         Err(_) => return Err(ConnError::Timeout(tr("connexion TCP (10 s)", "TCP connection (10 s)"))),
     };
     let _ = socket.set_nodelay(true);
-    connect_over(target, socket, requests, replacer).await
+    connect_over(target, socket, requests, replacer, kex_pq).await
 }
 
 /// Négociation SSH, vérification de la clé d'hôte et authentification sur
@@ -418,6 +433,7 @@ async fn connect_over<S>(
     socket: S,
     requests: mpsc::Sender<UserRequest>,
     replacer: Arc<dyn FileReplacer>,
+    kex_pq: KexState,
 ) -> Result<Connection, ConnError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -451,7 +467,6 @@ where
     let (state_tx, state_rx) = watch::channel(ConnState::Connected);
     let failure = Arc::new(Mutex::new(None));
     let fp = Arc::new(Mutex::new(None));
-    let kex_pq = Arc::new(Mutex::new(None));
     let handler = ClientHandler {
         target: Arc::clone(&target),
         interactor: interactor.clone(),
@@ -481,7 +496,6 @@ where
         }
     };
     let host_key_fingerprint = fp.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default();
-    let post_quantum = kex_pq.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or(false);
     Ok(Connection {
         handle,
         state: state_rx,
@@ -489,7 +503,7 @@ where
         host_key_fingerprint,
         auth_method,
         auth_key,
-        post_quantum,
+        kex_pq,
         jumps: Vec::new(),
     })
 }
@@ -756,6 +770,19 @@ async fn try_agent(
 }
 
 impl Connection {
+    /// 7.1.2 : `true` seulement si TOUS les échanges de clés de la chaîne (sauts,
+    /// cible, rééchanges compris) ont été `mlkem768x25519-sha256`. Lu à chaque appel.
+    #[must_use]
+    pub fn post_quantum(&self) -> bool {
+        *self.kex_pq.borrow() == Some(true)
+    }
+
+    /// 7.1.2 : réveillé à chaque changement de `post_quantum` (rééchange classique).
+    #[must_use]
+    pub fn kex_changes(&self) -> watch::Receiver<Option<bool>> {
+        self.kex_pq.subscribe()
+    }
+
     pub fn state(&self) -> watch::Receiver<ConnState> {
         self.state.clone()
     }
@@ -928,6 +955,23 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.2 (audit Ra-1) : un échange classique APRÈS un échange post-quantique
+    /// (rééchange, ou saut puis cible) rend la chaîne classique pour de bon et
+    /// réveille les abonnés ; avant le correctif, l'état était figé à la connexion.
+    #[test]
+    fn v712_kex_downgrade_is_reported() {
+        let (tx, mut rx) = watch::channel(None);
+        assert!(record_kex(&tx, "mlkem768x25519-sha256"));
+        assert_eq!(*rx.borrow_and_update(), Some(true));
+        assert!(!record_kex(&tx, "mlkem768x25519-sha256"), "rééchange PQ : inchangé");
+        assert!(!rx.has_changed().unwrap());
+        assert!(record_kex(&tx, "curve25519-sha256"), "rééchange classique : signalé");
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(*rx.borrow_and_update(), Some(false));
+        assert!(!record_kex(&tx, "mlkem768x25519-sha256"), "jamais redevenu post-quantique");
+        assert_eq!(*tx.borrow(), Some(false));
     }
 
     /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.

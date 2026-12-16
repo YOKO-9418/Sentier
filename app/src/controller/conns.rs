@@ -245,6 +245,14 @@ impl App {
                 }
             }
         });
+        // 7.1.2 (audit Ra-1) : un rééchange classique change l'indicateur
+        // post-quantique : barre d'état recalculée (évènement, aucun minuteur).
+        let mut kex = conn.kex_changes();
+        let kex_watcher = self.ctx.rt.spawn(async move {
+            while kex.changed().await.is_ok() {
+                post(|app| app.update_status_right());
+            }
+        });
         let (known, ready) = {
             let mut st = self.st.borrow_mut();
             match st.conns.iter_mut().find(|c| c.id == conn_id) {
@@ -252,6 +260,7 @@ impl App {
                     c.conn = Some(Arc::clone(&conn));
                     c.connecting = false;
                     c.tasks.push(watcher.abort_handle());
+                    c.tasks.push(kex_watcher.abort_handle());
                     (true, std::mem::take(&mut c.on_ready))
                 }
                 None => (false, Vec::new()),
@@ -259,6 +268,7 @@ impl App {
         };
         if !known {
             watcher.abort();
+            kex_watcher.abort();
             let c = Arc::clone(&conn);
             self.ctx.rt.spawn(async move { c.disconnect().await });
             return;

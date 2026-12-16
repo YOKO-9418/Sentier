@@ -347,7 +347,7 @@ impl App {
         self.update_status_right();
     }
 
-    fn update_status_right(&self) {
+    pub(super) fn update_status_right(&self) {
         let st = self.st.borrow();
         // 7.1.2 : échange de clés de la session de l'onglet actif (connexion vivante seulement).
         let kex_pq = st
@@ -357,7 +357,7 @@ impl App {
             .and_then(|id| st.tabs.iter().find(|t| t.id == id))
             .and_then(|t| st.conns.iter().find(|c| c.id == t.conn_id && c.is_live()))
             .and_then(|c| c.conn.as_ref())
-            .map(|c| c.post_quantum);
+            .map(|c| c.post_quantum());
         let (kex, kex_label) = super::statusbar::kex_segment(kex_pq);
         self.ui.set_status_kex(kex.into());
         self.ui.set_status_kex_label(kex_label.into());
