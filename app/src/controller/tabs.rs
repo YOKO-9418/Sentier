@@ -780,7 +780,8 @@ impl App {
             return;
         }
         let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
-        let preview: String = p.text.replace('\r', "\n").chars().take(600).collect();
+        // 7.1.2 (audit Rb-1) : chaque ligne montrée, coupures signalées, caractères cachés visibles.
+        let preview = sshclient_core::sanitize::paste_preview(&p.text);
         let spec = DialogSpec {
             title: tr::paste_title(lines),
             text: tr::paste_text().into(),

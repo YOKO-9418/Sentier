@@ -274,9 +274,11 @@ impl App {
                 ActionKind::Remote => tx::confirm_remote(&a.session, &a.commande),
                 ActionKind::Local => format!("{}\n{}", a.commande, a.arguments.join("\n")),
             };
+            // 7.1.2 (audit Rb-2) : ce qui sera exécuté, caractères cachés rendus visibles.
+            let reveal = sshclient_core::sanitize::reveal_hidden;
             let spec = DialogSpec {
-                title: tx::confirm_title(&a.nom),
-                detail: what,
+                title: tx::confirm_title(&reveal(&a.nom)),
+                detail: reveal(&what),
                 buttons: vec![tx::run().into(), common::cancel().into()],
                 ..DialogSpec::default()
             };
