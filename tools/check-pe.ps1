@@ -3,7 +3,8 @@
 # et par la CI sur l'exe debug pour que sa logique soit elle-même vérifiée sur x64 et ARM64).
 # Contrôles : signature PE, type de machine, PE32+, DllCharacteristics HIGHENTROPYVA (0x20),
 # DYNAMICBASE/ASLR (0x40), NXCOMPAT (0x100), GUARD_CF (0x4000) ; en x64, CETCOMPAT (bit 0x1 de
-# l'entrée EX_DLLCHARACTERISTICS, type 20, du répertoire de débogage). Lecture seule.
+# l'entrée EX_DLLCHARACTERISTICS, type 20, du répertoire de débogage) ; 7.1.2 : bibliothèque C liée
+# statiquement (aucune DLL vcruntime*, msvcp*, ucrtbase, api-ms-win-crt-* importée). Lecture seule.
 # Échec (drapeau absent, fichier tronqué ou mal formé) = code de sortie 1.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-pe.ps1 -Exe <chemin> [-Arch arm64]
 
@@ -25,6 +26,17 @@ function U32([long]$at) {
     [long][BitConverter]::ToUInt32($bytes, [int]$at)
 }
 
+# Position dans le fichier d'une adresse virtuelle relative (-1 : hors des sections).
+function RvaToOffset([long]$rva) {
+    for ($i = 0; $i -lt $sectionsCount; $i++) {
+        $s = $opt + $optSize + 40 * $i
+        $va = U32 ($s + 12)
+        $span = [Math]::Max((U32 ($s + 8)), (U32 ($s + 16)))
+        if ($rva -ge $va -and $rva -lt $va + $span) { return (U32 ($s + 20)) + ($rva - $va) }
+    }
+    return -1
+}
+
 $errors = @()
 try {
     $pe = U32 0x3C
@@ -40,6 +52,27 @@ try {
     $dll = U16 ($opt + 70)
     foreach ($f in @(@(0x0020, 'HIGHENTROPYVA'), @(0x0040, 'DYNAMICBASE'), @(0x0100, 'NXCOMPAT'), @(0x4000, 'GUARD_CF'))) {
         if (($dll -band $f[0]) -eq 0) { $errors += ('{0} absent (DllCharacteristics 0x{1:X4})' -f $f[1], $dll) }
+    }
+    # 7.1.2 (retour de test : « VCRUNTIME140.dll introuvable » dans Windows Sandbox) : table
+    # d'import (répertoire de données 1) sans DLL de la bibliothèque d'exécution C.
+    $imp = RvaToOffset (U32 ($opt + 112 + 8))
+    if ($imp -lt 0) { throw "table d'import introuvable" }
+    $dlls = @()
+    for ($d = $imp; ; $d += 20) {
+        $nameRva = U32 ($d + 12)
+        if ($nameRva -eq 0) { break }
+        if ($dlls.Count -ge 512) { throw "table d'import trop longue" }
+        $at = RvaToOffset $nameRva
+        if ($at -lt 0) { throw 'nom de DLL hors des sections' }
+        $end = $at
+        while ($end -lt $bytes.Length -and $end -lt $at + 260 -and $bytes[$end] -ne 0) { $end++ }
+        if ($end -ge $bytes.Length -or $bytes[$end] -ne 0) { throw 'nom de DLL non terminé' }
+        $dlls += [Text.Encoding]::ASCII.GetString($bytes, [int]$at, [int]($end - $at))
+    }
+    if (-not ($dlls | Where-Object { $_ -ieq 'kernel32.dll' })) { $errors += "table d'import illisible : $($dlls -join ', ')" }
+    $crt = @($dlls | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt-)' })
+    if ($crt.Count -gt 0) {
+        $errors += ('bibliothèque C liée dynamiquement : {0} (`-C target-feature=+crt-static` de .cargo/config.toml)' -f ($crt -join ', '))
     }
     if ($Arch -eq 'x64') {
         # Répertoire de débogage : index 6 des répertoires de données (PE32+ : à opt + 112).
@@ -69,5 +102,5 @@ if ($errors.Count -gt 0) {
     foreach ($m in $errors) { Write-Host "ÉCHEC : $m ($Exe)" }
     exit 1
 }
-Write-Host "OK : $Exe ($Arch) : machine, ASLR, HIGHENTROPYVA, NX, CFG$(if ($Arch -eq 'x64') { ', CETCOMPAT' })."
+Write-Host "OK : $Exe ($Arch) : machine, ASLR, HIGHENTROPYVA, NX, CFG$(if ($Arch -eq 'x64') { ', CETCOMPAT' }), CRT statique."
 exit 0

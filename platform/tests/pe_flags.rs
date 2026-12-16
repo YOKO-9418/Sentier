@@ -27,7 +27,6 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 }
 
 /// Position dans le fichier d'une adresse virtuelle relative.
-#[cfg(target_arch = "x86_64")]
 fn rva_to_offset(b: &[u8], sections: usize, count: usize, rva: u32) -> Option<usize> {
     (0..count).find_map(|i| {
         let s = sections + 40 * i;
@@ -54,6 +53,49 @@ fn cet_compat(b: &[u8], opt: usize, opt_size: usize, sections_count: usize) -> b
         }
     }
     cet
+}
+
+/// 7.1.2 : DLL de la bibliothèque d'exécution C de Microsoft (absentes d'un
+/// Windows sans « Visual C++ Redistributable », ex. Windows Sandbox).
+fn dynamic_crt(dll: &str) -> bool {
+    let d = dll.to_ascii_lowercase();
+    ["vcruntime", "msvcp", "ucrtbase", "api-ms-win-crt-"].iter().any(|p| d.starts_with(p))
+}
+
+/// Noms des DLL de la table d'import (répertoire de données 1).
+fn imported_dlls(b: &[u8], opt: usize, opt_size: usize, sections_count: usize) -> Vec<String> {
+    let dir = opt + 112 + 8;
+    let sections = opt + opt_size;
+    let start = rva_to_offset(b, sections, sections_count, u32_at(b, dir)).expect("table d'import");
+    let mut out = Vec::new();
+    for d in (0..).map(|i| start + 20 * i) {
+        let name_rva = u32_at(b, d + 12);
+        if name_rva == 0 {
+            break;
+        }
+        let at = rva_to_offset(b, sections, sections_count, name_rva).expect("nom de DLL");
+        let len = b[at..].iter().take(260).position(|&c| c == 0).expect("nom de DLL terminé");
+        out.push(String::from_utf8_lossy(&b[at..at + len]).into_owned());
+    }
+    out
+}
+
+/// 7.1.2 (retour de test : « VCRUNTIME140.dll introuvable » dans Windows
+/// Sandbox) : la bibliothèque d'exécution C est liée STATIQUEMENT
+/// (`+crt-static`, `.cargo/config.toml`) : aucune de ses DLL n'est importée.
+#[test]
+fn v712_crt_linked_statically() {
+    assert!(dynamic_crt("VCRUNTIME140.dll") && dynamic_crt("api-ms-win-crt-runtime-l1-1-0.dll"));
+    assert!(dynamic_crt("MSVCP140.dll") && dynamic_crt("ucrtbase.dll"));
+    assert!(!dynamic_crt("KERNEL32.dll") && !dynamic_crt("api-ms-win-core-synch-l1-2-0.dll"));
+    let b = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+    let pe = u32_at(&b, 0x3C) as usize;
+    let coff = pe + 4;
+    let (sections_count, opt_size) = (usize::from(u16_at(&b, coff + 2)), usize::from(u16_at(&b, coff + 16)));
+    let dlls = imported_dlls(&b, coff + 20, opt_size, sections_count);
+    assert!(dlls.iter().any(|d| d.eq_ignore_ascii_case("kernel32.dll")), "table d'import lue : {dlls:?}");
+    let crt: Vec<&String> = dlls.iter().filter(|d| dynamic_crt(d)).collect();
+    assert!(crt.is_empty(), "bibliothèque C liée dynamiquement : {crt:?} (`+crt-static` manque)");
 }
 
 #[test]
