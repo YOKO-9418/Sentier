@@ -16,6 +16,8 @@
 #   attestation → vérification → brouillon ; aucun fichier modifié après l'attestation ;
 #   `id-token: write` et `attestations: write` dans le SEUL job d'attestation (sans aucun accès
 #   au contenu du dépôt) ; une future signature Authenticode devra se placer AVANT les sommes ;
+# - 7.1.2 : contrôle de sécurité des dépendances (cargo deny : avis RustSec, licences, sources)
+#   AVANT toute compilation ; un échec bloque la release, essai à blanc compris ;
 # - actions officielles seulement, épinglées par SHA ; aucun secret ; aucun cache.
 name: Release
 
@@ -39,8 +41,39 @@ defaults:
     shell: bash
 
 jobs:
+  # 7.1.2 : même contrôle que security.yml, AVANT toute compilation : un avis RustSec, une
+  # licence ou une source refusée bloque la release (essai à blanc compris).
+  securite:
+    name: contrôle de sécurité (cargo deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Toolchain Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - name: Installer cargo-deny 0.22.3
+        run: |
+          cargo install cargo-deny --version 0.22.3 --locked --root "$RUNNER_TEMP/outils"
+          echo "$RUNNER_TEMP/outils/bin" >> "$GITHUB_PATH"
+
+      - name: cargo deny check advisories licenses sources
+        run: |
+          cargo deny --version
+          cargo deny check advisories licenses sources
+
   archives:
     name: archive (${{ matrix.arch }})
+    needs: securite
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
