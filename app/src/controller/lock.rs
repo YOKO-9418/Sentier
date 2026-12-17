@@ -10,7 +10,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use sshclient_core::access::{LockScreen, LockState};
+use sshclient_core::access::{blank_state_after, should_probe_blank, LockScreen, LockState};
 use sshclient_core::idle::TimerAction;
 use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
 
@@ -49,6 +49,7 @@ impl App {
                 if r == VerifyOutcome::Refused {
                     app.journal("deverrouillage", "-", "échec (Windows Hello refusé)");
                 }
+                app.st.borrow_mut().hello_absent = r == VerifyOutcome::Unavailable;
                 app.st.borrow_mut().lock.on_hello(r);
                 app.lock_apply();
             },
@@ -68,8 +69,73 @@ impl App {
                 if r == PasswordOutcome::Incorrect {
                     app.journal("deverrouillage", "-", "échec (mot de passe Windows incorrect)");
                 }
+                app.blank_known(blank_state_after(&r, false));
                 app.st.borrow_mut().lock.on_password(r);
                 app.lock_apply();
+            },
+        );
+    }
+
+    /// 7.1.2 : [Déverrouiller] d'un compte connu SANS mot de passe : aucune
+    /// saisie, Windows revérifie à chaque fois ; un compte qui a désormais un
+    /// mot de passe est refusé (échec compté) et retrouve [Mot de passe Windows].
+    pub fn lock_blank(self: &Rc<Self>) {
+        if self.ui.get_lock_busy() || !self.ui.get_lock_blank() {
+            return;
+        }
+        self.ui.set_lock_busy(true);
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || ctx.auth.verify_blank_account(),
+            |app, r| {
+                app.ui.set_lock_busy(false);
+                if r == PasswordOutcome::Incorrect {
+                    app.journal("deverrouillage", "-", "échec (mot de passe Windows incorrect)");
+                }
+                app.blank_known(blank_state_after(&r, true));
+                app.st.borrow_mut().lock.on_password(r);
+                app.lock_apply();
+            },
+        );
+    }
+
+    /// 7.1.2 : état du compte confirmé par Windows, mémorisé (affichage seulement).
+    fn blank_known(self: &Rc<Self>, v: Option<bool>) {
+        let changed = {
+            let mut st = self.st.borrow_mut();
+            let changed = v.is_some() && st.settings.windows_account_blank != v;
+            if changed {
+                st.settings.windows_account_blank = v;
+            }
+            changed
+        };
+        if changed {
+            self.settings_changed();
+        }
+        self.ui.set_lock_blank(self.st.borrow().settings.windows_account_blank == Some(true));
+    }
+
+    /// 7.1.2 : bouton [Déverrouiller] ou [Mot de passe Windows] ; si l'état du
+    /// compte est inconnu et Hello inutilisable : UNE vérification d'office.
+    fn lock_blank_refresh(self: &Rc<Self>) {
+        let (known, probe) = {
+            let st = self.st.borrow();
+            let known = st.settings.windows_account_blank;
+            (known, should_probe_blank(st.hello_absent, known, st.blank_probed))
+        };
+        self.ui.set_lock_blank(known == Some(true));
+        if !probe || self.ui.get_lock_busy() {
+            return;
+        }
+        self.st.borrow_mut().blank_probed = true;
+        self.ui.set_lock_busy(true);
+        let ctx = self.ctx.clone();
+        self.blocking(
+            move || ctx.auth.verify_blank_account(),
+            // Rien n'est ouvert ni compté ici : seul l'état du compte est retenu.
+            |app, r| {
+                app.ui.set_lock_busy(false);
+                app.blank_known(blank_state_after(&r, true));
             },
         );
     }
@@ -90,11 +156,13 @@ impl App {
                 self.ui.set_lock_mode(1);
                 self.ui.set_lock_message(message.into());
                 self.ui.set_lock_password_allowed(password_allowed);
+                self.lock_blank_refresh();
             }
             LockState::Unavailable { password_allowed, message } => {
                 self.ui.set_lock_mode(2);
                 self.ui.set_lock_message(message.into());
                 self.ui.set_lock_password_allowed(password_allowed);
+                self.lock_blank_refresh();
             }
             LockState::Unlocked if relock => self.relock_done(false),
             LockState::LockedMode if relock => self.relock_done(true),
@@ -201,7 +269,8 @@ impl App {
             st.hello_verified_at = None;
             st.idle.lock_now();
             st.idle_timer.stop();
-            st.lock = LockScreen::relock();
+            // 7.1.2 : Hello inutilisable : jamais proposé ni nommé.
+            st.lock = if st.hello_absent { LockScreen::relock_without_hello() } else { LockScreen::relock() };
         }
         // Coffre fermé : plus aucun déchiffrement possible.
         self.set_vault_locked(true);
@@ -226,9 +295,14 @@ impl App {
         self.tidy_flush();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
-        self.ui.set_lock_mode(1);
+        let (hello_absent, blank) = {
+            let st = self.st.borrow();
+            (st.hello_absent, st.settings.windows_account_blank == Some(true))
+        };
+        self.ui.set_lock_mode(if hello_absent { 2 } else { 1 });
         self.ui.set_lock_message(tx::locked_message().into());
         self.ui.set_lock_password_allowed(true);
+        self.ui.set_lock_blank(blank);
         self.ui.set_unlocked(false);
         // V7 : mode épuré quitté (déverrouillage = interface complète).
         self.ui.set_clean_view(false);

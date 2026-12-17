@@ -247,6 +247,8 @@ export component AppWindow inherits Window {
     in property <bool> lock-password-allowed: true;
     in property <bool> lock-busy;
     in property <bool> lock-relock;
+    // 7.1.2 : compte Windows connu SANS mot de passe : [Déverrouiller].
+    in property <bool> lock-blank;
 
     // V4 D : une fenêtre modale est ouverte ; à sa fermeture, le focus revient à la
     // vue active (terminal ou Fichiers) du groupe actif.
@@ -362,6 +364,7 @@ export component AppWindow inherits Window {
     callback lock-now();
     callback lock-retry-hello();
     callback lock-use-password();
+    callback lock-unlock-blank();
     callback lock-open-locked();
     callback lock-quit();
 
@@ -726,8 +729,10 @@ export component AppWindow inherits Window {
         password-allowed: root.lock-password-allowed;
         busy: root.lock-busy;
         relock: root.lock-relock;
+        blank: root.lock-blank;
         retry-hello => { root.lock-retry-hello(); }
         use-password => { root.lock-use-password(); }
+        unlock-blank => { root.lock-unlock-blank(); }
         open-locked => { root.lock-open-locked(); }
         quit => { root.lock-quit(); }
     }

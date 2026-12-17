@@ -224,8 +224,12 @@ export component LockScreen inherits Rectangle {
     in property <bool> busy;
     // Verrouillage manuel/automatique (V2) : libellés adaptés.
     in property <bool> relock;
+    // 7.1.2 : compte Windows connu SANS mot de passe (confirmé par Windows) :
+    // [Déverrouiller] remplace [Mot de passe Windows] (aucune saisie).
+    in property <bool> blank;
     callback retry-hello();
     callback use-password();
+    callback unlock-blank();
     callback open-locked();
     callback quit();
 
@@ -265,16 +269,8 @@ export component LockScreen inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                if root.mode != 0 && !root.password-allowed: Text {
+                if root.mode != 0 && !root.password-allowed && !root.blank: Text {
                     text: @tr("Mot de passe Windows indisponible pour ce compte.");
-                    color: Theme.muted;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                // 7.1.2 : compte Windows sans mot de passe (vérifié par Windows ;
-                // un compte qui a un mot de passe n'ouvre jamais ainsi).
-                if root.mode != 0 && root.password-allowed: Text {
-                    text: @tr("Compte Windows sans mot de passe : choisissez « Mot de passe Windows » et validez le champ vide.");
                     color: Theme.muted;
                     horizontal-alignment: center;
                     wrap: word-wrap;
@@ -285,7 +281,13 @@ export component LockScreen inherits Rectangle {
                     enabled: !root.busy;
                     clicked => { root.retry-hello(); }
                 }
-                if root.mode != 0: Button {
+                if root.mode != 0 && root.blank: Button {
+                    text: @tr("Déverrouiller");
+                    primary: true;
+                    enabled: !root.busy;
+                    clicked => { root.unlock-blank(); }
+                }
+                if root.mode != 0 && !root.blank: Button {
                     text: @tr("Mot de passe Windows");
                     primary: root.mode == 2;
                     enabled: !root.busy && root.password-allowed;

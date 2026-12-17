@@ -53,6 +53,9 @@ pub trait Authenticator: Send + Sync {
     fn verify(&self, window: Option<WindowId>, message: &str) -> VerifyOutcome;
     /// Saisie et validation du mot de passe Windows (jamais stocké).
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome;
+    /// 7.1.2 : le compte Windows COURANT n'a-t-il pas de mot de passe ? Aucune
+    /// saisie : Windows seul décide (`BlankAccount`, sinon `Incorrect` ou `Failed`).
+    fn verify_blank_account(&self) -> PasswordOutcome;
 }
 
 /// Erreur d'un coffre de secrets (message sans aucun secret, dans la langue
@@ -159,6 +162,11 @@ pub mod fake {
         }
         fn verify_windows_password(&self, _w: Option<WindowId>, _m: &str) -> PasswordOutcome {
             self.record("password");
+            next_or_last(&self.password, PasswordOutcome::Cancelled)
+        }
+        /// Même file que le mot de passe Windows (scénarios de test).
+        fn verify_blank_account(&self) -> PasswordOutcome {
+            self.record("blank");
             next_or_last(&self.password, PasswordOutcome::Cancelled)
         }
     }

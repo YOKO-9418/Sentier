@@ -286,24 +286,31 @@ fn local_domain(domain: &[u16; CRED_BUF]) -> bool {
 
 /// 7.1.2 : le compte Windows COURANT a-t-il un mot de passe VIDE ? Seul
 /// Windows en décide : `LogonUserW` avec un mot de passe vide. Réussite (même
-/// utilisateur) → `BlankAccount`. 1327 (« mot de passe vide limité à la
-/// console », renvoyé seulement APRÈS un mot de passe vide exact) → idem, mais
-/// pour un compte LOCAL seulement (un compte de domaine peut rendre 1327 pour
-/// d'autres restrictions : refusé par prudence). Un compte qui a un mot de
-/// passe → `Incorrect` (compté comme un échec, comme Windows).
+/// utilisateur) ou 1327 (« mot de passe vide limité à la console », renvoyé
+/// seulement APRÈS un mot de passe vide exact) → `BlankAccount`. Compte LOCAL
+/// seulement : un compte de domaine (ou Entra ID) n'est JAMAIS essayé (aucune
+/// erreur comptée sur le contrôleur de domaine ; 1327 y a d'autres causes).
+/// Un compte local qui a un mot de passe → `Incorrect` (Windows compte cet
+/// essai comme une erreur de mot de passe).
 fn blank_account() -> PasswordOutcome {
     let Some((mut user, mut domain)) = current_account() else {
         return PasswordOutcome::Failed(
             tr("compte Windows courant introuvable", "current Windows account not found").into(),
         );
     };
-    let empty = [0u16; CRED_BUF];
-    let r = match logon(&mut user, &mut domain, &empty) {
-        PasswordOutcome::Valid => PasswordOutcome::BlankAccount { hello_possible: hello_possible() },
-        PasswordOutcome::NoPassword if local_domain(&domain) => {
-            PasswordOutcome::BlankAccount { hello_possible: hello_possible() }
+    let r = if local_domain(&domain) {
+        let empty = [0u16; CRED_BUF];
+        match logon(&mut user, &mut domain, &empty) {
+            PasswordOutcome::Valid | PasswordOutcome::NoPassword => {
+                PasswordOutcome::BlankAccount { hello_possible: hello_possible() }
+            }
+            other => other,
         }
-        other => other,
+    } else {
+        PasswordOutcome::Failed(
+            tr("compte de domaine : saisissez votre mot de passe", "domain account: enter your password")
+                .into(),
+        )
     };
     user.zeroize();
     domain.zeroize();
@@ -396,6 +403,10 @@ impl Authenticator for WindowsAuthenticator {
 
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome {
         windows_password(window, message)
+    }
+
+    fn verify_blank_account(&self) -> PasswordOutcome {
+        blank_account()
     }
 }
 

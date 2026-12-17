@@ -30,6 +30,23 @@ fn password_cancelled() -> String {
     tr("Saisie du mot de passe annulée.", "Password entry canceled.").into()
 }
 
+fn three_failures() -> String {
+    tr(
+        "Trois mots de passe incorrects : connexion annulée, aucun déchiffrement.",
+        "Three incorrect passwords: connection canceled, nothing decrypted.",
+    )
+    .into()
+}
+
+/// 7.1.2 : Hello inutilisable : texte neutre, sans le nommer.
+fn unavailable_message() -> String {
+    tr(
+        "Vérifiez votre identité Windows pour ouvrir Sentier.",
+        "Verify your Windows identity to open Sentier.",
+    )
+    .into()
+}
+
 fn no_password() -> String {
     tr(
         "Ce compte Windows n'a pas de mot de passe : option indisponible.",
@@ -119,6 +136,12 @@ impl LockScreen {
         Self { relock: true, ..Self::default() }
     }
 
+    /// 7.1.2 : reverrouillage sur un appareil où Hello est inutilisable : les
+    /// échecs mènent à l'état « indisponible » (aucun bouton Hello).
+    pub fn relock_without_hello() -> Self {
+        Self { relock: true, hello_unavailable: true, ..Self::default() }
+    }
+
     pub fn on_hello(&mut self, r: VerifyOutcome) {
         self.state = match r {
             VerifyOutcome::Verified => LockState::Unlocked,
@@ -129,11 +152,9 @@ impl LockScreen {
                 self.hello_unavailable = true;
                 LockState::Unavailable {
                     password_allowed: self.password_allowed,
-                    message: tr(
-                        "Windows Hello n'est pas disponible sur cet appareil.",
-                        "Windows Hello is not available on this device.",
-                    )
-                    .into(),
+                    // 7.1.2 (demande de l'utilisateur) : Hello absent → jamais
+                    // nommé sur l'écran de verrouillage.
+                    message: unavailable_message(),
                 }
             }
         };
@@ -202,8 +223,29 @@ pub struct FallbackPrompt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackChoice {
     WindowsPassword,
+    /// 7.1.2 : [Déverrouiller] d'un compte connu sans mot de passe (aucune saisie).
+    BlankAccount,
     WithoutStored,
     Cancel,
+}
+
+/// 7.1.2 : vérifier d'office, UNE seule fois, si le compte est sans mot de
+/// passe : seulement si Hello est inutilisable (un compte avec Hello a un mot
+/// de passe) et si l'état n'est pas déjà connu. Sur un compte qui a un mot de
+/// passe, Windows compte cet essai comme une erreur : jamais répété.
+pub fn should_probe_blank(hello_absent: bool, known: Option<bool>, probed: bool) -> bool {
+    hello_absent && known.is_none() && !probed
+}
+
+/// 7.1.2 : état connu du compte après une vérification. `blank_check` : essai
+/// SANS saisie (un refus prouve alors un mot de passe ; une saisie refusée, non).
+pub fn blank_state_after(r: &PasswordOutcome, blank_check: bool) -> Option<bool> {
+    match r {
+        PasswordOutcome::BlankAccount { .. } => Some(true),
+        PasswordOutcome::Valid => Some(false),
+        PasswordOutcome::Incorrect if blank_check => Some(false),
+        _ => None,
+    }
 }
 
 /// Décision pour une clé dont la passphrase est (peut-être) stockée.
@@ -289,7 +331,11 @@ pub fn obtain_stored_passphrase(
         VerifyOutcome::Verified => return decrypt(vault),
         VerifyOutcome::Refused => FallbackPrompt { message: hello_refused(), password_allowed: true },
         VerifyOutcome::Unavailable => FallbackPrompt {
-            message: tr("Windows Hello n'est pas disponible.", "Windows Hello is not available.").into(),
+            message: tr(
+                "Vérification de votre identité Windows nécessaire.",
+                "Windows identity verification required.",
+            )
+            .into(),
             password_allowed: true,
         },
     };
@@ -301,31 +347,32 @@ pub fn obtain_stored_passphrase(
             }
             FallbackChoice::WithoutStored => return StoredDecision::PromptInstead,
             FallbackChoice::WindowsPassword if !prompt.password_allowed => {}
-            FallbackChoice::WindowsPassword => match auth.verify_windows_password(window, &message) {
-                // 7.1.2 : compte sans mot de passe confirmé par Windows.
-                PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return decrypt(vault),
-                PasswordOutcome::Incorrect => {
-                    failures = failures.saturating_add(1);
-                    if failures >= MAX_WINDOWS_PASSWORD_FAILURES {
-                        return StoredDecision::Cancel(
-                            tr(
-                                "Trois mots de passe incorrects : connexion annulée, aucun déchiffrement.",
-                                "Three incorrect passwords: connection canceled, nothing decrypted.",
-                            )
-                            .into(),
-                        );
+            c @ (FallbackChoice::WindowsPassword | FallbackChoice::BlankAccount) => {
+                let outcome = if c == FallbackChoice::BlankAccount {
+                    auth.verify_blank_account()
+                } else {
+                    auth.verify_windows_password(window, &message)
+                };
+                match outcome {
+                    // 7.1.2 : compte sans mot de passe confirmé par Windows.
+                    PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return decrypt(vault),
+                    PasswordOutcome::Incorrect => {
+                        failures = failures.saturating_add(1);
+                        if failures >= MAX_WINDOWS_PASSWORD_FAILURES {
+                            return StoredDecision::Cancel(three_failures());
+                        }
+                        prompt.message = incorrect_message(MAX_WINDOWS_PASSWORD_FAILURES - failures);
                     }
-                    prompt.message = incorrect_message(MAX_WINDOWS_PASSWORD_FAILURES - failures);
+                    PasswordOutcome::Cancelled => prompt.message = password_cancelled(),
+                    PasswordOutcome::NoPassword => {
+                        prompt.password_allowed = false;
+                        prompt.message = no_password();
+                    }
+                    PasswordOutcome::Failed(m) => {
+                        prompt.message = tr_fmt!("Vérification impossible : {m}", "Verification failed: {m}")
+                    }
                 }
-                PasswordOutcome::Cancelled => prompt.message = password_cancelled(),
-                PasswordOutcome::NoPassword => {
-                    prompt.password_allowed = false;
-                    prompt.message = no_password();
-                }
-                PasswordOutcome::Failed(m) => {
-                    prompt.message = tr_fmt!("Vérification impossible : {m}", "Verification failed: {m}")
-                }
-            },
+            }
         }
     }
 }
@@ -474,6 +521,80 @@ mod tests {
         });
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(spy.0.load(Ordering::SeqCst), 1, "aucun nouveau déchiffrement");
+    }
+
+    /// 7.1.2 (demande de l'utilisateur) : compte sans mot de passe → bouton
+    /// [Déverrouiller] (aucune saisie) ; Hello absent → jamais nommé. (1)
+    /// Vérification d'office une seule fois, Hello inutilisable et état inconnu
+    /// seulement ; (2) un refus SANS saisie prouve un mot de passe, une saisie
+    /// refusée non ; (3) reverrouillage sans Hello : les échecs restent dans
+    /// l'état « indisponible » (aucun bouton Hello) ; (4) connexion : le choix
+    /// [Déverrouiller] n'ouvre pas la boîte du mot de passe, un compte qui a un
+    /// mot de passe y est refusé et compté ; (5) aucun texte « Hello » quand il
+    /// est inutilisable.
+    #[test]
+    fn v712_unlock_button_and_hello_absent() {
+        // (1)
+        assert!(should_probe_blank(true, None, false));
+        assert!(!should_probe_blank(false, None, false), "Hello présent : jamais");
+        assert!(!should_probe_blank(true, Some(false), false), "état connu : jamais");
+        assert!(!should_probe_blank(true, Some(true), false));
+        assert!(!should_probe_blank(true, None, true), "déjà essayé : jamais");
+        // (2)
+        let blank = PasswordOutcome::BlankAccount { hello_possible: false };
+        assert_eq!(blank_state_after(&blank, true), Some(true));
+        assert_eq!(blank_state_after(&blank, false), Some(true));
+        assert_eq!(blank_state_after(&PasswordOutcome::Incorrect, true), Some(false));
+        assert_eq!(blank_state_after(&PasswordOutcome::Incorrect, false), None);
+        assert_eq!(blank_state_after(&PasswordOutcome::Valid, false), Some(false));
+        assert_eq!(blank_state_after(&PasswordOutcome::Failed("x".into()), true), None);
+        assert_eq!(blank_state_after(&PasswordOutcome::Cancelled, false), None);
+        // (3)
+        let mut l = LockScreen::relock_without_hello();
+        l.on_password(PasswordOutcome::Incorrect);
+        assert!(matches!(l.state, LockState::Unavailable { .. }), "{:?}", l.state);
+        assert!(!l.open_locked(), "reverrouillage : mode verrouillé refusé");
+        l.on_password(blank.clone());
+        assert_eq!(l.state, LockState::Unlocked);
+        let mut l = LockScreen::relock();
+        l.on_password(PasswordOutcome::Incorrect);
+        assert!(matches!(l.state, LockState::Refused { .. }), "Hello présent : inchangé");
+        // (4)
+        let d = TempDir::new("acc-unlock");
+        let (v, spy) = setup(&d);
+        let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![blank]);
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            FallbackChoice::BlankAccount
+        });
+        assert!(matches!(r, StoredDecision::Use(_)));
+        assert_eq!(auth.calls.lock().unwrap().clone(), vec!["verify", "blank"]);
+        let auth =
+            ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![PasswordOutcome::Incorrect]);
+        let mut shown = 0;
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            shown += 1;
+            FallbackChoice::BlankAccount
+        });
+        assert!(matches!(r, StoredDecision::Cancel(_)));
+        assert_eq!(shown, 3, "3 échecs comptés");
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1, "un seul déchiffrement (le premier)");
+        // (5)
+        use crate::display::{set_thread_override, Lang, LangPref, Prefs};
+        for (pref, lang) in [(LangPref::Fr, Lang::Fr), (LangPref::EnUs, Lang::EnUs)] {
+            set_thread_override(Some(Prefs { lang: pref, ..Prefs::default() }.resolve(lang)));
+            let mut l = LockScreen::default();
+            l.on_hello(VerifyOutcome::Unavailable);
+            let LockState::Unavailable { message, .. } = &l.state else { panic!("{:?}", l.state) };
+            assert!(!message.contains("Hello"), "{message}");
+            let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![]);
+            let mut seen = String::new();
+            let _ = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
+                seen.clone_from(&p.message);
+                FallbackChoice::Cancel
+            });
+            assert!(!seen.is_empty() && !seen.contains("Hello"), "{seen}");
+        }
+        set_thread_override(None);
     }
 
     #[test]

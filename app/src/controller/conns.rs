@@ -557,7 +557,12 @@ impl App {
     ) {
         let mut buttons = Vec::new();
         let mut choices = Vec::new();
-        if p.password_allowed {
+        // 7.1.2 : compte connu sans mot de passe : [Déverrouiller], aucune saisie
+        // (Windows revérifie ; un compte qui a un mot de passe est refusé).
+        if self.st.borrow().settings.windows_account_blank == Some(true) {
+            buttons.push(common::unlock().to_owned());
+            choices.push(FallbackChoice::BlankAccount);
+        } else if p.password_allowed {
             buttons.push(common::windows_password().to_owned());
             choices.push(FallbackChoice::WindowsPassword);
         }

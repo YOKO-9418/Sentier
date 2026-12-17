@@ -290,8 +290,8 @@ msgstr "Windows password"
 msgid "Ouvrir en mode verrouillé"
 msgstr "Open in locked mode"
 
-msgid "Compte Windows sans mot de passe : choisissez « Mot de passe Windows » et validez le champ vide."
-msgstr "Windows account without a password: choose “Windows password” and submit the empty field."
+msgid "Déverrouiller"
+msgstr "Unlock"
 
 msgid "Appliquer"
 msgstr "Apply"

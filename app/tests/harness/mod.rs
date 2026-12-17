@@ -92,7 +92,22 @@ impl Harness {
     }
 
     /// Banc avec des réglages choisis (ex. verrouillage automatique désactivé).
-    pub fn with_settings(name: &str, mut settings: Settings) -> Self {
+    pub fn with_settings(name: &str, settings: Settings) -> Self {
+        let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified; 4], vec![]);
+        let h = Self::build(name, settings, auth);
+        assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillage attendu");
+        h.pump(100);
+        h
+    }
+
+    /// 7.1.2 : banc laissé sur l'écran de verrouillage, authentificateur choisi.
+    pub fn locked(name: &str, settings: Settings, auth: ScriptedAuthenticator) -> Self {
+        let h = Self::build(name, settings, auth);
+        h.pump(400);
+        h
+    }
+
+    fn build(name: &str, mut settings: Settings, auth: ScriptedAuthenticator) -> Self {
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         window.set_size(PhysicalSize::new(1100, 700));
@@ -128,7 +143,6 @@ impl Harness {
             sshclient_core::display::set_current(p.resolve(sshclient_core::display::Lang::Fr));
         }
         sshclient_app::i18n::apply(sshclient_core::display::current());
-        let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified; 4], vec![]);
         let (vault, _) = Vault::load(
             data.join("secrets.json"),
             d.path().to_path_buf(),
@@ -154,8 +168,6 @@ impl Harness {
         ui.show().unwrap();
         let h = Harness { app, ui, window, queue, _rt: rt, _dir: d };
         h.app.start(Box::new(FixedTheme));
-        assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillage attendu");
-        h.pump(100);
         h
     }
 

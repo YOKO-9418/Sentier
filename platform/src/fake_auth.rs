@@ -53,6 +53,11 @@ impl Authenticator for EnvAuthenticator {
             _ => PasswordOutcome::Incorrect,
         }
     }
+
+    /// 7.1.2 : le faux compte a toujours un mot de passe (échec fermé).
+    fn verify_blank_account(&self) -> PasswordOutcome {
+        PasswordOutcome::Incorrect
+    }
 }
 
 #[cfg(test)]
