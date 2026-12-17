@@ -239,6 +239,8 @@ mod tests {
             "hello_each_connection",
             "hello_grace_min",
             "ui_animations",
+            // 7.1.2 : conseil « compte sans mot de passe » pas encore affiché.
+            "blank_account_warned",
         ]
         .iter()
         .map(|k| (*k).to_owned())

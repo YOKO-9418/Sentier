@@ -159,6 +159,10 @@ pub struct Settings {
     /// dialogues de sécurité, rien au repos (`app/ui/theme.slint`).
     #[serde(deserialize_with = "lenient_true")]
     pub ui_animations: bool,
+    /// 7.1.2 : conseil « compte Windows sans mot de passe » déjà affiché (une
+    /// seule fois ; seul `true` compte). Propre au poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_false")]
+    pub blank_account_warned: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -182,7 +186,9 @@ pub const APPEARANCE_KEYS: [&str; 14] = [
 
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
-pub const LOCAL_SECURITY_KEYS: [&str; 2] = ["hello_each_connection", "hello_grace_min"];
+/// 7.1.2 : + `blank_account_warned` (conseil d'un compte de CE poste).
+pub const LOCAL_SECURITY_KEYS: [&str; 3] =
+    ["hello_each_connection", "hello_grace_min", "blank_account_warned"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -383,6 +389,7 @@ impl Default for Settings {
             hello_each_connection: true,
             hello_grace_min: 0,
             ui_animations: true,
+            blank_account_warned: false,
         }
     }
 }
@@ -486,6 +493,7 @@ impl Settings {
     pub fn keep_local_security_of(&mut self, local: &Settings) {
         self.hello_each_connection = local.hello_each_connection;
         self.hello_grace_min = local.hello_grace_min;
+        self.blank_account_warned = local.blank_account_warned;
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -1063,6 +1071,29 @@ mod tests {
             sshclient_core::access::HelloPolicy { each_connection: true, grace_min: 15 }
         );
     }
+    /// 7.1.2 : `blank_account_warned` : absent ou autre chose que `true` →
+    /// faux (le conseil s'affichera) ; propre au poste : gardé à l'import.
+    #[test]
+    fn v712_blank_account_warned_lenient() {
+        for (v, want) in [
+            ("true", true),
+            ("false", false),
+            ("\"true\"", false),
+            ("1", false),
+            ("null", false),
+            ("[true]", false),
+        ] {
+            let s: Settings = serde_json::from_str(&format!("{{\"blank_account_warned\": {v}}}")).unwrap();
+            assert_eq!(s.blank_account_warned, want, "{v}");
+        }
+        assert!(!Settings::default().blank_account_warned);
+        assert!(LOCAL_SECURITY_KEYS.contains(&"blank_account_warned"), "exclu de la sauvegarde");
+        let local = Settings { blank_account_warned: true, ..Settings::default() };
+        let mut imported = Settings::default();
+        imported.keep_local_security_of(&local);
+        assert!(imported.blank_account_warned, "réglage du poste gardé à l'import");
+    }
+
     /// 7.1.1 : `ui_animations` (animation d'ouverture) : absente (fichier
     /// antérieur) → activée ; valeur d'un autre type ou hostile → activée, sans
     /// quarantaine ; propre au poste (exclue de la sauvegarde, gardée à l'import).

@@ -32,6 +32,14 @@ pub enum PasswordOutcome {
     Incorrect,
     /// Le compte n'a pas de mot de passe : l'option doit être désactivée.
     NoPassword,
+    /// 7.1.2 : champ laissé VIDE et WINDOWS confirme que le compte COURANT n'a
+    /// pas de mot de passe (`LogonUserW` avec un mot de passe vide, compte du
+    /// jeton du processus) : vaut une vérification. Jamais déduit de la seule
+    /// saisie : un compte qui a un mot de passe donne `Incorrect`.
+    /// `hello_possible` : Windows Hello configurable sur cet appareil (conseil).
+    BlankAccount {
+        hello_possible: bool,
+    },
     /// Validation impossible (message sans secret).
     Failed(String),
 }

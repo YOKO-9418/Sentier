@@ -175,6 +175,42 @@ async fn password_kbd_and_wrong_key() {
     assert!(!e.to_string().contains("mauvais"));
 }
 
+/// 7.1.2 (demande de l'utilisateur) : compte SANS mot de passe. (1) Serveur qui
+/// accepte la méthode `none` (tentée en premier, comme OpenSSH) : connexion sans
+/// aucune question. (2) Serveur qui accepte un mot de passe VIDE : « OK » sur un
+/// champ vide suffit. (3) Serveur normal : la méthode `none` est refusée et
+/// n'ouvre rien (le mot de passe reste exigé).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_account_without_password() {
+    let d = TempDir::new("ssh-nopw");
+    // (1) Méthode `none`.
+    let srv = TestServer::start(ServerOpts { none_auth: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "none");
+    assert!(!seen.contains("password"), "aucune question posée");
+    assert!(srv.events.contains("auth none true"));
+    // (2) Mot de passe vide.
+    let srv = TestServer::start(ServerOpts { empty_password: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, seen) = auto_user(Answers { password: Some(String::new()), ..Default::default() });
+    let c = connect(t, tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    assert!(seen.contains("password"));
+    assert!(srv.events.contains("auth none false") && srv.events.contains("auth password true"));
+    // (3) Serveur ordinaire : `none` refusé, mot de passe vide refusé.
+    let srv = TestServer::start(ServerOpts { password: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers { password: Some(String::new()), ..Default::default() });
+    let e = connect(t, tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Auth(_)), "{e}");
+    assert!(srv.events.contains("auth none false"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_pty_echo_resize_and_flood() {
     let d = TempDir::new("ssh-shell");

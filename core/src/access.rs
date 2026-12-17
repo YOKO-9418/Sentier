@@ -94,6 +94,9 @@ pub struct LockScreen {
     /// terminaux et vues déjà ouverts sont derrière l'écran ; « Ouvrir en mode
     /// verrouillé » les rendrait sans vérification : refusé.
     relock: bool,
+    /// 7.1.2 : ouvert par un compte Windows SANS mot de passe (vérifié par
+    /// Windows) ; `Some(hello_possible)` : conseil à afficher.
+    pub blank_account: Option<bool>,
 }
 
 impl Default for LockScreen {
@@ -104,6 +107,7 @@ impl Default for LockScreen {
             password_allowed: true,
             hello_unavailable: false,
             relock: false,
+            blank_account: None,
         }
     }
 }
@@ -141,6 +145,13 @@ impl LockScreen {
                 self.state = LockState::Unlocked;
                 return;
             }
+            // 7.1.2 : compte sans mot de passe confirmé par Windows : rien n'est
+            // bloqué (même au reverrouillage), un conseil sera affiché.
+            PasswordOutcome::BlankAccount { hello_possible } => {
+                self.blank_account = Some(hello_possible);
+                self.state = LockState::Unlocked;
+                return;
+            }
             PasswordOutcome::Cancelled => password_cancelled(),
             PasswordOutcome::Incorrect => {
                 self.password_failures = self.password_failures.saturating_add(1);
@@ -166,10 +177,12 @@ impl LockScreen {
         };
     }
 
-    /// « Ouvrir en mode verrouillé » (seulement au démarrage, si Hello est
-    /// indisponible ; jamais au reverrouillage : audit 7.1.1 R2-1).
+    /// « Ouvrir en mode verrouillé » : toujours proposé au DÉMARRAGE (7.1.2 :
+    /// Hello refusé aussi, demande de l'utilisateur ; aucune session n'est
+    /// encore ouverte, le coffre reste fermé) ; jamais au reverrouillage
+    /// (audit 7.1.1 R2-1 : les terminaux ouverts reviendraient sans vérification).
     pub fn open_locked(&mut self) -> bool {
-        if !self.relock && matches!(self.state, LockState::Unavailable { .. }) {
+        if !self.relock && matches!(self.state, LockState::Unavailable { .. } | LockState::Refused { .. }) {
             self.state = LockState::LockedMode;
             true
         } else {
@@ -289,7 +302,8 @@ pub fn obtain_stored_passphrase(
             FallbackChoice::WithoutStored => return StoredDecision::PromptInstead,
             FallbackChoice::WindowsPassword if !prompt.password_allowed => {}
             FallbackChoice::WindowsPassword => match auth.verify_windows_password(window, &message) {
-                PasswordOutcome::Valid => return decrypt(vault),
+                // 7.1.2 : compte sans mot de passe confirmé par Windows.
+                PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return decrypt(vault),
                 PasswordOutcome::Incorrect => {
                     failures = failures.saturating_add(1);
                     if failures >= MAX_WINDOWS_PASSWORD_FAILURES {
@@ -358,10 +372,19 @@ mod tests {
         l.on_hello(VerifyOutcome::Verified);
         assert_eq!(l.state, LockState::Unlocked);
 
+        // 7.1.2 (demande de l'utilisateur) : au démarrage, « Ouvrir en mode
+        // verrouillé » est TOUJOURS proposé, Hello refusé compris (avant :
+        // seulement Hello indisponible). Reverrouillage : toujours refusé
+        // (`v711_relock_never_opens_locked_mode`, `v712_blank_account`).
         let mut l = LockScreen::default();
         l.on_hello(VerifyOutcome::Refused);
         assert!(matches!(l.state, LockState::Refused { .. }));
-        assert!(!l.open_locked(), "mode verrouillé seulement si Hello indisponible");
+        assert!(l.open_locked(), "démarrage : mode verrouillé toujours proposé");
+        assert_eq!(l.state, LockState::LockedMode);
+        let mut l = LockScreen::default();
+        l.on_hello(VerifyOutcome::Refused);
+        l.on_password(PasswordOutcome::Incorrect);
+        assert!(l.open_locked(), "après un échec aussi");
 
         let mut l = LockScreen::default();
         l.on_hello(VerifyOutcome::Unavailable);
@@ -398,6 +421,59 @@ mod tests {
         assert!(matches!(l.state, LockState::Refused { .. }));
         l.on_password(PasswordOutcome::Incorrect);
         assert_eq!(l.state, LockState::Exit);
+    }
+
+    /// 7.1.2 (demande de l'utilisateur) : compte Windows SANS mot de passe.
+    /// Confirmé par Windows (`BlankAccount`) : ouvert, au démarrage comme au
+    /// reverrouillage, rien n'est bloqué, conseil mémorisé ; une passphrase
+    /// stockée est déchiffrée. Compte AVEC mot de passe : la plateforme rend
+    /// `Incorrect` pour un champ vide, compté comme un échec (3 → sortie,
+    /// aucun déchiffrement) : l'ouverture sans mot de passe y est impossible.
+    /// Au reverrouillage, « Ouvrir en mode verrouillé » reste refusé.
+    #[test]
+    fn v712_blank_account() {
+        for hello_possible in [true, false] {
+            let mut l = LockScreen::default();
+            l.on_hello(VerifyOutcome::Unavailable);
+            assert_eq!(l.blank_account, None);
+            l.on_password(PasswordOutcome::BlankAccount { hello_possible });
+            assert_eq!(l.state, LockState::Unlocked);
+            assert_eq!(l.blank_account, Some(hello_possible));
+        }
+        let mut l = LockScreen::relock();
+        l.on_hello(VerifyOutcome::Unavailable);
+        assert!(!l.open_locked(), "reverrouillage : mode verrouillé refusé");
+        l.on_password(PasswordOutcome::BlankAccount { hello_possible: false });
+        assert_eq!(l.state, LockState::Unlocked);
+        // Compte avec mot de passe, champ vide : 3 échecs → sortie, jamais ouvert.
+        let mut l = LockScreen::relock();
+        l.on_hello(VerifyOutcome::Refused);
+        for _ in 0..MAX_WINDOWS_PASSWORD_FAILURES {
+            assert_ne!(l.state, LockState::Unlocked);
+            l.on_password(PasswordOutcome::Incorrect);
+        }
+        assert_eq!(l.state, LockState::Exit);
+        assert_eq!(l.blank_account, None);
+        // Connexion : passphrase stockée déchiffrée après confirmation Windows.
+        let d = TempDir::new("acc-blank");
+        let (v, spy) = setup(&d);
+        let auth = ScriptedAuthenticator::new(
+            vec![VerifyOutcome::Unavailable],
+            vec![PasswordOutcome::BlankAccount { hello_possible: false }],
+        );
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            FallbackChoice::WindowsPassword
+        });
+        assert!(matches!(r, StoredDecision::Use(ref p) if p.expose() == "pp-test"));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1);
+        // Compte avec mot de passe : aucun déchiffrement.
+        let auth =
+            ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![PasswordOutcome::Incorrect]);
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
+            FallbackChoice::WindowsPassword
+        });
+        assert!(matches!(r, StoredDecision::Cancel(_)));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1, "aucun nouveau déchiffrement");
     }
 
     #[test]

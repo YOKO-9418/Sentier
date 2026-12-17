@@ -126,6 +126,7 @@ impl App {
             st.locked_mode = locked_mode;
             // Hello ou mot de passe Windows vérifié à l'instant (pas en mode verrouillé).
             st.hello_verified_at = (!locked_mode).then(Instant::now);
+            st.blank_account = if locked_mode { None } else { st.lock.blank_account };
         }
         self.journal(
             "deverrouillage",
@@ -156,6 +157,25 @@ impl App {
         } else {
             self.status(tx::ready(), false);
         }
+        self.blank_account_notice();
+    }
+
+    /// 7.1.2 : compte Windows sans mot de passe : rien n'est bloqué ; conseil
+    /// affiché UNE seule fois (réglage `blank_account_warned`, propre au
+    /// poste), ensuite seulement dans Réglages > Sécurité.
+    fn blank_account_notice(self: &Rc<Self>) {
+        let hello_possible = {
+            let mut st = self.st.borrow_mut();
+            match st.blank_account {
+                Some(h) if !st.settings.blank_account_warned => {
+                    st.settings.blank_account_warned = true;
+                    h
+                }
+                _ => return,
+            }
+        };
+        self.settings_changed();
+        self.message(tx::blank_account_title(), tx::blank_account_notice(hello_possible), false);
     }
 
     // ----- V2-F2 : verrouillage manuel et automatique -----
@@ -226,6 +246,7 @@ impl App {
             st.locked_now = false;
             st.locked_mode = locked_mode;
             st.hello_verified_at = (!locked_mode).then(Instant::now);
+            st.blank_account = if locked_mode { None } else { st.lock.blank_account };
         }
         self.ui.set_lock_relock(false);
         self.ui.set_locked_mode(locked_mode);
@@ -238,6 +259,7 @@ impl App {
         // réaffichés selon les règles V3 : tunnel sélectionné en marche).
         self.panel_unlock();
         self.status(tx::unlocked(), false);
+        self.blank_account_notice();
     }
 
     /// Entrée utilisateur (clavier, souris) : simple horodatage.

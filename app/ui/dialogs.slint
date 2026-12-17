@@ -271,6 +271,14 @@ export component LockScreen inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
+                // 7.1.2 : compte Windows sans mot de passe (vérifié par Windows ;
+                // un compte qui a un mot de passe n'ouvre jamais ainsi).
+                if root.mode != 0 && root.password-allowed: Text {
+                    text: @tr("Compte Windows sans mot de passe : choisissez « Mot de passe Windows » et validez le champ vide.");
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
                 if root.mode == 1: Button {
                     text: root.relock ? @tr("Déverrouiller avec Windows Hello") : @tr("Réessayer Windows Hello");
                     primary: true;
@@ -284,7 +292,8 @@ export component LockScreen inherits Rectangle {
                     clicked => { root.use-password(); }
                 }
                 // 7.1.1 (audit R2-1) : jamais au reverrouillage (refusé aussi par le cœur).
-                if root.mode == 2 && !root.relock: Button {
+                // 7.1.2 : au démarrage, toujours proposé (Hello refusé compris).
+                if root.mode != 0 && !root.relock: Button {
                     text: @tr("Ouvrir en mode verrouillé");
                     enabled: !root.busy;
                     clicked => { root.open-locked(); }
