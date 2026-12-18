@@ -24,6 +24,13 @@ pub fn segments(transfers: usize, actions: usize, autolock_min: u32) -> (String,
     (t, a, l)
 }
 
+/// 7.1.2 : segment « échange de clés » de la session de l'onglet actif : (texte,
+/// libellé accessible) ; `None` = aucune session connectée : vides (masqué). Pur.
+#[must_use]
+pub fn kex_segment(post_quantum: Option<bool>) -> (&'static str, &'static str) {
+    post_quantum.map_or(("", ""), crate::i18n::statusbar::kex)
+}
+
 impl App {
     /// Recalcule les segments (sur évènement).
     pub fn status_segments_refresh(&self) {
@@ -90,7 +97,20 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::segments;
+    use super::{kex_segment, segments};
+
+    /// 7.1.2 G : post-quantique, classique, aucune session (masqué).
+    #[test]
+    fn v712_kex_segment() {
+        assert_eq!(kex_segment(Some(true)), ("Post-quantique", "Échange de clés post-quantique"));
+        assert_eq!(kex_segment(Some(false)), ("Classique", "Échange de clés classique"));
+        assert_eq!(kex_segment(None), ("", ""));
+        use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
+        set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
+        assert_eq!(kex_segment(Some(true)), ("Post-quantum", "Post-quantum key exchange"));
+        assert_eq!(kex_segment(Some(false)), ("Classic", "Classic key exchange"));
+        set_thread_override(None);
+    }
 
     #[test]
     fn segments_hidden_at_zero() {

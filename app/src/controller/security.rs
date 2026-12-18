@@ -254,6 +254,23 @@ impl App {
                 }
             })
             .collect();
+        // 7.1.2 : compte Windows sans mot de passe : conseil permanent en tête
+        // (hors score : le calcul pur `core::security::score` est inchangé).
+        let blank = self.st.borrow().blank_account;
+        let rows = match blank {
+            Some(hello_possible) => {
+                let row = crate::ui::SecFinding {
+                    title: crate::i18n::lock::blank_account_title().into(),
+                    state: tx::state(Status::Improve).into(),
+                    kind: 1,
+                    points: tx::blank_account_points().into(),
+                    detail: crate::i18n::lock::blank_account_advice(hello_possible).into(),
+                    fix: SharedString::default(),
+                };
+                std::iter::once(row).chain(rows).collect()
+            }
+            None => rows,
+        };
         self.ui.set_prefs_sec_findings(ModelRc::new(VecModel::from(rows)));
     }
 

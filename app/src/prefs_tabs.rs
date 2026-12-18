@@ -239,6 +239,10 @@ mod tests {
             "hello_each_connection",
             "hello_grace_min",
             "ui_animations",
+            // 7.1.2 : conseil « compte sans mot de passe » pas encore affiché.
+            "blank_account_warned",
+            // 7.1.2 : état du compte Windows inconnu.
+            "windows_account_blank",
         ]
         .iter()
         .map(|k| (*k).to_owned())

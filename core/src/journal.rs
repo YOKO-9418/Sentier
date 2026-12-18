@@ -94,7 +94,12 @@ pub async fn append_with_rotation(path: &Path, line: &str) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         tokio::fs::create_dir_all(dir).await?;
     }
-    let mut f = tokio::fs::OpenOptions::new().create(true).append(true).open(path).await?;
+    let mut o = tokio::fs::OpenOptions::new();
+    o.create(true).append(true);
+    // 7.1.2 : journal privé (0600 sous Unix dès la création ; un journal existant garde ses droits).
+    #[cfg(unix)]
+    o.mode(crate::appfile::PRIVATE_MODE);
+    let mut f = o.open(path).await?;
     f.write_all(line.as_bytes()).await?;
     f.write_all(b"\n").await?;
     f.flush().await
@@ -286,5 +291,21 @@ mod tests {
         std::fs::write(&p, vec![b'x'; 3 * 1024 * 1024]).unwrap();
         assert!(read_tail(&p).is_err());
         assert_eq!(Journal::disabled().dropped(), 0);
+    }
+
+    /// 7.1.2 E : sous Unix, journal créé en 0600 (aussi après rotation).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn v712_unix_journal_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = TempDir::new("journal-v712");
+        let p = d.path().join("journal.log");
+        append_with_rotation(&p, "ligne").await.unwrap();
+        assert_eq!(mode(&p), 0o600);
+        std::fs::write(&p, vec![b'x'; usize::try_from(MAX_JOURNAL_BYTES).unwrap()]).unwrap();
+        append_with_rotation(&p, "après rotation").await.unwrap();
+        assert!(rotated_path(&p).exists());
+        assert_eq!(mode(&p), 0o600);
     }
 }

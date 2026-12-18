@@ -347,8 +347,21 @@ impl App {
         self.update_status_right();
     }
 
-    fn update_status_right(&self) {
+    pub(super) fn update_status_right(&self) {
         let st = self.st.borrow();
+        // 7.1.2 : échange de clés de la session de l'onglet actif (connexion vivante seulement).
+        let kex_pq = st
+            .groups
+            .get(st.active_group)
+            .and_then(|g| g.active)
+            .and_then(|id| st.tabs.iter().find(|t| t.id == id))
+            .and_then(|t| st.conns.iter().find(|c| c.id == t.conn_id && c.is_live()))
+            .and_then(|c| c.conn.as_ref())
+            .map(|c| c.post_quantum());
+        let (kex, kex_label) = super::statusbar::kex_segment(kex_pq);
+        self.ui.set_status_kex(kex.into());
+        self.ui.set_status_kex_label(kex_label.into());
+        self.ui.set_status_kex_pq(kex_pq == Some(true));
         let live = st.conns.iter().filter(|c| c.is_live()).count();
         let transfers = self.transfers_summary();
         let mut s = crate::i18n::statusbar::connections(live);
@@ -767,7 +780,8 @@ impl App {
             return;
         }
         let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
-        let preview: String = p.text.replace('\r', "\n").chars().take(600).collect();
+        // 7.1.2 (audit Rb-1, Rc, Rd) : chaque ligne montrée et marquée, coupures comptées, rien de caché.
+        let preview = sshclient_core::sanitize::paste_preview(&p.text);
         let spec = DialogSpec {
             title: tr::paste_title(lines),
             text: tr::paste_text().into(),

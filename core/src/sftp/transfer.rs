@@ -898,6 +898,10 @@ async fn fetch(
         // jamais suivi ; refusé ensuite s'il n'est pas un fichier ordinaire.
         #[cfg(windows)]
         opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        // 7.1.2 : sous Unix, un `.part` lien symbolique n'est jamais suivi (ELOOP : refusé,
+        // cible intacte) ; droits du fichier reçu inchangés (habituels).
+        #[cfg(unix)]
+        opts.custom_flags(libc::O_NOFOLLOW);
         let mut f = opts.open(part).await.map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
                 SftpError::AlreadyExists(part.display().to_string())

@@ -159,6 +159,16 @@ pub struct Settings {
     /// dialogues de sécurité, rien au repos (`app/ui/theme.slint`).
     #[serde(deserialize_with = "lenient_true")]
     pub ui_animations: bool,
+    /// 7.1.2 : conseil « compte Windows sans mot de passe » déjà affiché (une
+    /// seule fois ; seul `true` compte). Propre au poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_false")]
+    pub blank_account_warned: bool,
+    /// 7.1.2 : état du compte Windows tel que Windows l'a confirmé : `true` sans
+    /// mot de passe (bouton [Déverrouiller]), `false` avec, `null` inconnu (autre
+    /// valeur → inconnu). AFFICHAGE seulement : chaque ouverture est revérifiée
+    /// par Windows. Propre au poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_opt_bool")]
+    pub windows_account_blank: Option<bool>,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -182,7 +192,9 @@ pub const APPEARANCE_KEYS: [&str; 14] = [
 
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
-pub const LOCAL_SECURITY_KEYS: [&str; 2] = ["hello_each_connection", "hello_grace_min"];
+/// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
+pub const LOCAL_SECURITY_KEYS: [&str; 4] =
+    ["hello_each_connection", "hello_grace_min", "blank_account_warned", "windows_account_blank"];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -337,6 +349,14 @@ fn lenient_false<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Erro
     Ok(matches!(scalar_in(d)?, Scalar::Bool(true)))
 }
 
+/// 7.1.2 : booléen facultatif : seul un booléen compte, tout le reste → `None`.
+fn lenient_opt_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Bool(b) => Some(b),
+        _ => None,
+    })
+}
+
 /// V6 : interrupteur activé par défaut : seul `false` le coupe.
 fn lenient_true<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(!matches!(scalar_in(d)?, Scalar::Bool(false)))
@@ -383,6 +403,8 @@ impl Default for Settings {
             hello_each_connection: true,
             hello_grace_min: 0,
             ui_animations: true,
+            blank_account_warned: false,
+            windows_account_blank: None,
         }
     }
 }
@@ -486,6 +508,8 @@ impl Settings {
     pub fn keep_local_security_of(&mut self, local: &Settings) {
         self.hello_each_connection = local.hello_each_connection;
         self.hello_grace_min = local.hello_grace_min;
+        self.blank_account_warned = local.blank_account_warned;
+        self.windows_account_blank = local.windows_account_blank;
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -1063,6 +1087,47 @@ mod tests {
             sshclient_core::access::HelloPolicy { each_connection: true, grace_min: 15 }
         );
     }
+    /// 7.1.2 : `blank_account_warned` : absent ou autre chose que `true` →
+    /// faux (le conseil s'affichera) ; propre au poste : gardé à l'import.
+    #[test]
+    fn v712_blank_account_warned_lenient() {
+        for (v, want) in [
+            ("true", true),
+            ("false", false),
+            ("\"true\"", false),
+            ("1", false),
+            ("null", false),
+            ("[true]", false),
+        ] {
+            let s: Settings = serde_json::from_str(&format!("{{\"blank_account_warned\": {v}}}")).unwrap();
+            assert_eq!(s.blank_account_warned, want, "{v}");
+        }
+        assert!(!Settings::default().blank_account_warned);
+        assert!(LOCAL_SECURITY_KEYS.contains(&"blank_account_warned"), "exclu de la sauvegarde");
+        let local = Settings { blank_account_warned: true, ..Settings::default() };
+        let mut imported = Settings::default();
+        imported.keep_local_security_of(&local);
+        assert!(imported.blank_account_warned, "réglage du poste gardé à l'import");
+        // `windows_account_blank` : booléen ou inconnu, jamais la quarantaine.
+        for (v, want) in [
+            ("true", Some(true)),
+            ("false", Some(false)),
+            ("null", None),
+            ("\"true\"", None),
+            ("1", None),
+            ("{\"a\": true}", None),
+        ] {
+            let s: Settings = serde_json::from_str(&format!("{{\"windows_account_blank\": {v}}}")).unwrap();
+            assert_eq!(s.windows_account_blank, want, "{v}");
+        }
+        assert_eq!(Settings::default().windows_account_blank, None);
+        assert!(LOCAL_SECURITY_KEYS.contains(&"windows_account_blank"), "exclu de la sauvegarde");
+        let local = Settings { windows_account_blank: Some(true), ..Settings::default() };
+        let mut imported = Settings { windows_account_blank: Some(false), ..Settings::default() };
+        imported.keep_local_security_of(&local);
+        assert_eq!(imported.windows_account_blank, Some(true), "réglage du poste gardé à l'import");
+    }
+
     /// 7.1.1 : `ui_animations` (animation d'ouverture) : absente (fichier
     /// antérieur) → activée ; valeur d'un autre type ou hostile → activée, sans
     /// quarantaine ; propre au poste (exclue de la sauvegarde, gardée à l'import).

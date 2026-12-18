@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
+use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 
 use super::budget::TimeBudget;
@@ -42,6 +44,32 @@ struct ClientHandler {
     /// Détail d'un refus de clé d'hôte (le handshake échoue ensuite).
     failure: Arc<Mutex<Option<ConnError>>>,
     host_key_fp: Arc<Mutex<Option<String>>>,
+    /// 7.1.2 : état post-quantique PARTAGÉ par toute la chaîne (sauts et cible).
+    kex_pq: KexState,
+}
+
+/// 7.1.2 (audit Ra-1) : échanges de clés post-quantiques de toute une chaîne
+/// ProxyJump : `None` = aucun encore ; un seul échange classique (saut, cible ou
+/// rééchange) rend `false` pour de bon. Les abonnés sont réveillés à chaque
+/// changement (barre d'état recalculée sans minuteur).
+type KexState = Arc<watch::Sender<Option<bool>>>;
+
+/// Enregistre un échange de clés négocié (nom seulement) ; `true` si l'état a changé.
+fn record_kex(state: &watch::Sender<Option<bool>>, kex: &str) -> bool {
+    let pq = is_post_quantum_kex(kex);
+    state.send_if_modified(|v| {
+        let next = Some(v.unwrap_or(true) && pq);
+        let changed = *v != next;
+        *v = next;
+        changed
+    })
+}
+
+/// 7.1.2 : échange de clés post-quantique hybride (ML-KEM-768 + X25519) ; tout
+/// autre algorithme est « classique ».
+#[must_use]
+pub fn is_post_quantum_kex(kex: &str) -> bool {
+    kex == russh::kex::MLKEM768X25519_SHA256.as_ref()
 }
 
 impl ClientHandler {
@@ -129,6 +157,18 @@ impl ClientHandler {
 
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
+
+    /// 7.1.2 : seul le NOM de l'algorithme négocié est lu ; le secret partagé n'est
+    /// jamais utilisé, copié ni journalisé.
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        record_kex(&self.kex_pq, names.kex.as_ref());
+        Ok(())
+    }
 
     async fn check_server_key(&mut self, key: &PublicKeyOrCertificate) -> Result<bool, Self::Error> {
         match key {
@@ -263,6 +303,8 @@ pub struct Connection {
     /// V5.2 : clé IdentityFile qui a réussi (affichage du seul nom de fichier,
     /// sans dépendre du texte traduit de `auth_method`).
     auth_key: Option<PathBuf>,
+    /// 7.1.2 : état post-quantique de la chaîne (voir `post_quantum`).
+    kex_pq: KexState,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -307,13 +349,15 @@ pub async fn connect(
     }
     // Chaîne : TCP vers le premier saut, puis `direct-tcpip` de saut en saut.
     let mut chain: Vec<Arc<Connection>> = Vec::new();
+    let kex: KexState = Arc::new(watch::channel(None).0);
     for (i, hop) in jumps.into_iter().enumerate() {
         let label = tr_fmt!("saut {} ({}:{})", "jump {} ({}:{})", i.saturating_add(1), hop.host, hop.port);
         let conn = match chain.last() {
-            None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer)).await,
+            None => connect_tcp(hop, requests.clone(), Arc::clone(&replacer), Arc::clone(&kex)).await,
             Some(prev) => {
                 let stream = prev.direct_tcpip(&hop.host, hop.port).await?;
-                connect_over(Arc::new(hop), stream, requests.clone(), Arc::clone(&replacer)).await
+                connect_over(Arc::new(hop), stream, requests.clone(), Arc::clone(&replacer), Arc::clone(&kex))
+                    .await
             }
         };
         match conn {
@@ -325,9 +369,9 @@ pub async fn connect(
         }
     }
     let r = match chain.last() {
-        None => return connect_tcp(target, requests, replacer).await,
+        None => return connect_tcp(target, requests, replacer, kex).await,
         Some(prev) => match prev.direct_tcpip(&target.host, target.port).await {
-            Ok(stream) => connect_over(Arc::new(target), stream, requests, replacer).await,
+            Ok(stream) => connect_over(Arc::new(target), stream, requests, replacer, kex).await,
             Err(e) => Err(e),
         },
     };
@@ -367,6 +411,7 @@ async fn connect_tcp(
     target: ConnectTarget,
     requests: mpsc::Sender<UserRequest>,
     replacer: Arc<dyn FileReplacer>,
+    kex_pq: KexState,
 ) -> Result<Connection, ConnError> {
     let target = Arc::new(target);
     let addr = format!("{}:{}", target.host, target.port);
@@ -378,7 +423,7 @@ async fn connect_tcp(
         Err(_) => return Err(ConnError::Timeout(tr("connexion TCP (10 s)", "TCP connection (10 s)"))),
     };
     let _ = socket.set_nodelay(true);
-    connect_over(target, socket, requests, replacer).await
+    connect_over(target, socket, requests, replacer, kex_pq).await
 }
 
 /// Négociation SSH, vérification de la clé d'hôte et authentification sur
@@ -388,6 +433,7 @@ async fn connect_over<S>(
     socket: S,
     requests: mpsc::Sender<UserRequest>,
     replacer: Arc<dyn FileReplacer>,
+    kex_pq: KexState,
 ) -> Result<Connection, ConnError>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
@@ -428,6 +474,7 @@ where
         state: state_tx,
         failure: Arc::clone(&failure),
         host_key_fp: Arc::clone(&fp),
+        kex_pq: Arc::clone(&kex_pq),
     };
 
     let work = async {
@@ -456,6 +503,7 @@ where
         host_key_fingerprint,
         auth_method,
         auth_key,
+        kex_pq,
         jumps: Vec::new(),
     })
 }
@@ -687,9 +735,19 @@ async fn try_agent(
     pipe: &str,
     tried: &mut Vec<String>,
 ) -> Result<Option<String>, ConnError> {
-    let connect = russh::keys::agent::client::AgentClient::connect_named_pipe(pipe);
-    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect).await {
-        Ok(Ok(a)) => a,
+    let mut agent = match tokio::time::timeout(AGENT_TIMEOUT, connect_agent(pipe, t)).await {
+        Ok(Ok(Some(a))) => a,
+        // 7.1.2 (audit Rb-4) : tube détenu par un autre compte : ignoré ET signalé.
+        Ok(Ok(None)) => {
+            tried.push(
+                tr(
+                    "agent ignoré : son canal appartient à un autre compte Windows",
+                    "agent ignored: its channel belongs to another Windows account",
+                )
+                .into(),
+            );
+            return Ok(None);
+        }
         // Agent absent ou injoignable : ignoré.
         _ => return Ok(None),
     };
@@ -712,8 +770,12 @@ async fn try_agent(
         }
         let fut = handle.authenticate_publickey_with(&t.user, key, None::<HashAlg>, &mut agent);
         match tokio::time::timeout(AGENT_TIMEOUT, fut).await {
-            Ok(Ok(r)) if r.success() => return Ok(Some(format!("agent ({comment})"))),
+            // 7.1.2 (audit Rb-8) : commentaire fourni par l'agent = texte non fiable.
+            Ok(Ok(r)) if r.success() => {
+                return Ok(Some(format!("agent ({})", crate::sanitize::clean_display(&comment, 64))))
+            }
             Ok(Ok(_)) => {
+                let comment = crate::sanitize::clean_display(&comment, 64);
                 tried.push(tr_fmt!("clé de l'agent {comment} refusée", "agent key {comment} rejected"))
             }
             _ => tried.push(tr("agent : signature impossible", "agent: could not sign").into()),
@@ -723,6 +785,19 @@ async fn try_agent(
 }
 
 impl Connection {
+    /// 7.1.2 : `true` seulement si TOUS les échanges de clés de la chaîne (sauts,
+    /// cible, rééchanges compris) ont été `mlkem768x25519-sha256`. Lu à chaque appel.
+    #[must_use]
+    pub fn post_quantum(&self) -> bool {
+        *self.kex_pq.borrow() == Some(true)
+    }
+
+    /// 7.1.2 : réveillé à chaque changement de `post_quantum` (rééchange classique).
+    #[must_use]
+    pub fn kex_changes(&self) -> watch::Receiver<Option<bool>> {
+        self.kex_pq.subscribe()
+    }
+
     pub fn state(&self) -> watch::Receiver<ConnState> {
         self.state.clone()
     }
@@ -842,6 +917,72 @@ impl Connection {
 /// Chemin du pipe de l'agent OpenSSH pour Windows.
 pub const OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";
 
+/// 7.1.2 (audit Rb-4) : propriétaires admis du tube de l'agent : le compte
+/// courant (agent tiers lancé par l'utilisateur), LocalSystem (service
+/// `ssh-agent` d'OpenSSH) ou Administrateurs. Un AUTRE compte local pourrait
+/// créer ce tube avant l'agent et se faire passer pour lui (menace 5). Pur.
+#[must_use]
+pub fn agent_pipe_owner_trusted(owner_sid: &str, current_user_sid: &str) -> bool {
+    !owner_sid.is_empty()
+        && (owner_sid == current_user_sid || owner_sid == "S-1-5-18" || owner_sid == "S-1-5-32-544")
+}
+
+/// 7.1.2 : SEULE fonction de connexion à l'agent : pipe nommé sous Windows,
+/// socket Unix sous Unix. `Ok(None)` = tube refusé par le contrôle (Rb-4).
+/// Délai (`AGENT_TIMEOUT`) et bornes : appelant.
+#[cfg(windows)]
+async fn connect_agent(
+    endpoint: &str,
+    t: &ConnectTarget,
+) -> Result<Option<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>>, russh::keys::Error> {
+    // Comme `AgentClient::connect_named_pipe`, mais le tube est contrôlé AVANT
+    // le moindre échange (aucune identité demandée, aucun nom d'utilisateur envoyé).
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let pipe = loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(endpoint) {
+            Ok(p) => break p,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
+            Err(e) => return Err(e.into()),
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    if !(t.agent_pipe_check)(&pipe) {
+        return Ok(None);
+    }
+    Ok(Some(AgentClient::connect(pipe)))
+}
+
+/// 7.1.2 : voir la variante Windows (socket Unix : contrôle du propriétaire à
+/// prévoir en 7.1.6, REPRISE section 9).
+#[cfg(unix)]
+async fn connect_agent(
+    endpoint: &str,
+    _t: &ConnectTarget,
+) -> Result<Option<AgentClient<impl AsyncRead + AsyncWrite + Send + Unpin>>, russh::keys::Error> {
+    AgentClient::connect_uds(endpoint).await.map(Some)
+}
+
+/// 7.1.2 : point d'accès par défaut de l'agent : le pipe OpenSSH sous Windows.
+#[cfg(windows)]
+#[must_use]
+pub fn default_agent_endpoint() -> Option<String> {
+    Some(OPENSSH_AGENT_PIPE.to_owned())
+}
+
+/// 7.1.2 : point d'accès par défaut de l'agent sous Unix : `SSH_AUTH_SOCK`
+/// (absent, vide, non UTF-8 ou plus long que `MAX_PATH_BYTES` = pas d'agent).
+#[cfg(unix)]
+#[must_use]
+pub fn default_agent_endpoint() -> Option<String> {
+    agent_endpoint_from_env(std::env::var("SSH_AUTH_SOCK").ok())
+}
+
+/// Partie pure de `default_agent_endpoint` (Unix) : valeur de `SSH_AUTH_SOCK`.
+#[cfg(any(unix, test))]
+fn agent_endpoint_from_env(v: Option<String>) -> Option<String> {
+    v.filter(|s| !s.is_empty() && s.len() <= crate::limits::MAX_PATH_BYTES)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,5 +998,60 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.2 (audit Rb-4) : seuls le compte courant, LocalSystem et
+    /// Administrateurs peuvent détenir le tube de l'agent ; tout autre compte
+    /// (ou un propriétaire illisible) est refusé.
+    #[test]
+    fn v712_agent_pipe_owner_trusted() {
+        let me = "S-1-5-21-1-2-3-1001";
+        for ok in [me, "S-1-5-18", "S-1-5-32-544"] {
+            assert!(agent_pipe_owner_trusted(ok, me), "{ok}");
+        }
+        for bad in ["S-1-5-21-1-2-3-1002", "S-1-5-32-545", "S-1-1-0", "S-1-5-19", "S-1-5-20", ""] {
+            assert!(!agent_pipe_owner_trusted(bad, me), "{bad}");
+        }
+        assert!(!agent_pipe_owner_trusted("", ""), "propriétaire et compte illisibles");
+    }
+
+    /// 7.1.2 (audit Ra-1) : un échange classique APRÈS un échange post-quantique
+    /// (rééchange, ou saut puis cible) rend la chaîne classique pour de bon et
+    /// réveille les abonnés ; avant le correctif, l'état était figé à la connexion.
+    #[test]
+    fn v712_kex_downgrade_is_reported() {
+        let (tx, mut rx) = watch::channel(None);
+        assert!(record_kex(&tx, "mlkem768x25519-sha256"));
+        assert_eq!(*rx.borrow_and_update(), Some(true));
+        assert!(!record_kex(&tx, "mlkem768x25519-sha256"), "rééchange PQ : inchangé");
+        assert!(!rx.has_changed().unwrap());
+        assert!(record_kex(&tx, "curve25519-sha256"), "rééchange classique : signalé");
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(*rx.borrow_and_update(), Some(false));
+        assert!(!record_kex(&tx, "mlkem768x25519-sha256"), "jamais redevenu post-quantique");
+        assert_eq!(*tx.borrow(), Some(false));
+    }
+
+    /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.
+    #[test]
+    fn v712_post_quantum_kex_names() {
+        assert!(is_post_quantum_kex("mlkem768x25519-sha256"));
+        for classic in ["curve25519-sha256", "curve25519-sha256@libssh.org", "ecdh-sha2-nistp256", ""] {
+            assert!(!is_post_quantum_kex(classic), "{classic}");
+        }
+        assert!(!is_post_quantum_kex("MLKEM768X25519-SHA256"));
+    }
+
+    /// 7.1.2 D : `SSH_AUTH_SOCK` absent, vide ou trop long = pas d'agent.
+    #[test]
+    fn v712_agent_endpoint_from_env() {
+        use crate::limits::MAX_PATH_BYTES;
+        assert_eq!(agent_endpoint_from_env(None), None);
+        assert_eq!(agent_endpoint_from_env(Some(String::new())), None);
+        assert_eq!(agent_endpoint_from_env(Some("a".repeat(MAX_PATH_BYTES + 1))), None);
+        let p = "/tmp/agent.sock".to_owned();
+        assert_eq!(agent_endpoint_from_env(Some(p.clone())), Some(p));
+        let edge = "a".repeat(MAX_PATH_BYTES);
+        assert_eq!(agent_endpoint_from_env(Some(edge.clone())), Some(edge));
     }
 }

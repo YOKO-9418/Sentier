@@ -270,12 +270,21 @@ impl App {
             return;
         }
         if a.confirmer {
+            // 7.1.2 (audit Rb-2, Rc-2) : ce qui sera exécuté, sans rien de caché
+            // (caractères invisibles montrés, début et fin des lignes longues,
+            // dernières lignes d'une commande longue, arguments numérotés).
+            use sshclient_core::sanitize::{command_preview, reveal_line};
             let what = match a.kind {
-                ActionKind::Remote => tx::confirm_remote(&a.session, &a.commande),
-                ActionKind::Local => format!("{}\n{}", a.commande, a.arguments.join("\n")),
+                ActionKind::Remote => {
+                    tx::confirm_remote(&reveal_line(&a.session), &command_preview(&a.commande))
+                }
+                ActionKind::Local => tx::confirm_local(
+                    &reveal_line(&a.commande),
+                    &a.arguments.iter().map(|x| reveal_line(x)).collect::<Vec<_>>(),
+                ),
             };
             let spec = DialogSpec {
-                title: tx::confirm_title(&a.nom),
+                title: tx::confirm_title(&reveal_line(&a.nom)),
                 detail: what,
                 buttons: vec![tx::run().into(), common::cancel().into()],
                 ..DialogSpec::default()

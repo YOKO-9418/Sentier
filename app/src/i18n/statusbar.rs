@@ -34,6 +34,19 @@ pub fn autolock(min: u32) -> String {
     }
 }
 
+/// 7.1.2 : échange de clés de la session de l'onglet actif (`true` = post-quantique) :
+/// texte court affiché, phrase complète pour le lecteur d'écran.
+pub fn kex(post_quantum: bool) -> (&'static str, &'static str) {
+    if post_quantum {
+        (
+            t("Post-quantique", "Post-quantum"),
+            t("Échange de clés post-quantique", "Post-quantum key exchange"),
+        )
+    } else {
+        (t("Classique", "Classic"), t("Échange de clés classique", "Classic key exchange"))
+    }
+}
+
 /// Partie droite : nombre de connexions actives.
 pub fn connections(n: usize) -> String {
     match lang() {

@@ -55,7 +55,8 @@ pub fn verify_identity(ctx: &Ctx, why: &str) -> bool {
     }
     for _ in 0..sshclient_core::limits::MAX_WINDOWS_PASSWORD_FAILURES {
         match ctx.auth.verify_windows_password(ctx.window(), why) {
-            PasswordOutcome::Valid => return true,
+            // 7.1.2 : compte sans mot de passe confirmé par Windows.
+            PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return true,
             PasswordOutcome::Incorrect => {}
             _ => return false,
         }

@@ -57,6 +57,12 @@ pub struct ServerOpts {
     pub server_opens: bool,
     /// V7 : `n` octets envoyés AVANT la confirmation du shell (0 = rien).
     pub early_flood: usize,
+    /// 7.1.2 : le serveur n'accepte qu'un échange de clés classique (curve25519).
+    pub classic_kex: bool,
+    /// 7.1.2 : compte sans mot de passe : méthode `none` acceptée.
+    pub none_auth: bool,
+    /// 7.1.2 : compte sans mot de passe : mot de passe VIDE accepté.
+    pub empty_password: bool,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -111,7 +117,7 @@ impl TestServer {
     pub async fn start(opts: ServerOpts) -> TestServer {
         let host_key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
         let mut methods = vec![MethodKind::PublicKey];
-        if opts.password {
+        if opts.password || opts.empty_password {
             methods.push(MethodKind::Password);
         }
         if opts.kbd {
@@ -123,6 +129,14 @@ impl TestServer {
             auth_rejection_time: Duration::from_millis(10),
             auth_rejection_time_initial: Some(Duration::from_millis(0)),
             inactivity_timeout: None,
+            preferred: if opts.classic_kex {
+                russh::Preferred {
+                    kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
+                    ..russh::Preferred::DEFAULT
+                }
+            } else {
+                russh::Preferred::DEFAULT
+            },
             ..server::Config::default()
         });
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -190,8 +204,16 @@ impl server::Handler for TestHandler {
         Ok(if ok { Auth::Accept } else { Auth::reject() })
     }
 
+    async fn auth_none(&mut self, user: &str) -> Result<Auth, Self::Error> {
+        let ok = self.opts.none_auth && user == USER;
+        self.events.push(format!("auth none {ok}"));
+        Ok(if ok { Auth::Accept } else { Auth::reject() })
+    }
+
     async fn auth_password(&mut self, user: &str, password: &str) -> Result<Auth, Self::Error> {
-        let ok = self.opts.password && user == USER && password == PASSWORD;
+        let ok = user == USER
+            && ((self.opts.password && password == PASSWORD)
+                || (self.opts.empty_password && password.is_empty()));
         self.events.push(format!("auth password {ok}"));
         Ok(if ok { Auth::Accept } else { Auth::reject() })
     }
@@ -543,6 +565,9 @@ pub fn target(port: u16, ssh_dir: &Path) -> ConnectTarget {
         identity_files: Vec::new(),
         default_identity_files: Vec::new(),
         agent_pipe: None,
+        // 7.1.2 : aucun tube d'agent admis par défaut dans les tests.
+        #[cfg(windows)]
+        agent_pipe_check: |_| false,
         try_pubkey: true,
         try_password: true,
         try_keyboard_interactive: true,

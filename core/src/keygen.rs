@@ -251,4 +251,17 @@ mod tests {
         assert_eq!(s.as_bytes(), expect.as_bytes());
         assert!(!s.contains('\n') && !s.contains('"') && !s.contains('`') && !s.contains("$("));
     }
+
+    /// 7.1.2 E : sous Unix, clé privée générée en 0600 dès la création par le
+    /// rédacteur portable (`appfile::write_new_private`).
+    #[cfg(unix)]
+    #[test]
+    fn v712_unix_private_key_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new("keygen-v712");
+        let g = generate("test@example", None).unwrap();
+        let (priv_p, _) = write_pair(d.path(), "id_v712", &g, &crate::appfile::write_new_private).unwrap();
+        assert_eq!(std::fs::metadata(&priv_p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(read_key_file(&priv_p).unwrap().decode(None).is_ok());
+    }
 }

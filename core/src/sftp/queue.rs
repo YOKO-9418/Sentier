@@ -560,7 +560,8 @@ mod tests {
     async fn panic_in_task_is_isolated() {
         let q = TransferQueue::new(session().await, None, TransferOptions::default());
         let mk = |n: &str| TransferItem::Upload {
-            local: std::path::PathBuf::from(format!("C:\\inexistant\\{n}")),
+            // 7.1.2 : dossier absent sous Windows comme sous Unix.
+            local: std::path::Path::new(if cfg!(windows) { "C:\\inexistant" } else { "/inexistant" }).join(n),
             remote_dir: "/".into(),
             name: None,
         };

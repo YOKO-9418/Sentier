@@ -186,6 +186,16 @@ pub struct State {
     /// déverrouillage, connexion) ; effacée à chaque verrouillage. Départ du
     /// délai de grâce de Windows Hello (`access::HelloPolicy`).
     pub hello_verified_at: Option<std::time::Instant>,
+    /// 7.1.2 : dernière ouverture par un compte Windows SANS mot de passe
+    /// (confirmé par Windows) ; `Some(hello_possible)` : conseil dans
+    /// Réglages > Sécurité. `None` : autre vérification ou mode verrouillé.
+    pub blank_account: Option<bool>,
+    /// 7.1.2 : Hello inutilisable sur cet appareil (dernier essai) : jamais
+    /// nommé sur l'écran de verrouillage, reverrouillage sans bouton Hello.
+    pub hello_absent: bool,
+    /// 7.1.2 : vérification d'office « compte sans mot de passe » déjà faite
+    /// dans ce processus (au plus une ; voir `access::should_probe_blank`).
+    pub blank_probed: bool,
     /// V7 : le plein écran a été mis PAR le mode épuré (à sa sortie, la
     /// fenêtre revient alors à l'état d'avant ; F11 entre-temps l'efface).
     pub clean_set_fullscreen: bool,

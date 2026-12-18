@@ -45,6 +45,9 @@ pub struct HooksInner {
     /// 7.1.0 : à l'OPEN de ce chemin virtuel (une seule fois), écrit ce fichier
     /// LOCAL avant de répondre (un autre travail termine le même nom pendant ce transfert).
     write_on_open: Mutex<Option<(String, PathBuf, Vec<u8>)>>,
+    /// 7.1.2 : à l'OPEN de ce chemin virtuel (une seule fois), remplace le fichier
+    /// LOCAL `link` par un lien symbolique vers `target` (course `.part` sous Unix).
+    symlink_on_open: Mutex<Option<(String, PathBuf, PathBuf)>>,
 }
 
 /// Crochets partagés entre le test et le serveur.
@@ -80,6 +83,11 @@ impl Hooks {
     /// écrit d'abord `local` (fichier du client) avec `content`.
     pub fn set_write_on_open(&self, path: &str, local: PathBuf, content: Vec<u8>) {
         *self.0.write_on_open.lock().unwrap() = Some((norm(path), local, content));
+    }
+    /// 7.1.2 : à la prochaine ouverture de `path` (chemin virtuel), le serveur remplace
+    /// d'abord le fichier du client `link` par un lien symbolique vers `target`.
+    pub fn set_symlink_on_open(&self, path: &str, link: PathBuf, target: PathBuf) {
+        *self.0.symlink_on_open.lock().unwrap() = Some((norm(path), link, target));
     }
     pub fn set_fuzz(&self, seed: Option<u64>) {
         *self.0.fuzz.lock().unwrap() = seed;
@@ -477,6 +485,21 @@ impl russh_sftp::server::Handler for FsHandler {
         };
         if let Some((_, local, content)) = pending {
             fs::write(local, content).map_err(io_status)?;
+        }
+        let swap = {
+            let mut w = self.hooks.0.symlink_on_open.lock().unwrap();
+            if w.as_ref().is_some_and(|(p, _, _)| *p == vp) {
+                w.take()
+            } else {
+                None
+            }
+        };
+        if let Some((_, link, target)) = swap {
+            fs::remove_file(&link).map_err(io_status)?;
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(target, link).map_err(io_status)?;
+            #[cfg(not(unix))]
+            let _ = target;
         }
         let mut opts: fs::OpenOptions = pflags.into();
         if pflags.contains(OpenFlags::READ) {

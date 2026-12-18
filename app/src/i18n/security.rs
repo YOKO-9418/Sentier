@@ -82,6 +82,11 @@ pub fn state(s: Status) -> &'static str {
 }
 
 /// « 17 / 25 pts » ; non évalué : « — / 25 pts ».
+/// 7.1.2 : ligne « compte Windows sans mot de passe » (hors score).
+pub fn blank_account_points() -> &'static str {
+    t("hors score", "not scored")
+}
+
 pub fn points(f: &Finding) -> String {
     match f.status {
         Status::NotEvaluated(_) => format!("— / {} {}", f.weight, t("pts", "pts")),

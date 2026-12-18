@@ -106,6 +106,17 @@ pub fn wt_missing(path: &str) -> String {
         Lang::EnUs => format!("Windows Terminal not found ({path})."),
     }
 }
+/// 7.1.2 : `wt.exe` lit `;` comme un séparateur de commandes.
+pub fn wt_semicolon() -> &'static str {
+    t(
+        "Ouverture refusée : un argument transmis à Windows Terminal contient « ; », que wt.exe lit \
+         comme un séparateur de commandes. Renommez le dossier ou le fichier concerné (par exemple \
+         le fichier de configuration SSH).",
+        "Opening refused: an argument passed to Windows Terminal contains “;”, which wt.exe reads \
+         as a command separator. Rename the folder or file involved (for example the SSH \
+         configuration file).",
+    )
+}
 
 // --- « À propos de Sentier » : avis de licence (GPL-3.0 §0 « Appropriate Legal
 // Notices » : copyright, absence de garantie, droit de redistribuer, accès au texte) ---

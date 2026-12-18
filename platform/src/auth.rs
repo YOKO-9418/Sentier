@@ -19,10 +19,11 @@ use windows::Win32::Security::Credentials::{
     CREDUI_INFOW, CRED_PACK_PROTECTED_CREDENTIALS,
 };
 use windows::Win32::Security::{
-    EqualSid, GetTokenInformation, LogonUserW, TokenUser, LOGON32_LOGON_INTERACTIVE,
-    LOGON32_PROVIDER_DEFAULT, TOKEN_QUERY, TOKEN_USER,
+    EqualSid, GetTokenInformation, LogonUserW, LookupAccountSidW, TokenUser, LOGON32_LOGON_INTERACTIVE,
+    LOGON32_PROVIDER_DEFAULT, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::SystemInformation::{ComputerNameNetBIOS, GetComputerNameExW};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::WinRT::{IUserConsentVerifierInterop, RoInitialize, RO_INIT_MULTITHREADED};
 use windows_future::IAsyncOperation;
@@ -208,8 +209,9 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
             tr("lecture des identifiants impossible", "could not read the credentials").into(),
         )
     } else if pass.first().copied().unwrap_or(0) == 0 {
-        // Compte sans mot de passe : la validation échouerait toujours.
-        PasswordOutcome::NoPassword
+        // 7.1.2 : champ vide : Windows dit si le compte COURANT n'a vraiment
+        // pas de mot de passe (le nom saisi dans la boîte est ignoré).
+        blank_account()
     } else {
         logon(&mut user, &mut domain, &pass)
     };
@@ -217,6 +219,102 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
     domain.zeroize();
     pass.zeroize();
     outcome
+}
+
+/// 7.1.2 : Windows Hello configurable sur cet appareil (conseil seulement :
+/// présent mais pas encore configuré pour ce compte, ou déjà disponible).
+fn hello_possible() -> bool {
+    init_winrt();
+    matches!(
+        UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()),
+        Ok(UserConsentVerifierAvailability::Available
+            | UserConsentVerifierAvailability::NotConfiguredForUser
+            | UserConsentVerifierAvailability::DeviceBusy)
+    )
+}
+
+/// Nom et domaine du compte du jeton du processus (jamais un nom saisi).
+fn current_account() -> Option<([u16; CRED_BUF], [u16; CRED_BUF])> {
+    let mut token = HANDLE::default();
+    // SAFETY: pseudo-handle du processus courant ; `token` fermé ci-dessous.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+    let buf = token_user(token);
+    // SAFETY: handle ouvert ci-dessus, fermé une seule fois.
+    let _ = unsafe { CloseHandle(token) };
+    let mut buf = buf?;
+    let mut user = [0u16; CRED_BUF];
+    let mut domain = [0u16; CRED_BUF];
+    // Place pour le NUL final, gardé dans les tampons.
+    let cap = u32::try_from(CRED_BUF.saturating_sub(1)).unwrap_or(0);
+    let (mut ul, mut dl) = (cap, cap);
+    let mut kind = SID_NAME_USE::default();
+    let tu = buf.as_mut_ptr().cast::<TOKEN_USER>();
+    // SAFETY: tampon rempli par GetTokenInformation(TokenUser), vivant pendant
+    // l'appel ; tampons de sortie de `cap` caractères annoncés.
+    let r = unsafe {
+        LookupAccountSidW(
+            PCWSTR::null(),
+            (*tu).User.Sid,
+            Some(PWSTR(user.as_mut_ptr())),
+            &mut ul,
+            Some(PWSTR(domain.as_mut_ptr())),
+            &mut dl,
+            &mut kind,
+        )
+    };
+    if r.is_err() || user.first().copied().unwrap_or(0) == 0 {
+        return None;
+    }
+    Some((user, domain))
+}
+
+/// Le domaine est-il CE poste (compte local) ?
+fn local_domain(domain: &[u16; CRED_BUF]) -> bool {
+    let mut name = [0u16; 64];
+    let mut n = 63u32;
+    // SAFETY: tampon local de 64 caractères, taille annoncée sans le NUL.
+    if unsafe { GetComputerNameExW(ComputerNameNetBIOS, Some(PWSTR(name.as_mut_ptr())), &mut n) }.is_err() {
+        return false;
+    }
+    let text = |b: &[u16]| {
+        let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+        String::from_utf16_lossy(b.get(..end).unwrap_or_default())
+    };
+    let host = text(&name);
+    !host.is_empty() && host.eq_ignore_ascii_case(&text(domain))
+}
+
+/// 7.1.2 : le compte Windows COURANT a-t-il un mot de passe VIDE ? Seul
+/// Windows en décide : `LogonUserW` avec un mot de passe vide. Réussite (même
+/// utilisateur) ou 1327 (« mot de passe vide limité à la console », renvoyé
+/// seulement APRÈS un mot de passe vide exact) → `BlankAccount`. Compte LOCAL
+/// seulement : un compte de domaine (ou Entra ID) n'est JAMAIS essayé (aucune
+/// erreur comptée sur le contrôleur de domaine ; 1327 y a d'autres causes).
+/// Un compte local qui a un mot de passe → `Incorrect` (Windows compte cet
+/// essai comme une erreur de mot de passe).
+fn blank_account() -> PasswordOutcome {
+    let Some((mut user, mut domain)) = current_account() else {
+        return PasswordOutcome::Failed(
+            tr("compte Windows courant introuvable", "current Windows account not found").into(),
+        );
+    };
+    let r = if local_domain(&domain) {
+        let empty = [0u16; CRED_BUF];
+        match logon(&mut user, &mut domain, &empty) {
+            PasswordOutcome::Valid | PasswordOutcome::NoPassword => {
+                PasswordOutcome::BlankAccount { hello_possible: hello_possible() }
+            }
+            other => other,
+        }
+    } else {
+        PasswordOutcome::Failed(
+            tr("compte de domaine : saisissez votre mot de passe", "domain account: enter your password")
+                .into(),
+        )
+    };
+    user.zeroize();
+    domain.zeroize();
+    r
 }
 
 fn logon(
@@ -306,6 +404,10 @@ impl Authenticator for WindowsAuthenticator {
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome {
         windows_password(window, message)
     }
+
+    fn verify_blank_account(&self) -> PasswordOutcome {
+        blank_account()
+    }
 }
 
 #[cfg(test)]
@@ -318,5 +420,15 @@ mod tests {
         let src = include_str!("auth.rs");
         let needle = ["wide(\"", "SshClient", "\")"].concat();
         assert!(!src.contains(&needle), "légende interne encore utilisée");
+    }
+
+    /// 7.1.2 (demande de l'utilisateur : « si compte avec mot de passe,
+    /// ouverture sans mot de passe INTERDIT ») : sur la CI, le compte a un mot
+    /// de passe : un champ vide n'est JAMAIS un compte sans mot de passe.
+    #[test]
+    fn v712_account_with_password_never_opens_blank() {
+        assert!(super::current_account().is_some(), "compte courant lu");
+        let r = super::blank_account();
+        assert!(!matches!(r, super::PasswordOutcome::BlankAccount { .. }), "{r:?}");
     }
 }

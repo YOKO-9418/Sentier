@@ -68,6 +68,24 @@ pub fn confirm_remote(session: &str, command: &str) -> String {
         Lang::EnUs => format!("On “{session}”:\n{command}"),
     }
 }
+/// 7.1.2 (audit Rb-2, Rc-2, Rd-4, Rd-6, Re-1) : exécutable puis arguments
+/// NUMÉROTÉS et délimités (un argument vide, à blancs finaux ou contenant un saut
+/// de ligne se voit), chaque ligne marquée et coupée par `sanitize::preview_wrap`.
+pub fn confirm_local(exe: &str, args: &[String]) -> String {
+    use sshclient_core::sanitize::preview_wrap;
+    let mut out = String::new();
+    preview_wrap(exe, &mut out);
+    for (i, a) in args.iter().enumerate() {
+        let n = i.saturating_add(1);
+        out.push('\n');
+        let line = match lang() {
+            Lang::Fr => format!("{n}. « {a} »"),
+            Lang::EnUs => format!("{n}. “{a}”"),
+        };
+        preview_wrap(&line, &mut out);
+    }
+    out
+}
 pub fn confirm_title(name: &str) -> String {
     match lang() {
         Lang::Fr => format!("Exécuter « {name} » ?"),
@@ -218,5 +236,17 @@ pub(crate) mod tests {
         assert_eq!(canceled(0), "0 action(s) annulée(s).");
         assert_eq!(saved(false), "Action enregistrée.");
         assert_eq!(stored_combo_label("pas une combinaison"), "pas une combinaison");
+    }
+
+    /// 7.1.2 (audit Rc-2) : arguments locaux numérotés et délimités : vide, blancs
+    /// finaux et argument contenant un saut de ligne (déjà révélé) se distinguent.
+    #[test]
+    fn v712_confirm_local_numbered() {
+        use super::*;
+        use sshclient_core::sanitize::PREVIEW_LINE_START as M;
+        let args = vec![String::new(), "x y ".to_owned(), "a<U+000A>b".to_owned()];
+        let want = format!("{M}prog.exe\n{M}1. «  »\n{M}2. « x y  »\n{M}3. « a<U+000A>b »");
+        assert_eq!(confirm_local("prog.exe", &args), want);
+        english(|| assert_eq!(confirm_local("p", &["z".to_owned()]), format!("{M}p\n{M}1. “z”")));
     }
 }

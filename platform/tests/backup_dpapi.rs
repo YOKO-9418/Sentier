@@ -3,6 +3,8 @@
 //! clair sur disque ; mémoire privée revenue au niveau d'avant après une
 //! dérivation Argon2id de 64 Mio.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+// 7.1.2 : test Windows (platform n'est compilé que sous Windows).
+#![cfg(windows)]
 
 use std::sync::Arc;
 

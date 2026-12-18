@@ -6,8 +6,16 @@
 # (Intel CET / AMD) : sur un processeur qui la gère, Windows vérifie chaque
 # retour de fonction (détournement de pile bloqué). Test : platform/tests/pe_flags.rs.
 # Retour arrière : retirer les deux derniers éléments de `rustflags`.
+# 7.1.2 (retour de test, Windows Sandbox : « VCRUNTIME140.dll introuvable ») :
+# bibliothèque d'exécution C de Microsoft (VCRUNTIME + UCRT) LIÉE STATIQUEMENT
+# (`+crt-static`) : l'exe démarre sur un Windows sans le « Visual C++
+# Redistributable », et ne peut plus charger une fausse VCRUNTIME140.dll posée
+# dans son dossier (ex. Téléchargements). Seul code C : ring (crate `cc`, passe
+# en /MT d'elle-même). Contrôle : table d'import sans DLL de la bibliothèque C
+# (platform/tests/pe_flags.rs, tools/check-pe.ps1). Retour arrière : retirer
+# `"-C", "target-feature=+crt-static"` des deux sections.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT"]
+rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT", "-C", "target-feature=+crt-static"]
 
 # 7.1.0 (chantier ARM64) : Windows sur ARM64, mêmes protections SAUF /CETCOMPAT.
 # POURQUOI la différence : CET (pile fantôme) est une technologie matérielle des
@@ -18,4 +26,4 @@ rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT"]
 # (`-Z branch-protection`) n'existe qu'en toolchain nightly (REPRISE.md, section 5).
 # Retour arrière : supprimer cette section (l'exe ARM64 perdrait alors CFG).
 [target.aarch64-pc-windows-msvc]
-rustflags = ["-C", "control-flow-guard"]
+rustflags = ["-C", "control-flow-guard", "-C", "target-feature=+crt-static"]

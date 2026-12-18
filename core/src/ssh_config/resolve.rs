@@ -1160,6 +1160,7 @@ mod tests {
     /// V5 : dossier personnel sur le réseau (profil itinérant) : refusé aussi
     /// (`~`, `%d`, chemins relatifs) ; aucune exception.
     #[test]
+    #[cfg(windows)] // 7.1.2 : test Windows (dossier personnel UNC)
     fn v5_network_home_refused() {
         let e = Env::new("res-v5-home");
         let ctx = ResolveContext {

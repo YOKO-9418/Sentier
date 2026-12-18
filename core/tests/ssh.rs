@@ -175,6 +175,42 @@ async fn password_kbd_and_wrong_key() {
     assert!(!e.to_string().contains("mauvais"));
 }
 
+/// 7.1.2 (demande de l'utilisateur) : compte SANS mot de passe. (1) Serveur qui
+/// accepte la méthode `none` (tentée en premier, comme OpenSSH) : connexion sans
+/// aucune question. (2) Serveur qui accepte un mot de passe VIDE : « OK » sur un
+/// champ vide suffit. (3) Serveur normal : la méthode `none` est refusée et
+/// n'ouvre rien (le mot de passe reste exigé).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_account_without_password() {
+    let d = TempDir::new("ssh-nopw");
+    // (1) Méthode `none`.
+    let srv = TestServer::start(ServerOpts { none_auth: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "none");
+    assert!(!seen.contains("password"), "aucune question posée");
+    assert!(srv.events.contains("auth none true"));
+    // (2) Mot de passe vide.
+    let srv = TestServer::start(ServerOpts { empty_password: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, seen) = auto_user(Answers { password: Some(String::new()), ..Default::default() });
+    let c = connect(t, tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    assert!(seen.contains("password"));
+    assert!(srv.events.contains("auth none false") && srv.events.contains("auth password true"));
+    // (3) Serveur ordinaire : `none` refusé, mot de passe vide refusé.
+    let srv = TestServer::start(ServerOpts { password: true, ..Default::default() }).await;
+    let t = target(srv.port, d.path());
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers { password: Some(String::new()), ..Default::default() });
+    let e = connect(t, tx, replacer()).await.unwrap_err();
+    assert!(matches!(e, ConnError::Auth(_)), "{e}");
+    assert!(srv.events.contains("auth none false"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shell_pty_echo_resize_and_flood() {
     let d = TempDir::new("ssh-shell");
@@ -666,4 +702,161 @@ async fn v7_server_opened_channels_refused_and_early_data_bounded() {
         e.to_string().contains("avant l'ouverture du shell") || e.to_string().contains("before the shell"),
         "{e}"
     );
+}
+
+/// 7.1.2 D : agent SSH sous Unix = FAUX agent (serveur d'agent de russh) sur un
+/// socket du dossier temporaire ; jamais le vrai agent ni `SSH_AUTH_SOCK`.
+/// Clé de l'agent acceptée ; agent absent (socket inexistant) = ignoré sans
+/// attendre, la méthode suivante (mot de passe) prend le relais.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_unix_fake_agent_socket() {
+    use russh::keys::agent::client::AgentClient;
+    use russh::keys::agent::server::{serve, Agent};
+    use russh::keys::{Algorithm, PrivateKey};
+
+    #[derive(Clone)]
+    struct FakeAgent;
+    impl Agent for FakeAgent {}
+
+    let d = TempDir::new("ssh-agent-uds");
+    let sock = d.path().join("agent.sock");
+    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let incoming = Box::pin(futures_util::stream::unfold(listener, |l| async move {
+        let next = l.accept().await.map(|(s, _)| s);
+        Some((next, l))
+    }));
+    let server = tokio::spawn(serve(incoming, FakeAgent));
+
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let mut admin = AgentClient::connect_uds(&sock).await.unwrap();
+    admin.add_identity(&key, &[]).await.unwrap();
+
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![key.public_key().clone()],
+        password: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+
+    // Agent présent : la clé de l'agent authentifie.
+    t.agent_pipe = Some(sock.to_string_lossy().into_owned());
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    // Le serveur d'agent de russh ne renvoie pas le commentaire de la clé.
+    assert!(c.auth_method.starts_with("agent ("), "{}", c.auth_method);
+    assert!(!seen.contains("password"));
+    assert!(srv.events.contains("auth publickey true"));
+    c.disconnect().await;
+
+    // Négatif : agent absent (socket inexistant) → ignoré, mot de passe ensuite.
+    t.agent_pipe = Some(d.path().join("absent.sock").to_string_lossy().into_owned());
+    let (tx, seen) = auto_user(Answers { password: Some(PASSWORD.into()), ..Default::default() });
+    let started = Instant::now();
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    assert!(seen.contains("password"));
+    assert!(started.elapsed() < Duration::from_secs(5), "agent absent : aucune attente");
+    c.disconnect().await;
+    server.abort();
+}
+
+/// 7.1.2 G : indicateur post-quantique. Serveur par défaut (ML-KEM-768 + X25519
+/// proposé en premier) = post-quantique ; serveur limité à curve25519 = classique ;
+/// avec un rebond, « classique » dès qu'un seul saut l'est.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v712_post_quantum_indicator() {
+    let d = TempDir::new("ssh-pq");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let opts = ServerOpts { authorized: vec![public], ..Default::default() };
+    let pq = TestServer::start(opts.clone()).await;
+    let classic = TestServer::start(ServerOpts { classic_kex: true, ..opts }).await;
+    let mk = |port: u16| {
+        let mut t = target(port, d.path());
+        t.identity_files = vec![key.clone()];
+        t
+    };
+    let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
+
+    let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
+    assert!(c.post_quantum(), "mlkem768x25519-sha256 attendu");
+    c.disconnect().await;
+    let c = connect(mk(classic.port), ok(), replacer()).await.unwrap();
+    assert!(!c.post_quantum(), "curve25519 : classique");
+    c.disconnect().await;
+
+    // Rebonds : saut post-quantique → cible post-quantique ; saut classique → classique.
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(pq.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert!(c.post_quantum());
+    c.disconnect().await;
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(classic.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert_eq!(c.jump_count(), 1);
+    assert!(!c.post_quantum(), "un saut classique rend la chaîne classique");
+    c.disconnect().await;
+}
+
+/// 7.1.2 (audit Rb-4) : sous Windows, le tube de l'agent est contrôlé AVANT tout
+/// échange. FAUX agent (serveur d'agent de russh) sur un tube de test propre au
+/// processus ; jamais le vrai agent. Contrôle accepté : la clé de l'agent
+/// authentifie. Contrôle refusé (tube d'un autre compte) : agent ignoré, aucune
+/// identité demandée, mot de passe ensuite. Avant le correctif : agent utilisé.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v712_windows_agent_pipe_checked() {
+    use russh::keys::agent::client::AgentClient;
+    use russh::keys::agent::server::{serve, Agent};
+    use russh::keys::{Algorithm, PrivateKey};
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    #[derive(Clone)]
+    struct FakeAgent;
+    impl Agent for FakeAgent {}
+
+    let name = format!(r"\\.\pipe\sentier-test-agent-{}", std::process::id());
+    let first = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+    let incoming = Box::pin(futures_util::stream::unfold((first, name.clone()), |(srv, name)| async move {
+        let r = srv.connect().await;
+        let next = ServerOptions::new().create(&name).unwrap();
+        Some((r.map(|()| srv), (next, name)))
+    }));
+    let server = tokio::spawn(serve(incoming, FakeAgent));
+
+    let key = PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap();
+    let mut admin = AgentClient::connect_named_pipe(&name).await.unwrap();
+    admin.add_identity(&key, &[]).await.unwrap();
+
+    let d = TempDir::new("ssh-agent-pipe");
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![key.public_key().clone()],
+        password: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    known(&t, &srv);
+    t.agent_pipe = Some(name.clone());
+
+    // Contrôle accepté : la clé de l'agent authentifie.
+    t.agent_pipe_check = |_| true;
+    let (tx, seen) = auto_user(Answers::default());
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert!(c.auth_method.starts_with("agent ("), "{}", c.auth_method);
+    assert!(!seen.contains("password"));
+    c.disconnect().await;
+
+    // Contrôle refusé : agent ignoré, mot de passe ensuite.
+    t.agent_pipe_check = |_| false;
+    let (tx, seen) = auto_user(Answers { password: Some(PASSWORD.into()), ..Default::default() });
+    let c = connect(t.clone(), tx, replacer()).await.unwrap();
+    assert_eq!(c.auth_method, "mot de passe");
+    // L'agent passe avant le mot de passe : s'il avait servi, il aurait authentifié.
+    assert!(seen.contains("password"));
+    c.disconnect().await;
+    server.abort();
 }

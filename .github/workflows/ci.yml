@@ -4,6 +4,8 @@
 # d'une pull request n'est insérée dans les commandes (la matrice est écrite ici, en dur).
 # 7.1.0 : matrice x64 + ARM64 (runners natifs, aucune compilation croisée). Le nom du job
 # x64 reste « fmt, clippy, test (windows-latest) » : c'est le contrôle exigé par le ruleset de main.
+# 7.1.2 : job « linux » distinct (ubuntu-22.04 x64 et ARM64) : fmt, clippy et tests de core,
+# compilation de platform (vide hors Windows).
 name: CI
 
 on:
@@ -45,7 +47,7 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -91,3 +93,47 @@ jobs:
         run: |
           case '${{ matrix.target }}' in x86_64-*) arch=x64 ;; aarch64-*) arch=arm64 ;; esac
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pe.ps1 -Exe target/debug/sentier.exe -Arch "$arch"
+
+      # 7.1.2 : outil d'essai dans Windows Sandbox (tools/sandbox-test.ps1) : fichiers générés et
+      # vérifiés (XML, syntaxe du script de démarrage) sans ouvrir de Sandbox (absente des runners).
+      - name: Outil d'essai Sandbox (tools/sandbox-test.ps1)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/sandbox-test.ps1 -Exe target/debug/sentier.exe -SansLancer
+
+  # 7.1.2 : core (logique portable) et platform (vide hors Windows) vérifiés sous Linux,
+  # x64 et ARM64 (runners natifs). Job DISTINCT : le job Windows et son nom (exigé par le
+  # ruleset de main) sont inchangés. L'application elle-même reste Windows seulement.
+  linux:
+    name: core et platform (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc -vV
+          cargo --version
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy (core)
+        run: cargo clippy -p sshclient-core --all-targets --locked -- -D warnings
+
+      - name: cargo test (core)
+        run: cargo test -p sshclient-core --locked --no-fail-fast
+
+      - name: cargo check (platform)
+        run: cargo check -p sshclient-platform --locked

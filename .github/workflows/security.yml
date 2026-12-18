@@ -1,0 +1,58 @@
+# Contrôle de sécurité des dépendances (7.1.2) : avis RustSec, licences et sources de
+# Cargo.lock par cargo-deny (configuration : deny.toml, cibles Windows x64 et ARM64).
+# Lancé à chaque push (main, claude/**), sur chaque pull request et chaque semaine : un avis
+# publié après la dernière modification de Cargo.lock est vu sans attendre un push.
+# Sécurité : jeton en lecture seule, aucun secret, aucun cache, une seule action tierce
+# (actions/checkout, même SHA que la CI, identifiants non conservés) ; cargo-deny installé
+# en version fixe (--locked) dans un dossier temporaire du runner, hors du dépôt.
+# Le même contrôle bloque la release (job « contrôle de sécurité » de release.yml).
+name: Sécurité
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  schedule:
+    # Chaque lundi à 05:17 UTC (branche par défaut).
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: securite-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deny:
+    name: cargo deny (avis, licences, sources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - name: Installer cargo-deny 0.22.3
+        run: |
+          cargo install cargo-deny --version 0.22.3 --locked --root "$RUNNER_TEMP/outils"
+          echo "$RUNNER_TEMP/outils/bin" >> "$GITHUB_PATH"
+
+      # Base RustSec téléchargée à chaque exécution (jamais en cache) : toujours à jour.
+      - name: cargo deny check advisories licenses sources
+        run: |
+          cargo deny --version
+          cargo deny check advisories licenses sources

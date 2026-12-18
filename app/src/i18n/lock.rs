@@ -43,6 +43,37 @@ pub fn locked_message() -> &'static str {
 pub fn unlocked() -> &'static str {
     t("Déverrouillé.", "Unlocked.")
 }
+/// 7.1.2 : compte Windows sans mot de passe (titre du conseil unique).
+pub fn blank_account_title() -> &'static str {
+    t("Compte Windows sans mot de passe", "Windows account without a password")
+}
+/// 7.1.2 : conseil affiché UNE fois ; Windows Hello cité seulement s'il est
+/// disponible sur l'appareil.
+pub fn blank_account_notice(hello_possible: bool) -> String {
+    let head = t(
+        "Sentier s'est ouvert sans mot de passe : Windows confirme que ce compte n'en a pas. Rien n'est bloqué.",
+        "Sentier opened without a password: Windows confirms that this account has none. Nothing is blocked.",
+    );
+    let tail = t(
+        "Ce message ne s'affiche qu'une fois ; le conseil reste dans Réglages > Sécurité.",
+        "This message is shown only once; the advice stays in Settings > Security.",
+    );
+    format!("{head}\n\n{}\n\n{tail}", blank_account_advice(hello_possible))
+}
+/// 7.1.2 : conseil (dialogue unique et onglet Sécurité des Réglages).
+pub fn blank_account_advice(hello_possible: bool) -> &'static str {
+    if hello_possible {
+        t(
+            "Conseil : ajoutez un mot de passe à ce compte (Paramètres Windows > Comptes > Options de connexion), puis activez Windows Hello, disponible sur cet appareil.",
+            "Advice: add a password to this account (Windows Settings > Accounts > Sign-in options), then turn on Windows Hello, available on this device.",
+        )
+    } else {
+        t(
+            "Conseil : ajoutez un mot de passe à ce compte (Paramètres Windows > Comptes > Options de connexion).",
+            "Advice: add a password to this account (Windows Settings > Accounts > Sign-in options).",
+        )
+    }
+}
 pub fn journal_info(path: &str, n: usize) -> String {
     match lang() {
         Lang::Fr => format!("{path} — {n} dernière(s) ligne(s) (500 au plus)."),

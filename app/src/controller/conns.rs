@@ -12,8 +12,8 @@ use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
 use sshclient_core::secret::SecretString;
 use sshclient_core::ssh::{
-    connect, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind, UnknownHostPolicy,
-    UserRequest, OPENSSH_AGENT_PIPE,
+    connect, default_agent_endpoint, ConnError, ConnState, ConnectTarget, Connection, KbdPrompt, SecretKind,
+    UnknownHostPolicy, UserRequest,
 };
 use sshclient_core::ssh_config::{IdentityAgent, Resolved, StrictHostKeyChecking};
 use tokio::sync::{mpsc, oneshot};
@@ -96,7 +96,9 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
         },
         identity_files: r.identity_files.clone(),
         default_identity_files: default_identity_files(&ctx.ssh_dir),
-        agent_pipe: agent.then(|| OPENSSH_AGENT_PIPE.to_owned()),
+        agent_pipe: if agent { default_agent_endpoint() } else { None },
+        // 7.1.2 (audit Rb-4) : propriétaire du tube contrôlé avant tout échange.
+        agent_pipe_check: sshclient_platform::agentpipe::trusted,
         try_pubkey: r.pubkey_authentication.unwrap_or(true),
         try_password: r.password_authentication.unwrap_or(true),
         try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),
@@ -245,6 +247,14 @@ impl App {
                 }
             }
         });
+        // 7.1.2 (audit Ra-1) : un rééchange classique change l'indicateur
+        // post-quantique : barre d'état recalculée (évènement, aucun minuteur).
+        let mut kex = conn.kex_changes();
+        let kex_watcher = self.ctx.rt.spawn(async move {
+            while kex.changed().await.is_ok() {
+                post(|app| app.update_status_right());
+            }
+        });
         let (known, ready) = {
             let mut st = self.st.borrow_mut();
             match st.conns.iter_mut().find(|c| c.id == conn_id) {
@@ -252,6 +262,7 @@ impl App {
                     c.conn = Some(Arc::clone(&conn));
                     c.connecting = false;
                     c.tasks.push(watcher.abort_handle());
+                    c.tasks.push(kex_watcher.abort_handle());
                     (true, std::mem::take(&mut c.on_ready))
                 }
                 None => (false, Vec::new()),
@@ -259,6 +270,7 @@ impl App {
         };
         if !known {
             watcher.abort();
+            kex_watcher.abort();
             let c = Arc::clone(&conn);
             self.ctx.rt.spawn(async move { c.disconnect().await });
             return;
@@ -545,7 +557,12 @@ impl App {
     ) {
         let mut buttons = Vec::new();
         let mut choices = Vec::new();
-        if p.password_allowed {
+        // 7.1.2 : compte connu sans mot de passe : [Déverrouiller], aucune saisie
+        // (Windows revérifie ; un compte qui a un mot de passe est refusé).
+        if self.st.borrow().settings.windows_account_blank == Some(true) {
+            buttons.push(common::unlock().to_owned());
+            choices.push(FallbackChoice::BlankAccount);
+        } else if p.password_allowed {
             buttons.push(common::windows_password().to_owned());
             choices.push(FallbackChoice::WindowsPassword);
         }

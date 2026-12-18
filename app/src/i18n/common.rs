@@ -35,3 +35,7 @@ pub fn continue_() -> &'static str {
 pub fn windows_password() -> &'static str {
     t("Mot de passe Windows", "Windows password")
 }
+/// 7.1.2 : compte Windows sans mot de passe (aucune saisie).
+pub fn unlock() -> &'static str {
+    t("Déverrouiller", "Unlock")
+}

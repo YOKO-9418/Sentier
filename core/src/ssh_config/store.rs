@@ -186,7 +186,8 @@ impl ConfigStore {
         for n in first..=first.saturating_add(MAX_BACKUP_SUFFIX) {
             let name = if n == 1 { base.clone() } else { format!("{base}-{n}") };
             let path = dir.join(name);
-            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            // 7.1.2 : sauvegarde privée (0600 sous Unix dès la création).
+            match crate::appfile::create_new_private(&path) {
                 Ok(mut f) => {
                     let written = f.write_all(bytes).and_then(|()| f.sync_all());
                     drop(f);
@@ -660,5 +661,25 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 2500, "{checked}");
+    }
+
+    /// 7.1.2 E : sous Unix, configuration et sauvegardes en 0600 dès la création ;
+    /// une configuration existante plus ouverte (0644) n'est jamais élargie.
+    #[cfg(unix)]
+    #[test]
+    fn v712_unix_config_and_backup_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let d = TempDir::new("store-v712");
+        let path = d.path().join("config");
+        fs::write(&path, b"Host a\n  HostName x\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let s = store(path.clone());
+        let loaded = s.load().unwrap();
+        let mut new = loaded.file.clone();
+        new.upsert(Some("a"), &input("a", "y.lan")).unwrap();
+        let r = s.save(&loaded, &new, &["a".into()]).unwrap();
+        assert_eq!(mode(&r.backup.unwrap()), 0o600);
+        assert_eq!(mode(&path), 0o600);
     }
 }

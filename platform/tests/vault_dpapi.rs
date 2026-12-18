@@ -2,6 +2,8 @@
 //! aucune trace du secret en clair dans le bac à sable, suppression
 //! conditionnelle à la dernière session.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+// 7.1.2 : test Windows (platform n'est compilé que sous Windows).
+#![cfg(windows)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
