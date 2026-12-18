@@ -94,6 +94,11 @@ jobs:
           case '${{ matrix.target }}' in x86_64-*) arch=x64 ;; aarch64-*) arch=arm64 ;; esac
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-pe.ps1 -Exe target/debug/sentier.exe -Arch "$arch"
 
+      # 7.1.2 : outil d'essai dans Windows Sandbox (tools/sandbox-test.ps1) : fichiers générés et
+      # vérifiés (XML, syntaxe du script de démarrage) sans ouvrir de Sandbox (absente des runners).
+      - name: Outil d'essai Sandbox (tools/sandbox-test.ps1)
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/sandbox-test.ps1 -Exe target/debug/sentier.exe -SansLancer
+
   # 7.1.2 : core (logique portable) et platform (vide hors Windows) vérifiés sous Linux,
   # x64 et ARM64 (runners natifs). Job DISTINCT : le job Windows et son nom (exigé par le
   # ruleset de main) sont inchangés. L'application elle-même reste Windows seulement.
