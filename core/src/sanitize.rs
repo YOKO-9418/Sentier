@@ -370,7 +370,7 @@ pub fn paste_plan(raw: &str, remote_bracketed: bool, literal_armed: bool) -> Pas
     }
     if !p.multiline {
         let (text, newline_removed) = single_line_without_enter(&p.text);
-        if literal_armed {
+        if literal_armed && !text.is_empty() {
             return PastePlan::Confirm { text, lines: 1, literal: true };
         }
         return PastePlan::Send { bytes: text.into_bytes(), newline_removed };
@@ -957,6 +957,11 @@ mod tests {
                 PastePlan::Confirm { text: "echo L1".into(), lines: 1, literal: true }
             );
         }
+        // Rien à confirmer (une fin de ligne seule) : comme sans drapeau, rien n'est envoyé.
+        assert_eq!(paste_plan("\n", false, true), paste_plan("\n", false, false));
+        assert!(
+            matches!(paste_plan("\n", false, true), PastePlan::Send { ref bytes, .. } if bytes.is_empty())
+        );
         // Comportements inchangés : encadré si demandé, sinon confirmation.
         assert!(matches!(paste_plan(multi, true, false), PastePlan::Send { .. }));
         assert!(matches!(
