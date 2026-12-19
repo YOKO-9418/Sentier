@@ -13,7 +13,7 @@ use common::*;
 use sshclient_core::ports::RenameReplacer;
 use sshclient_core::ssh::{connect, Connection};
 use sshclient_core::testutil::{Rng, TempDir};
-use sshclient_core::tunnel::{start, TunnelKind, TunnelSpec};
+use sshclient_core::tunnel::{start, RunningTunnel, TunnelKind, TunnelSpec};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -33,6 +33,22 @@ async fn echo_server() -> u16 {
 
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+/// 7.1.2 : démarre un tunnel sur un port libre. `free_port()` relâche le port avant
+/// que le tunnel ne l'ouvre : un autre processus du runner peut le prendre entre-temps
+/// (« port local … déjà utilisé », CI ARM64). Autre port alors, 10 essais au plus ;
+/// la dernière erreur fait échouer le test (aucune vérification retirée).
+async fn start_free(conn: &Arc<Connection>, mk: impl Fn(u16) -> TunnelSpec) -> (RunningTunnel, u16) {
+    let mut last = String::new();
+    for _ in 0..10 {
+        let port = free_port();
+        match start(Arc::clone(conn), &mk(port)).await {
+            Ok(t) => return (t, port),
+            Err(e) => last = e,
+        }
+    }
+    panic!("aucun port local utilisable : {last}");
 }
 
 async fn setup(tag: &str) -> (Arc<Connection>, TestServer, TempDir) {
@@ -79,8 +95,7 @@ async fn wait_for(f: impl Fn() -> bool) {
 async fn local_tunnel_echo_limits_and_stop() {
     let (conn, srv, _d) = setup("tun-local").await;
     let echo = echo_server().await;
-    let port = free_port();
-    let mut t = start(Arc::clone(&conn), &spec(TunnelKind::Local, port, echo)).await.unwrap();
+    let (mut t, port) = start_free(&conn, |p| spec(TunnelKind::Local, p, echo)).await;
     assert_eq!(t.port, port);
     let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     roundtrip(&mut s, b"bonjour a travers le tunnel").await;
@@ -125,8 +140,7 @@ async fn local_tunnel_echo_limits_and_stop() {
 async fn socks_valid_hostile_and_churn() {
     let (conn, _srv, _d) = setup("tun-socks").await;
     let echo = echo_server().await;
-    let port = free_port();
-    let t = start(Arc::clone(&conn), &spec(TunnelKind::Socks, port, 0)).await.unwrap();
+    let (t, port) = start_free(&conn, |p| spec(TunnelKind::Socks, p, 0)).await;
 
     async fn socks_connect(port: u16, echo: u16) -> TcpStream {
         let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -216,13 +230,13 @@ fn found_in_files(dir: &std::path::Path, needle: &[u8]) -> bool {
 async fn socks_authenticated_end_to_end() {
     let (conn, _srv, d) = setup("tun-socks-auth").await;
     let echo = echo_server().await;
-    let port = free_port();
+    let (mut t, port) =
+        start_free(&conn, |p| TunnelSpec { auth: true, ..spec(TunnelKind::Socks, p, 0) }).await;
     let sp = TunnelSpec { auth: true, ..spec(TunnelKind::Socks, port, 0) };
-    let mut t = start(Arc::clone(&conn), &sp).await.unwrap();
     let creds = Arc::clone(t.credentials.as_ref().expect("identifiants générés"));
     let (user, pass) = (creds.user().to_owned(), creds.pass().to_owned());
     // Un tunnel Local ou SOCKS sans authentification n'a pas d'identifiants.
-    let t2 = start(Arc::clone(&conn), &spec(TunnelKind::Socks, free_port(), 0)).await.unwrap();
+    let (t2, _) = start_free(&conn, |p| spec(TunnelKind::Socks, p, 0)).await;
     assert!(t2.credentials.is_none());
     t2.stop();
 
