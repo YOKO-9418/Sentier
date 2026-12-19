@@ -68,6 +68,24 @@ fn is_modifier_key(c: char) -> bool {
     matches!(c, '\u{0010}'..='\u{0018}')
 }
 
+/// 7.1.3 : Ctrl+V SEUL (ni Maj, ni Alt, donc jamais AltGr) : collé par
+/// l'application quand le réglage `ctrl_v_paste` est actif (défaut) ; sinon
+/// `map_key` l'envoie au distant (`^V`).
+#[must_use]
+pub fn is_plain_ctrl_v(text: &str, m: Mods) -> bool {
+    m.ctrl && !m.alt && !m.shift && matches!(text, "v" | "V")
+}
+
+/// 7.1.3 : `map_key` avec le réglage « Ctrl+V colle » : actif, Ctrl+V seul est le
+/// raccourci « coller » et `^V` ne part JAMAIS au distant.
+#[must_use]
+pub fn map_key_with(text: &str, m: Mods, mode: TermMode, ctrl_v_paste: bool) -> KeyAction {
+    if ctrl_v_paste && is_plain_ctrl_v(text, m) {
+        return KeyAction::Shortcut(Shortcut::Paste);
+    }
+    map_key(text, m, mode)
+}
+
 /// Traduit une frappe. `text` est le texte de l'événement Slint.
 pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
     let mut chars = text.chars();
@@ -305,6 +323,38 @@ mod tests {
     const S: Mods = Mods { ctrl: false, alt: false, shift: true };
     const CS: Mods = Mods { ctrl: true, alt: false, shift: true };
     const CA: Mods = Mods { ctrl: true, alt: true, shift: false };
+
+    /// 7.1.3 : seul Ctrl+V nu est le « coller » réglable ; Ctrl+Maj+V reste le
+    /// raccourci fixe ; Ctrl+Alt+V (AltGr) et les autres lettres partent au distant.
+    #[test]
+    fn v713_plain_ctrl_v_only() {
+        assert!(is_plain_ctrl_v("v", C));
+        assert!(is_plain_ctrl_v("V", C), "Verr. Maj");
+        for (text, m) in
+            [("v", N), ("v", CS), ("v", CA), ("v", A), ("c", C), ("\u{16}", C), ("vv", C), ("", C)]
+        {
+            assert!(!is_plain_ctrl_v(text, m), "{text:?} {m:?}");
+        }
+        let paste = KeyAction::Shortcut(Shortcut::Paste);
+        for mode in
+            [TermMode::empty(), TermMode::BRACKETED_PASTE, TermMode::APP_CURSOR | TermMode::ALT_SCREEN]
+        {
+            // Réglage actif (défaut) : coller, jamais `^V` au distant.
+            assert_eq!(map_key_with("v", C, mode, true), paste);
+            assert_eq!(map_key_with("V", C, mode, true), paste);
+            assert_ne!(map_key_with("v", C, mode, true), KeyAction::Send(vec![0x16]));
+            // Réglage désactivé : `^V` au distant, comme avant la 7.1.3.
+            assert_eq!(map_key_with("v", C, mode, false), KeyAction::Send(vec![0x16]));
+            // Inchangés dans les deux cas.
+            for on in [true, false] {
+                assert_eq!(map_key_with("v", CS, mode, on), paste);
+                assert_eq!(map_key_with("\u{F727}", S, mode, on), paste);
+                assert_eq!(map_key_with("v", N, mode, on), KeyAction::Send(b"v".to_vec()));
+                assert_eq!(map_key_with("c", C, mode, on), KeyAction::Send(vec![0x03]));
+                assert_eq!(map_key_with("v", A, mode, on), KeyAction::Send(b"\x1bv".to_vec()));
+            }
+        }
+    }
 
     fn send(text: &str, m: Mods, mode: TermMode) -> Vec<u8> {
         match map_key(text, m, mode) {

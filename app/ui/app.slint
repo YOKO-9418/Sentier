@@ -517,6 +517,7 @@ export component AppWindow inherits Window {
     callback prefs-font-scan();
     in-out property <bool> prefs-wheel-zoom: true;
     in-out property <bool> prefs-wheel-plain: false;
+    in-out property <bool> prefs-ctrl-v-paste: true;
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
@@ -1312,6 +1313,7 @@ export component AppWindow inherits Window {
             font-scan => { root.prefs-font-scan(); }
             wheel-zoom <=> root.prefs-wheel-zoom;
             wheel-plain <=> root.prefs-wheel-plain;
+            ctrl-v-paste <=> root.prefs-ctrl-v-paste;
             bg-opacity <=> root.prefs-opacity;
             acrylic <=> root.prefs-acrylic;
             ui-opacity <=> root.prefs-ui-opacity;

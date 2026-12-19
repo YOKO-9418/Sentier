@@ -169,6 +169,12 @@ pub struct Settings {
     /// par Windows. Propre au poste (`LOCAL_SECURITY_KEYS`).
     #[serde(deserialize_with = "lenient_opt_bool")]
     pub windows_account_blank: Option<bool>,
+    /// 7.1.3 : Ctrl+V seul colle dans le terminal (défaut) ; `false` : envoyé au
+    /// distant (`^V`, Vim). Tapé par habitude avant Ctrl+Maj+V, `^V` neutralisait le
+    /// collage encadré de bash (lignes exécutées) : tout autre valeur que `false` →
+    /// coller. Propre au poste (`LOCAL_SECURITY_KEYS`) : une sauvegarde ne le change pas.
+    #[serde(deserialize_with = "lenient_true")]
+    pub ctrl_v_paste: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -192,9 +198,15 @@ pub const APPEARANCE_KEYS: [&str; 14] = [
 
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
-/// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
-pub const LOCAL_SECURITY_KEYS: [&str; 4] =
-    ["hello_each_connection", "hello_grace_min", "blank_account_warned", "windows_account_blank"];
+/// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste) ;
+/// 7.1.3 : + `ctrl_v_paste` (une sauvegarde ne rend jamais Ctrl+V au distant).
+pub const LOCAL_SECURITY_KEYS: [&str; 5] = [
+    "hello_each_connection",
+    "hello_grace_min",
+    "blank_account_warned",
+    "windows_account_blank",
+    "ctrl_v_paste",
+];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -405,6 +417,7 @@ impl Default for Settings {
             ui_animations: true,
             blank_account_warned: false,
             windows_account_blank: None,
+            ctrl_v_paste: true,
         }
     }
 }
@@ -510,6 +523,7 @@ impl Settings {
         self.hello_grace_min = local.hello_grace_min;
         self.blank_account_warned = local.blank_account_warned;
         self.windows_account_blank = local.windows_account_blank;
+        self.ctrl_v_paste = local.ctrl_v_paste;
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -1126,6 +1140,32 @@ mod tests {
         let mut imported = Settings { windows_account_blank: Some(false), ..Settings::default() };
         imported.keep_local_security_of(&local);
         assert_eq!(imported.windows_account_blank, Some(true), "réglage du poste gardé à l'import");
+    }
+
+    /// 7.1.3 : `ctrl_v_paste` : seul `false` rend Ctrl+V au distant ; absent, illisible
+    /// ou hostile → coller (défaut sûr) ; propre au poste (jamais changé par un import).
+    #[test]
+    fn v713_ctrl_v_paste_lenient_and_local() {
+        for (v, want) in [
+            ("false", false),
+            ("true", true),
+            ("\"false\"", true),
+            ("0", true),
+            ("null", true),
+            ("[false]", true),
+            ("{\"a\": false}", true),
+        ] {
+            let s: Settings = serde_json::from_str(&format!("{{\"ctrl_v_paste\": {v}}}")).unwrap();
+            assert_eq!(s.ctrl_v_paste, want, "{v}");
+        }
+        assert!(Settings::default().ctrl_v_paste);
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(old.ctrl_v_paste, "ancien settings.json : coller");
+        assert!(LOCAL_SECURITY_KEYS.contains(&"ctrl_v_paste"), "exclu de la sauvegarde");
+        let local = Settings::default();
+        let mut imported = Settings { ctrl_v_paste: false, ..Settings::default() };
+        imported.keep_local_security_of(&local);
+        assert!(imported.ctrl_v_paste, "une sauvegarde ne rend jamais Ctrl+V au distant");
     }
 
     /// 7.1.1 : `ui_animations` (animation d'ouverture) : absente (fichier

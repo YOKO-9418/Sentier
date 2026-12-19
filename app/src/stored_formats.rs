@@ -194,7 +194,7 @@ const V6_SETTINGS_TAIL: &str =
     ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\",\n  \
      \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false,\n  \"ui_opacity\": 100,\n  \"ui_logo\": \"original\",\n  \
      \"ui_theme\": \"system\",\n  \"ui_colors_light\": \"\",\n  \"ui_colors_dark\": \"\",\n  \"ui_colors_blue\": \"\",\n  \
-     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null";
+     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null,\n  \"ctrl_v_paste\": true";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]

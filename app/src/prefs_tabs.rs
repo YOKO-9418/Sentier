@@ -27,11 +27,11 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 23 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 24 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
-/// `hello_each_connection`, `hello_grace_min`, `ui_animations`). Les couleurs des thèmes
+/// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_paste`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 23] = [
+pub const WINDOW_SETTINGS: [TabSetting; 24] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -52,6 +52,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 23] = [
     s("scrollback", "scrollback", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
+    s("ctrl_v_paste", "ctrl-v-paste", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
     s("hello_each_connection", "hello-each", TAB_SECURITY),
     s("hello_grace_min", "hello-grace", TAB_SECURITY),
@@ -79,7 +80,7 @@ mod tests {
     use crate::settings::Settings;
     use std::collections::BTreeSet;
 
-    /// Les 23 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4) = l'union des onglets, chacun dans
+    /// Les 24 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4 ; 7.1.3 : + 1) = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
     fn v7_every_setting_in_exactly_one_tab() {
@@ -107,6 +108,7 @@ mod tests {
             "hello_each_connection",
             "hello_grace_min",
             "ui_animations",
+            "ctrl_v_paste",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -121,7 +123,7 @@ mod tests {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 5, 5, 3, 3], "aucun onglet vide");
+        assert_eq!(per_tab, [7, 5, 5, 4, 3], "aucun onglet vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -243,6 +245,8 @@ mod tests {
             "blank_account_warned",
             // 7.1.2 : état du compte Windows inconnu.
             "windows_account_blank",
+            // 7.1.3 : Ctrl+V colle (défaut).
+            "ctrl_v_paste",
         ]
         .iter()
         .map(|k| (*k).to_owned())

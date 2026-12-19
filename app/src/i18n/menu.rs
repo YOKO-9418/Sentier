@@ -20,6 +20,10 @@ pub fn kbd_copy() -> &'static str {
 pub fn kbd_paste() -> &'static str {
     t("Ctrl+Maj+V", "Ctrl+Shift+V")
 }
+/// 7.1.3 : réglage « Ctrl+V colle » actif.
+pub fn kbd_paste_ctrl_v() -> &'static str {
+    "Ctrl+V"
+}
 pub fn kbd_properties() -> &'static str {
     t("Alt+Entrée", "Alt+Enter")
 }

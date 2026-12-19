@@ -249,7 +249,9 @@ impl App {
         let has_sel = self.with_term(id, |t| t.shared.lock().selection_text().is_some()).unwrap_or(false);
         let mut copy = entry("copy", IconName::Copy, tx::copy(), tx::kbd_copy().into());
         copy.enabled = has_sel;
-        let e = vec![copy, entry("paste", IconName::Paste, tx::paste(), tx::kbd_paste().into())];
+        let kbd =
+            if self.st.borrow().settings.ctrl_v_paste { tx::kbd_paste_ctrl_v() } else { tx::kbd_paste() };
+        let e = vec![copy, entry("paste", IconName::Paste, tx::paste(), kbd.into())];
         self.menu_show(MenuTarget::Term { group, tab: id }, e, x, y);
         true
     }

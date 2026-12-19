@@ -62,6 +62,8 @@ export component PrefsDialog inherits DialogFrame {
     // Zoom à la molette (Ctrl+molette, Ctrl+0) et molette seule = zoom.
     in-out property <bool> wheel-zoom: true;
     in-out property <bool> wheel-plain: false;
+    // 7.1.3 : Ctrl+V seul colle dans la console (défaut) ; décoché : envoyé au distant.
+    in-out property <bool> ctrl-v-paste: true;
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
@@ -509,6 +511,16 @@ export component PrefsDialog inherits DialogFrame {
         }
         Text {
             text: @tr("L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Ctrl+V colle");
+            checked <=> root.ctrl-v-paste;
+        }
+        Text {
+            text: @tr("Comme Ctrl+Maj+V. Décoché : Ctrl+V est envoyé au serveur (Vim : sélection en bloc) ; tapé avant un collage, il peut faire exécuter les lignes collées par le shell.");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
