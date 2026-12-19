@@ -49,12 +49,14 @@ fn appearance_live_cancel_apply_reset(h: &Harness) {
     assert_eq!(h.app.settings_snapshot().term_scheme, "campbell-ps");
     // Annuler : tout rétabli, listes vidées (7.1.1 : juste après la fermeture animée).
     h.app.prefs_cancel();
-    h.pump(200);
+    assert!(
+        h.wait_for(5000, || h.ui.get_prefs_scheme_names().row_count() == 0
+            && h.ui.get_prefs_font_names().row_count() == 0),
+        "listes vidées après la fermeture"
+    );
     let s = h.app.settings_snapshot();
     assert_eq!((s.term_scheme.as_str(), s.term_bg.as_str()), ("sentier", "scheme"));
     assert_eq!(look_bg(h), before);
-    assert_eq!(h.ui.get_prefs_scheme_names().row_count(), 0);
-    assert_eq!(h.ui.get_prefs_font_names().row_count(), 0);
     // Appliquer : opacité arrondie au pas, options de zoom gardées.
     h.app.prefs_open();
     h.pump(30);
