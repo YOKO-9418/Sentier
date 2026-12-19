@@ -54,33 +54,6 @@ component StatusSegment inherits Rectangle {
     }
 }
 
-// 7.1.2 : information de la barre d'état, NON cliquable, sans animation (icône + texte).
-component StatusInfo inherits Rectangle {
-    in property <IconName> icon;
-    in property <string> text;
-    in property <string> label;
-    in property <brush> tint: Theme.muted;
-    min-width: lay.preferred-width;
-    accessible-role: AccessibleRole.text;
-    accessible-label: root.label;
-    lay := HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 4px;
-        Icon {
-            y: (parent.height - self.height) / 2;
-            name: root.icon;
-            size: 14px;
-            tint: root.tint;
-        }
-        Text {
-            text: root.text;
-            color: Theme.muted;
-            vertical-alignment: center;
-        }
-    }
-}
-
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
     in property <[TabRow]> tabs;
@@ -1229,12 +1202,13 @@ export component AppWindow inherits Window {
                         clicked(x, y) => { root.status-segment("autolock", x, y); }
                     }
                     // 7.1.2 : échange de clés de la session active ; le texte dit l'état
-                    // (jamais la couleur seule).
-                    if root.status-kex != "": StatusInfo {
+                    // (jamais la couleur seule). 7.1.3 : clic = détail de la connexion.
+                    if root.status-kex != "": StatusSegment {
                         icon: IconName.shield;
                         text: root.status-kex;
-                        label: root.status-kex-label;
+                        label: root.status-kex-label + @tr(" : afficher le détail de la connexion");
                         tint: root.status-kex-pq ? Theme.ok : Theme.muted;
+                        clicked(x, y) => { root.status-segment("kex", x, y); }
                     }
                     Text {
                         text: root.status-right;

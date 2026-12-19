@@ -1,4 +1,5 @@
-//! 7.1.3 : onglet « Connexion SSH » des Réglages (section « Sécurité »). Noms publics
+//! 7.1.3 : onglet « Connexion SSH » des Réglages (section « Sécurité ») et
+//! détail ouvert d'un clic sur l'indicateur de la barre d'état. Noms publics
 //! seulement (algorithmes, empreinte de la clé d'hôte, méthode) : aucun secret,
 //! aucun chemin. Rien n'est calculé tant que l'onglet n'est pas ouvert ; vidé
 //! en quittant l'onglet, à la fermeture des Réglages et au verrouillage.
@@ -12,6 +13,7 @@ use sshclient_core::ssh::algos::{
 };
 use sshclient_core::ssh::Connection;
 
+use super::dialogs::DialogSpec;
 use super::App;
 use crate::i18n::connsec as tx;
 use crate::prefs_tabs::TAB_CONNECTION;
@@ -167,6 +169,25 @@ pub fn groups(info: Option<&ConnInfo>) -> Vec<Group> {
     out
 }
 
+/// Texte du détail ouvert depuis la barre d'état (même contenu, sans les listes).
+#[must_use]
+pub fn detail_text(gs: &[Group]) -> String {
+    let mut s = String::new();
+    for g in gs {
+        if !s.is_empty() {
+            s.push_str("\n\n");
+        }
+        s.push_str(&g.title);
+        s.push('\n');
+        s.push_str(&tx::used_line(&g.used));
+        for l in g.note.lines() {
+            s.push('\n');
+            s.push_str(l);
+        }
+    }
+    s
+}
+
 impl App {
     /// Connexion VIVANTE de l'onglet actif (même règle que l'indicateur).
     pub(super) fn active_connection(&self) -> Option<Arc<Connection>> {
@@ -210,6 +231,29 @@ impl App {
     pub fn conn_sec_clear(&self) {
         self.ui.set_prefs_conn_summary(SharedString::default());
         self.ui.set_prefs_conn_groups(ModelRc::default());
+    }
+
+    /// Clic sur l'indicateur de la barre d'état : détail de la session active ;
+    /// « Comparer » ouvre l'onglet des Réglages.
+    pub fn conn_sec_detail(self: &Rc<Self>) {
+        if !self.can_run_background() || self.modal_open() {
+            return;
+        }
+        let Some(info) = self.active_connection().map(|c| c.info()) else { return };
+        let alias = sshclient_core::sanitize::clean_display(&info.alias, 64);
+        let spec = DialogSpec {
+            title: tx::detail_title().into(),
+            text: tx::summary(Some(&alias), info.post_quantum),
+            detail: detail_text(&groups(Some(&info))),
+            buttons: vec![tx::compare_button().into(), tx::close_button().into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, |app, r| {
+            if r.button == 0 {
+                app.prefs_open();
+                app.ui.set_prefs_tab(TAB_CONNECTION);
+            }
+        });
     }
 }
 

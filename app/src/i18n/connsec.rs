@@ -1,4 +1,5 @@
-//! 7.1.3 : onglet « Connexion SSH » des Réglages.
+//! 7.1.3 : onglet « Connexion SSH » des Réglages et détail de l'indicateur de
+//! la barre d'état.
 
 use super::{lang, t, Lang};
 use sshclient_core::ssh::algos::{AuthKind, HostKeyTrust, Trait};
@@ -45,6 +46,13 @@ pub fn summary(alias: Option<&str>, post_quantum: Option<bool>) -> String {
 
 pub fn used_label() -> &'static str {
     t("Utilisé", "In use")
+}
+/// « Utilisé : nom ».
+pub fn used_line(name: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Utilisé : {name}"),
+        Lang::EnUs => format!("In use: {name}"),
+    }
 }
 pub fn none_used() -> &'static str {
     t("Aucun (pas de session active)", "None (no live session)")
@@ -140,4 +148,16 @@ pub fn auth_trait(x: AuthKind) -> &'static str {
 /// Ligne « nom — trait ».
 pub fn line(name: &str, what: &str) -> String {
     format!("{name} — {what}")
+}
+
+// ── Détail ouvert depuis la barre d'état ──
+
+pub fn detail_title() -> &'static str {
+    t("Sécurité de la connexion SSH", "SSH connection security")
+}
+pub fn compare_button() -> &'static str {
+    t("Comparer dans les Réglages", "Compare in Settings")
+}
+pub fn close_button() -> &'static str {
+    t("Fermer", "Close")
 }

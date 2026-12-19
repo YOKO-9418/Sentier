@@ -293,7 +293,8 @@ fn security_with_sandbox_keys(h: &Harness) {
 
 /// 7.1.3 : onglet « Connexion SSH » : rempli à son ouverture seulement (sans
 /// session : les 4 familles et leurs listes) ; vidé en le quittant, à la
-/// fermeture des Réglages et au verrouillage.
+/// fermeture des Réglages et au verrouillage ; détail de la barre d'état sans
+/// session : aucun dialogue.
 fn connection_tab_filled_only_when_open(h: &Harness) {
     h.app.prefs_open();
     h.pump(60);
@@ -322,5 +323,9 @@ fn connection_tab_filled_only_when_open(h: &Harness) {
     assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 4), "relu au déverrouillage");
     h.app.prefs_cancel();
     assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 0), "vidé après la fermeture");
+    // Indicateur sans session vivante : aucun dialogue.
+    h.app.status_segment("kex", 0.0, 0.0);
+    h.pump(30);
+    assert!(!h.ui.get_dialog_visible(), "aucun détail sans session");
     h.ui.set_prefs_tab(TAB_UI_GENERAL);
 }

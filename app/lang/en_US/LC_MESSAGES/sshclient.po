@@ -878,5 +878,8 @@ msgstr "Local protection"
 msgid "Connexion SSH"
 msgstr "SSH connection"
 
+msgid " : afficher le détail de la connexion"
+msgstr ": show the connection details"
+
 msgid "Algorithme utilisé en premier, puis les autres acceptés par Sentier, du préféré au moins préféré. Noms publics seulement : aucun secret n'est lu ni affiché."
 msgstr "Algorithm in use first, then the others Sentier accepts, from most to least preferred. Public names only: no secret is read or shown."
