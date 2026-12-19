@@ -31,12 +31,12 @@ fn v713_ctrl_v_pastes_and_never_sends_ctrl_v() {
     h.app.refresh_tabs();
     h.pump(60);
     let (tx, mut rx) = mpsc::channel(64);
-    h.app.with_term(id, |t| t.tx = Some(tx)).unwrap();
+    h.app.with_term(id, |t| t.tx = Some(tx.clone())).unwrap();
 
-    // Ctrl+V (lettre, majuscule ou ^V déjà traduit) : consommé, JAMAIS 0x16.
+    // Ctrl+V (lettre ou majuscule) : consommé, JAMAIS 0x16.
     // Le collage lit le presse-papiers du poste (contenu inconnu) : un aperçu
     // éventuel est annulé ; un contenu collé est toujours nettoyé (aucun contrôle).
-    for t in ["v", "V", "\u{16}"] {
+    for t in ["v", "V"] {
         assert!(h.app.term_key(0, t, true, false, false), "{t:?} consommé");
         h.pump(40);
         if h.ui.get_dialog_visible() {
@@ -46,9 +46,35 @@ fn v713_ctrl_v_pastes_and_never_sends_ctrl_v() {
             assert!(!b.contains(&0x16), "Ctrl+V ({t:?}) n'envoie jamais ^V : {b:?}");
         }
     }
+    // Audit Ra-1 : Ctrl DROIT seul (U+0016 pour Slint, ctrl = vrai) : ni collage
+    // (aucun aperçu) ni octet envoyé.
+    let _ = h.app.term_key(0, "\u{16}", true, false, false);
+    h.pump(40);
+    assert!(!h.ui.get_dialog_visible(), "Ctrl droit seul : aucun collage");
+    assert!(sent(&mut rx).is_empty(), "Ctrl droit seul : rien envoyé");
+
     // Les autres Ctrl+lettre partent toujours au distant (inchangé).
     assert!(h.app.term_key(0, "a", true, false, false));
     assert_eq!(sent(&mut rx), vec![vec![0x01]]);
+
+    // Audit Ra-3 : le drapeau d'insertion littérale ne suit que ce qui part
+    // vraiment. File d'envoi d'une place : ^V transmis (réglage « au distant »),
+    // puis « a » refusé (file pleine) → toujours armé ; « a » transmis → désarmé.
+    let armed = |h: &Harness| h.app.with_term(id, |t| t.literal_armed).unwrap();
+    let (tx1, mut rx1) = mpsc::channel(1);
+    h.app.with_term(id, |t| t.tx = Some(tx1)).unwrap();
+    h.app.st.borrow_mut().settings.ctrl_v_remote = true;
+    assert!(h.app.term_key(0, "v", true, false, false));
+    assert!(armed(&h), "^V transmis : armé");
+    assert!(h.app.term_key(0, "a", false, false, false));
+    assert!(armed(&h), "« a » refusé (file pleine) : toujours armé");
+    assert_eq!(sent(&mut rx1), vec![vec![0x16]]);
+    assert!(h.app.term_key(0, "a", false, false, false));
+    assert!(!armed(&h), "« a » transmis : désarmé");
+    assert_eq!(sent(&mut rx1), vec![b"a".to_vec()]);
+    h.app.st.borrow_mut().settings.ctrl_v_remote = false;
+    h.app.with_term(id, |t| t.tx = Some(tx)).unwrap();
+    h.pump(40);
 
     // Réglage « Ctrl+V envoyé au distant » : ^V part, rien n'est collé.
     h.app.st.borrow_mut().settings.ctrl_v_remote = true;

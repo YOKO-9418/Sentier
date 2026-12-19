@@ -48,9 +48,10 @@ pub struct TermTab {
     /// Taille de police physique utilisée par le rendu.
     px: f32,
     rt: tokio::runtime::Handle,
-    /// 7.1.3 : la dernière saisie envoyée arme une insertion littérale du shell
-    /// (^V, ^Q) : le collage suivant ne part pas encadré (`sanitize::paste_plan`).
-    literal_armed: bool,
+    /// 7.1.3 : la dernière saisie RÉELLEMENT transmise arme une insertion littérale
+    /// du shell (^V, ^Q, Échap, ^X) : le collage suivant ne part pas encadré
+    /// (`sanitize::paste_plan`). Public pour les tests (lecture).
+    pub literal_armed: bool,
 }
 
 impl Drop for TermTab {
@@ -809,8 +810,14 @@ impl App {
                 e.scroll_to_bottom();
                 e.clear_selection();
             }
-            t.literal_armed = arms_literal_insert(&bytes);
-            t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)))
+            // Audit 7.1.3 Ra-3 : le drapeau ne suit que ce qui part vraiment (une
+            // saisie refusée, file pleine, laisse le shell dans l'état précédent).
+            let arms = arms_literal_insert(&bytes);
+            let sent = t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)));
+            if matches!(sent, Some(Ok(()))) {
+                t.literal_armed = arms;
+            }
+            sent
         });
         if let Some(Some(Err(_))) = r {
             self.status(tr::input_ignored(), true);

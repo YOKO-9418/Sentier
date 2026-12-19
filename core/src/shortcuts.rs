@@ -570,12 +570,13 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
     ]
 }
 
-/// 7.1.3 : Ctrl+V SEUL (ni Alt ni Maj ; lettre, ou ^V déjà traduit par le
-/// système) colle dans un terminal, comme Ctrl+Maj+V. `to_remote` (réglage
-/// `ctrl_v_remote`, désactivé par défaut) le rend au distant (^V, 0x16).
+/// 7.1.3 : Ctrl+V SEUL (ni Alt ni Maj ; Slint livre la lettre) colle dans un
+/// terminal, comme Ctrl+Maj+V. `to_remote` (réglage `ctrl_v_remote`, désactivé
+/// par défaut) le rend au distant (^V, 0x16). Audit Ra-1 : JAMAIS U+0016, qui
+/// est pour Slint la touche Ctrl droit seule.
 #[must_use]
 pub fn ctrl_v_pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
-    ctrl && !alt && !shift && !to_remote && matches!(text, "v" | "V" | "\u{16}")
+    ctrl && !alt && !shift && !to_remote && matches!(text, "v" | "V")
 }
 
 /// Conflit détecté pour une assignation.
@@ -805,7 +806,7 @@ mod tests {
     #[test]
     fn v713_ctrl_v_pastes_never_sends_ctrl_v() {
         // Avant 7.1.3 : Ctrl+V seul partait au distant (^V, 0x16).
-        for t in ["v", "V", "\u{16}"] {
+        for t in ["v", "V"] {
             assert!(ctrl_v_pastes(t, true, false, false, false), "{t:?}");
             // Réglage « Ctrl+V au distant » : la touche n'est plus un collage.
             assert!(!ctrl_v_pastes(t, true, false, false, true), "{t:?}");
@@ -822,6 +823,10 @@ mod tests {
         for t in ["c", "\u{3}", "vv", "", "\u{11}"] {
             assert!(!ctrl_v_pastes(t, true, false, false, false), "{t:?}");
         }
+        // Audit 7.1.3 Ra-1 : U+0016 est, pour Slint, la touche Ctrl DROIT
+        // (`Key::ControlR`), livrée avec ctrl = vrai : l'appuyer seule (avant Ctrl+C)
+        // ne doit jamais coller. Ctrl+V arrive toujours comme la lettre « v ».
+        assert!(!ctrl_v_pastes("\u{16}", true, false, false, false), "Ctrl droit seul");
         // Ctrl+V est un raccourci fixe du terminal : jamais assigné à une commande en silence.
         let combo = Combo::new(true, false, false, Key::Char('V'));
         assert!(fixed_in_context(&combo, true, false));

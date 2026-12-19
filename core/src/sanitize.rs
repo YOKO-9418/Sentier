@@ -330,10 +330,12 @@ pub fn bracket(text: &str) -> String {
 /// littérale » du shell ? ^V (0x16 : readline, zsh, vi) et ^Q (0x11 : readline
 /// sans contrôle de flux). Armée, elle insère l'`ESC` de début d'encadrement
 /// comme du texte : le shell n'entre pas en mode collage et chaque fin de ligne
-/// collée EXÉCUTE sa ligne (cause du `^[[200~` du 2026-12-16).
+/// collée EXÉCUTE sa ligne (cause du `^[[200~` du 2026-12-16). Audit Ra-2 : même
+/// effet après un préfixe resté en attente : Échap seul (0x1b : readline lit
+/// ESC ESC = M-ESC) ou ^X (0x18).
 #[must_use]
 pub fn arms_literal_insert(sent: &[u8]) -> bool {
-    matches!(sent.last(), Some(0x16 | 0x11))
+    matches!(sent.last(), Some(0x16 | 0x11 | 0x1b | 0x18))
 }
 
 /// 7.1.3 : ce que fait un collage dans le terminal (décision PURE de `tabs.rs::paste`).
@@ -927,7 +929,12 @@ mod tests {
         for armed in [b"\x16".as_slice(), b"\x11", b"\x1b\x16", b"ls \x16"] {
             assert!(arms_literal_insert(armed), "{armed:?}");
         }
-        for not_armed in [b"".as_slice(), b"\x16a", b"\x16\x16x", b"v", b"\x1b[200~"] {
+        // Audit 7.1.3 Ra-2 : Échap seul (préfixe Méta de readline : ESC ESC = M-ESC)
+        // ou le préfixe ^X (0x18) avalent aussi l'ESC de début d'encadrement.
+        for armed in [b"\x1b".as_slice(), b"\x1b\x1b", b"\x18", b"ls \x18"] {
+            assert!(arms_literal_insert(armed), "{armed:?}");
+        }
+        for not_armed in [b"".as_slice(), b"\x16a", b"\x16\x16x", b"v", b"\x1b[200~", b"\x1b[A", b"\x1bx"] {
             assert!(!arms_literal_insert(not_armed), "{not_armed:?}");
         }
         let multi = "echo L1\necho L2\n";
