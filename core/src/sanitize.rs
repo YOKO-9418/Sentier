@@ -346,13 +346,16 @@ pub enum PastePlan {
     /// Octets à envoyer aussitôt (vides possible) ; `newline_removed` : la fin
     /// de ligne d'une ligne unique a été retirée (à signaler).
     Send { bytes: Vec<u8>, newline_removed: bool },
-    /// Plusieurs lignes sans collage encadré sûr : aperçu et confirmation,
-    /// puis `text` envoyé tel quel ; `lines` : lignes non vides.
-    Confirm { text: String, lines: usize },
+    /// Plusieurs lignes sans collage encadré sûr, ou insertion littérale armée :
+    /// aperçu et confirmation, puis `text` envoyé tel quel ; `lines` : lignes non
+    /// vides ; `literal` : confirmation due à l'insertion littérale armée.
+    Confirm { text: String, lines: usize, literal: bool },
 }
 
 /// 7.1.3 : décision de collage. Encadré seulement si le distant l'a demandé
-/// (`remote_bracketed`) ET qu'aucune insertion littérale n'est armée ; sinon :
+/// (`remote_bracketed`) ET qu'aucune insertion littérale n'est armée. Armée
+/// (audit Rc-1) : toujours une confirmation, une ligne sans sa fin de ligne (le
+/// programme peut lire le texte comme des commandes : vim après Échap). Sinon :
 /// une ligne part sans sa fin de ligne, plusieurs lignes demandent confirmation.
 /// Le texte est toujours nettoyé (`sanitize_paste` : aucun `ESC`, donc jamais
 /// de `ESC[201~` à l'intérieur de l'encadrement).
@@ -367,10 +370,13 @@ pub fn paste_plan(raw: &str, remote_bracketed: bool, literal_armed: bool) -> Pas
     }
     if !p.multiline {
         let (text, newline_removed) = single_line_without_enter(&p.text);
+        if literal_armed {
+            return PastePlan::Confirm { text, lines: 1, literal: true };
+        }
         return PastePlan::Send { bytes: text.into_bytes(), newline_removed };
     }
     let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
-    PastePlan::Confirm { text: p.text, lines }
+    PastePlan::Confirm { text: p.text, lines, literal: literal_armed }
 }
 
 /// Garde de longueur des séquences OSC, appliqué au flux AVANT le parseur.
@@ -940,16 +946,23 @@ mod tests {
         let multi = "echo L1\necho L2\n";
         assert_eq!(
             paste_plan(multi, true, true),
-            PastePlan::Confirm { text: "echo L1\recho L2\r".into(), lines: 2 }
+            PastePlan::Confirm { text: "echo L1\recho L2\r".into(), lines: 2, literal: true }
         );
-        // Une ligne : jamais encadrée ni exécutée seule quand ^V est armé.
-        assert_eq!(
-            paste_plan("echo L1\n", true, true),
-            PastePlan::Send { bytes: b"echo L1".to_vec(), newline_removed: true }
-        );
+        // Audit Rc-1 : une ligne, armé : jamais envoyée d'office (Échap dans vim :
+        // le texte brut serait lu comme des commandes du mode normal) : confirmation,
+        // sans fin de ligne, que le distant ait demandé l'encadrement ou non.
+        for bracketed in [true, false] {
+            assert_eq!(
+                paste_plan("echo L1\n", bracketed, true),
+                PastePlan::Confirm { text: "echo L1".into(), lines: 1, literal: true }
+            );
+        }
         // Comportements inchangés : encadré si demandé, sinon confirmation.
         assert!(matches!(paste_plan(multi, true, false), PastePlan::Send { .. }));
-        assert!(matches!(paste_plan(multi, false, false), PastePlan::Confirm { lines: 2, .. }));
+        assert!(matches!(
+            paste_plan(multi, false, false),
+            PastePlan::Confirm { lines: 2, literal: false, .. }
+        ));
         assert_eq!(
             paste_plan("ls", false, false),
             PastePlan::Send { bytes: b"ls".to_vec(), newline_removed: false }

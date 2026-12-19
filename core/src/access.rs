@@ -530,15 +530,6 @@ mod tests {
         assert_eq!(spy.0.load(Ordering::SeqCst), 1, "aucun nouveau déchiffrement");
     }
 
-    /// 7.1.2 (demande de l'utilisateur) : compte sans mot de passe → bouton
-    /// [Déverrouiller] (aucune saisie) ; Hello absent → jamais nommé. (1)
-    /// Vérification d'office une seule fois, Hello inutilisable et état inconnu
-    /// seulement ; (2) un refus SANS saisie prouve un mot de passe, une saisie
-    /// refusée non ; (3) reverrouillage sans Hello : les échecs restent dans
-    /// l'état « indisponible » (aucun bouton Hello) ; (4) connexion : le choix
-    /// [Déverrouiller] n'ouvre pas la boîte du mot de passe, un compte qui a un
-    /// mot de passe y est refusé et compté ; (5) aucun texte « Hello » quand il
-    /// est inutilisable.
     /// Audit 7.1.3 Rb-1 : à la connexion, [Déverrouiller] refusé par Windows (le
     /// compte a désormais un mot de passe, état retenu périmé) : le dialogue suivant
     /// le sait (`blank_refused`) et peut proposer [Mot de passe Windows] ; avant,
@@ -580,6 +571,15 @@ mod tests {
         assert_eq!(seen, vec![false, false]);
     }
 
+    /// 7.1.2 (demande de l'utilisateur) : compte sans mot de passe → bouton
+    /// [Déverrouiller] (aucune saisie) ; Hello absent → jamais nommé. (1)
+    /// Vérification d'office une seule fois, Hello inutilisable et état inconnu
+    /// seulement ; (2) un refus SANS saisie prouve un mot de passe, une saisie
+    /// refusée non ; (3) reverrouillage sans Hello : les échecs restent dans
+    /// l'état « indisponible » (aucun bouton Hello) ; (4) connexion : le choix
+    /// [Déverrouiller] n'ouvre pas la boîte du mot de passe, un compte qui a un
+    /// mot de passe y est refusé et compté ; (5) aucun texte « Hello » quand il
+    /// est inutilisable.
     #[test]
     fn v712_unlock_button_and_hello_absent() {
         // (1)

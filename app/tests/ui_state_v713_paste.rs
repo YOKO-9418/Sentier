@@ -48,7 +48,10 @@ fn v713_ctrl_v_pastes_and_never_sends_ctrl_v() {
     }
     // Audit Ra-1 : Ctrl DROIT seul (U+0016 pour Slint, ctrl = vrai) : ni collage
     // (aucun aperçu) ni octet envoyé.
-    let _ = h.app.term_key(0, "\u{16}", true, false, false);
+    assert!(
+        !h.app.term_key(0, "\u{16}", true, false, false),
+        "Ctrl droit seul : non consommé (avant : collage)"
+    );
     h.pump(40);
     assert!(!h.ui.get_dialog_visible(), "Ctrl droit seul : aucun collage");
     assert!(sent(&mut rx).is_empty(), "Ctrl droit seul : rien envoyé");

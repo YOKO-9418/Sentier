@@ -772,7 +772,7 @@ impl App {
         else {
             return;
         };
-        let (text, lines) = match paste_plan(&raw, mode.contains(TermMode::BRACKETED_PASTE), armed) {
+        let (text, lines, literal) = match paste_plan(&raw, mode.contains(TermMode::BRACKETED_PASTE), armed) {
             PastePlan::Nothing => return,
             PastePlan::Send { bytes, newline_removed } => {
                 // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
@@ -784,13 +784,13 @@ impl App {
                 }
                 return;
             }
-            PastePlan::Confirm { text, lines } => (text, lines),
+            PastePlan::Confirm { text, lines, literal } => (text, lines, literal),
         };
         // 7.1.2 (audit Rb-1, Rc, Rd) : chaque ligne montrée et marquée, coupures comptées, rien de caché.
         let preview = sshclient_core::sanitize::paste_preview(&text);
         let spec = DialogSpec {
             title: tr::paste_title(lines),
-            text: tr::paste_text().into(),
+            text: if literal { tr::paste_text_literal() } else { tr::paste_text() }.into(),
             detail: preview,
             danger: true,
             buttons: vec![tr::paste().into(), crate::i18n::common::cancel().into()],
