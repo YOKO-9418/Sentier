@@ -779,6 +779,15 @@ msgstr "Wheel alone = zoom"
 msgid "L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette."
 msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel."
 
+msgid "Ctrl+V envoyé au distant (ne colle plus)"
+msgstr "Send Ctrl+V to the server (no longer pastes)"
+
+msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant de plusieurs lignes demande confirmation."
+msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next multi-line paste asks for confirmation."
+
+msgid "Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser."
+msgstr "Ctrl+V pastes, like Ctrl+Shift+V and Shift+Insert."
+
 msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
 msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."
 

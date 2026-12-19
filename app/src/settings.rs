@@ -169,6 +169,12 @@ pub struct Settings {
     /// par Windows. Propre au poste (`LOCAL_SECURITY_KEYS`).
     #[serde(deserialize_with = "lenient_opt_bool")]
     pub windows_account_blank: Option<bool>,
+    /// 7.1.3 : Ctrl+V seul part au distant (^V, Vim : sélection en bloc) au lieu de
+    /// coller (défaut : colle ; seul `true` compte). Affaiblit la protection du
+    /// collage encadré (^V tapé avant un collage) : PROPRE au poste, jamais
+    /// importé d'une sauvegarde (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_false")]
+    pub ctrl_v_remote: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -193,8 +199,14 @@ pub const APPEARANCE_KEYS: [&str; 14] = [
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
 /// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
-pub const LOCAL_SECURITY_KEYS: [&str; 4] =
-    ["hello_each_connection", "hello_grace_min", "blank_account_warned", "windows_account_blank"];
+/// 7.1.3 : + `ctrl_v_remote` (une sauvegarde ne rend jamais Ctrl+V au distant).
+pub const LOCAL_SECURITY_KEYS: [&str; 5] = [
+    "hello_each_connection",
+    "hello_grace_min",
+    "blank_account_warned",
+    "windows_account_blank",
+    "ctrl_v_remote",
+];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
 /// (même visiteur que `pref_in`) ; une chaîne de plus de 64 octets est ignorée.
@@ -405,6 +417,7 @@ impl Default for Settings {
             ui_animations: true,
             blank_account_warned: false,
             windows_account_blank: None,
+            ctrl_v_remote: false,
         }
     }
 }
@@ -510,6 +523,7 @@ impl Settings {
         self.hello_grace_min = local.hello_grace_min;
         self.blank_account_warned = local.blank_account_warned;
         self.windows_account_blank = local.windows_account_blank;
+        self.ctrl_v_remote = local.ctrl_v_remote;
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -1087,6 +1101,28 @@ mod tests {
             sshclient_core::access::HelloPolicy { each_connection: true, grace_min: 15 }
         );
     }
+    /// 7.1.3 : `ctrl_v_remote` : seul `true` rend Ctrl+V au distant ; une
+    /// sauvegarde importée ne l'active jamais (réglage du poste gardé).
+    #[test]
+    fn v713_ctrl_v_remote_lenient_and_never_imported() {
+        for (v, want) in [
+            ("true", true),
+            ("false", false),
+            ("\"true\"", false),
+            ("1", false),
+            ("null", false),
+            ("[true]", false),
+        ] {
+            let s: Settings = serde_json::from_str(&format!("{{\"ctrl_v_remote\": {v}}}")).unwrap();
+            assert_eq!(s.ctrl_v_remote, want, "{v}");
+        }
+        assert!(!Settings::default().ctrl_v_remote, "défaut : Ctrl+V colle");
+        assert!(LOCAL_SECURITY_KEYS.contains(&"ctrl_v_remote"), "exclu de la sauvegarde");
+        let mut imported = Settings { ctrl_v_remote: true, ..Settings::default() };
+        imported.keep_local_security_of(&Settings::default());
+        assert!(!imported.ctrl_v_remote, "une sauvegarde ne rend jamais Ctrl+V au distant");
+    }
+
     /// 7.1.2 : `blank_account_warned` : absent ou autre chose que `true` →
     /// faux (le conseil s'affichera) ; propre au poste : gardé à l'import.
     #[test]

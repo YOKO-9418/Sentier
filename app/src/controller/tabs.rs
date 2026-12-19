@@ -9,7 +9,7 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use slint::{ComponentHandle, ModelRc, VecModel};
-use sshclient_core::sanitize::{bracket, sanitize_paste};
+use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
 use sshclient_core::ssh::Connection;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -48,6 +48,9 @@ pub struct TermTab {
     /// Taille de police physique utilisée par le rendu.
     px: f32,
     rt: tokio::runtime::Handle,
+    /// 7.1.3 : la dernière saisie envoyée arme une insertion littérale du shell
+    /// (^V, ^Q) : le collage suivant ne part pas encadré (`sanitize::paste_plan`).
+    literal_armed: bool,
 }
 
 impl Drop for TermTab {
@@ -130,6 +133,7 @@ impl App {
                     selecting: false,
                     px: 0.0,
                     rt: self.ctx.rt.clone(),
+                    literal_armed: false,
                 }))
             }
             NewTab::Files => TabKind::Files(Box::new(FilesTab::new(&self.st.borrow().settings))),
@@ -757,31 +761,29 @@ impl App {
     }
 
     /// Collage nettoyé ; confirmation si plusieurs lignes hors bracketed paste.
+    /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré après un ^V ou ^Q).
     fn paste(self: &Rc<Self>, tab_id: u64) {
         let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
-        let p = sanitize_paste(&raw);
-        if p.text.is_empty() {
+        let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))
+        else {
             return;
-        }
-        let Some(mode) = self.with_term(tab_id, |t| t.shared.lock().mode()) else { return };
-        if mode.contains(TermMode::BRACKETED_PASTE) {
-            self.send_input(tab_id, bracket(&p.text).into_bytes());
-            return;
-        }
-        if !p.multiline {
-            // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
-            let (text, removed) = sshclient_core::sanitize::single_line_without_enter(&p.text);
-            if !text.is_empty() {
-                self.send_input(tab_id, text.into_bytes());
+        };
+        let (text, lines) = match paste_plan(&raw, mode.contains(TermMode::BRACKETED_PASTE), armed) {
+            PastePlan::Nothing => return,
+            PastePlan::Send { bytes, newline_removed } => {
+                // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
+                if !bytes.is_empty() {
+                    self.send_input(tab_id, bytes);
+                }
+                if newline_removed {
+                    self.status(tr::paste_newline_removed(), false);
+                }
+                return;
             }
-            if removed {
-                self.status(tr::paste_newline_removed(), false);
-            }
-            return;
-        }
-        let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
+            PastePlan::Confirm { text, lines } => (text, lines),
+        };
         // 7.1.2 (audit Rb-1, Rc, Rd) : chaque ligne montrée et marquée, coupures comptées, rien de caché.
-        let preview = sshclient_core::sanitize::paste_preview(&p.text);
+        let preview = sshclient_core::sanitize::paste_preview(&text);
         let spec = DialogSpec {
             title: tr::paste_title(lines),
             text: tr::paste_text().into(),
@@ -790,7 +792,6 @@ impl App {
             buttons: vec![tr::paste().into(), crate::i18n::common::cancel().into()],
             ..DialogSpec::default()
         };
-        let text = p.text;
         self.dialog(spec, move |app, r| {
             if r.button == 0 {
                 app.send_input(tab_id, text.into_bytes());
@@ -805,6 +806,7 @@ impl App {
                 e.scroll_to_bottom();
                 e.clear_selection();
             }
+            t.literal_armed = arms_literal_insert(&bytes);
             t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)))
         });
         if let Some(Some(Err(_))) = r {
@@ -851,6 +853,13 @@ impl App {
                 }
                 return true;
             }
+        }
+        // 7.1.3 : Ctrl+V seul colle (raccourci fixe du terminal), sauf réglage
+        // « Ctrl+V envoyé au distant ».
+        let ctrl_v_remote = self.st.borrow().settings.ctrl_v_remote;
+        if sshclient_core::shortcuts::ctrl_v_pastes(text, ctrl, alt, shift, ctrl_v_remote) {
+            self.shortcut(Shortcut::Paste);
+            return true;
         }
         match map_key(text, Mods { ctrl, alt, shift }, mode) {
             // Raccourcis fixes : prioritaires.

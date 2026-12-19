@@ -62,6 +62,8 @@ export component PrefsDialog inherits DialogFrame {
     // Zoom à la molette (Ctrl+molette, Ctrl+0) et molette seule = zoom.
     in-out property <bool> wheel-zoom: true;
     in-out property <bool> wheel-plain: false;
+    // 7.1.3 : Ctrl+V envoyé au distant au lieu de coller (désactivé par défaut).
+    in-out property <bool> ctrl-v-remote: false;
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
@@ -510,6 +512,18 @@ export component PrefsDialog inherits DialogFrame {
         Text {
             text: @tr("L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette.");
             color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Ctrl+V envoyé au distant (ne colle plus)");
+            checked <=> root.ctrl-v-remote;
+        }
+        Text {
+            text: root.ctrl-v-remote
+                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant de plusieurs lignes demande confirmation.")
+                : @tr("Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser.");
+            color: root.ctrl-v-remote ? Theme.danger : Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
         }

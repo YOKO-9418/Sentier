@@ -189,12 +189,13 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
 
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts) ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + thème de l'interface et
-/// Windows Hello à la connexion (clés AJOUTÉES en fin, aucune renommée ni retirée).
+/// Windows Hello à la connexion ; 7.1.3 : + `ctrl_v_remote` (clés AJOUTÉES en fin,
+/// aucune renommée ni retirée).
 const V6_SETTINGS_TAIL: &str =
     ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\",\n  \
      \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false,\n  \"ui_opacity\": 100,\n  \"ui_logo\": \"original\",\n  \
      \"ui_theme\": \"system\",\n  \"ui_colors_light\": \"\",\n  \"ui_colors_dark\": \"\",\n  \"ui_colors_blue\": \"\",\n  \
-     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null";
+     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null,\n  \"ctrl_v_remote\": false";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]
