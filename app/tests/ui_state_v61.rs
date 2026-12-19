@@ -82,8 +82,13 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     // Forme Maj+Tab = Backtab (winit) avec Ctrl.
     chord(h, &[Key::Control], key_of(Key::Backtab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
-    // Bouclage : précédent depuis Général = dernier onglet (7.1.3 : « Connexion SSH »).
+    // Bouclage : précédent depuis Général = dernier onglet (7.1.3 : « Connexion SSH »),
+    // puis « Protection locale » (ex-« Sécurité », dont la page lance le calcul).
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_SSH_CONNECTION);
+    chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_SECURITY);
+    chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SSH_CONNECTION);
     chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
@@ -144,9 +149,15 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     let r0 = runs(h);
     h.app.prefs_open();
     h.pump(60);
-    for t in
-        [TAB_UI_GENERAL, TAB_UI_APPEARANCE, TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_UI_GENERAL]
-    {
+    // 7.1.3 : « Connexion SSH » (même groupe « Sécurité ») ne lance pas non plus le calcul.
+    for t in [
+        TAB_UI_GENERAL,
+        TAB_UI_APPEARANCE,
+        TAB_CONSOLE_APPEARANCE,
+        TAB_CONSOLE_BEHAVIOUR,
+        TAB_SSH_CONNECTION,
+        TAB_UI_GENERAL,
+    ] {
         h.ui.set_prefs_tab(t);
         h.pump(40);
     }
