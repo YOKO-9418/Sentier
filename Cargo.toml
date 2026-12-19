@@ -6,7 +6,9 @@ members = ["core", "platform", "app"]
 version = "7.1.2"
 edition = "2021"
 license = "GPL-3.0-only"
-rust-version = "1.85"
+# Minimum exigé par les dépendances (Slint 1.18 : rust-version 1.92). Compilation
+# vérifiée par la CI avec la dernière stable seulement.
+rust-version = "1.92"
 publish = false
 
 [workspace.lints.rust]

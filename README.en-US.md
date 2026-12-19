@@ -298,8 +298,8 @@ on-screen rendering actually behave on an ARM device has not been checked.
 
 ## Building from source
 
-Prerequisites: stable Rust with the MSVC toolchain (`rustup`) and the Visual Studio C++
-build tools.
+Prerequisites: stable Rust (1.92 or later, required by Slint) with the MSVC toolchain
+(`rustup`) and the Visual Studio C++ build tools.
 
 ```powershell
 cargo build --release --locked

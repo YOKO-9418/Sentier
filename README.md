@@ -305,8 +305,8 @@ rendu à l'écran sur un appareil ARM n'a pas été vérifié.
 
 ## Compiler depuis les sources
 
-Prérequis : Rust stable avec la toolchain MSVC (`rustup`) et les outils de
-compilation C++ de Visual Studio.
+Prérequis : Rust stable (1.92 au minimum, exigé par Slint) avec la toolchain MSVC
+(`rustup`) et les outils de compilation C++ de Visual Studio.
 
 ```powershell
 cargo build --release --locked

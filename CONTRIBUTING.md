@@ -10,7 +10,7 @@ peuvent prendre du temps et une contribution peut être refusée sans longue dis
 - **Plateforme** : Sentier ne cible que Windows 10/11 x64, et Windows ARM64 à titre
   expérimental (compilé et testé par la CI, archive livrée dans les releases, jamais
   testé sur un vrai appareil ; voir le README). Une contribution
-  doit se compiler et se tester sous Windows (toolchain Rust stable MSVC).
+  doit se compiler et se tester sous Windows (toolchain Rust stable MSVC, 1.92 au minimum).
 - **Priorités, dans cet ordre strict** : 1. robustesse et sécurité, 2. mémoire et CPU
   minimaux, 3. fonctionnalités, 4. taille de l'exe. En cas de conflit, l'ordre prévaut.
 - **Refusés par conception** : PuTTY, Pageant, `.ppk`, `ProxyCommand`, clés RSA,
