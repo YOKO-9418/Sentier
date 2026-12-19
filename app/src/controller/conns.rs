@@ -557,6 +557,11 @@ impl App {
     ) {
         let mut buttons = Vec::new();
         let mut choices = Vec::new();
+        // Audit 7.1.3 Rb-1 : [Déverrouiller] refusé par Windows : le compte a un mot
+        // de passe ; l'état retenu est corrigé (plus de [Déverrouiller] ensuite).
+        if p.blank_refused {
+            self.blank_known(Some(false));
+        }
         // 7.1.2 : compte connu sans mot de passe : [Déverrouiller], aucune saisie
         // (Windows revérifie ; un compte qui a un mot de passe est refusé).
         if self.st.borrow().settings.windows_account_blank == Some(true) {

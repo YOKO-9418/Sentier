@@ -217,6 +217,9 @@ impl LockScreen {
 pub struct FallbackPrompt {
     pub message: String,
     pub password_allowed: bool,
+    /// Audit 7.1.3 Rb-1 : [Déverrouiller] vient d'être refusé par Windows (le
+    /// compte a un mot de passe) : ne plus le proposer, proposer le mot de passe.
+    pub blank_refused: bool,
 }
 
 /// Choix dans le dialogue [Mot de passe Windows] [Sans passphrase stockée] [Annuler].
@@ -329,7 +332,9 @@ pub fn obtain_stored_passphrase(
     };
     let mut prompt = match auth.verify(window, &message) {
         VerifyOutcome::Verified => return decrypt(vault),
-        VerifyOutcome::Refused => FallbackPrompt { message: hello_refused(), password_allowed: true },
+        VerifyOutcome::Refused => {
+            FallbackPrompt { message: hello_refused(), password_allowed: true, blank_refused: false }
+        }
         VerifyOutcome::Unavailable => FallbackPrompt {
             message: tr(
                 "Vérification de votre identité Windows nécessaire.",
@@ -337,6 +342,7 @@ pub fn obtain_stored_passphrase(
             )
             .into(),
             password_allowed: true,
+            blank_refused: false,
         },
     };
     let mut failures = 0u32;
@@ -357,6 +363,7 @@ pub fn obtain_stored_passphrase(
                     // 7.1.2 : compte sans mot de passe confirmé par Windows.
                     PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return decrypt(vault),
                     PasswordOutcome::Incorrect => {
+                        prompt.blank_refused |= c == FallbackChoice::BlankAccount;
                         failures = failures.saturating_add(1);
                         if failures >= MAX_WINDOWS_PASSWORD_FAILURES {
                             return StoredDecision::Cancel(three_failures());
@@ -532,6 +539,47 @@ mod tests {
     /// [Déverrouiller] n'ouvre pas la boîte du mot de passe, un compte qui a un
     /// mot de passe y est refusé et compté ; (5) aucun texte « Hello » quand il
     /// est inutilisable.
+    /// Audit 7.1.3 Rb-1 : à la connexion, [Déverrouiller] refusé par Windows (le
+    /// compte a désormais un mot de passe, état retenu périmé) : le dialogue suivant
+    /// le sait (`blank_refused`) et peut proposer [Mot de passe Windows] ; avant,
+    /// seul [Déverrouiller] restait proposé (3 refus de Windows à chaque connexion).
+    #[test]
+    fn audit713_blank_refused_then_windows_password() {
+        let d = TempDir::new("acc-blank-refused");
+        let (v, _spy) = setup(&d);
+        let auth = ScriptedAuthenticator::new(
+            vec![VerifyOutcome::Unavailable],
+            vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid],
+        );
+        let mut seen = Vec::new();
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
+            seen.push(p.blank_refused);
+            if p.blank_refused {
+                FallbackChoice::WindowsPassword
+            } else {
+                FallbackChoice::BlankAccount
+            }
+        });
+        assert!(matches!(r, StoredDecision::Use(_)), "{r:?}");
+        assert_eq!(seen, vec![false, true], "refus de [Déverrouiller] signalé au dialogue suivant");
+        assert_eq!(auth.calls.lock().unwrap().clone(), vec!["verify", "blank", "password"]);
+        // Mot de passe Windows refusé : n'est PAS un refus de [Déverrouiller].
+        let auth = ScriptedAuthenticator::new(
+            vec![VerifyOutcome::Unavailable],
+            vec![PasswordOutcome::Incorrect, PasswordOutcome::Cancelled],
+        );
+        let mut seen = Vec::new();
+        let _ = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
+            seen.push(p.blank_refused);
+            if seen.len() > 1 {
+                FallbackChoice::Cancel
+            } else {
+                FallbackChoice::WindowsPassword
+            }
+        });
+        assert_eq!(seen, vec![false, false]);
+    }
+
     #[test]
     fn v712_unlock_button_and_hello_absent() {
         // (1)

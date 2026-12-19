@@ -100,7 +100,7 @@ impl App {
     }
 
     /// 7.1.2 : état du compte confirmé par Windows, mémorisé (affichage seulement).
-    fn blank_known(self: &Rc<Self>, v: Option<bool>) {
+    pub(super) fn blank_known(self: &Rc<Self>, v: Option<bool>) {
         let changed = {
             let mut st = self.st.borrow_mut();
             let changed = v.is_some() && st.settings.windows_account_blank != v;
