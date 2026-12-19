@@ -10,7 +10,8 @@ use harness::Harness;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use sshclient_app::prefs_tabs::{
-    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_UI_APPEARANCE, TAB_UI_GENERAL,
+    TAB_CONNECTION, TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_UI_APPEARANCE,
+    TAB_UI_GENERAL,
 };
 
 #[test]
@@ -19,6 +20,7 @@ fn v61_ui_state() {
     tabs_keyboard_values_kept_and_terminal_untouched(&h);
     security_computed_only_when_tab_open(&h);
     security_with_sandbox_keys(&h);
+    connection_tab_filled_only_when_open(&h);
 }
 
 fn key_of(k: Key) -> SharedString {
@@ -81,9 +83,13 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     // Forme Maj+Tab = Backtab (winit) avec Ctrl.
     chord(h, &[Key::Control], key_of(Key::Backtab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
-    // Bouclage : précédent depuis Général = Sécurité.
+    // Bouclage : précédent depuis Général = Connexion SSH (7.1.3), puis Protection locale.
+    chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_CONNECTION);
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SECURITY);
+    chord(h, &[Key::Control], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_CONNECTION);
     chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     assert_eq!(active_term_tab(h), Some(101), "jamais l'onglet de terminal sous les Réglages");
@@ -283,4 +289,38 @@ fn security_with_sandbox_keys(h: &Harness) {
     assert_eq!(m.row_data(0).unwrap().title, k.title, "le plus gros gain d'abord");
     h.app.prefs_cancel();
     h.pump(30);
+}
+
+/// 7.1.3 : onglet « Connexion SSH » : rempli à son ouverture seulement (sans
+/// session : les 4 familles et leurs listes) ; vidé en le quittant, à la
+/// fermeture des Réglages et au verrouillage.
+fn connection_tab_filled_only_when_open(h: &Harness) {
+    h.app.prefs_open();
+    h.pump(60);
+    for t in [TAB_UI_GENERAL, TAB_SECURITY, TAB_CONSOLE_BEHAVIOUR] {
+        h.ui.set_prefs_tab(t);
+        h.pump(40);
+        assert_eq!(h.ui.get_prefs_conn_groups().row_count(), 0, "rien hors de l'onglet");
+    }
+    h.ui.set_prefs_tab(TAB_CONNECTION);
+    assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 4), "4 familles");
+    assert!(!h.ui.get_prefs_conn_summary().is_empty());
+    let kex = h.ui.get_prefs_conn_groups().row_data(0).unwrap();
+    assert!(kex.others.contains("mlkem768x25519-sha256"), "liste acceptée complète");
+    assert_eq!(kex.kind, 2, "aucune session : aucun algorithme utilisé");
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
+    h.pump(40);
+    assert_eq!(h.ui.get_prefs_conn_groups().row_count(), 0, "vidé en quittant l'onglet");
+    assert!(h.ui.get_prefs_conn_summary().is_empty());
+    h.ui.set_prefs_tab(TAB_CONNECTION);
+    assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 4));
+    h.app.lock_now();
+    h.pump(60);
+    assert_eq!(h.ui.get_prefs_conn_groups().row_count(), 0, "vidé au verrouillage");
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillage attendu");
+    assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 4), "relu au déverrouillage");
+    h.app.prefs_cancel();
+    assert!(h.wait_for(5000, || h.ui.get_prefs_conn_groups().row_count() == 0), "vidé après la fermeture");
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
 }

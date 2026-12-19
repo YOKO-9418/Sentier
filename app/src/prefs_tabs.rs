@@ -12,8 +12,10 @@ pub const TAB_UI_GENERAL: i32 = 0;
 pub const TAB_UI_APPEARANCE: i32 = 1;
 pub const TAB_CONSOLE_APPEARANCE: i32 = 2;
 pub const TAB_CONSOLE_BEHAVIOUR: i32 = 3;
+/// 7.1.3 : « Protection locale » (ex-« Sécurité ») et « Connexion SSH », section « Sécurité ».
 pub const TAB_SECURITY: i32 = 4;
-pub const TAB_COUNT: i32 = 5;
+pub const TAB_CONNECTION: i32 = 5;
+pub const TAB_COUNT: i32 = 6;
 
 /// Réglage de la fenêtre : identifiant stocké, propriété de `PrefsDialog`,
 /// onglet.
@@ -118,19 +120,20 @@ mod tests {
             inventory.iter().copied().collect::<BTreeSet<_>>(),
             "union des onglets = inventaire"
         );
-        let mut per_tab = [0usize; 5];
+        let mut per_tab = [0usize; 6];
         for x in &WINDOW_SETTINGS {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 5, 5, 4, 3], "aucun onglet vide");
+        // 7.1.3 : « Connexion SSH » n'a aucun réglage (affichage seul).
+        assert_eq!(per_tab, [7, 5, 5, 4, 3, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
             assert!(tab_of(id).is_some());
         }
         assert_eq!(tab_of("window_width"), None);
-        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 0), (i32::MAX, 0), (i32::MIN, 0)] {
+        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 0), (i32::MAX, 0), (i32::MIN, 0)] {
             assert_eq!(bounded_tab(i), want);
         }
     }
@@ -160,13 +163,16 @@ mod tests {
             let page = pages[usize::try_from(x.tab).unwrap()];
             assert!(page.contains(&bind), "{} dans la page {}", x.id, x.tab);
         }
-        // V7 : titres et groupes des 5 onglets, dans l'ordre des indices.
+        // V7 : titres et groupes des onglets, dans l'ordre des indices ; 7.1.3 :
+        // section « Sécurité » (« Protection locale », « Connexion SSH »).
         assert!(text.contains(
-            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Sécurité\")];"
+            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\")];"
         ));
         assert!(text.contains(
-            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), \"\"];"
+            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\")];"
         ));
+        // 7.1.3 : la page « Connexion SSH » se remplit à sa construction seulement.
+        assert!(pages[usize::try_from(TAB_CONNECTION).unwrap()].contains("init => { root.conn-open(); }"));
         // Deux réinitialisations distinctes, chacune dans sa page.
         assert!(pages[usize::try_from(TAB_UI_APPEARANCE).unwrap()].contains("root.ui-reset();"));
         assert!(pages[usize::try_from(TAB_CONSOLE_APPEARANCE).unwrap()].contains("root.appearance-reset();"));

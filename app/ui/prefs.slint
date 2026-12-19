@@ -5,6 +5,17 @@ import { IconName } from "icons.slint";
 import { Logo } from "logo.slint";
 
 // V6.1 : un constat du bilan de sécurité (textes mis en forme par Rust).
+// 7.1.3 : carte de l'onglet « Connexion SSH » (algorithme utilisé, puis les autres).
+export struct ConnGroup {
+    title: string,
+    used: string,
+    // Trait et détail (plusieurs lignes possibles).
+    note: string,
+    // 0 sûr, 1 à noter, 2 aucun (couleur seulement ; le texte dit l'état).
+    kind: int,
+    others: string,
+}
+
 export struct SecFinding {
     title: string,
     // État en TEXTE (OK, À améliorer, Non évalué) ; `kind` ne sert qu'à la couleur.
@@ -103,6 +114,10 @@ export component PrefsDialog inherits DialogFrame {
     in property <[SecFinding]> sec-findings;
     callback sec-open();
     callback sec-recompute();
+    // 7.1.3 : onglet « Connexion SSH ».
+    in property <string> conn-summary;
+    in property <[ConnGroup]> conn-groups;
+    callback conn-open();
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -117,9 +132,9 @@ export component PrefsDialog inherits DialogFrame {
     card-width: 760px;
     animate-open: true;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
-    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
-    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield];
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité")];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.key];
     close => { root.cancel(); }
     nav-footer: root.version;
     nav-footer-link: @tr("À propos de Sentier…");
@@ -680,6 +695,66 @@ export component PrefsDialog inherits DialogFrame {
                         text: @tr("Régler");
                         clicked => { autolock-spin.focus(); }
                     }
+                }
+            }
+        }
+    }
+
+    // ── Sécurité · Connexion SSH (7.1.3) ──
+    if root.current-tab == 5: VerticalLayout {
+        min-height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        // Lecture des noms négociés à la construction de la page seulement.
+        init => { root.conn-open(); }
+        Text {
+            text: root.conn-summary;
+            color: Theme.text;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        Text {
+            text: @tr("Algorithme utilisé en premier, puis les autres acceptés par Sentier, du préféré au moins préféré. Noms publics seulement : aucun secret n'est lu ni affiché.");
+            color: Theme.muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        for g in root.conn-groups: Rectangle {
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            min-height: conn-card.preferred-height;
+            conn-card := VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: g.title;
+                        color: Theme.text;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: g.used;
+                        color: g.kind == 0 ? Theme.ok : (g.kind == 1 ? Theme.warning-text : Theme.muted);
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        horizontal-alignment: right;
+                    }
+                }
+                if g.note != "": Text {
+                    text: g.note;
+                    color: Theme.text;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                if g.others != "": Text {
+                    text: g.others;
+                    color: Theme.muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
             }
         }

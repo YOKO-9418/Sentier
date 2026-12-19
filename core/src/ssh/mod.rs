@@ -1,6 +1,7 @@
 //! Connexion SSH : vérification de la clé d'hôte, authentification,
 //! canaux multiplexés (shell, SFTP) sur une seule connexion.
 
+pub mod algos;
 pub mod budget;
 mod client;
 pub mod exec;

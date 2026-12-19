@@ -801,6 +801,52 @@ async fn v712_post_quantum_indicator() {
     c.disconnect().await;
 }
 
+/// 7.1.3 : détail de la connexion (onglet « Connexion SSH ») : noms négociés,
+/// clé d'hôte acceptée à cette connexion puis connue, méthode, sauts ; chaque
+/// nom fait partie de la liste acceptée par Sentier.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn v713_connection_info() {
+    use sshclient_core::ssh::algos::{accepted, AuthKind, Family, HostKeyTrust};
+    let d = TempDir::new("ssh-info");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let opts = ServerOpts { authorized: vec![public], ..Default::default() };
+    let pq = TestServer::start(opts.clone()).await;
+    let classic = TestServer::start(ServerOpts { classic_kex: true, ..opts }).await;
+    let mk = |port: u16| {
+        let mut t = target(port, d.path());
+        t.identity_files = vec![key.clone()];
+        t
+    };
+    let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
+
+    let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
+    let i = c.info();
+    let n = i.negotiated.clone().expect("noms négociés");
+    assert_eq!(n.kex, "mlkem768x25519-sha256");
+    assert_eq!(n.host_key, "ssh-ed25519");
+    assert!(accepted(Family::Cipher).contains(&n.cipher), "{}", n.cipher);
+    assert_eq!(i.host_key_trust, Some(HostKeyTrust::AddedNow), "acceptée à cette connexion");
+    assert!(i.host_key_fingerprint.starts_with("SHA256:"));
+    assert_eq!(i.auth, AuthKind::KeyFile);
+    assert_eq!(i.post_quantum, Some(true));
+    assert!(i.hops.is_empty());
+    c.disconnect().await;
+    let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
+    assert_eq!(c.info().host_key_trust, Some(HostKeyTrust::Known), "déjà dans known_hosts");
+    c.disconnect().await;
+
+    // Saut classique : visible dans le détail du saut, chaîne classique.
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(classic.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    let i = c.info();
+    assert_eq!(i.hops.len(), 1);
+    assert_eq!(i.hops[0].negotiated.as_ref().map(|n| n.kex.as_str()), Some("curve25519-sha256"));
+    assert_eq!(i.negotiated.as_ref().map(|n| n.kex.as_str()), Some("mlkem768x25519-sha256"));
+    assert_eq!(i.post_quantum, Some(false));
+    c.disconnect().await;
+}
+
 /// 7.1.2 (audit Rb-4) : sous Windows, le tube de l'agent est contrôlé AVANT tout
 /// échange. FAUX agent (serveur d'agent de russh) sur un tube de test propre au
 /// processus ; jamais le vrai agent. Contrôle accepté : la clé de l'agent
