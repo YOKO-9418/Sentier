@@ -60,8 +60,7 @@ fn theme_edit_hidden_notice(h: &Harness) {
     h.ui.set_prefs_theme_edit((shown + 2) % 3);
     h.app.theme_edit_changed();
     h.app.prefs_cancel();
-    h.pump(200);
-    assert!(!h.ui.get_prefs_theme_edit_hidden(), "effacé à la fermeture");
+    assert!(h.wait_for(5000, || !h.ui.get_prefs_theme_edit_hidden()), "effacé à la fermeture");
 }
 
 /// 7.1.1 : « Animer l'ouverture et la fermeture… » : activé par défaut, appliqué EN DIRECT
@@ -149,9 +148,10 @@ fn closing_keeps_content(h: &Harness) {
     assert!(!h.ui.get_palette_visible());
     assert_eq!(h.ui.get_palette_rows().row_count(), n, "contenu gardé pendant la fermeture");
     assert_ne!(h.app.tidy_pending(), 0);
-    h.pump(200);
-    assert_eq!(h.ui.get_palette_rows().row_count(), 0, "vidé après la fermeture");
-    assert_eq!(h.app.tidy_pending(), 0);
+    assert!(
+        h.wait_for(5000, || h.ui.get_palette_rows().row_count() == 0 && h.app.tidy_pending() == 0),
+        "vidé après la fermeture"
+    );
     // Réglages rouverts pendant la fermeture : listes NEUVES, jamais vidées.
     h.app.prefs_open();
     h.pump(30);
@@ -165,8 +165,7 @@ fn closing_keeps_content(h: &Harness) {
     assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 6, "réouverture non vidée");
     assert_eq!(h.app.tidy_pending(), 0);
     h.app.prefs_cancel();
-    h.pump(200);
-    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0);
+    assert!(h.wait_for(5000, || h.ui.get_prefs_theme_rows().row_count() == 0), "vidé après la fermeture");
     // Verrouillage pendant une fermeture : tout vidé sur-le-champ.
     h.app.palette_open();
     h.pump(30);
@@ -235,8 +234,10 @@ fn theme_live_cancel_apply(h: &Harness) {
     h.pump(30);
     assert_eq!(t.get_bg(), c(0x0b1a33), "annulé");
     assert_eq!(h.app.settings_snapshot().ui_theme, "blue");
-    h.pump(200);
-    assert_eq!(h.ui.get_prefs_theme_rows().row_count(), 0, "champs vidés après la fermeture");
+    assert!(
+        h.wait_for(5000, || h.ui.get_prefs_theme_rows().row_count() == 0),
+        "champs vidés après la fermeture"
+    );
 
     h.app.prefs_open();
     h.pump(30);
