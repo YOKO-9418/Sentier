@@ -176,6 +176,7 @@ fn security_computed_only_when_tab_open(h: &Harness) {
         "bilan vidé après la fermeture des Réglages"
     );
     let r1 = runs(h);
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(300);
     assert_eq!(runs(h), r1, "aucun calcul Réglages fermés");
     // Verrouillage avec l'onglet ouvert : vidé ; recalculé au déverrouillage
@@ -186,6 +187,7 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     h.pump(60);
     assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0, "vidé au verrouillage");
     let r2 = runs(h);
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(200);
     assert_eq!(runs(h), r2);
     h.app.lock_hello();

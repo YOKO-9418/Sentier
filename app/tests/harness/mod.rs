@@ -172,27 +172,35 @@ impl Harness {
     }
 
     /// Fait tourner la boucle (tâches postées, minuteurs, rendu) pendant `ms`.
+    /// 7.1.3 : une dernière passe (tâches postées, minuteurs) suit l'échéance : un
+    /// minuteur échu pendant le dernier rendu (runner chargé) est toujours exécuté,
+    /// donc `pump(N)` exécute tout minuteur de moins de N ms (avant : pas toujours).
     pub fn pump(&self, ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
-            loop {
-                let job = self.queue.lock().unwrap().pop_front();
-                match job {
-                    Some(j) => j(),
-                    None => break,
-                }
-            }
-            slint::platform::update_timers_and_animations();
+            self.run_jobs_and_timers();
             self.window.draw_if_needed(|r| {
                 let size = self.window.size();
                 let mut buf = vec![slint::Rgb8Pixel::default(); (size.width * size.height) as usize];
                 r.render(&mut buf, size.width as usize);
             });
             if Instant::now() >= end {
+                self.run_jobs_and_timers();
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    fn run_jobs_and_timers(&self) {
+        loop {
+            let job = self.queue.lock().unwrap().pop_front();
+            match job {
+                Some(j) => j(),
+                None => break,
+            }
+        }
+        slint::platform::update_timers_and_animations();
     }
 
     /// V7 : rendu complet dans un tampon RGBA PRÉMULTIPLIÉ initialement

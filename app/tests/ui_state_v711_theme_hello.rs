@@ -125,6 +125,7 @@ fn reopen_during_closing(h: &Harness) {
         h.wait_for(5000, || runs() > r0 && h.ui.get_prefs_sec_has_score()),
         "rouverts pendant la fermeture : bilan relancé"
     );
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(150);
     assert_eq!(runs(), r0 + 1, "une seule instance créée à la réouverture");
     h.app.prefs_cancel();
