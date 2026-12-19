@@ -4,7 +4,8 @@
 # Contrôles : signature PE, type de machine, PE32+, DllCharacteristics HIGHENTROPYVA (0x20),
 # DYNAMICBASE/ASLR (0x40), NXCOMPAT (0x100), GUARD_CF (0x4000) ; en x64, CETCOMPAT (bit 0x1 de
 # l'entrée EX_DLLCHARACTERISTICS, type 20, du répertoire de débogage) ; 7.1.2 : bibliothèque C liée
-# statiquement (aucune DLL vcruntime*, msvcp*, ucrtbase, api-ms-win-crt-* importée). Lecture seule.
+# statiquement (aucune DLL vcruntime*, msvcp*, ucrtbase, api-ms-win-crt-* importée) ; 7.1.3 : DLL
+# importées cherchées dans System32 seulement (DependentLoadFlags 0x800). Lecture seule.
 # Échec (drapeau absent, fichier tronqué ou mal formé) = code de sortie 1.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-pe.ps1 -Exe <chemin> [-Arch arm64]
 
@@ -74,6 +75,14 @@ try {
     if ($crt.Count -gt 0) {
         $errors += ('bibliothèque C liée dynamiquement : {0} (`-C target-feature=+crt-static` de .cargo/config.toml)' -f ($crt -join ', '))
     }
+    # 7.1.3 (audit Rb-2) : DependentLoadFlags (WORD à l'octet 78 du LoadConfig, répertoire 10)
+    # contient LOAD_LIBRARY_SEARCH_SYSTEM32 (0x800) : DLL importées cherchées dans System32 seulement.
+    $lcRva = U32 ($opt + 112 + 10 * 8)
+    $lc = if ($lcRva -ne 0) { RvaToOffset $lcRva } else { -1 }
+    $dlf = if ($lc -ge 0 -and (U32 $lc) -ge 80) { U16 ($lc + 78) } else { 0 }
+    if (($dlf -band 0x800) -eq 0) {
+        $errors += ('DependentLoadFlags 0x{0:X4} sans 0x800 (`-C link-arg=/DEPENDENTLOADFLAG:0x800` de .cargo/config.toml)' -f $dlf)
+    }
     if ($Arch -eq 'x64') {
         # Répertoire de débogage : index 6 des répertoires de données (PE32+ : à opt + 112).
         $dir = $opt + 112 + 6 * 8
@@ -102,5 +111,5 @@ if ($errors.Count -gt 0) {
     foreach ($m in $errors) { Write-Host "ÉCHEC : $m ($Exe)" }
     exit 1
 }
-Write-Host "OK : $Exe ($Arch) : machine, ASLR, HIGHENTROPYVA, NX, CFG$(if ($Arch -eq 'x64') { ', CETCOMPAT' }), CRT statique."
+Write-Host "OK : $Exe ($Arch) : machine, ASLR, HIGHENTROPYVA, NX, CFG$(if ($Arch -eq 'x64') { ', CETCOMPAT' }), CRT statique, DLL depuis System32."
 exit 0

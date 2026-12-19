@@ -14,8 +14,15 @@
 # en /MT d'elle-même). Contrôle : table d'import sans DLL de la bibliothèque C
 # (platform/tests/pe_flags.rs, tools/check-pe.ps1). Retour arrière : retirer
 # `"-C", "target-feature=+crt-static"` des deux sections.
+# 7.1.3 (audit Rb-2) : `/DEPENDENTLOADFLAG:0x800` (LOAD_LIBRARY_SEARCH_SYSTEM32) : les
+# DLL importées par l'exe (dwmapi, uxtheme, credui… hors KnownDLLs) sont cherchées
+# dans System32 SEULEMENT, jamais dans le dossier de l'exe : une fausse DLL posée à
+# côté de lui (ex. Téléchargements) n'est plus chargée avant `main` (Windows 10
+# 1607 et suivants). Contrôle : champ DependentLoadFlags du LoadConfig
+# (platform/tests/pe_flags.rs, tools/check-pe.ps1). Retour arrière : retirer
+# `"-C", "link-arg=/DEPENDENTLOADFLAG:0x800"` des deux sections.
 [target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT", "-C", "target-feature=+crt-static"]
+rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT", "-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]
 
 # 7.1.0 (chantier ARM64) : Windows sur ARM64, mêmes protections SAUF /CETCOMPAT.
 # POURQUOI la différence : CET (pile fantôme) est une technologie matérielle des
@@ -26,4 +33,4 @@ rustflags = ["-C", "control-flow-guard", "-C", "link-arg=/CETCOMPAT", "-C", "tar
 # (`-Z branch-protection`) n'existe qu'en toolchain nightly (REPRISE.md, section 5).
 # Retour arrière : supprimer cette section (l'exe ARM64 perdrait alors CFG).
 [target.aarch64-pc-windows-msvc]
-rustflags = ["-C", "control-flow-guard", "-C", "target-feature=+crt-static"]
+rustflags = ["-C", "control-flow-guard", "-C", "target-feature=+crt-static", "-C", "link-arg=/DEPENDENTLOADFLAG:0x800"]
