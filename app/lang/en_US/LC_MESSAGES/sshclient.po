@@ -686,6 +686,9 @@ msgstr "user@host:~$ ls --color"
 msgid "{} %"
 msgstr "{}%"
 
+msgid "{} : {}"
+msgstr "{}: {}"
+
 msgid "Celui du jeu de couleurs"
 msgstr "From the color scheme"
 
@@ -821,8 +824,8 @@ msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less kee
 msgid "Ctrl+V envoyé au distant (ne colle plus)"
 msgstr "Send Ctrl+V to the server (no longer pastes)"
 
-msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant de plusieurs lignes demande confirmation."
-msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next multi-line paste asks for confirmation."
+msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation."
+msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next paste asks for confirmation."
 
 msgid "Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser."
 msgstr "Ctrl+V pastes, like Ctrl+Shift+V and Shift+Insert."

@@ -66,13 +66,13 @@ pub fn paste_text() -> &'static str {
          will run as if you had typed it.",
     )
 }
-/// 7.1.3 (audit Rc-1, Rc-3) : collage après Échap, Ctrl+V, Ctrl+Q ou Ctrl+X.
+/// 7.1.3 (audit Rc-1, Rc-3, R1-1) : collage après Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+].
 pub fn paste_text_literal() -> &'static str {
     t(
-        "La dernière touche envoyée (Échap, Ctrl+V, Ctrl+Q ou Ctrl+X) attend une suite : le collage \
+        "La dernière touche envoyée (Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
          sécurisé ne peut pas être utilisé. Le texte sera reçu comme si vous l'aviez tapé (il peut \
          être lu comme des commandes ; chaque ligne complète sera exécutée).",
-        "The last key sent (Escape, Ctrl+V, Ctrl+Q or Ctrl+X) is waiting for more: safe pasting \
+        "The last key sent (Escape, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
          cannot be used. The text will be received as if you had typed it (it may be read as \
          commands; each complete line will run).",
     )

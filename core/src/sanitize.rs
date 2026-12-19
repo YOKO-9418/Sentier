@@ -332,10 +332,11 @@ pub fn bracket(text: &str) -> String {
 /// comme du texte : le shell n'entre pas en mode collage et chaque fin de ligne
 /// collée EXÉCUTE sa ligne (cause du `^[[200~` du 2026-12-16). Audit Ra-2 : même
 /// effet après un préfixe resté en attente : Échap seul (0x1b : readline lit
-/// ESC ESC = M-ESC) ou ^X (0x18).
+/// ESC ESC = M-ESC) ou ^X (0x18). Relecture finale R1-1 : Ctrl+] (0x1d,
+/// `character-search` de readline) lit aussi le caractère suivant.
 #[must_use]
 pub fn arms_literal_insert(sent: &[u8]) -> bool {
-    matches!(sent.last(), Some(0x16 | 0x11 | 0x1b | 0x18))
+    matches!(sent.last(), Some(0x16 | 0x11 | 0x1b | 0x18 | 0x1d))
 }
 
 /// 7.1.3 : ce que fait un collage dans le terminal (décision PURE de `tabs.rs::paste`).
@@ -940,7 +941,14 @@ mod tests {
         for armed in [b"\x1b".as_slice(), b"\x1b\x1b", b"\x18", b"ls \x18"] {
             assert!(arms_literal_insert(armed), "{armed:?}");
         }
-        for not_armed in [b"".as_slice(), b"\x16a", b"\x16\x16x", b"v", b"\x1b[200~", b"\x1b[A", b"\x1bx"] {
+        // Relecture finale R1-1 : Ctrl+] (0x1d, `character-search` de readline,
+        // ESC Ctrl+] en arrière) lit lui aussi le caractère suivant : l'ESC du collage.
+        for armed in [b"\x1d".as_slice(), b"\x1b\x1d", b"ls \x1d"] {
+            assert!(arms_literal_insert(armed), "{armed:?}");
+        }
+        for not_armed in
+            [b"".as_slice(), b"\x1da", b"\x16a", b"\x16\x16x", b"v", b"\x1b[200~", b"\x1b[A", b"\x1bx"]
+        {
             assert!(!arms_literal_insert(not_armed), "{not_armed:?}");
         }
         let multi = "echo L1\necho L2\n";

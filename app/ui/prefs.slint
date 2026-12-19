@@ -45,7 +45,7 @@ component ConnItem inherits VerticalLayout {
         color: root.tint;
         wrap: char-wrap;
         accessible-role: AccessibleRole.text;
-        accessible-label: root.label + " : " + root.value;
+        accessible-label: @tr("{} : {}", root.label, root.value);
     }
 }
 
@@ -549,7 +549,7 @@ export component PrefsDialog inherits DialogFrame {
         }
         Text {
             text: root.ctrl-v-remote
-                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant de plusieurs lignes demande confirmation.")
+                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation.")
                 : @tr("Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser.");
             color: root.ctrl-v-remote ? Theme.danger : Theme.muted;
             font-size: 11px;
