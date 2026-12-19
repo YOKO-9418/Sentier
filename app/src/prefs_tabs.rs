@@ -12,8 +12,10 @@ pub const TAB_UI_GENERAL: i32 = 0;
 pub const TAB_UI_APPEARANCE: i32 = 1;
 pub const TAB_CONSOLE_APPEARANCE: i32 = 2;
 pub const TAB_CONSOLE_BEHAVIOUR: i32 = 3;
+/// 7.1.3 : « Protection locale » (ex-« Sécurité ») et « Connexion SSH », section « Sécurité ».
 pub const TAB_SECURITY: i32 = 4;
-pub const TAB_COUNT: i32 = 5;
+pub const TAB_CONNECTION: i32 = 5;
+pub const TAB_COUNT: i32 = 6;
 
 /// Réglage de la fenêtre : identifiant stocké, propriété de `PrefsDialog`,
 /// onglet.
@@ -27,11 +29,11 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 23 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 24 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
-/// `hello_each_connection`, `hello_grace_min`, `ui_animations`). Les couleurs des thèmes
+/// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_paste`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 23] = [
+pub const WINDOW_SETTINGS: [TabSetting; 24] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -52,6 +54,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 23] = [
     s("scrollback", "scrollback", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
+    s("ctrl_v_paste", "ctrl-v-paste", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
     s("hello_each_connection", "hello-each", TAB_SECURITY),
     s("hello_grace_min", "hello-grace", TAB_SECURITY),
@@ -79,7 +82,7 @@ mod tests {
     use crate::settings::Settings;
     use std::collections::BTreeSet;
 
-    /// Les 23 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4) = l'union des onglets, chacun dans
+    /// Les 24 identifiants de l'inventaire (V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + 4 ; 7.1.3 : + 1) = l'union des onglets, chacun dans
     /// un seul onglet ; chacun est un vrai champ de `settings.json`.
     #[test]
     fn v7_every_setting_in_exactly_one_tab() {
@@ -107,6 +110,7 @@ mod tests {
             "hello_each_connection",
             "hello_grace_min",
             "ui_animations",
+            "ctrl_v_paste",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -116,19 +120,20 @@ mod tests {
             inventory.iter().copied().collect::<BTreeSet<_>>(),
             "union des onglets = inventaire"
         );
-        let mut per_tab = [0usize; 5];
+        let mut per_tab = [0usize; 6];
         for x in &WINDOW_SETTINGS {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
-        assert_eq!(per_tab, [7, 5, 5, 3, 3], "aucun onglet vide");
+        // 7.1.3 : « Connexion SSH » n'a aucun réglage (affichage seul).
+        assert_eq!(per_tab, [7, 5, 5, 4, 3, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
             assert!(tab_of(id).is_some());
         }
         assert_eq!(tab_of("window_width"), None);
-        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 0), (i32::MAX, 0), (i32::MIN, 0)] {
+        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 0), (i32::MAX, 0), (i32::MIN, 0)] {
             assert_eq!(bounded_tab(i), want);
         }
     }
@@ -158,13 +163,16 @@ mod tests {
             let page = pages[usize::try_from(x.tab).unwrap()];
             assert!(page.contains(&bind), "{} dans la page {}", x.id, x.tab);
         }
-        // V7 : titres et groupes des 5 onglets, dans l'ordre des indices.
+        // V7 : titres et groupes des onglets, dans l'ordre des indices ; 7.1.3 :
+        // section « Sécurité » (« Protection locale », « Connexion SSH »).
         assert!(text.contains(
-            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Sécurité\")];"
+            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\")];"
         ));
         assert!(text.contains(
-            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), \"\"];"
+            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\")];"
         ));
+        // 7.1.3 : la page « Connexion SSH » se remplit à sa construction seulement.
+        assert!(pages[usize::try_from(TAB_CONNECTION).unwrap()].contains("init => { root.conn-open(); }"));
         // Deux réinitialisations distinctes, chacune dans sa page.
         assert!(pages[usize::try_from(TAB_UI_APPEARANCE).unwrap()].contains("root.ui-reset();"));
         assert!(pages[usize::try_from(TAB_CONSOLE_APPEARANCE).unwrap()].contains("root.appearance-reset();"));
@@ -243,6 +251,8 @@ mod tests {
             "blank_account_warned",
             // 7.1.2 : état du compte Windows inconnu.
             "windows_account_blank",
+            // 7.1.3 : Ctrl+V colle (défaut).
+            "ctrl_v_paste",
         ]
         .iter()
         .map(|k| (*k).to_owned())

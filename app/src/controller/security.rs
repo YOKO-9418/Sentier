@@ -155,6 +155,9 @@ impl App {
         if tab != TAB_SECURITY {
             self.security_clear();
         }
+        if tab != crate::prefs_tabs::TAB_CONNECTION {
+            self.conn_sec_clear();
+        }
     }
 
     /// Page Sécurité construite, ou « Recalculer » : lance UN calcul (le

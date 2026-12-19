@@ -64,6 +64,8 @@ impl App {
             "tunnels" => self.panel_open(Panel::Tunnels),
             "actions" => self.running_actions_menu(x, y),
             "autolock" => self.prefs_open(),
+            // 7.1.3 : indicateur de l'échange de clés : détail de la connexion.
+            "kex" => self.conn_sec_detail(),
             _ => {}
         }
     }

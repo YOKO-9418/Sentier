@@ -21,7 +21,7 @@ use crate::i18n::tabs as tr;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
-    encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut,
+    encode_mouse, map_key, map_key_with, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut,
 };
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
@@ -852,7 +852,11 @@ impl App {
                 return true;
             }
         }
-        match map_key(text, Mods { ctrl, alt, shift }, mode) {
+        // 7.1.3 : Ctrl+V seul colle (réglage, défaut) : `^V` n'est alors JAMAIS
+        // envoyé au distant (tapé avant Ctrl+Maj+V, il neutralisait le collage
+        // encadré de bash et les lignes collées s'exécutaient).
+        let ctrl_v_paste = self.st.borrow().settings.ctrl_v_paste;
+        match map_key_with(text, Mods { ctrl, alt, shift }, mode, ctrl_v_paste) {
             // Raccourcis fixes : prioritaires.
             KeyAction::Shortcut(s) => {
                 self.shortcut(s);

@@ -12,6 +12,7 @@ pub mod appearance;
 pub mod backup;
 pub mod closing;
 pub mod conns;
+pub mod connsec;
 pub mod dialogs;
 pub mod disposition;
 pub mod files;

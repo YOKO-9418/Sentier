@@ -48,6 +48,7 @@ pub mod app;
 pub mod backup;
 pub mod common;
 pub mod conns;
+pub mod connsec;
 pub mod files;
 pub mod keys;
 pub mod list;

@@ -427,6 +427,11 @@ pub const MAX_SECURITY_KEYS: usize = 64;
 pub const MAX_SECURITY_SESSIONS: usize = 512;
 /// V6.1 : DACL (texte SDDL) analysée au plus ; au-delà : non évaluée.
 pub const MAX_SDDL_BYTES: usize = 64 * 1024;
+/// 7.1.3 : nom d'algorithme négocié (envoyé par le serveur) affiché au plus
+/// (octets, après nettoyage ; onglet « Connexion SSH », détail de l'indicateur).
+pub const MAX_ALGO_NAME_BYTES: usize = 64;
+/// 7.1.3 : alias d'une session ou d'un saut affiché au plus (octets, après nettoyage).
+pub const MAX_ALIAS_DISPLAY_BYTES: usize = 64;
 
 /// Sauvegarde chiffrée : fichier, mot de passe, paramètres Argon2id.
 pub const MAX_BACKUP_BYTES: u64 = 8 * 1024 * 1024;

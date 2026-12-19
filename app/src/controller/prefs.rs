@@ -282,6 +282,7 @@ impl App {
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
         self.ui.set_prefs_hello_each(s.hello_each_connection);
+        self.ui.set_prefs_ctrl_v_paste(s.ctrl_v_paste);
         self.ui.set_prefs_hello_grace(
             i32::try_from(sshclient_core::limits::hello_grace_index(i64::from(s.hello_grace_min)))
                 .unwrap_or(0),
@@ -320,6 +321,7 @@ impl App {
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
         let hello_each = self.ui.get_prefs_hello_each();
+        let ctrl_v_paste = self.ui.get_prefs_ctrl_v_paste();
         let hello_grace = sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace()));
         self.ui.set_prefs_visible(false);
         self.appearance_commit();
@@ -329,6 +331,7 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.settings.hello_each_connection = hello_each;
             st.settings.hello_grace_min = hello_grace;
+            st.settings.ctrl_v_paste = ctrl_v_paste;
         }
         self.apply_display_prefs(d);
         self.settings_changed();

@@ -117,6 +117,7 @@ impl App {
             Tidy::Palette => self.palette_clear(),
             Tidy::Prefs => {
                 self.security_clear();
+                self.conn_sec_clear();
                 self.appearance_close();
             }
         }

@@ -43,7 +43,7 @@ SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_conf
 priorités strictes, dans cet ordre : **1. robustesse et sécurité, 2. mémoire et
 processeur minimaux, 3. fonctionnalités, 4. taille de l'exe**.
 
-> **Version actuelle : 7.1.2** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
+> **Version actuelle : 7.1.3** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
 
 ## ⚠️ Transparence : un projet entièrement « vibe codé »
 
@@ -80,12 +80,15 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - ProxyJump (jusqu'à 4 sauts, chaque saut vérifié comme la cible).
 - Indicateur **post-quantique** dans la barre d'état : « Post-quantique » quand tous les
   échanges de clés de la session (sauts et renégociations compris) ont utilisé
-  `mlkem768x25519-sha256`, « Classique » sinon.
+  `mlkem768x25519-sha256`, « Classique » sinon. Un clic dessus en montre le détail
+  (échange de clés, chiffrement et intégrité, clé d'hôte, authentification) ; Réglages >
+  Connexion SSH compare l'algorithme utilisé à tous ceux que Sentier accepte.
 
 **Terminal**
 - Émulation complète (moteur `alacritty_terminal`), avec souris, sélection et défilement.
 - Copier-coller sûr : séquences piégées neutralisées, collage de plusieurs lignes
-  confirmé.
+  confirmé. Ctrl+V colle comme Ctrl+Maj+V (réglage ; décoché, Ctrl+V est envoyé au
+  serveur, par exemple pour Vim).
 - 17 jeux de couleurs, polices du système, fond transparent ou flou, zoom à la
   molette ; fond au choix : celui du jeu, celui de Sentier ou celui du logo (bleu
   nuit, texte éclairci s'il serait illisible).
@@ -123,8 +126,9 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   journal local, verrouillage manuel et automatique.
 - Interface en **français** et en **anglais (États-Unis)**, formats de date et de
   nombre réglables.
-- Réglages avec navigation à gauche (Interface, Console, Sécurité), dont un bilan de
-  **sécurité** noté de 0 à 100.
+- Réglages avec navigation à gauche (Interface, Console, Sécurité) ; la section
+  Sécurité contient « Protection locale », un bilan noté de 0 à 100, et « Connexion
+  SSH », les algorithmes de la session active comparés à ceux que Sentier accepte.
 - Animations brèves à l'ouverture et à la fermeture des menus, panneaux et fenêtres
   (désactivables) ; jamais sur un dialogue de sécurité ni au verrouillage.
 - Espace sur une session : aperçu de ses détails ; barre de menus parcourue au survol.
@@ -145,10 +149,10 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
   utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
   grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
-  règlent dans Réglages > Sécurité. Compte Windows **sans mot de passe** (confirmé par
+  règlent dans Réglages > Protection locale. Compte Windows **sans mot de passe** (confirmé par
   Windows) : un bouton « Déverrouiller » ouvre Sentier sans saisie ; le verrouillage
   n'arrête alors personne devant le PC (voir [SECURITY.md](SECURITY.md)) et Réglages >
-  Sécurité conseille d'ajouter un mot de passe. Un compte qui a un mot de passe ne
+  Protection locale conseille d'ajouter un mot de passe. Un compte qui a un mot de passe ne
   s'ouvre jamais sans lui.
 - **Sauvegarde chiffrée** des sessions (Argon2id + ChaCha20-Poly1305).
 - **Entrées non fiables bornées et validées** (module `limits`). Les chemins réseau
@@ -175,7 +179,7 @@ Mesurées sur une session ouverte et au repos, avec un serveur de test local
 - **Mémoire privée : environ 19 Mio**, sans compter le serveur.
 - Rendu logiciel (pas de GPU requis), exe unique, sans installation.
 
-Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; les 7.1.0 à 7.1.2 n'ont
+Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; les 7.1.0 à 7.1.3 n'ont
 pas été remesurées) ; ils peuvent varier selon votre configuration.
 
 ## Architecture
@@ -226,7 +230,7 @@ Sandbox, où Smart App Control est coupé dans la Sandbox seulement.
 **1. Empreinte SHA-256** (Windows, PowerShell) :
 
 ```powershell
-Get-FileHash .\sentier-v7.1.2-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.3-windows-x64.zip -Algorithm SHA256
 ```
 
 Comparez le résultat à la ligne correspondante de `SHA256SUMS.txt`. Seule, cette
@@ -237,13 +241,13 @@ falsifié : l'attestation ci-dessous couvre aussi ce fichier.
 [CLI GitHub](https://cli.github.com) (`gh`) :
 
 ```powershell
-gh attestation verify sentier-v7.1.2-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.3-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Variante plus stricte, qui exige le workflow de release exécuté sur `main` :
 
 ```powershell
-gh attestation verify sentier-v7.1.2-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.3-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 

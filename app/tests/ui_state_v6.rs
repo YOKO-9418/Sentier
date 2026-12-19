@@ -65,10 +65,21 @@ fn appearance_live_cancel_apply_reset(h: &Harness) {
     h.ui.set_prefs_wheel_plain(true);
     h.app.appearance_preview();
     assert!((h.ui.get_prefs_opacity() - 50.0).abs() < f32::EPSILON, "pas de 5 %");
+    // 7.1.3 : « Ctrl+V colle » coché par défaut, décoché puis appliqué.
+    assert!(h.ui.get_prefs_ctrl_v_paste(), "Ctrl+V colle par défaut");
+    h.ui.set_prefs_ctrl_v_paste(false);
     h.app.prefs_apply();
     h.pump(30);
     let s = h.app.settings_snapshot();
     assert_eq!((s.term_scheme.as_str(), s.term_opacity, s.wheel_zoom_plain), ("tango-light", 50, true));
+    assert!(!s.ctrl_v_paste, "réglage appliqué");
+    h.app.prefs_open();
+    h.pump(30);
+    assert!(!h.ui.get_prefs_ctrl_v_paste(), "relu à la réouverture");
+    h.ui.set_prefs_ctrl_v_paste(true);
+    h.app.prefs_apply();
+    h.pump(30);
+    assert!(h.app.settings_snapshot().ctrl_v_paste);
     let look = h.ui.global::<TermLook>();
     assert!((look.get_opacity() - 0.5).abs() < 1e-6);
     // Headless : pas de fenêtre Windows → DWM non réglé → fond opaque (repli sûr).

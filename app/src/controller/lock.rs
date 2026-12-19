@@ -291,6 +291,8 @@ impl App {
         self.menu_close();
         // V6.1 : bilan de sécurité vidé (recalculé à la réouverture de l'onglet).
         self.security_clear();
+        // 7.1.3 : détail de la connexion vidé (relu à la réouverture de l'onglet).
+        self.conn_sec_clear();
         // 7.1.1 : rien n'attend la fin d'une fermeture animée : tout est vidé maintenant.
         self.tidy_flush();
         self.ui.set_lock_busy(false);

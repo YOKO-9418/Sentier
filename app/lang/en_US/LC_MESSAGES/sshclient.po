@@ -779,6 +779,12 @@ msgstr "Wheel alone = zoom"
 msgid "L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette."
 msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel."
 
+msgid "Ctrl+V colle"
+msgstr "Ctrl+V pastes"
+
+msgid "Comme Ctrl+Maj+V. Décoché : Ctrl+V est envoyé au serveur (Vim : sélection en bloc) ; tapé avant un collage, il peut faire exécuter les lignes collées par le shell."
+msgstr "Like Ctrl+Shift+V. Unchecked: Ctrl+V is sent to the server (Vim: block selection); typed before a paste, it can make the shell run the pasted lines."
+
 msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
 msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."
 
@@ -865,3 +871,15 @@ msgstr "Original colors of this theme"
 
 msgid "À propos de Sentier…"
 msgstr "About Sentier…"
+
+msgid "Protection locale"
+msgstr "Local protection"
+
+msgid "Connexion SSH"
+msgstr "SSH connection"
+
+msgid " : afficher le détail de la connexion"
+msgstr ": show the connection details"
+
+msgid "Algorithme utilisé en premier, puis les autres acceptés par Sentier, du préféré au moins préféré. Noms publics seulement : aucun secret n'est lu ni affiché."
+msgstr "Algorithm in use first, then the others Sentier accepts, from most to least preferred. Public names only: no secret is read or shown."

@@ -43,7 +43,7 @@ instead of a proprietary format. It is built with strict priorities, in this ord
 **1. robustness and security, 2. minimal memory and CPU use, 3. features, 4. executable
 size**.
 
-> **Current version: 7.1.2** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
+> **Current version: 7.1.3** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
 
 ## ⚠️ Transparency: a fully "vibe-coded" project
 
@@ -81,13 +81,16 @@ These project documents are written in French.
 - ProxyJump (up to 4 hops, each hop verified like the target).
 - **Post-quantum** indicator in the status bar: “Post-quantum” when every key exchange
   of the session (hops and rekeys included) used `mlkem768x25519-sha256`, “Classic”
-  otherwise.
+  otherwise. Clicking it shows the details (key exchange, encryption and integrity, host
+  key, authentication); Settings > SSH connection compares the algorithm in use with all
+  those Sentier accepts.
 
 **Terminal**
 - Full emulation (`alacritty_terminal` engine), with mouse support, selection and
   scrollback.
 - Safe copy and paste: booby-trapped sequences neutralized, multi-line pastes
-  confirmed.
+  confirmed. Ctrl+V pastes like Ctrl+Shift+V (a setting; unchecked, Ctrl+V is sent to the
+  server, for example for Vim).
 - 17 color schemes, system fonts, transparent or blurred background, mouse-wheel zoom;
   background of your choice: the scheme's, Sentier's or the logo's (night blue, text
   lightened if it would be unreadable).
@@ -124,8 +127,9 @@ These project documents are written in French.
   and automatic lock.
 - User interface in **French** and **English (US)**, configurable date and number
   formats.
-- Settings with navigation on the left (Interface, Console, Security), including a
-  **security** review scored from 0 to 100.
+- Settings with navigation on the left (Interface, Console, Security); the Security
+  section holds “Local protection”, a review scored from 0 to 100, and “SSH connection”,
+  the active session's algorithms compared with those Sentier accepts.
 - Short opening and closing animations for menus, panels and windows (can be turned
   off); never on a security dialog nor when locking.
 - Space on a session: preview of its details; menu bar browsed by hovering.
@@ -144,10 +148,10 @@ These project documents are written in French.
   can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
 - **Lock** with Windows Hello or your Windows password. Before each connection that
   uses a saved passphrase, Hello is asked again by default; a grace period (5 to
-  60 min, reset on lock) or turning this off is set in Settings > Security. Windows
+  60 min, reset on lock) or turning this off is set in Settings > Local protection. Windows
   account **without a password** (confirmed by Windows): an “Unlock” button opens
   Sentier without typing anything; the lock then stops no one in front of the PC (see
-  [SECURITY.md](SECURITY.md), in French) and Settings > Security advises adding a
+  [SECURITY.md](SECURITY.md), in French) and Settings > Local protection advises adding a
   password. An account that has a password never opens without it.
 - **Encrypted backup** of sessions (Argon2id + ChaCha20-Poly1305).
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)
@@ -171,7 +175,7 @@ Measured with one open, idle session and a local test server (details and method
 - **Private memory: about 19 MiB**, not counting the server.
 - Software rendering (no GPU required), single executable, no installation.
 
-These figures come from the development machine (measured on 7.0; 7.1.0 to 7.1.2 have not been
+These figures come from the development machine (measured on 7.0; 7.1.0 to 7.1.3 have not been
 measured again); they may vary with your configuration.
 
 ## Architecture
@@ -222,7 +226,7 @@ From 7.1.0 on, each archive can be verified in two ways.
 **1. SHA-256 hash** (Windows, PowerShell):
 
 ```powershell
-Get-FileHash .\sentier-v7.1.2-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.3-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the result with the matching line of `SHA256SUMS.txt`. On its own, this check
@@ -233,13 +237,13 @@ below covers that file too.
 [GitHub CLI](https://cli.github.com) (`gh`):
 
 ```powershell
-gh attestation verify sentier-v7.1.2-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.3-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Stricter variant, which requires the release workflow run on `main`:
 
 ```powershell
-gh attestation verify sentier-v7.1.2-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.3-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 

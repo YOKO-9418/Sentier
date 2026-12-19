@@ -536,6 +536,8 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
         (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
         (Combo::new(true, false, true, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
         (Combo::new(false, false, true, Insert), tr("coller (terminal)", "paste (terminal)"), Terminal),
+        // 7.1.3 : Ctrl+V colle (réglage « Ctrl+V colle », actif par défaut).
+        (Combo::new(true, false, false, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
         // V6 : taille du texte par défaut (zoom à la molette actif).
         (
             Combo::new(true, false, false, Char('0')),
@@ -920,6 +922,19 @@ mod tests {
         assert!(!fixed_in_context(&p("Ctrl+Maj+C"), false, true));
         assert!(fixed_in_context(&p("F5"), false, true));
         assert!(!fixed_in_context(&p("F5"), true, false));
+        // 7.1.3 : Ctrl+V colle dans le terminal (fixe, bloquant à l'assignation) ;
+        // ailleurs il reste libre.
+        assert!(fixed_in_context(&p("Ctrl+V"), true, false));
+        assert!(!fixed_in_context(&p("Ctrl+V"), false, true));
+        assert!(!fixed_in_context(&p("Ctrl+V"), false, false));
+        let c = classify(&p("Ctrl+V"), &[], Owner::Command(Command::NewSession), None);
+        assert!(c
+            .iter()
+            .any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. }) && x.is_blocking()));
+        // Assignation d'avant la 7.1.3 sur Ctrl+V : vidée au chargement, avec la raison.
+        let mut old = vec![(Owner::Command(Command::NewSession), p("Ctrl+V"))];
+        let cleared = recheck(&mut old);
+        assert!(old.is_empty() && cleared.len() == 1);
     }
 
     #[test]

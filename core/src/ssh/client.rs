@@ -12,6 +12,7 @@ use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 
+use super::algos::{AuthKind, ConnInfo, HopInfo, HostKeyTrust, Negotiated};
 use super::budget::TimeBudget;
 use super::shell::ShellChannel;
 use super::{
@@ -46,6 +47,21 @@ struct ClientHandler {
     host_key_fp: Arc<Mutex<Option<String>>>,
     /// 7.1.2 : état post-quantique PARTAGÉ par toute la chaîne (sauts et cible).
     kex_pq: KexState,
+    /// 7.1.3 : noms négociés au dernier échange de clés de CETTE connexion.
+    negotiated: Shared<Negotiated>,
+    /// 7.1.3 : clé d'hôte déjà connue ou acceptée à cette connexion.
+    host_key_trust: Shared<HostKeyTrust>,
+}
+
+/// 7.1.3 : valeur écrite par le gestionnaire russh, lue par `Connection`.
+type Shared<T> = Arc<Mutex<Option<T>>>;
+
+fn read<T: Clone>(v: &Shared<T>) -> Option<T> {
+    v.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn write<T>(v: &Shared<T>, x: T) {
+    *v.lock().unwrap_or_else(PoisonError::into_inner) = Some(x);
 }
 
 /// 7.1.2 (audit Ra-1) : échanges de clés post-quantiques de toute une chaîne
@@ -107,7 +123,10 @@ impl ClientHandler {
         };
         let shown = known_hosts::host_field(&name, port);
         match status {
-            HostKeyStatus::Known => Ok(true),
+            HostKeyStatus::Known => {
+                write(&self.host_key_trust, HostKeyTrust::Known);
+                Ok(true)
+            }
             HostKeyStatus::Revoked => self.fail(ConnError::HostKeyRevoked { host: shown, fingerprint: fp }),
             HostKeyStatus::Changed { expected } => {
                 let expected = expected
@@ -143,7 +162,10 @@ impl ClientHandler {
                 .map_err(|e| e.to_string())
                 .and_then(|r| r);
                 match saved {
-                    Ok(_) => Ok(true),
+                    Ok(_) => {
+                        write(&self.host_key_trust, HostKeyTrust::AddedNow);
+                        Ok(true)
+                    }
                     // Échec fermé : clé acceptée mais non enregistrée → refus.
                     Err(e) => self.fail(ConnError::KnownHosts(tr_fmt!(
                         "enregistrement impossible : {e}",
@@ -167,6 +189,7 @@ impl client::Handler for ClientHandler {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         record_kex(&self.kex_pq, names.kex.as_ref());
+        write(&self.negotiated, Negotiated::from_names(names));
         Ok(())
     }
 
@@ -305,6 +328,10 @@ pub struct Connection {
     auth_key: Option<PathBuf>,
     /// 7.1.2 : état post-quantique de la chaîne (voir `post_quantum`).
     kex_pq: KexState,
+    /// 7.1.3 : détail affiché (onglet « Connexion SSH », indicateur).
+    negotiated: Shared<Negotiated>,
+    host_key_trust: Option<HostKeyTrust>,
+    auth_kind: AuthKind,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -320,8 +347,7 @@ impl std::fmt::Debug for Connection {
 /// même sans sa feature `rsa`), ceux déjà connus pour cet hôte en premier
 /// (évite un faux « clé différente » quand le serveur a plusieurs types de clés).
 fn host_key_preference(known: &[String]) -> Vec<Algorithm> {
-    let modern: Vec<Algorithm> =
-        Preferred::DEFAULT.key.iter().filter(|a| !matches!(a, Algorithm::Rsa { .. })).cloned().collect();
+    let modern = super::algos::host_key_algorithms();
     let (mut first, rest): (Vec<_>, Vec<_>) =
         modern.into_iter().partition(|a| known.iter().any(|k| k == a.as_str()));
     first.extend(rest);
@@ -467,6 +493,8 @@ where
     let (state_tx, state_rx) = watch::channel(ConnState::Connected);
     let failure = Arc::new(Mutex::new(None));
     let fp = Arc::new(Mutex::new(None));
+    let negotiated: Shared<Negotiated> = Arc::new(Mutex::new(None));
+    let trust: Shared<HostKeyTrust> = Arc::new(Mutex::new(None));
     let handler = ClientHandler {
         target: Arc::clone(&target),
         interactor: interactor.clone(),
@@ -475,6 +503,8 @@ where
         failure: Arc::clone(&failure),
         host_key_fp: Arc::clone(&fp),
         kex_pq: Arc::clone(&kex_pq),
+        negotiated: Arc::clone(&negotiated),
+        host_key_trust: Arc::clone(&trust),
     };
 
     let work = async {
@@ -486,7 +516,7 @@ where
         let method = authenticate(&mut handle, &target, &interactor).await?;
         Ok::<_, ConnError>((handle, method))
     };
-    let (handle, (auth_method, auth_key)) = match budget.run(work).await {
+    let (handle, (auth_method, auth_key, auth_kind)) = match budget.run(work).await {
         Ok(r) => r?,
         Err(_) => {
             return Err(ConnError::Timeout(tr(
@@ -504,6 +534,9 @@ where
         auth_method,
         auth_key,
         kex_pq,
+        negotiated,
+        host_key_trust: read(&trust),
+        auth_kind,
         jumps: Vec::new(),
     })
 }
@@ -519,7 +552,7 @@ async fn authenticate(
     handle: &mut Handle<ClientHandler>,
     t: &ConnectTarget,
     ui: &Interactor,
-) -> Result<(String, Option<PathBuf>), ConnError> {
+) -> Result<(String, Option<PathBuf>, AuthKind), ConnError> {
     let net = |e: russh::Error| {
         ConnError::Other(tr_fmt!(
             "erreur pendant l'authentification : {e}",
@@ -528,7 +561,7 @@ async fn authenticate(
     };
     let mut tried: Vec<String> = Vec::new();
     let mut methods: Option<MethodSet> = match handle.authenticate_none(&t.user).await.map_err(net)? {
-        client::AuthResult::Success => return Ok(("none".into(), None)),
+        client::AuthResult::Success => return Ok(("none".into(), None, AuthKind::None)),
         client::AuthResult::Failure { remaining_methods, .. } => Some(remaining_methods),
     };
 
@@ -539,7 +572,7 @@ async fn authenticate(
             match try_key_file(handle, t, ui, path).await? {
                 KeyAttempt::Success => {
                     let m = tr_fmt!("clé {}", "key {}", path.display());
-                    return Ok((m, Some(path.clone())));
+                    return Ok((m, Some(path.clone()), AuthKind::KeyFile));
                 }
                 KeyAttempt::Rejected(m) => {
                     tried.push(m);
@@ -562,7 +595,7 @@ async fn authenticate(
     if t.try_pubkey && allowed(&methods, MethodKind::PublicKey) {
         if let Some(pipe) = &t.agent_pipe {
             if let Some(m) = try_agent(handle, t, pipe, &mut tried).await? {
-                return Ok((m, None));
+                return Ok((m, None, AuthKind::Agent));
             }
         }
     }
@@ -574,7 +607,9 @@ async fn authenticate(
                 SecretKind::Password { user: t.user.clone(), host: t.host.clone(), retry: attempt > 0 };
             let Some(pw) = ui.secret(kind).await? else { break };
             match handle.authenticate_password(&t.user, pw.expose()).await.map_err(net)? {
-                client::AuthResult::Success => return Ok((tr("mot de passe", "password").into(), None)),
+                client::AuthResult::Success => {
+                    return Ok((tr("mot de passe", "password").into(), None, AuthKind::Password))
+                }
                 client::AuthResult::Failure { remaining_methods, .. } => {
                     tried.push(tr("mot de passe refusé", "password rejected").into());
                     methods = Some(remaining_methods);
@@ -593,7 +628,9 @@ async fn authenticate(
         let mut rounds = 0u32;
         loop {
             match resp {
-                KeyboardInteractiveAuthResponse::Success => return Ok(("keyboard-interactive".into(), None)),
+                KeyboardInteractiveAuthResponse::Success => {
+                    return Ok(("keyboard-interactive".into(), None, AuthKind::KeyboardInteractive))
+                }
                 KeyboardInteractiveAuthResponse::Failure { .. } => {
                     tried.push(tr("keyboard-interactive refusé", "keyboard-interactive rejected").into());
                     break;
@@ -790,6 +827,25 @@ impl Connection {
     #[must_use]
     pub fn post_quantum(&self) -> bool {
         *self.kex_pq.borrow() == Some(true)
+    }
+
+    /// 7.1.3 : détail de la connexion (noms publics seulement) : cible, puis
+    /// sauts ProxyJump dans l'ordre. Lu à chaque appel (rééchanges compris).
+    #[must_use]
+    pub fn info(&self) -> ConnInfo {
+        ConnInfo {
+            alias: self.target.alias.clone(),
+            negotiated: read(&self.negotiated),
+            host_key_fingerprint: self.host_key_fingerprint.clone(),
+            host_key_trust: self.host_key_trust,
+            auth: self.auth_kind,
+            post_quantum: *self.kex_pq.borrow(),
+            hops: self
+                .jumps
+                .iter()
+                .map(|j| HopInfo { alias: j.target.alias.clone(), negotiated: read(&j.negotiated) })
+                .collect(),
+        }
     }
 
     /// 7.1.2 : réveillé à chaque changement de `post_quantum` (rééchange classique).

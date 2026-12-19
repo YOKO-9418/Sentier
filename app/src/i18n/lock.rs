@@ -55,8 +55,8 @@ pub fn blank_account_notice(hello_possible: bool) -> String {
         "Sentier opened without a password: Windows confirms that this account has none. Nothing is blocked.",
     );
     let tail = t(
-        "Ce message ne s'affiche qu'une fois ; le conseil reste dans Réglages > Sécurité.",
-        "This message is shown only once; the advice stays in Settings > Security.",
+        "Ce message ne s'affiche qu'une fois ; le conseil reste dans Réglages > Protection locale.",
+        "This message is shown only once; the advice stays in Settings > Local protection.",
     );
     format!("{head}\n\n{}\n\n{tail}", blank_account_advice(hello_possible))
 }
