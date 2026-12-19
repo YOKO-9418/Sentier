@@ -51,8 +51,8 @@ impl Frame {
         for yy in y..y_end {
             if let Some(row) = self.row_mut(yy) {
                 if let Some(span) = row.get_mut(a * 4..b * 4) {
-                    for px in span.chunks_exact_mut(4) {
-                        px.copy_from_slice(&[c.r, c.g, c.b, alpha]);
+                    for px in span.as_chunks_mut::<4>().0 {
+                        *px = [c.r, c.g, c.b, alpha];
                     }
                 }
             }
