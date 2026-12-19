@@ -9,7 +9,6 @@
 mod harness;
 
 #[path = "../../core/tests/common/mod.rs"]
-#[allow(dead_code)]
 mod common;
 
 use std::sync::Arc;
