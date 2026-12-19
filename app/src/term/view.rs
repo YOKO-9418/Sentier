@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use slint::Image;
 
 use sshclient_core::limits::FRAME_INTERVAL;
 
@@ -154,8 +154,7 @@ impl TermView {
             return None;
         }
         self.shared.frames.fetch_add(1, Ordering::Relaxed);
-        let f = &self.renderer.frame;
-        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&f.pixels, f.width, f.height);
-        Some(Image::from_rgba8(buf))
+        // 7.1.3 : image qui PARTAGE le tampon du rendu (avant : copie complète à chaque image).
+        Some(self.renderer.frame.image())
     }
 }

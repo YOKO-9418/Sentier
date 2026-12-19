@@ -12,27 +12,43 @@ use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{point_to_viewport, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+
 use super::emu::Emulator;
 use super::font::GlyphRaster;
 use super::palette::{dim, Palette};
 
 /// Tampon RGBA8 (non prémultiplié, opaque).
+/// 7.1.3 : tampon Slint à compteur de références, PARTAGÉ avec l'image affichée
+/// (`image`, sans copie) : un seul tampon au repos (avant : celui-ci plus une
+/// copie par image). Une écriture pendant que l'image est encore affichée copie
+/// d'abord le tampon (copie à l'écriture de `SharedVector`) : l'image affichée
+/// n'est jamais modifiée et le rendu partiel repart du contenu complet.
 pub struct Frame {
     pub width: u32,
     pub height: u32,
-    pub pixels: Vec<u8>,
+    buf: SharedPixelBuffer<Rgba8Pixel>,
 }
 
 impl Frame {
     pub fn new(width: u32, height: u32) -> Self {
-        let len = usize::try_from(u64::from(width) * u64::from(height) * 4).unwrap_or(0);
-        Self { width, height, pixels: vec![0; len] }
+        Self { width, height, buf: SharedPixelBuffer::new(width, height) }
+    }
+
+    /// Pixels (RGBA8, ligne par ligne).
+    pub fn pixels(&self) -> &[u8] {
+        self.buf.as_bytes()
+    }
+
+    /// Image Slint qui partage le tampon (aucune copie).
+    pub fn image(&self) -> Image {
+        Image::from_rgba8(self.buf.clone())
     }
 
     fn row_mut(&mut self, y: u32) -> Option<&mut [u8]> {
         let stride = usize::try_from(self.width).ok()?.checked_mul(4)?;
         let start = usize::try_from(y).ok()?.checked_mul(stride)?;
-        self.pixels.get_mut(start..start.checked_add(stride)?)
+        self.buf.make_mut_bytes().get_mut(start..start.checked_add(stride)?)
     }
 
     fn fill_rect(&mut self, x: u32, y: u32, w: u32, h: u32, c: Rgb) {
@@ -329,7 +345,7 @@ mod tests {
         assert!(r.render(&mut e, true));
         assert!(r.last_rows_drawn <= 3, "lignes redessinées : {}", r.last_rows_drawn);
         let (w, h) = r.frame_size(80, 24);
-        assert_eq!(r.frame.pixels.len(), usize::try_from(w * h * 4).unwrap());
+        assert_eq!(r.frame.pixels().len(), usize::try_from(w * h * 4).unwrap());
     }
 
     #[test]
@@ -343,13 +359,42 @@ mod tests {
             // Des pixels de couleur rouge vive (texte) sont présents.
             let red = r
                 .frame
-                .pixels
+                .pixels()
                 .as_chunks::<4>()
                 .0
                 .iter()
                 .any(|&[rr, gg, bb, _]| rr > 200 && gg < 120 && bb < 120);
             assert!(red);
         }
+    }
+
+    /// 7.1.3 : l'image affichée partage le tampon du rendu (un seul tampon au
+    /// repos ; avant, `view.rs` en faisait une copie à chaque image : pointeurs
+    /// différents) ; un rendu partiel pendant qu'elle est affichée ne la modifie
+    /// jamais et donne exactement les pixels d'un rendu sans image partagée.
+    #[test]
+    fn v713_single_buffer_shared_with_image_same_pixels() {
+        let (Some(mut a), Some(mut b)) = (renderer(), renderer()) else { return };
+        let grid = GridSize { cols: 80, rows: 24 };
+        let (mut ea, mut eb) = (Emulator::with_defaults(grid), Emulator::with_defaults(grid));
+        let text = "\x1b[1;31mrouge\x1b[0m 日本 ─│┼ \x1b[7minv\x1b[0m\r\nligne 2".as_bytes();
+        ea.feed(text);
+        eb.feed(text);
+        assert!(a.render(&mut ea, true) && b.render(&mut eb, true));
+        let shown = a.frame.image().to_rgba8().unwrap();
+        assert_eq!(shown.as_bytes().as_ptr(), a.frame.pixels().as_ptr(), "un seul tampon au repos");
+        assert_eq!(shown.as_bytes(), b.frame.pixels(), "image = rendu");
+        let before = shown.as_bytes().to_vec();
+        ea.feed(b"\x1b[5;1Hhello");
+        eb.feed(b"\x1b[5;1Hhello");
+        assert!(a.render(&mut ea, true) && b.render(&mut eb, true));
+        assert!(a.last_rows_drawn <= 3, "rendu partiel : {}", a.last_rows_drawn);
+        assert_eq!(shown.as_bytes(), &before[..], "image affichée jamais modifiée");
+        assert_ne!(a.frame.pixels(), &before[..]);
+        assert_eq!(a.frame.pixels(), b.frame.pixels(), "pixels identiques à un rendu sans partage");
+        drop(shown);
+        let next = a.frame.image().to_rgba8().unwrap();
+        assert_eq!(next.as_bytes().as_ptr(), a.frame.pixels().as_ptr());
     }
 
     /// Capture visuelle (à inspecter puis supprimer) : `cargo test -- --ignored capture`.
@@ -373,7 +418,7 @@ mod tests {
             s.push_str("-rw-r--r--  1 user user  220 nov. 14 12:00 fichier.txt\r\nuser@hôte:~$ ");
             e.feed(s.as_bytes());
             r.render(&mut e, true);
-            let png = crate::png::encode_rgba(r.frame.width, r.frame.height, &r.frame.pixels).unwrap();
+            let png = crate::png::encode_rgba(r.frame.width, r.frame.height, r.frame.pixels()).unwrap();
             let p = sshclient_core::testutil::sandbox_root().join(format!("capture-terminal-{name}.png"));
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, png).unwrap();
