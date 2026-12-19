@@ -1,6 +1,6 @@
 # CLAUDE.md — SshClient
 
-Client SSH + SFTP natif Windows 10/11 x64 (ARM64 expérimental, CI seule) en Rust (Slint, russh, alacritty_terminal).
+Client SSH + SFTP natif Windows 10/11 x64 (ARM64 expérimental : CI et releases, aucun test sur appareil réel) en Rust (Slint, russh, alacritty_terminal).
 L'état complet du projet est dans `REPRISE.md` : c'est la source de vérité, à tenir à jour.
 Nom affiché : Sentier ; interne `SshClient` (données, DPAPI, crates) À NE PAS RENOMMER sans migration.
 ## Priorités (ordre strict ; en cas de conflit, l'ordre prévaut)
@@ -12,8 +12,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
-  Travail 100 % cloud (Linux, le projet ne compile que pour Windows) : clippy et tests = la CI
-  `windows-latest` + `windows-11-arm` (déclenchée par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
+  Travail 100 % cloud (Linux : seuls `core`, testé, et `platform`, vérifié, y compilent ; l'app non) : clippy et tests = la CI
+  `windows-latest` + `windows-11-arm` + jobs Linux, et `security.yml` (déclenchés par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
 - `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
   lancés, impact sécurité/RAM/CPU) ; puis commit git sur une branche `claude/**` (`main` protégée par

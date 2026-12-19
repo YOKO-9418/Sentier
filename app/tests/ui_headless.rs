@@ -135,7 +135,7 @@ impl Bench {
         let mut rgba = Vec::with_capacity(w * h * 4);
         for (i, p) in buf.iter().enumerate() {
             let (x, y) = (i % w, i / w);
-            let back: u16 = if (x / 12 + y / 12) % 2 == 0 { 0x60 } else { 0xC8 };
+            let back: u16 = if (x / 12 + y / 12).is_multiple_of(2) { 0x60 } else { 0xC8 };
             let inv = 255 - u16::from(p.alpha);
             let mix = |c: u8| u8::try_from((u16::from(c) + back * inv / 255).min(255)).unwrap_or(255);
             rgba.extend_from_slice(&[mix(p.red), mix(p.green), mix(p.blue), 255]);

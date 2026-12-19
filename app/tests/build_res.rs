@@ -172,7 +172,7 @@ fn v5_res_from_random_bytes_never_panics() {
     for seed in 0..50u64 {
         let len = rng.below(2048) as usize;
         let mut b = rng.bytes(len);
-        if seed % 2 == 0 && b.len() >= 6 {
+        if seed.is_multiple_of(2) && b.len() >= 6 {
             // En-tête plausible pour aller plus loin que la première vérification.
             b[..6].copy_from_slice(&[0, 0, 1, 0, (seed % 18) as u8, 0]);
         }

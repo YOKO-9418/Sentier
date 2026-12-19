@@ -51,8 +51,8 @@ impl Frame {
         for yy in y..y_end {
             if let Some(row) = self.row_mut(yy) {
                 if let Some(span) = row.get_mut(a * 4..b * 4) {
-                    for px in span.chunks_exact_mut(4) {
-                        px.copy_from_slice(&[c.r, c.g, c.b, alpha]);
+                    for px in span.as_chunks_mut::<4>().0 {
+                        *px = [c.r, c.g, c.b, alpha];
                     }
                 }
             }
@@ -341,7 +341,13 @@ mod tests {
             r.render(&mut e, true);
             assert_eq!(r.frame.width, u32::from(c) * r.raster.metrics.width);
             // Des pixels de couleur rouge vive (texte) sont présents.
-            let red = r.frame.pixels.chunks_exact(4).any(|p| p[0] > 200 && p[1] < 120 && p[2] < 120);
+            let red = r
+                .frame
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|&[rr, gg, bb, _]| rr > 200 && gg < 120 && bb < 120);
             assert!(red);
         }
     }

@@ -168,9 +168,13 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     h.ui.set_prefs_tab(TAB_SECURITY);
     assert!(h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 10));
     h.app.prefs_cancel();
-    // 7.1.1 : vidé juste après la fermeture animée (`closing`).
-    h.pump(200);
-    assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0);
+    // 7.1.1 : vidé juste après la fermeture animée (`closing`). 7.1.2 : attente
+    // jusqu'au vidage (bornée à 5 s) au lieu de 200 ms fixes : sur un runner chargé,
+    // une itération de rendu lente laissait passer le minuteur de 120 ms.
+    assert!(
+        h.wait_for(5000, || h.ui.get_prefs_sec_findings().row_count() == 0),
+        "bilan vidé après la fermeture des Réglages"
+    );
     let r1 = runs(h);
     h.pump(300);
     assert_eq!(runs(h), r1, "aucun calcul Réglages fermés");

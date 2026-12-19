@@ -57,11 +57,12 @@ by line.
 What this means, honestly:
 - **No human or independent security audit** has been carried out. The "audits"
   mentioned in `REPRISE.md` were performed by the AI itself on its own code.
-- Automated tests (about 440), `clippy` in strict mode and `cargo deny`
+- Automated tests (about 470), `clippy` in strict mode and `cargo deny`
   reduce the risk, but **do not eliminate it**.
 - The software is provided **without any warranty** (see the license). Do not trust it
   with critical servers or data without evaluating it yourself.
-- The executable is **not signed**: SmartScreen will show a warning.
+- The executable is **not signed**: SmartScreen will show a warning, and Smart App
+  Control (Windows 11), when on, may block it (see [Installation](#installation)).
 - The project is developed and tested on Windows; the author cannot fix a code defect
   on their own. Reviews, feedback and bug reports are welcome.
 
@@ -78,6 +79,9 @@ These project documents are written in French.
   preserved).
 - Groups, tags, favorites and host status badges.
 - ProxyJump (up to 4 hops, each hop verified like the target).
+- **Post-quantum** indicator in the status bar: “Post-quantum” when every key exchange
+  of the session (hops and rekeys included) used `mlkem768x25519-sha256`, “Classic”
+  otherwise.
 
 **Terminal**
 - Full emulation (`alacritty_terminal` engine), with mouse support, selection and
@@ -109,7 +113,8 @@ These project documents are written in French.
 **Keys and hosts**
 - Ed25519 key generation and public key installation on a server.
 - Known hosts management (`known_hosts`).
-- Windows OpenSSH agent supported for authentication.
+- Windows OpenSSH agent supported for authentication; it is used only if its pipe
+  belongs to the current Windows account, the system or the administrators.
 
 **Convenience**
 - Command palette (Ctrl+Shift+P) to find a session or a command.
@@ -139,7 +144,11 @@ These project documents are written in French.
   can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
 - **Lock** with Windows Hello or your Windows password. Before each connection that
   uses a saved passphrase, Hello is asked again by default; a grace period (5 to
-  60 min, reset on lock) or turning this off is set in Settings > Security.
+  60 min, reset on lock) or turning this off is set in Settings > Security. Windows
+  account **without a password** (confirmed by Windows): an “Unlock” button opens
+  Sentier without typing anything; the lock then stops no one in front of the PC (see
+  [SECURITY.md](SECURITY.md), in French) and Settings > Security advises adding a
+  password. An account that has a password never opens without it.
 - **Encrypted backup** of sessions (Argon2id + ChaCha20-Poly1305).
 - **Untrusted input bounded and validated** (`limits` module). Network paths (UNC)
   coming from a file or an import are rejected.
@@ -192,6 +201,14 @@ Main libraries: `tokio`, `russh`, `russh-sftp`, `alacritty_terminal`, `fontdue`,
 
 If Windows SmartScreen shows a warning on first launch (unsigned executable), choose
 "More info", then "Run anyway".
+
+If **Smart App Control** (Windows 11) is on, it may block the executable without
+offering to run it (a message about an application control policy): a new unsigned
+executable has no reputation with Microsoft yet. The setting is in Windows Security >
+App & browser control; read Microsoft's documentation before turning it off. For a
+quick trial without changing your Windows, `tools\sandbox-test.ps1` (in the repository
+and the source archive) runs Sentier in Windows Sandbox, where Smart App Control is
+turned off inside the Sandbox only.
 
 **Where is the data?**
 - Sentier uses your OpenSSH files in `%USERPROFILE%\.ssh\`.
@@ -272,15 +289,17 @@ on-screen rendering actually behave on an ARM device has not been checked.
 - Windows 10/11 x64; ARM64 experimental (see above); no Linux or macOS.
 - No RSA keys, no `ProxyCommand`, no agent forwarding, no PuTTY format.
 - Menu bar drawn by the application: no Alt+letter accelerators and no F10.
-- Continuous integration (GitHub Actions, `windows-latest` and `windows-11-arm`): `cargo fmt`, `clippy` and
-  `cargo test` on every push to `main` and every pull request; hand tests (user
-  interface, Windows Hello, measurements) remain manual.
+- Continuous integration (GitHub Actions) on every push to `main` and every pull
+  request: `cargo fmt`, `clippy` and `cargo test` on `windows-latest` and
+  `windows-11-arm`; the core (`core`) also on Linux x64 and ARM64; dependency check
+  with `cargo deny` (security advisories, licenses, sources), also weekly and before
+  every release. Hand tests (user interface, Windows Hello, measurements) remain manual.
 - Full details: `REPRISE.md`, section 8.
 
 ## Building from source
 
-Prerequisites: stable Rust with the MSVC toolchain (`rustup`) and the Visual Studio C++
-build tools.
+Prerequisites: stable Rust (1.92 or later, required by Slint) with the MSVC toolchain
+(`rustup`) and the Visual Studio C++ build tools.
 
 ```powershell
 cargo build --release --locked
@@ -290,6 +309,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 
 Checks: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
+
+The core (`core`, no user interface) also builds and tests on Linux:
+`cargo test -p sshclient-core --locked`. The application itself runs on Windows only.
 
 ARM64: on a Windows ARM64 PC, use the `stable-aarch64-pc-windows-msvc` toolchain, the
 Visual Studio ARM64 C++ tools and `clang` (LLVM) on the `PATH` (required by `ring`),
