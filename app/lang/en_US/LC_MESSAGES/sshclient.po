@@ -704,6 +704,45 @@ msgstr "General"
 msgid "Sécurité"
 msgstr "Security"
 
+msgid "Protection locale"
+msgstr "Local protection"
+
+msgid "Connexion SSH"
+msgstr "SSH connection"
+
+msgid "Algorithmes négociés avec le serveur pour la session de l'onglet actif, relevés à l'ouverture de cet onglet."
+msgstr "Algorithms negotiated with the server for the active tab's session, read when this tab was opened."
+
+msgid "Aucune session SSH active : sélectionnez une console ou une vue Fichiers connectée, puis rouvrez cet onglet."
+msgstr "No active SSH session: select a connected console or Files view, then reopen this tab."
+
+msgid "Session active"
+msgstr "Active session"
+
+msgid "Échange de clés"
+msgstr "Key exchange"
+
+msgid "Clé d'hôte du serveur"
+msgstr "Server host key"
+
+msgid "Chiffrement"
+msgstr "Encryption"
+
+msgid "Intégrité"
+msgstr "Integrity"
+
+msgid "assurée par le chiffrement (AEAD)"
+msgstr "provided by the cipher (AEAD)"
+
+msgid "Échange de clés de toute la chaîne"
+msgstr "Key exchange of the whole chain"
+
+msgid "Post-quantique"
+msgstr "Post-quantum"
+
+msgid "Classique"
+msgstr "Classic"
+
 msgid "Sessions et transferts"
 msgstr "Sessions and transfers"
 

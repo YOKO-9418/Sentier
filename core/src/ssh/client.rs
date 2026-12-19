@@ -46,6 +46,49 @@ struct ClientHandler {
     host_key_fp: Arc<Mutex<Option<String>>>,
     /// 7.1.2 : état post-quantique PARTAGÉ par toute la chaîne (sauts et cible).
     kex_pq: KexState,
+    /// 7.1.3 : noms négociés par le dernier échange de clés de CETTE connexion.
+    names: Arc<Mutex<Option<KexNames>>>,
+}
+
+/// 7.1.3 : algorithmes négociés par le dernier échange de clés d'une connexion
+/// (onglet « Connexion SSH » des Réglages). Noms seulement, nettoyés et bornés
+/// (`sanitize::clean_algo_name`) ; le secret partagé n'est jamais lu.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KexNames {
+    pub kex: String,
+    pub host_key: String,
+    pub cipher: String,
+    /// Intégrité client → serveur et serveur → client (`none` : chiffrement AEAD).
+    pub mac_client: String,
+    pub mac_server: String,
+}
+
+impl KexNames {
+    #[must_use]
+    pub fn new(kex: &str, host_key: &str, cipher: &str, mac_client: &str, mac_server: &str) -> Self {
+        use crate::sanitize::clean_algo_name as c;
+        Self {
+            kex: c(kex),
+            host_key: c(host_key),
+            cipher: c(cipher),
+            mac_client: c(mac_client),
+            mac_server: c(mac_server),
+        }
+    }
+
+    /// Intégrité affichée : `None` si elle est assurée par le chiffrement (AEAD :
+    /// MAC « none » dans les deux sens), sinon le nom (les deux s'ils diffèrent).
+    #[must_use]
+    pub fn integrity(&self) -> Option<String> {
+        let aead = |m: &str| m == "none";
+        if aead(&self.mac_client) && aead(&self.mac_server) {
+            None
+        } else if self.mac_client == self.mac_server {
+            Some(self.mac_client.clone())
+        } else {
+            Some(format!("{} / {}", self.mac_client, self.mac_server))
+        }
+    }
 }
 
 /// 7.1.2 (audit Ra-1) : échanges de clés post-quantiques de toute une chaîne
@@ -159,7 +202,8 @@ impl client::Handler for ClientHandler {
     type Error = russh::Error;
 
     /// 7.1.2 : seul le NOM de l'algorithme négocié est lu ; le secret partagé n'est
-    /// jamais utilisé, copié ni journalisé.
+    /// jamais utilisé, copié ni journalisé. 7.1.3 : noms des 4 algorithmes gardés
+    /// (affichage), un rééchange les remplace.
     async fn kex_done(
         &mut self,
         _shared_secret: Option<&[u8]>,
@@ -167,6 +211,14 @@ impl client::Handler for ClientHandler {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         record_kex(&self.kex_pq, names.kex.as_ref());
+        let n = KexNames::new(
+            names.kex.as_ref(),
+            names.key.as_str(),
+            names.cipher.as_ref(),
+            names.client_mac.as_ref(),
+            names.server_mac.as_ref(),
+        );
+        *self.names.lock().unwrap_or_else(PoisonError::into_inner) = Some(n);
         Ok(())
     }
 
@@ -305,6 +357,8 @@ pub struct Connection {
     auth_key: Option<PathBuf>,
     /// 7.1.2 : état post-quantique de la chaîne (voir `post_quantum`).
     kex_pq: KexState,
+    /// 7.1.3 : algorithmes négociés de CETTE connexion (voir `negotiated`).
+    names: Arc<Mutex<Option<KexNames>>>,
     /// Connexions des sauts ProxyJump (gardées vivantes, fermées avec la cible).
     jumps: Vec<Arc<Connection>>,
 }
@@ -467,6 +521,7 @@ where
     let (state_tx, state_rx) = watch::channel(ConnState::Connected);
     let failure = Arc::new(Mutex::new(None));
     let fp = Arc::new(Mutex::new(None));
+    let names = Arc::new(Mutex::new(None));
     let handler = ClientHandler {
         target: Arc::clone(&target),
         interactor: interactor.clone(),
@@ -475,6 +530,7 @@ where
         failure: Arc::clone(&failure),
         host_key_fp: Arc::clone(&fp),
         kex_pq: Arc::clone(&kex_pq),
+        names: Arc::clone(&names),
     };
 
     let work = async {
@@ -504,6 +560,7 @@ where
         auth_method,
         auth_key,
         kex_pq,
+        names,
         jumps: Vec::new(),
     })
 }
@@ -792,6 +849,13 @@ impl Connection {
         *self.kex_pq.borrow() == Some(true)
     }
 
+    /// 7.1.3 : algorithmes du dernier échange de clés de la connexion CIBLE (copie
+    /// des noms ; `None` avant tout échange).
+    #[must_use]
+    pub fn negotiated(&self) -> Option<KexNames> {
+        self.names.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// 7.1.2 : réveillé à chaque changement de `post_quantum` (rééchange classique).
     #[must_use]
     pub fn kex_changes(&self) -> watch::Receiver<Option<bool>> {
@@ -1033,6 +1097,36 @@ mod tests {
     }
 
     /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.
+    #[test]
+    fn v713_kex_names_integrity_and_cleaning() {
+        let n = KexNames::new(
+            "mlkem768x25519-sha256",
+            "ssh-ed25519",
+            "chacha20-poly1305@openssh.com",
+            "none",
+            "none",
+        );
+        assert_eq!(n.integrity(), None, "AEAD : intégrité assurée par le chiffrement");
+        let n = KexNames::new(
+            "k",
+            "h",
+            "aes256-ctr",
+            "hmac-sha2-256-etm@openssh.com",
+            "hmac-sha2-256-etm@openssh.com",
+        );
+        assert_eq!(n.integrity().as_deref(), Some("hmac-sha2-256-etm@openssh.com"));
+        let n = KexNames::new("k", "h", "aes256-ctr", "hmac-sha2-256", "hmac-sha2-512");
+        assert_eq!(n.integrity().as_deref(), Some("hmac-sha2-256 / hmac-sha2-512"));
+        // « none » d'un seul côté n'est jamais présenté comme AEAD.
+        let n = KexNames::new("k", "h", "c", "none", "hmac-sha2-256");
+        assert_eq!(n.integrity().as_deref(), Some("none / hmac-sha2-256"));
+        // Noms hostiles nettoyés à la construction.
+        let n = KexNames::new("k\u{1b}]0;x\u{7}", "\u{202E}h", "", "m\r\n", &"z".repeat(500));
+        assert_eq!((n.kex.as_str(), n.host_key.as_str(), n.cipher.as_str()), ("k]0;x", "h", "?"));
+        assert_eq!(n.mac_client, "m");
+        assert_eq!(n.mac_server.len(), crate::limits::MAX_ALGO_NAME_BYTES);
+    }
+
     #[test]
     fn v712_post_quantum_kex_names() {
         assert!(is_post_quantum_kex("mlkem768x25519-sha256"));

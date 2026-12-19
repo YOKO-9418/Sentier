@@ -54,33 +54,6 @@ component StatusSegment inherits Rectangle {
     }
 }
 
-// 7.1.2 : information de la barre d'état, NON cliquable, sans animation (icône + texte).
-component StatusInfo inherits Rectangle {
-    in property <IconName> icon;
-    in property <string> text;
-    in property <string> label;
-    in property <brush> tint: Theme.muted;
-    min-width: lay.preferred-width;
-    accessible-role: AccessibleRole.text;
-    accessible-label: root.label;
-    lay := HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 6px;
-        spacing: 4px;
-        Icon {
-            y: (parent.height - self.height) / 2;
-            name: root.icon;
-            size: 14px;
-            tint: root.tint;
-        }
-        Text {
-            text: root.text;
-            color: Theme.muted;
-            vertical-alignment: center;
-        }
-    }
-}
-
 // Contenu d'un groupe d'onglets : barre d'onglets + vue active.
 component TabGroup inherits Rectangle {
     in property <[TabRow]> tabs;
@@ -538,6 +511,15 @@ export component AppWindow inherits Window {
     // V6.1 : onglet des Réglages (gardé pendant la session, jamais enregistré)
     // et bilan de sécurité (vidé hors de l'onglet Sécurité et au verrouillage).
     in-out property <int> prefs-tab: 0;
+    // 7.1.3 : onglet « Connexion SSH ».
+    in property <bool> prefs-conn-has;
+    in property <string> prefs-conn-alias;
+    in property <string> prefs-conn-kex;
+    in property <string> prefs-conn-host-key;
+    in property <string> prefs-conn-cipher;
+    in property <string> prefs-conn-mac;
+    in property <bool> prefs-conn-pq;
+    callback prefs-conn-open();
     callback prefs-tab-changed(int);
     changed prefs-tab => { root.prefs-tab-changed(root.prefs-tab); }
     in property <bool> prefs-sec-busy;
@@ -1225,12 +1207,13 @@ export component AppWindow inherits Window {
                         clicked(x, y) => { root.status-segment("autolock", x, y); }
                     }
                     // 7.1.2 : échange de clés de la session active ; le texte dit l'état
-                    // (jamais la couleur seule).
-                    if root.status-kex != "": StatusInfo {
+                    // (jamais la couleur seule). 7.1.3 : clic = Réglages > Connexion SSH.
+                    if root.status-kex != "": StatusSegment {
                         icon: IconName.shield;
                         text: root.status-kex;
                         label: root.status-kex-label;
                         tint: root.status-kex-pq ? Theme.ok : Theme.muted;
+                        clicked(x, y) => { root.status-segment("kex", x, y); }
                     }
                     Text {
                         text: root.status-right;
@@ -1333,6 +1316,14 @@ export component AppWindow inherits Window {
             covered: root.dialog-visible;
             acrylic-ok: root.prefs-acrylic-ok;
             current-tab <=> root.prefs-tab;
+            conn-has: root.prefs-conn-has;
+            conn-alias: root.prefs-conn-alias;
+            conn-kex: root.prefs-conn-kex;
+            conn-host-key: root.prefs-conn-host-key;
+            conn-cipher: root.prefs-conn-cipher;
+            conn-mac: root.prefs-conn-mac;
+            conn-pq: root.prefs-conn-pq;
+            conn-open => { root.prefs-conn-open(); }
             sec-busy: root.prefs-sec-busy;
             sec-has-score: root.prefs-sec-has-score;
             sec-score: root.prefs-sec-score;

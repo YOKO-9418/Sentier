@@ -32,6 +32,23 @@ export struct ThemeColorRow {
 // principale (`prefs-*`), donc rien n'est perdu en changeant d'onglet.
 // « Annuler » et « Appliquer » valent pour TOUS les onglets. Le choix de
 // l'onglet garde sa valeur pendant la session (jamais enregistré).
+// 7.1.3 : une ligne de l'onglet « Connexion SSH » : libellé atténué, valeur sélectionnable à l'œil
+// (coupée au caractère : un nom d'algorithme n'a pas d'espace).
+component ConnItem inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <brush> tint: Theme.text;
+    spacing: 2px;
+    FieldLabel { text: root.label; font-size: 12px; }
+    Text {
+        text: root.value;
+        color: root.tint;
+        wrap: char-wrap;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.label + " : " + root.value;
+    }
+}
+
 export component PrefsDialog inherits DialogFrame {
     in-out property <int> font: 14;
     in-out property <int> scrollback: 2000;
@@ -103,6 +120,17 @@ export component PrefsDialog inherits DialogFrame {
     in property <[SecFinding]> sec-findings;
     callback sec-open();
     callback sec-recompute();
+    // 7.1.3 : onglet « Connexion SSH » : noms négociés de la session active
+    // (instantané pris à l'ouverture de l'onglet ; vidé en le quittant et au verrouillage).
+    in property <bool> conn-has;
+    in property <string> conn-alias;
+    in property <string> conn-kex;
+    in property <string> conn-host-key;
+    in property <string> conn-cipher;
+    // Vide : intégrité assurée par le chiffrement (AEAD).
+    in property <string> conn-mac;
+    in property <bool> conn-pq;
+    callback conn-open();
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -117,9 +145,9 @@ export component PrefsDialog inherits DialogFrame {
     card-width: 760px;
     animate-open: true;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Sécurité")];
-    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), ""];
-    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield];
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité")];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect];
     close => { root.cancel(); }
     nav-footer: root.version;
     nav-footer-link: @tr("À propos de Sentier…");
@@ -683,6 +711,41 @@ export component PrefsDialog inherits DialogFrame {
                         clicked => { autolock-spin.focus(); }
                     }
                 }
+            }
+        }
+    }
+
+    // ── Sécurité · Connexion SSH (7.1.3) ── algorithmes négociés de la session
+    // active, noms seulement (jamais de secret) ; libellé au-dessus de la valeur
+    // (noms longs coupés au caractère, jamais tronqués).
+    if root.current-tab == 5: VerticalLayout {
+        min-height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        init => { root.conn-open(); }
+        Text {
+            text: @tr("Algorithmes négociés avec le serveur pour la session de l'onglet actif, relevés à l'ouverture de cet onglet.");
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        if !root.conn-has: Text {
+            text: @tr("Aucune session SSH active : sélectionnez une console ou une vue Fichiers connectée, puis rouvrez cet onglet.");
+            wrap: word-wrap;
+        }
+        if root.conn-has: VerticalLayout {
+            spacing: 8px;
+            ConnItem { label: @tr("Session active"); value: root.conn-alias; }
+            ConnItem { label: @tr("Échange de clés"); value: root.conn-kex; }
+            ConnItem { label: @tr("Clé d'hôte du serveur"); value: root.conn-host-key; }
+            ConnItem { label: @tr("Chiffrement"); value: root.conn-cipher; }
+            ConnItem {
+                label: @tr("Intégrité");
+                value: root.conn-mac != "" ? root.conn-mac : @tr("assurée par le chiffrement (AEAD)");
+            }
+            ConnItem {
+                label: @tr("Échange de clés de toute la chaîne");
+                value: root.conn-pq ? @tr("Post-quantique") : @tr("Classique");
+                tint: root.conn-pq ? Theme.ok : Theme.text;
             }
         }
     }

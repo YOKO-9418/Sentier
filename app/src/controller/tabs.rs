@@ -351,17 +351,20 @@ impl App {
         self.update_status_right();
     }
 
-    pub(super) fn update_status_right(&self) {
-        let st = self.st.borrow();
-        // 7.1.2 : échange de clés de la session de l'onglet actif (connexion vivante seulement).
-        let kex_pq = st
-            .groups
+    /// 7.1.3 : connexion VIVANTE de l'onglet actif (barre d'état, Réglages > Connexion SSH).
+    pub(super) fn active_live_conn(st: &super::State) -> Option<(&str, &Arc<Connection>)> {
+        st.groups
             .get(st.active_group)
             .and_then(|g| g.active)
             .and_then(|id| st.tabs.iter().find(|t| t.id == id))
             .and_then(|t| st.conns.iter().find(|c| c.id == t.conn_id && c.is_live()))
-            .and_then(|c| c.conn.as_ref())
-            .map(|c| c.post_quantum());
+            .and_then(|c| c.conn.as_ref().map(|conn| (c.alias.as_str(), conn)))
+    }
+
+    pub(super) fn update_status_right(&self) {
+        let st = self.st.borrow();
+        // 7.1.2 : échange de clés de la session de l'onglet actif (connexion vivante seulement).
+        let kex_pq = Self::active_live_conn(&st).map(|(_, c)| c.post_quantum());
         let (kex, kex_label) = super::statusbar::kex_segment(kex_pq);
         self.ui.set_status_kex(kex.into());
         self.ui.set_status_kex_label(kex_label.into());

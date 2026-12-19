@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use unicode_width::UnicodeWidthChar;
 
 use crate::limits::{
-    MAX_COLS, MAX_GUARD_CSI_BYTES, MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS, MAX_ZERO_WIDTH_RUN,
-    PASTE_PREVIEW_HEAD_CHARS, PASTE_PREVIEW_LINES, PASTE_PREVIEW_MAX_MARKS, PASTE_PREVIEW_TAIL_CHARS,
-    PASTE_PREVIEW_TAIL_LINES, PREVIEW_WRAP_COLS,
+    MAX_ALGO_NAME_BYTES, MAX_COLS, MAX_GUARD_CSI_BYTES, MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS,
+    MAX_ZERO_WIDTH_RUN, PASTE_PREVIEW_HEAD_CHARS, PASTE_PREVIEW_LINES, PASTE_PREVIEW_MAX_MARKS,
+    PASTE_PREVIEW_TAIL_CHARS, PASTE_PREVIEW_TAIL_LINES, PREVIEW_WRAP_COLS,
 };
 use crate::tr_fmt;
 
@@ -236,6 +236,20 @@ pub fn clean_display(raw: &str, max_bytes: usize) -> String {
         out.push(c);
     }
     out
+}
+
+/// 7.1.3 : nom d'algorithme SSH affiché (échange de clés, clé d'hôte,
+/// chiffrement, intégrité) : seuls les caractères US-ASCII imprimables sans
+/// espace sont gardés (RFC 4251 ; aucun contrôle, aucun caractère de mise en
+/// forme), `MAX_ALGO_NAME_BYTES` au plus ; vide → « ? ».
+#[must_use]
+pub fn clean_algo_name(raw: &str) -> String {
+    let s: String = raw.chars().filter(char::is_ascii_graphic).take(MAX_ALGO_NAME_BYTES).collect();
+    if s.is_empty() {
+        "?".to_owned()
+    } else {
+        s
+    }
 }
 
 /// Caractères de mise en forme Unicode (bidi, zéro-largeur) qui permettent
@@ -862,6 +876,21 @@ mod tests {
         assert_eq!(single_line_without_enter("ls"), ("ls".to_owned(), false));
         assert_eq!(single_line_without_enter("\r"), (String::new(), true));
         assert_eq!(single_line_without_enter("a\r\r\r"), ("a".to_owned(), true));
+    }
+
+    #[test]
+    fn v713_algo_names_cleaned_and_bounded() {
+        assert_eq!(clean_algo_name("mlkem768x25519-sha256"), "mlkem768x25519-sha256");
+        assert_eq!(clean_algo_name("chacha20-poly1305@openssh.com"), "chacha20-poly1305@openssh.com");
+        // Contrôles, ESC, espaces, bidi, zéro-largeur, non-ASCII : retirés.
+        assert_eq!(clean_algo_name("aes\u{1b}[31m256\r\n-gcm \u{202E}x\u{200B}é\u{9b}"), "aes[31m256-gcmx");
+        // Longueur bornée (un serveur ne choisit pas la taille de l'affichage).
+        let long = "a".repeat(10_000);
+        assert_eq!(clean_algo_name(&long).len(), crate::limits::MAX_ALGO_NAME_BYTES);
+        // Rien d'affichable : marque explicite, jamais un champ vide trompeur.
+        for empty in ["", "\u{0}\u{7}", "   ", "\u{202E}"] {
+            assert_eq!(clean_algo_name(empty), "?", "{empty:?}");
+        }
     }
 
     #[test]
