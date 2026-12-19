@@ -8,6 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::{ModelRc, SharedString, VecModel};
+use sshclient_core::limits::MAX_ALIAS_DISPLAY_BYTES;
+use sshclient_core::sanitize::clean_display;
 use sshclient_core::ssh::algos::{
     compare, compare_auth, is_aead, trait_of, AuthKind, ConnInfo, Family, Trait,
 };
@@ -163,7 +165,7 @@ pub fn groups(info: Option<&ConnInfo>) -> Vec<Group> {
                 if t == Trait::PostQuantumHybrid { KIND_OK } else { KIND_WARN },
             )
         });
-        let alias = sshclient_core::sanitize::clean_display(&hop.alias, 64);
+        let alias = clean_display(&hop.alias, MAX_ALIAS_DISPLAY_BYTES);
         out.push(Group { title: tx::hop_title(i + 1, &alias), used, note, kind, others: String::new() });
     }
     out
@@ -210,7 +212,7 @@ impl App {
             return;
         }
         let info = self.active_connection().map(|c| c.info());
-        let alias = info.as_ref().map(|i| sshclient_core::sanitize::clean_display(&i.alias, 64));
+        let alias = info.as_ref().map(|i| clean_display(&i.alias, MAX_ALIAS_DISPLAY_BYTES));
         self.ui.set_prefs_conn_summary(
             tx::summary(alias.as_deref(), info.as_ref().and_then(|i| i.post_quantum)).into(),
         );
@@ -240,7 +242,7 @@ impl App {
             return;
         }
         let Some(info) = self.active_connection().map(|c| c.info()) else { return };
-        let alias = sshclient_core::sanitize::clean_display(&info.alias, 64);
+        let alias = clean_display(&info.alias, MAX_ALIAS_DISPLAY_BYTES);
         let spec = DialogSpec {
             title: tx::detail_title().into(),
             text: tx::summary(Some(&alias), info.post_quantum),
@@ -304,6 +306,11 @@ mod tests {
         assert_eq!(g[3].kind, KIND_WARN);
         assert_eq!(g.len(), 5, "un saut");
         assert!(!g[4].title.contains('\u{1b}'), "alias nettoyé");
+        // Alias hostile très long : borné (limits::MAX_ALIAS_DISPLAY_BYTES).
+        let mut long = c.clone();
+        long.hops = vec![HopInfo { alias: "a".repeat(5000), negotiated: None }];
+        let t = &groups(Some(&long))[4].title;
+        assert!(t.len() < MAX_ALIAS_DISPLAY_BYTES + 64, "titre borné : {}", t.len());
         assert_eq!(g[4].kind, KIND_NONE);
         let macs = g[1].others.lines().filter(|l| l.starts_with("hmac-sha2-256-etm")).count();
         assert_eq!(macs, 1);

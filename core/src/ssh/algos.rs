@@ -6,10 +6,8 @@
 use russh::keys::Algorithm;
 use russh::Preferred;
 
+pub use crate::limits::MAX_ALGO_NAME_BYTES;
 use crate::sanitize::clean_display;
-
-/// Longueur maximale d'un nom d'algorithme affiché (octets).
-pub const MAX_ALGO_NAME_BYTES: usize = 64;
 
 /// Famille d'algorithmes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
