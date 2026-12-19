@@ -100,14 +100,15 @@ impl std::fmt::Debug for Vault {
 }
 
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
-    s.as_bytes()
-        .chunks_exact(2)
-        .map(|p| {
-            let h = char::from(*p.first()?).to_digit(16)?;
-            let l = char::from(*p.get(1)?).to_digit(16)?;
+    let (pairs, _) = s.as_bytes().as_chunks::<2>();
+    pairs
+        .iter()
+        .map(|&[h, l]| {
+            let h = char::from(h).to_digit(16)?;
+            let l = char::from(l).to_digit(16)?;
             u8::try_from(h * 16 + l).ok()
         })
         .collect()

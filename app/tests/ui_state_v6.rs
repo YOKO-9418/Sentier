@@ -138,7 +138,7 @@ fn hostile_ui_values_bounded(h: &Harness) {
         h.app.prefs_apply();
         h.pump(10);
         let o = h.app.settings_snapshot().term_opacity;
-        assert!((30..=100).contains(&o) && o % 5 == 0, "{v} → {o}");
+        assert!((30..=100).contains(&o) && o.is_multiple_of(5), "{v} → {o}");
     }
     h.app.prefs_open();
     h.pump(10);

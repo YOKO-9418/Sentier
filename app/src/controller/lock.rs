@@ -438,7 +438,7 @@ impl App {
             fn step(weak: std::rc::Weak<App>, i: u32, n: u32) {
                 use sshclient_core::display::{DateFmt, DecimalSep, LangPref, Prefs, SizeUnits, TimeFmt};
                 let Some(app) = weak.upgrade() else { return };
-                let en = i % 2 == 0;
+                let en = i.is_multiple_of(2);
                 app.apply_display_prefs(if en {
                     Prefs {
                         lang: LangPref::EnUs,

@@ -74,14 +74,13 @@ impl SecretBytes {
     /// une chaîne secrète. Retourne `None` si les octets sont invalides.
     pub fn utf16le_to_secret_string(&self) -> Option<SecretString> {
         let b = self.expose();
-        if b.len() % 2 != 0 {
+        if !b.len().is_multiple_of(2) {
             return None;
         }
         let mut units: Zeroizing<Vec<u16>> = Zeroizing::new(Vec::with_capacity(b.len() / 2));
-        for pair in b.chunks_exact(2) {
-            if let [lo, hi] = pair {
-                units.push(u16::from_le_bytes([*lo, *hi]));
-            }
+        let (pairs, _) = b.as_chunks::<2>();
+        for &pair in pairs {
+            units.push(u16::from_le_bytes(pair));
         }
         // Capacité maximale d'avance (≤ 3 octets UTF-8 par unité UTF-16) :
         // aucune réallocation, donc aucune copie non effacée.
