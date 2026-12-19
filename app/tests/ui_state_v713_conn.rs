@@ -55,7 +55,11 @@ fn v713_ssh_connection_tab() {
     }));
     let mut t = common::target(srv.port, d.path());
     t.identity_files = vec![key];
-    let (tx, _ev) = common::auto_user(common::Answers { accept_host: true, ..Default::default() });
+    // `auto_user` lance sa tâche sur le runtime courant : contexte du runtime du test, limité à cet appel.
+    let (tx, _ev) = {
+        let _rt = rt.enter();
+        common::auto_user(common::Answers { accept_host: true, ..Default::default() })
+    };
     let conn = Arc::new(rt.block_on(sshclient_core::ssh::connect(t, tx, Arc::new(RenameReplacer))).unwrap());
     let conn_id = 920_001;
     h.app.st.borrow_mut().conns.push(ConnEntry {
