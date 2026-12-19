@@ -56,11 +56,12 @@ main et validé ou refusé chaque étape ; il n'a ni écrit ni relu le code lign
 Ce que cela implique, honnêtement :
 - **Aucun audit de sécurité humain ou indépendant** n'a été réalisé. Les « audits »
   mentionnés dans `REPRISE.md` ont été menés par l'IA elle-même sur son propre code.
-- Les tests automatiques (environ 440), `clippy` en mode strict et
+- Les tests automatiques (environ 470), `clippy` en mode strict et
   `cargo deny` réduisent le risque, mais **ne le suppriment pas**.
 - Le logiciel est fourni **sans aucune garantie** (voir la licence). N'y confiez pas,
   sans l'avoir évalué vous-même, des serveurs ou des données critiques.
-- L'exe n'est **pas signé** : SmartScreen affichera un avertissement.
+- L'exe n'est **pas signé** : SmartScreen affichera un avertissement, et Smart App Control
+  (Windows 11), s'il est actif, peut le bloquer (voir [Installation](#installation)).
 - Le projet est développé et testé sous Windows ; l'auteur ne peut pas corriger seul
   un défaut de code. Les relectures, retours et rapports de bugs sont les bienvenus.
 
@@ -77,6 +78,9 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   commentaires conservés).
 - Groupes, étiquettes, favoris et pastilles d'état des hôtes.
 - ProxyJump (jusqu'à 4 sauts, chaque saut vérifié comme la cible).
+- Indicateur **post-quantique** dans la barre d'état : « Post-quantique » quand tous les
+  échanges de clés de la session (sauts et renégociations compris) ont utilisé
+  `mlkem768x25519-sha256`, « Classique » sinon.
 
 **Terminal**
 - Émulation complète (moteur `alacritty_terminal`), avec souris, sélection et défilement.
@@ -108,7 +112,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 **Clés et hôtes**
 - Génération de clés Ed25519 et installation de la clé publique sur un serveur.
 - Gestion des hôtes connus (`known_hosts`).
-- Agent OpenSSH de Windows pris en charge pour l'authentification.
+- Agent OpenSSH de Windows pris en charge pour l'authentification ; il n'est utilisé que
+  si son canal appartient au compte Windows courant, au système ou aux administrateurs.
 
 **Confort**
 - Palette de commandes (Ctrl+Maj+P) pour retrouver une session ou une commande.
@@ -140,7 +145,11 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
   utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
   grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
-  règlent dans Réglages > Sécurité.
+  règlent dans Réglages > Sécurité. Compte Windows **sans mot de passe** (confirmé par
+  Windows) : un bouton « Déverrouiller » ouvre Sentier sans saisie ; le verrouillage
+  n'arrête alors personne devant le PC (voir [SECURITY.md](SECURITY.md)) et Réglages >
+  Sécurité conseille d'ajouter un mot de passe. Un compte qui a un mot de passe ne
+  s'ouvre jamais sans lui.
 - **Sauvegarde chiffrée** des sessions (Argon2id + ChaCha20-Poly1305).
 - **Entrées non fiables bornées et validées** (module `limits`). Les chemins réseau
   (UNC) venant d'un fichier ou d'un import sont refusés.
@@ -196,6 +205,14 @@ sont justifiées (version, licence, raison) dans `REPRISE.md`, section 7.
 
 Si Windows SmartScreen affiche un avertissement au premier lancement (exe non
 signé), choisissez « Informations complémentaires », puis « Exécuter quand même ».
+
+Si **Smart App Control** (Windows 11) est actif, il peut bloquer l'exe sans proposer de
+l'exécuter (« Une stratégie de contrôle d'application a bloqué ce fichier ») : un exe non
+signé et récent n'a pas encore de réputation chez Microsoft. Le réglage se trouve dans
+Sécurité Windows > Contrôle des applications et du navigateur ; lisez la documentation
+de Microsoft avant de le désactiver. Pour un simple essai sans toucher à votre Windows,
+`tools\sandbox-test.ps1` (dans le dépôt et l'archive source) lance Sentier dans Windows
+Sandbox, où Smart App Control est coupé dans la Sandbox seulement.
 
 **Où sont les données ?**
 - Sentier utilise vos fichiers OpenSSH dans `%USERPROFILE%\.ssh\`.
@@ -279,9 +296,11 @@ rendu à l'écran sur un appareil ARM n'a pas été vérifié.
 - Windows 10/11 x64 ; ARM64 expérimental (voir ci-dessus) ; ni Linux, ni macOS.
 - Pas de clés RSA, pas de `ProxyCommand`, pas de transfert d'agent ni de format PuTTY.
 - Barre de menus dessinée par l'application : pas d'accélérateurs Alt+lettre ni F10.
-- Intégration continue (GitHub Actions, `windows-latest` et `windows-11-arm`) : `cargo fmt`, `clippy` et
-  `cargo test` à chaque push sur `main` et chaque pull request ; les tests à la main
-  (interface, Windows Hello, mesures) restent manuels.
+- Intégration continue (GitHub Actions) à chaque push sur `main` et chaque pull request :
+  `cargo fmt`, `clippy` et `cargo test` sur `windows-latest` et `windows-11-arm` ; le
+  cœur (`core`) aussi sur Linux x64 et ARM64 ; contrôle des dépendances par `cargo deny`
+  (avis de sécurité, licences, sources), aussi chaque semaine et avant toute release.
+  Les tests à la main (interface, Windows Hello, mesures) restent manuels.
 - Détail complet : `REPRISE.md`, section 8.
 
 ## Compiler depuis les sources
@@ -297,6 +316,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 
 Vérifications : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
+
+Le cœur (`core`, sans interface) se compile et se teste aussi sous Linux :
+`cargo test -p sshclient-core --locked`. L'application, elle, ne fonctionne que sous Windows.
 
 ARM64 : sur un PC Windows ARM64, toolchain `stable-aarch64-pc-windows-msvc`, outils
 C++ ARM64 de Visual Studio et `clang` (LLVM) dans le `PATH` (exigé par `ring`), puis

@@ -20,7 +20,8 @@ votre session Windows. Windows Hello (ou le mot de passe Windows) verrouille
 |---|---|
 | Le fichier `secrets.json` est copié sur un autre PC ou dans une sauvegarde | **Oui** : illisible sans votre session Windows |
 | Un **autre compte** Windows du même PC | **Oui** : DPAPI est lié à votre compte |
-| Quelqu'un devant Sentier **verrouillé** (manuellement ou par inactivité) | **Oui** : Hello ou mot de passe Windows exigé (depuis la 7.1.1, plus aucun contournement par « Ouvrir en mode verrouillé ») |
+| Quelqu'un devant Sentier **verrouillé** (manuellement ou par inactivité), votre compte Windows ayant un mot de passe | **Oui** : Hello ou mot de passe Windows exigé (depuis la 7.1.1, plus aucun contournement par « Ouvrir en mode verrouillé ») |
+| Quelqu'un devant Sentier **verrouillé**, sur un compte Windows **sans mot de passe** | **Non** : Windows confirme que le compte n'a pas de mot de passe et « Déverrouiller » ouvre Sentier d'un clic (7.1.2) ; la session Windows ouverte permet déjà de lire le coffre DPAPI. Ajoutez un mot de passe Windows (puis Windows Hello si l'appareil le permet) : Réglages > Sécurité le rappelle |
 | Un **programme malveillant lancé sous votre compte** (voleur d'informations…) | **Non** : il peut demander à DPAPI de déchiffrer, sans passer par Hello |
 | Un **administrateur** du PC, ou quelqu'un qui connaît votre mot de passe Windows | **Non** : il peut récupérer les clés de DPAPI (outils publics) |
 
