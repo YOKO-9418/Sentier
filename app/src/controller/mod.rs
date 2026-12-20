@@ -20,6 +20,7 @@ pub mod list;
 pub mod lock;
 pub mod menu;
 pub mod palette;
+pub mod paneadapter;
 pub mod panel;
 pub mod prefs;
 pub mod security;
