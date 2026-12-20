@@ -146,13 +146,21 @@ impl App {
     }
 
     /// Ouvre une vue (terminal ou fichiers) sur la session : réutilise la
-    /// connexion existante (7.1.4 : une qui a encore de la place), sauf si `force_new`.
+    /// connexion existante (7.1.4 : une qui a encore de la place, sinon une en
+    /// cours d'établissement), sauf si `force_new`.
     pub fn open_session(self: &Rc<Self>, alias: &str, kind: NewTab, force_new: bool, group: usize) {
         if !force_new {
             if let Some((conn_id, conn)) = self.view_conn(alias) {
                 // Vue supplémentaire sur une connexion établie : pas de nouvelle vérification.
                 let tab = self.create_tab(conn_id, alias, kind, group);
                 self.start_tab(tab, conn);
+                return;
+            }
+            // 7.1.4 (ré-audit) : connexion de la session en cours : la vue l'attend
+            // (`on_connected` la démarre) ; une seule authentification.
+            if let Some(conn_id) = self.pending_view_conn(alias) {
+                let tab = self.create_tab(conn_id, alias, kind, group);
+                self.set_tab_info(tab, tx::tab_connecting());
                 return;
             }
         }

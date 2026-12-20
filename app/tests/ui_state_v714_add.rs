@@ -9,7 +9,9 @@
 //!   trop, coup sur coup, sont rouvertes sur UNE nouvelle connexion ; la
 //!   connexion pleine n'est plus proposée, puis de nouveau après une fermeture ;
 //!   aucune reprise verrouillée, pour une session supprimée, ni sans autre vue
-//!   réellement ouverte sur la connexion (audit).
+//!   réellement ouverte sur la connexion (audit) ; une vue ouverte pendant
+//!   l'établissement attend la connexion en cours ; un shell terminé rend la
+//!   connexion de nouveau disponible (ré-audit).
 //!
 //! Vraie connexion au serveur de test de `core` (clé sans phrase de passe dans
 //! le dossier `.ssh` du banc, hôte connu). Un seul banc par processus.
@@ -24,6 +26,7 @@ mod common;
 use harness::Harness;
 use slint::Model;
 use sshclient_app::controller::tabs::{NewTab, TabKind};
+use sshclient_app::term::session::TermCmd;
 use sshclient_core::testutil::TempDir;
 
 fn ids(h: &Harness) -> Vec<String> {
@@ -97,15 +100,12 @@ fn v714_add_button_and_session_limit() {
     h.app.palette_close();
     h.pump(300);
 
-    // 2. Premier terminal (groupe A), vraie connexion.
+    // 2. Premier terminal (groupe A), vraie connexion ; AVANT qu'elle soit
+    //    établie, « + » du groupe B (vide) : session de l'onglet actif de A ;
+    //    « Fichiers SFTP » ouvre DANS B et ATTEND la connexion en cours (ré-audit :
+    //    avant, une seconde connexion et une seconde authentification).
     h.app.open_session("demo", NewTab::Terminal, false, 0);
     let a = h.app.active_tab(0).unwrap();
-    assert!(h.wait_for(15000, || ready(&h, a)), "terminal sur la connexion A");
-    let conn_a = conn_of(&h, a);
-    assert_eq!(conns(&h), 1);
-
-    // 3. « + » du groupe B (vide) : session de l'onglet actif de A ; « Fichiers
-    //    SFTP » ouvre DANS B, sur la même connexion.
     h.app.tab_add_menu(1, 10.0, 10.0);
     assert_eq!(ids(&h), ["terminal", "files", "", "other"]);
     let m = h.ui.get_ctx_menu_entries();
@@ -114,7 +114,10 @@ fn v714_add_button_and_session_limit() {
     h.app.menu_activated("files");
     let b = h.app.active_tab(1).expect("onglet ouvert dans le groupe B");
     assert_ne!(h.ui.get_layout(), 0, "groupe B affiché");
+    assert_eq!(conns(&h), 1, "une seule connexion en cours");
+    assert!(h.wait_for(15000, || ready(&h, a)), "terminal sur la connexion A");
     assert!(h.wait_for(15000, || ready(&h, b)), "fichiers sur la connexion A");
+    let conn_a = conn_of(&h, a);
     assert_eq!(conn_of(&h, b), conn_a);
     assert_eq!(conns(&h), 1);
     assert!(h.app.st.borrow().groups[0].order == [a]);
@@ -179,6 +182,14 @@ fn v714_add_button_and_session_limit() {
     h.app.with_term(c, |t| t.tx = k1);
     h.app.with_term(c2, |t| t.tx = k2);
     h.app.remove_tab(x);
+    // 5d. Ré-audit : un shell de C se termine (« exit ») : son canal est fermé,
+    //     C a de nouveau de la place et redevient proposée (avant : écartée
+    //     jusqu'à la fermeture d'une vue encore vivante).
+    assert!(h.app.st.borrow().full_conns.contains(&conn_c));
+    let tx = h.app.with_term(c, |t| t.tx.clone()).flatten().unwrap();
+    assert!(tx.try_send(TermCmd::Input(b"exit\r".to_vec())).is_ok());
+    assert!(h.wait_for(15000, || !banner(&h, c).is_empty()), "session terminée");
+    assert!(!h.app.st.borrow().full_conns.contains(&conn_c));
 
     // 6. Une vue de A se ferme : A de nouveau proposée ; la vue suivante y va
     //    (fermeture du canal attendue côté serveur).

@@ -286,12 +286,23 @@ impl App {
                     None => tr::session_ended().to_owned(),
                 };
                 self.with_term(tab_id, |t| t.tx = None);
+                self.session_released(tab_id);
                 self.set_tab_banner(tab_id, &m);
             }
             TermEvent::Error(e) => {
                 self.with_term(tab_id, |t| t.tx = None);
+                self.session_released(tab_id);
                 self.set_tab_banner(tab_id, &tr::disconnected(&e.to_string()));
             }
+        }
+    }
+
+    /// 7.1.4 (ré-audit) : le shell de l'onglet est terminé (canal fermé) : sa
+    /// connexion a de nouveau de la place pour une vue.
+    fn session_released(&self, tab_id: u64) {
+        let mut st = self.st.borrow_mut();
+        if let Some(c) = st.tabs.iter().find(|t| t.id == tab_id).map(|t| t.conn_id) {
+            st.full_conns.remove(&c);
         }
     }
 
