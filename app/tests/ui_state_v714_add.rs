@@ -182,11 +182,11 @@ fn v714_add_button_and_session_limit() {
 
     // 6. Une vue de A se ferme : A de nouveau proposée ; la vue suivante y va
     //    (fermeture du canal attendue côté serveur).
-    let closed = |h: &Harness| srv.events.all().iter().filter(|e| e.as_str() == "session fermée").count();
-    let before = closed(&h);
+    let closed = || srv.events.all().iter().filter(|e| e.as_str() == "session fermée").count();
+    let before = closed();
     h.app.remove_tab(b);
     assert!(!h.app.st.borrow().full_conns.contains(&conn_a));
-    assert!(h.wait_for(15000, || closed(&h) > before), "session SFTP fermée sur le serveur");
+    assert!(h.wait_for(15000, || closed() > before), "session SFTP fermée sur le serveur");
     h.app.open_session("demo", NewTab::Terminal, false, 0);
     let e = h.app.active_tab(0).unwrap();
     assert_eq!(conn_of(&h, e), conn_a);
