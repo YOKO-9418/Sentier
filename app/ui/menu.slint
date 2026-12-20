@@ -46,14 +46,21 @@ export component MenuPanel inherits Rectangle {
     // création, minuteur à UN déclenchement. La taille du menu (popup) reste
     // celle du contenu. Copie inerte (`ghost`) : pleine hauteur à la création,
     // puis repli (`fold`, 100 ms, courbe qui accélère) par le même minuteur.
+    // 7.1.4 : départ LU à la création (Slint n'anime que depuis une valeur déjà
+    // lue : sinon, créé pendant un clic, le menu pouvait s'ouvrir, ou la copie se
+    // replier, d'un coup) ; courbe d'ouverture = miroir exact de la fermeture.
     property <bool> opened;
+    property <float> reveal-start;
+    property <float> fold-start;
     init => {
         if !Theme.animations && !root.ghost {
             root.opened = true;
         }
+        root.reveal-start = root.reveal;
+        root.fold-start = root.fold;
     }
     property <float> reveal: root.opened ? 1 : 0;
-    animate reveal { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    animate reveal { duration: 150ms; easing: cubic-bezier(0, 0, 0.4, 1); }
     property <float> fold: root.ghost && root.opened ? 1 : 0;
     animate fold { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
     Timer {

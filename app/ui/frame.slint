@@ -102,15 +102,22 @@ export component DialogFrame inherits Rectangle {
     // Ouverture : `opened` est figé à la création (une bascule du réglage pendant
     // que le cadre est ouvert ne rejoue rien) ; minuteur à UN déclenchement
     // (s'arrête dès `opened`), donc rien ne tourne au repos.
+    // 7.1.4 : départ LU à la création (Slint n'anime que depuis une valeur déjà
+    // lue : sinon, créé pendant un clic, l'élément pouvait s'ouvrir d'un coup) ;
+    // courbe d'ouverture = miroir exact de celle de fermeture.
     property <bool> opened;
+    property <length> rise-start;
+    property <float> fade-start;
     init => {
         if !(Theme.animations && root.animate-open) {
             root.opened = true;
         }
+        root.rise-start = root.rise;
+        root.fade-start = root.fade;
     }
     property <length> rise: root.opened ? 0px : 16px;
     property <float> fade: root.opened ? 1 : 0;
-    animate rise, fade { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    animate rise, fade { duration: 150ms; easing: cubic-bezier(0, 0, 0.4, 1); }
     Timer {
         interval: 1ms;
         running: !root.opened;
@@ -465,15 +472,23 @@ export component PanelFrame inherits Rectangle {
     // droite en 100 ms, INERTE. Fond de l'emplacement OPAQUE pendant le glissement
     // d'ouverture ; transparent à la fermeture : la copie glisse par-dessus la zone
     // des onglets déjà élargie (`app.slint`), qui apparaît derrière elle.
+    // 7.1.4 : départ UNIFORME des quatre panneaux. Image de préparation (avant
+    // `opened`) : contenu posé à sa place finale SOUS un cache opaque (polices,
+    // mise en page prêtes), puis glissement. Le départ `slide` est LU à la
+    // création : Slint n'anime que depuis une valeur déjà lue ; un panneau créé
+    // pendant un clic pouvait sinon s'ouvrir d'un coup si le minuteur partait
+    // avant la première image. Courbe d'ouverture = miroir exact de celle de fermeture.
     in property <bool> closing;
     property <bool> opened;
+    property <float> slide-start;
     init => {
         if !Theme.animations {
             root.opened = true;
         }
+        root.slide-start = root.slide;
     }
     property <float> slide: root.opened ? 0 : 1;
-    animate slide { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    animate slide { duration: 150ms; easing: cubic-bezier(0, 0, 0.4, 1); }
     property <float> slide-out: root.closing ? 1 : 0;
     animate slide-out { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
     Timer {
@@ -490,7 +505,7 @@ export component PanelFrame inherits Rectangle {
     clip: true;
 
     sheet := Rectangle {
-        x: root.width * (root.slide + root.slide-out);
+        x: root.opened ? root.width * (root.slide + root.slide-out) : 0;
         width: root.width;
         height: root.height;
         background: Theme.surface;
@@ -573,6 +588,11 @@ export component PanelFrame inherits Rectangle {
                 }
             }
         }
+    }
+    // 7.1.4 : cache de l'image de préparation (même fond que l'emplacement).
+    Rectangle {
+        visible: !root.opened;
+        background: Theme.bg;
     }
     // Fermeture en cours : rien n'est cliquable.
     if root.closing: TouchArea { }
