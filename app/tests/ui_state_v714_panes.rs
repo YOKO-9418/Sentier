@@ -103,7 +103,15 @@ fn group_len(h: &Harness, g: usize) -> usize {
 fn check(h: &Harness, step: usize, op: &str) {
     h.app.refresh_tabs();
     let (expected, visible) = oracle(h);
-    assert_eq!(shown(h), expected, "pas {step} ({op}) : affichage A/B différent de la 7.1.3");
+    let now = shown(h);
+    assert_eq!(now, expected, "pas {step} ({op}) : affichage A/B différent de la 7.1.3");
+    // Audit 7.1.4 (Info B-I2) : chaque onglet ouvert est affiché dans
+    // exactement une ligne (aucune session invisible, aucun doublon).
+    let mut displayed: Vec<i32> = now.rows.iter().flatten().map(|r| r.0).collect();
+    displayed.sort_unstable();
+    let mut open: Vec<i32> = tab_ids(h).iter().map(|id| i32::try_from(id % 1_000_000).unwrap()).collect();
+    open.sort_unstable();
+    assert_eq!(displayed, open, "pas {step} ({op}) : onglet absent ou affiché deux fois");
     for id in tab_ids(h) {
         if let Some(Some(v)) = h.app.with_term(id, |t| t.view.as_ref().map(|v| v.visible)) {
             assert_eq!(v, visible.contains(&id), "pas {step} ({op}) : visibilité du terminal {id}");
@@ -134,6 +142,8 @@ fn v714_display_from_tree_matches_713() {
     };
     let pick = |r: u64, n: usize| usize::try_from(r).unwrap() % n.max(1);
     check(&h, 0, "départ");
+    // Audit 7.1.4 (Info B-I3) : la séquence atteint les états clés.
+    let (mut b_focused, mut files_active) = (0, 0);
     for step in 1..=600 {
         let r = next();
         let g = pick(next(), 2);
@@ -198,7 +208,21 @@ fn v714_display_from_tree_matches_713() {
         };
         h.pump(2);
         check(&h, step, op);
+        let st = h.app.st.borrow();
+        if h.ui.get_layout() != 0 && !st.groups[1].order.is_empty() && st.active_group == 1 {
+            b_focused += 1;
+        }
+        let active_files = st
+            .groups
+            .iter()
+            .filter_map(|g| g.active)
+            .any(|id| st.tabs.iter().any(|t| t.id == id && !t.is_term()));
+        if active_files {
+            files_active += 1;
+        }
     }
+    assert!(b_focused > 0, "groupe B affiché, non vide et actif jamais atteint");
+    assert!(files_active > 0, "onglet Fichiers actif jamais atteint");
     // Verrouillé : clavier bloqué (jamais envoyé au distant), affichage
     // toujours dérivé à l'identique.
     h.app.lock_now();
