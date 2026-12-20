@@ -246,6 +246,11 @@ pub const MIN_PANEL_WIDTH_PX: f32 = 320.0;
 pub const MIN_SPLIT_RATIO: f32 = 0.15;
 pub const MAX_SPLIT_RATIO: f32 = 0.85;
 pub const DEFAULT_SPLIT_RATIO: f32 = 0.5;
+/// 7.1.4 : arbre de volets (`core::panes`) : volets (feuilles) au plus, et
+/// divisions au plus au-dessus d'un volet. Les opérations refusent d'aller
+/// au-delà (erreur typée, arbre inchangé).
+pub const MAX_PANES: usize = 8;
+pub const MAX_PANE_DEPTH: usize = 4;
 
 /// Palette de commandes (V4 G) : requête tronquée à 128 caractères (le reste est
 /// ignoré, contrôles retirés), 50 résultats affichés au plus, 5 000 éléments

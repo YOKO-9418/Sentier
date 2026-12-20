@@ -23,6 +23,7 @@ pub mod limits;
 pub mod localpath;
 pub mod meta;
 pub mod palette;
+pub mod panes;
 pub mod ports;
 pub mod reach;
 pub mod sanitize;
