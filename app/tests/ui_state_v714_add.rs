@@ -5,9 +5,11 @@
 //!   session de l'onglet actif du groupe (groupe vide : celle de l'autre
 //!   groupe), puis « Autre session… » (palette réduite aux sessions) ; l'onglet
 //!   s'ouvre dans le groupe du « + », sur la connexion existante.
-//! - Serveur limité à 2 sessions par connexion (`MaxSessions`) : la vue de trop
-//!   est rouverte sur une NOUVELLE connexion (aucune autre connexion créée), la
-//!   connexion pleine n'est plus proposée, puis de nouveau après une fermeture.
+//! - Serveur limité à 2 sessions par connexion (`MaxSessions`) : deux vues de
+//!   trop, coup sur coup, sont rouvertes sur UNE nouvelle connexion ; la
+//!   connexion pleine n'est plus proposée, puis de nouveau après une fermeture ;
+//!   aucune reprise verrouillée, pour une session supprimée, ni sans autre vue
+//!   réellement ouverte sur la connexion (audit).
 //!
 //! Vraie connexion au serveur de test de `core` (clé sans phrase de passe dans
 //! le dossier `.ssh` du banc, hôte connu). Un seul banc par processus.
@@ -40,6 +42,10 @@ fn ready(h: &Harness, id: u64) -> bool {
 
 fn conn_of(h: &Harness, id: u64) -> u64 {
     h.app.st.borrow().tabs.iter().find(|t| t.id == id).map(|t| t.conn_id).unwrap()
+}
+
+fn banner(h: &Harness, id: u64) -> String {
+    h.app.st.borrow().tabs.iter().find(|t| t.id == id).map(|t| t.banner.clone()).unwrap_or_default()
 }
 
 fn conns(h: &Harness) -> usize {
@@ -113,34 +119,81 @@ fn v714_add_button_and_session_limit() {
     assert_eq!(conns(&h), 1);
     assert!(h.app.st.borrow().groups[0].order == [a]);
 
-    // 4. Troisième vue (« + » du groupe A > Terminal) : refusée par le serveur
-    //    (2 sessions au plus), rouverte sur UNE nouvelle connexion, dans A.
+    // 4. Deux vues de plus, coup sur coup (« + » du groupe A > Terminal, deux
+    //    fois) : refusées par le serveur (2 sessions au plus), rouvertes sur UNE
+    //    SEULE nouvelle connexion (audit M1 : avant, une connexion et une
+    //    authentification par vue refusée), dans A, sans erreur affichée.
     h.app.tab_add_menu(0, 10.0, 10.0);
     h.app.menu_activated("terminal");
     let c = h.app.active_tab(0).unwrap();
-    assert_ne!(c, a);
-    assert!(h.wait_for(15000, || ready(&h, c)), "terminal rouvert sur une autre connexion");
+    h.app.tab_add_menu(0, 10.0, 10.0);
+    h.app.menu_activated("terminal");
+    let c2 = h.app.active_tab(0).unwrap();
+    assert!(c != a && c2 != c);
+    assert!(h.wait_for(15000, || ready(&h, c) && ready(&h, c2)), "vues rouvertes sur une autre connexion");
     assert!(srv.events.contains("session refusée"), "la limite du serveur a joué");
     let conn_c = conn_of(&h, c);
     assert_ne!(conn_c, conn_a);
+    assert_eq!(conn_of(&h, c2), conn_c);
     assert_eq!(conns(&h), 2, "une seule nouvelle connexion");
     assert!(h.app.st.borrow().full_conns.contains(&conn_a));
-    assert!(h.app.st.borrow().groups[0].order == [a, c]);
+    assert!(h.app.st.borrow().groups[0].order == [a, c, c2]);
     assert!(h.app.st.borrow().tabs.iter().all(|t| t.banner.is_empty()), "aucune erreur affichée");
 
-    // 5. Nouvelle vue : la connexion pleine n'est plus proposée (va sur C).
+    // 5. Refus sans reprise (tests négatifs de l'audit) : la connexion C est
+    //    pleine (2 sessions) ; une vue de plus démarrée dessus est refusée et
+    //    AUCUNE connexion n'est ouverte, le refus s'affiche.
+    let arc_c = h.app.st.borrow().conns.iter().find(|x| x.id == conn_c).and_then(|x| x.conn.clone()).unwrap();
+    let refused = |label: &str| {
+        let x = h.app.create_tab(conn_c, "demo", NewTab::Terminal, 0);
+        h.app.start_tab(x, std::sync::Arc::clone(&arc_c));
+        assert!(h.wait_for(15000, || !banner(&h, x).is_empty()), "{label} : refus affiché");
+        assert!(banner(&h, x).contains("MaxSessions"), "{label} : {}", banner(&h, x));
+        h.pump(200);
+        assert_eq!(conns(&h), 2, "{label} : aucune nouvelle connexion");
+        assert_eq!(conn_of(&h, x), conn_c);
+        x
+    };
+    // 5a. Application verrouillée (audit F) : aucune connexion sans geste.
+    h.app.lock_now();
+    h.pump(60);
+    let x = refused("verrouillée");
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+    // Vue fermée sans avoir tenu de session : C reste écartée (audit, Info).
+    h.app.remove_tab(x);
+    assert!(h.app.st.borrow().full_conns.contains(&conn_c));
+    // 5b. Session supprimée de la liste (audit F) : jamais de connexion vers
+    //     l'alias pris comme nom d'hôte.
+    let saved = std::mem::take(&mut h.app.st.borrow_mut().sessions);
+    let x = refused("session supprimée");
+    h.app.st.borrow_mut().sessions = saved;
+    h.app.remove_tab(x);
+    // 5c. Aucune AUTRE vue réellement ouverte sur la connexion (audit F) : pas
+    //     un manque de place prouvé, jamais relancée. Les terminaux de C sont
+    //     marqués « sans session » (émetteurs gardés : leurs shells restent
+    //     ouverts sur le serveur, C reste pleine).
+    let k1 = h.app.with_term(c, |t| t.tx.take()).unwrap();
+    let k2 = h.app.with_term(c2, |t| t.tx.take()).unwrap();
+    let x = refused("aucune autre vue ouverte");
+    h.app.with_term(c, |t| t.tx = k1);
+    h.app.with_term(c2, |t| t.tx = k2);
+    h.app.remove_tab(x);
+
+    // 6. Une vue de A se ferme : A de nouveau proposée ; la vue suivante y va
+    //    (fermeture du canal attendue côté serveur).
+    let closed = |h: &Harness| srv.events.all().iter().filter(|e| e.as_str() == "session fermée").count();
+    let before = closed(&h);
+    h.app.remove_tab(b);
+    assert!(!h.app.st.borrow().full_conns.contains(&conn_a));
+    assert!(h.wait_for(15000, || closed(&h) > before), "session SFTP fermée sur le serveur");
     h.app.open_session("demo", NewTab::Terminal, false, 0);
     let e = h.app.active_tab(0).unwrap();
-    assert_eq!(conn_of(&h, e), conn_c);
+    assert_eq!(conn_of(&h, e), conn_a);
     assert!(h.wait_for(15000, || ready(&h, e)));
     assert_eq!(conns(&h), 2);
 
-    // 6. Un onglet de A se ferme : A de nouveau proposée.
-    h.app.remove_tab(b);
-    h.pump(100);
-    assert!(!h.app.st.borrow().full_conns.contains(&conn_a));
-
-    for id in [a, c, e] {
+    for id in [a, c, c2, e] {
         h.app.remove_tab(id);
     }
     h.pump(300);

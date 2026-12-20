@@ -16,7 +16,7 @@ pub fn connecting_to(alias: &str) -> String {
 pub fn session_limit_reached(alias: &str) -> String {
     match lang() {
         Lang::Fr => format!(
-            "« {alias} » : limite de sessions du serveur atteinte sur cette connexion, vue ouverte sur une autre connexion"
+            "« {alias} » : limite de sessions du serveur atteinte sur cette connexion, vue ouverte sur une autre connexion de la session"
         ),
         Lang::EnUs => format!(
             "“{alias}”: the server's session limit is reached on this connection, view opened on another connection"

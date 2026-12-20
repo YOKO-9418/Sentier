@@ -1057,28 +1057,33 @@ async fn v714_shell_early_tiny_packets_bounded() {
     }
 }
 
-/// 7.1.4 : seul un refus FAUTE DE PLACE est `SessionRefused` (l'appli ouvre
-/// alors la vue sur une autre connexion) ; un refus « interdit par
-/// l'administrateur » reste une erreur de canal ordinaire, pour le shell comme
-/// pour SFTP (aucune nouvelle connexion tentée pour rien).
+/// 7.1.4 : seul un refus FAUTE DE PLACE (`ConnectFailed`, `ResourceShortage`)
+/// est `SessionRefused` (l'appli ouvre alors la vue sur une autre connexion) ;
+/// un refus « interdit par l'administrateur » reste une erreur de canal
+/// ordinaire, pour le shell comme pour SFTP (aucune nouvelle connexion tentée
+/// pour rien).
 #[tokio::test]
 async fn v714_session_refusal_typed() {
-    let d = TempDir::new("v714-refusal");
-    let (key, public) = write_key(d.path(), "id_ed25519", None);
-    let srv = TestServer::start(ServerOpts {
-        authorized: vec![public],
-        sessions_prohibited: true,
-        ..Default::default()
-    })
-    .await;
-    let mut t = target(srv.port, d.path());
-    t.identity_files = vec![key];
-    let (tx, _ev) = auto_user(Answers { accept_host: true, ..Default::default() });
-    let c = connect(t, tx, Arc::new(RenameReplacer)).await.expect("connexion");
-    let e = c.open_shell(80, 24).await.err().expect("shell interdit");
-    assert!(matches!(e, ConnError::Channel(_)), "{e:?}");
-    assert!(e.to_string().contains("AdministrativelyProhibited"), "{e}");
-    let Err(e) = c.open_sftp().await else { panic!("SFTP interdit") };
-    assert!(matches!(e, ConnError::Channel(_)), "{e:?}");
-    c.disconnect().await;
+    use russh::ChannelOpenFailure as F;
+    for (reason, full) in [(F::AdministrativelyProhibited, false), (F::ResourceShortage, true)] {
+        let d = TempDir::new("v714-refusal");
+        let (key, public) = write_key(d.path(), "id_ed25519", None);
+        let srv = TestServer::start(ServerOpts {
+            authorized: vec![public],
+            refuse_sessions: Some(reason.clone()),
+            ..Default::default()
+        })
+        .await;
+        let mut t = target(srv.port, d.path());
+        t.identity_files = vec![key];
+        let (tx, _ev) = auto_user(Answers { accept_host: true, ..Default::default() });
+        let c = connect(t, tx, Arc::new(RenameReplacer)).await.expect("connexion");
+        let e = c.open_shell(80, 24).await.err().expect("shell refusé");
+        assert_eq!(matches!(e, ConnError::SessionRefused(_)), full, "{reason:?} : {e:?}");
+        assert_eq!(matches!(e, ConnError::Channel(_)), !full, "{reason:?} : {e:?}");
+        assert!(e.to_string().contains(&format!("{reason:?}")), "{e}");
+        let Err(e) = c.open_sftp().await else { panic!("SFTP refusé") };
+        assert_eq!(matches!(e, ConnError::SessionRefused(_)), full, "{reason:?} : {e:?}");
+        c.disconnect().await;
+    }
 }

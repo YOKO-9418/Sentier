@@ -100,6 +100,15 @@ pub struct Tab {
 }
 
 impl Tab {
+    /// 7.1.4 (audit) : la vue tient une session sur le serveur (terminal relié
+    /// à son shell, ou session SFTP ouverte).
+    pub fn has_session(&self) -> bool {
+        match &self.kind {
+            TabKind::Term(t) => t.tx.is_some(),
+            TabKind::Files(f) => f.sftp.is_some(),
+        }
+    }
+
     pub fn is_term(&self) -> bool {
         matches!(self.kind, TabKind::Term(_))
     }
@@ -588,8 +597,11 @@ impl App {
                     }
                 }
             }
-            // 7.1.4 : une session se libère sur cette connexion : de nouveau proposée.
-            st.full_conns.remove(&tab.conn_id);
+            // 7.1.4 : une session se libère sur cette connexion : de nouveau
+            // proposée (audit : seulement si la vue en tenait réellement une).
+            if tab.has_session() {
+                st.full_conns.remove(&tab.conn_id);
+            }
             // Groupe B vide : retour à un seul groupe.
             if st.groups[1].order.is_empty() {
                 st.active_group = 0;
