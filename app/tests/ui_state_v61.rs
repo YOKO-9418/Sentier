@@ -10,7 +10,8 @@ use harness::Harness;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use sshclient_app::prefs_tabs::{
-    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_UI_APPEARANCE, TAB_UI_GENERAL,
+    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_SSH_CONNECTION, TAB_UI_APPEARANCE,
+    TAB_UI_GENERAL,
 };
 
 #[test]
@@ -81,9 +82,14 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     // Forme Maj+Tab = Backtab (winit) avec Ctrl.
     chord(h, &[Key::Control], key_of(Key::Backtab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
-    // Bouclage : précédent depuis Général = Sécurité.
+    // Bouclage : précédent depuis Général = dernier onglet (7.1.3 : « Connexion SSH »),
+    // puis « Protection locale » (ex-« Sécurité », dont la page lance le calcul).
+    chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_SSH_CONNECTION);
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SECURITY);
+    chord(h, &[Key::Control], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_SSH_CONNECTION);
     chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     assert_eq!(active_term_tab(h), Some(101), "jamais l'onglet de terminal sous les Réglages");
@@ -143,9 +149,15 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     let r0 = runs(h);
     h.app.prefs_open();
     h.pump(60);
-    for t in
-        [TAB_UI_GENERAL, TAB_UI_APPEARANCE, TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_UI_GENERAL]
-    {
+    // 7.1.3 : « Connexion SSH » (même groupe « Sécurité ») ne lance pas non plus le calcul.
+    for t in [
+        TAB_UI_GENERAL,
+        TAB_UI_APPEARANCE,
+        TAB_CONSOLE_APPEARANCE,
+        TAB_CONSOLE_BEHAVIOUR,
+        TAB_SSH_CONNECTION,
+        TAB_UI_GENERAL,
+    ] {
         h.ui.set_prefs_tab(t);
         h.pump(40);
     }
@@ -176,6 +188,7 @@ fn security_computed_only_when_tab_open(h: &Harness) {
         "bilan vidé après la fermeture des Réglages"
     );
     let r1 = runs(h);
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(300);
     assert_eq!(runs(h), r1, "aucun calcul Réglages fermés");
     // Verrouillage avec l'onglet ouvert : vidé ; recalculé au déverrouillage
@@ -186,6 +199,7 @@ fn security_computed_only_when_tab_open(h: &Harness) {
     h.pump(60);
     assert_eq!(h.ui.get_prefs_sec_findings().row_count(), 0, "vidé au verrouillage");
     let r2 = runs(h);
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(200);
     assert_eq!(runs(h), r2);
     h.app.lock_hello();

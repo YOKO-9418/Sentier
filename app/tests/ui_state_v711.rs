@@ -110,6 +110,7 @@ fn v711_ui_state() {
     // 4. Espace AVEC un modificateur : rien (Maj, Ctrl, Alt).
     for m in [Key::Shift, Key::Control, Key::Alt] {
         h.chord(&[m], " ");
+        // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
         h.pump(100);
         assert!(!h.ui.get_dialog_visible(), "Espace + modificateur : aucun aperçu");
     }
@@ -128,6 +129,7 @@ fn v711_ui_state() {
     assert!(!h.app.session_preview(0), "verrouillé : refusé");
     h.app.lock_hello();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(100);
     assert!(!h.ui.get_dialog_visible());
 
@@ -135,10 +137,12 @@ fn v711_ui_state() {
     //    l'aperçu n'est jamais affiché, ni verrouillé ni après le déverrouillage.
     assert!(h.app.session_preview(0), "déverrouillé, sans modal : accepté");
     h.app.lock_now();
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(300);
     assert!(!h.ui.get_dialog_visible(), "verrouillé pendant la résolution : rien affiché");
     h.app.lock_hello();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(300);
     assert!(!h.ui.get_dialog_visible(), "après déverrouillage : aucun aperçu fantôme");
 
@@ -195,6 +199,7 @@ fn menu_bar_follows_hover(h: &Harness) {
     assert!(first_entry(h).is_empty(), "verrouillé : aucune bascule");
     h.app.lock_hello();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()));
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(100);
     assert_eq!(sweep_bar(h), [String::new()], "après déverrouillage : aucun menu rouvert");
 }

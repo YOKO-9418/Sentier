@@ -536,6 +536,9 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
         (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
         (Combo::new(true, false, true, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
         (Combo::new(false, false, true, Insert), tr("coller (terminal)", "paste (terminal)"), Terminal),
+        // 7.1.3 : Ctrl+V colle (ou part au distant si le réglage `ctrl_v_remote` le demande) :
+        // le terminal a priorité dans les deux cas.
+        (Combo::new(true, false, false, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
         // V6 : taille du texte par défaut (zoom à la molette actif).
         (
             Combo::new(true, false, false, Char('0')),
@@ -565,6 +568,15 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
         ),
         (Combo::new(true, false, false, Char('R')), tr("actualiser (Fichiers)", "refresh (Files)"), Files),
     ]
+}
+
+/// 7.1.3 : Ctrl+V SEUL (ni Alt ni Maj ; Slint livre la lettre) colle dans un
+/// terminal, comme Ctrl+Maj+V. `to_remote` (réglage `ctrl_v_remote`, désactivé
+/// par défaut) le rend au distant (^V, 0x16). Audit Ra-1 : JAMAIS U+0016, qui
+/// est pour Slint la touche Ctrl droit seule.
+#[must_use]
+pub fn ctrl_v_pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
+    ctrl && !alt && !shift && !to_remote && matches!(text, "v" | "V")
 }
 
 /// Conflit détecté pour une assignation.
@@ -790,6 +802,39 @@ mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
+
+    #[test]
+    fn v713_ctrl_v_pastes_never_sends_ctrl_v() {
+        // Avant 7.1.3 : Ctrl+V seul partait au distant (^V, 0x16).
+        for t in ["v", "V"] {
+            assert!(ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+            // Réglage « Ctrl+V au distant » : la touche n'est plus un collage.
+            assert!(!ctrl_v_pastes(t, true, false, false, true), "{t:?}");
+        }
+        // Ctrl+Maj+V (collage fixe), AltGr, Alt, touche seule, autre lettre : pas ce raccourci.
+        for (t, c, a, s) in [
+            ("v", true, false, true),
+            ("v", true, true, false),
+            ("v", false, true, false),
+            ("v", false, false, false),
+        ] {
+            assert!(!ctrl_v_pastes(t, c, a, s, false), "{t:?} {c} {a} {s}");
+        }
+        for t in ["c", "\u{3}", "vv", "", "\u{11}"] {
+            assert!(!ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+        }
+        // Audit 7.1.3 Ra-1 : U+0016 est, pour Slint, la touche Ctrl DROIT
+        // (`Key::ControlR`), livrée avec ctrl = vrai : l'appuyer seule (avant Ctrl+C)
+        // ne doit jamais coller. Ctrl+V arrive toujours comme la lettre « v ».
+        assert!(!ctrl_v_pastes("\u{16}", true, false, false, false), "Ctrl droit seul");
+        // Ctrl+V est un raccourci fixe du terminal : jamais assigné à une commande en silence.
+        let combo = Combo::new(true, false, false, Key::Char('V'));
+        assert!(fixed_in_context(&combo, true, false));
+        assert!(!fixed_in_context(&combo, false, false));
+        let c = classify(&combo, &[], Owner::Action(1), None);
+        assert!(c.iter().any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. })));
+        assert!(c.iter().any(Conflict::is_blocking));
+    }
 
     #[test]
     fn text_roundtrip() {

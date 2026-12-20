@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use unicode_width::UnicodeWidthChar;
 
 use crate::limits::{
-    MAX_COLS, MAX_GUARD_CSI_BYTES, MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS, MAX_ZERO_WIDTH_RUN,
-    PASTE_PREVIEW_HEAD_CHARS, PASTE_PREVIEW_LINES, PASTE_PREVIEW_MAX_MARKS, PASTE_PREVIEW_TAIL_CHARS,
-    PASTE_PREVIEW_TAIL_LINES, PREVIEW_WRAP_COLS,
+    MAX_ALGO_NAME_BYTES, MAX_COLS, MAX_GUARD_CSI_BYTES, MAX_OSC_BYTES, MAX_PASTE_BYTES, MAX_TITLE_CHARS,
+    MAX_ZERO_WIDTH_RUN, PASTE_PREVIEW_HEAD_CHARS, PASTE_PREVIEW_LINES, PASTE_PREVIEW_MAX_MARKS,
+    PASTE_PREVIEW_TAIL_CHARS, PASTE_PREVIEW_TAIL_LINES, PREVIEW_WRAP_COLS,
 };
 use crate::tr_fmt;
 
@@ -238,6 +238,20 @@ pub fn clean_display(raw: &str, max_bytes: usize) -> String {
     out
 }
 
+/// 7.1.3 : nom d'algorithme SSH affiché (échange de clés, clé d'hôte,
+/// chiffrement, intégrité) : seuls les caractères US-ASCII imprimables sans
+/// espace sont gardés (RFC 4251 ; aucun contrôle, aucun caractère de mise en
+/// forme), `MAX_ALGO_NAME_BYTES` au plus ; vide → « ? ».
+#[must_use]
+pub fn clean_algo_name(raw: &str) -> String {
+    let s: String = raw.chars().filter(char::is_ascii_graphic).take(MAX_ALGO_NAME_BYTES).collect();
+    if s.is_empty() {
+        "?".to_owned()
+    } else {
+        s
+    }
+}
+
 /// Caractères de mise en forme Unicode (bidi, zéro-largeur) qui permettent
 /// de maquiller un texte affiché.
 pub fn is_format_char(c: char) -> bool {
@@ -310,6 +324,60 @@ pub fn single_line_without_enter(text: &str) -> (String, bool) {
 /// Encadre un collage pour le mode « bracketed paste ».
 pub fn bracket(text: &str) -> String {
     format!("\u{1b}[200~{text}\u{1b}[201~")
+}
+
+/// 7.1.3 : les derniers octets envoyés au distant arment-ils une « insertion
+/// littérale » du shell ? ^V (0x16 : readline, zsh, vi) et ^Q (0x11 : readline
+/// sans contrôle de flux). Armée, elle insère l'`ESC` de début d'encadrement
+/// comme du texte : le shell n'entre pas en mode collage et chaque fin de ligne
+/// collée EXÉCUTE sa ligne (cause du `^[[200~` du 2026-12-16). Audit Ra-2 : même
+/// effet après un préfixe resté en attente : Échap seul (0x1b : readline lit
+/// ESC ESC = M-ESC) ou ^X (0x18). Relecture finale R1-1 : Ctrl+] (0x1d,
+/// `character-search` de readline) lit aussi le caractère suivant.
+#[must_use]
+pub fn arms_literal_insert(sent: &[u8]) -> bool {
+    matches!(sent.last(), Some(0x16 | 0x11 | 0x1b | 0x18 | 0x1d))
+}
+
+/// 7.1.3 : ce que fait un collage dans le terminal (décision PURE de `tabs.rs::paste`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PastePlan {
+    /// Rien à envoyer (presse-papiers vide après nettoyage).
+    Nothing,
+    /// Octets à envoyer aussitôt (vides possible) ; `newline_removed` : la fin
+    /// de ligne d'une ligne unique a été retirée (à signaler).
+    Send { bytes: Vec<u8>, newline_removed: bool },
+    /// Plusieurs lignes sans collage encadré sûr, ou insertion littérale armée :
+    /// aperçu et confirmation, puis `text` envoyé tel quel ; `lines` : lignes non
+    /// vides ; `literal` : confirmation due à l'insertion littérale armée.
+    Confirm { text: String, lines: usize, literal: bool },
+}
+
+/// 7.1.3 : décision de collage. Encadré seulement si le distant l'a demandé
+/// (`remote_bracketed`) ET qu'aucune insertion littérale n'est armée. Armée
+/// (audit Rc-1) : toujours une confirmation, une ligne sans sa fin de ligne (le
+/// programme peut lire le texte comme des commandes : vim après Échap). Sinon :
+/// une ligne part sans sa fin de ligne, plusieurs lignes demandent confirmation.
+/// Le texte est toujours nettoyé (`sanitize_paste` : aucun `ESC`, donc jamais
+/// de `ESC[201~` à l'intérieur de l'encadrement).
+#[must_use]
+pub fn paste_plan(raw: &str, remote_bracketed: bool, literal_armed: bool) -> PastePlan {
+    let p = sanitize_paste(raw);
+    if p.text.is_empty() {
+        return PastePlan::Nothing;
+    }
+    if remote_bracketed && !literal_armed {
+        return PastePlan::Send { bytes: bracket(&p.text).into_bytes(), newline_removed: false };
+    }
+    if !p.multiline {
+        let (text, newline_removed) = single_line_without_enter(&p.text);
+        if literal_armed && !text.is_empty() {
+            return PastePlan::Confirm { text, lines: 1, literal: true };
+        }
+        return PastePlan::Send { bytes: text.into_bytes(), newline_removed };
+    }
+    let lines = p.text.split('\r').filter(|l| !l.is_empty()).count();
+    PastePlan::Confirm { text: p.text, lines, literal: literal_armed }
 }
 
 /// Garde de longueur des séquences OSC, appliqué au flux AVANT le parseur.
@@ -817,6 +885,101 @@ mod tests {
         assert_eq!(single_line_without_enter("ls"), ("ls".to_owned(), false));
         assert_eq!(single_line_without_enter("\r"), (String::new(), true));
         assert_eq!(single_line_without_enter("a\r\r\r"), ("a".to_owned(), true));
+    }
+
+    #[test]
+    fn v713_algo_names_cleaned_and_bounded() {
+        assert_eq!(clean_algo_name("mlkem768x25519-sha256"), "mlkem768x25519-sha256");
+        assert_eq!(clean_algo_name("chacha20-poly1305@openssh.com"), "chacha20-poly1305@openssh.com");
+        // Contrôles, ESC, espaces, bidi, zéro-largeur, non-ASCII : retirés.
+        assert_eq!(clean_algo_name("aes\u{1b}[31m256\r\n-gcm \u{202E}x\u{200B}é\u{9b}"), "aes[31m256-gcmx");
+        // Longueur bornée (un serveur ne choisit pas la taille de l'affichage).
+        let long = "a".repeat(10_000);
+        assert_eq!(clean_algo_name(&long).len(), crate::limits::MAX_ALGO_NAME_BYTES);
+        // Rien d'affichable : marque explicite, jamais un champ vide trompeur.
+        for empty in ["", "\u{0}\u{7}", "   ", "\u{202E}"] {
+            assert_eq!(clean_algo_name(empty), "?", "{empty:?}");
+        }
+    }
+
+    #[test]
+    fn v713_bracketed_paste_never_contains_its_end_sequence() {
+        // Fin de collage encadré sous toutes ses formes (7 et 8 bits, doublée,
+        // coupée) : l'encadrement envoyé n'en contient qu'UNE, la sienne, à la fin.
+        let hostile = [
+            "a\u{1b}[201~\rrm -rf ~\r",
+            "a\u{9b}201~\rid\r",
+            "\u{1b}\u{1b}[201~[201~\u{1b}",
+            "x\u{1b}[20\u{1b}1~y\r",
+            "\u{1b}[200~\u{1b}[201~",
+        ];
+        for raw in hostile {
+            let PastePlan::Send { bytes, newline_removed } = paste_plan(raw, true, false) else {
+                panic!("collage encadré attendu : {raw:?}");
+            };
+            assert!(!newline_removed);
+            let s = String::from_utf8(bytes).unwrap_or_default();
+            let inner = s.strip_prefix("\u{1b}[200~").and_then(|r| r.strip_suffix("\u{1b}[201~"));
+            let Some(inner) = inner else { panic!("encadrement absent : {s:?}") };
+            assert!(!inner.contains('\u{1b}') && !inner.contains('\u{9b}'), "{raw:?} → {s:?}");
+            assert_eq!(s.matches("\u{1b}[201~").count(), 1, "{raw:?}");
+        }
+        // Que des contrôles : rien n'est envoyé.
+        assert_eq!(paste_plan("\u{1b}\u{9b}\u{0}", true, false), PastePlan::Nothing);
+        assert_eq!(paste_plan("", false, false), PastePlan::Nothing);
+    }
+
+    #[test]
+    fn v713_literal_insert_disables_bracketed_paste() {
+        // Avant 7.1.3 (`tabs.rs::paste`) : ^V tapé juste avant, collage parti
+        // ENCADRÉ quand même → bash insère l'ESC tel quel et exécute les lignes.
+        for armed in [b"\x16".as_slice(), b"\x11", b"\x1b\x16", b"ls \x16"] {
+            assert!(arms_literal_insert(armed), "{armed:?}");
+        }
+        // Audit 7.1.3 Ra-2 : Échap seul (préfixe Méta de readline : ESC ESC = M-ESC)
+        // ou le préfixe ^X (0x18) avalent aussi l'ESC de début d'encadrement.
+        for armed in [b"\x1b".as_slice(), b"\x1b\x1b", b"\x18", b"ls \x18"] {
+            assert!(arms_literal_insert(armed), "{armed:?}");
+        }
+        // Relecture finale R1-1 : Ctrl+] (0x1d, `character-search` de readline,
+        // ESC Ctrl+] en arrière) lit lui aussi le caractère suivant : l'ESC du collage.
+        for armed in [b"\x1d".as_slice(), b"\x1b\x1d", b"ls \x1d"] {
+            assert!(arms_literal_insert(armed), "{armed:?}");
+        }
+        for not_armed in
+            [b"".as_slice(), b"\x1da", b"\x16a", b"\x16\x16x", b"v", b"\x1b[200~", b"\x1b[A", b"\x1bx"]
+        {
+            assert!(!arms_literal_insert(not_armed), "{not_armed:?}");
+        }
+        let multi = "echo L1\necho L2\n";
+        assert_eq!(
+            paste_plan(multi, true, true),
+            PastePlan::Confirm { text: "echo L1\recho L2\r".into(), lines: 2, literal: true }
+        );
+        // Audit Rc-1 : une ligne, armé : jamais envoyée d'office (Échap dans vim :
+        // le texte brut serait lu comme des commandes du mode normal) : confirmation,
+        // sans fin de ligne, que le distant ait demandé l'encadrement ou non.
+        for bracketed in [true, false] {
+            assert_eq!(
+                paste_plan("echo L1\n", bracketed, true),
+                PastePlan::Confirm { text: "echo L1".into(), lines: 1, literal: true }
+            );
+        }
+        // Rien à confirmer (une fin de ligne seule) : comme sans drapeau, rien n'est envoyé.
+        assert_eq!(paste_plan("\n", false, true), paste_plan("\n", false, false));
+        assert!(
+            matches!(paste_plan("\n", false, true), PastePlan::Send { ref bytes, .. } if bytes.is_empty())
+        );
+        // Comportements inchangés : encadré si demandé, sinon confirmation.
+        assert!(matches!(paste_plan(multi, true, false), PastePlan::Send { .. }));
+        assert!(matches!(
+            paste_plan(multi, false, false),
+            PastePlan::Confirm { lines: 2, literal: false, .. }
+        ));
+        assert_eq!(
+            paste_plan("ls", false, false),
+            PastePlan::Send { bytes: b"ls".to_vec(), newline_removed: false }
+        );
     }
 
     #[test]

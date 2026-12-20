@@ -801,6 +801,43 @@ async fn v712_post_quantum_indicator() {
     c.disconnect().await;
 }
 
+/// 7.1.3 : noms négociés de la connexion CIBLE (onglet « Connexion SSH ») :
+/// échange de clés, clé d'hôte, chiffrement, intégrité ; ceux d'un saut ne
+/// remplacent jamais ceux de la cible.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v713_negotiated_names() {
+    let d = TempDir::new("ssh-names");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let opts = ServerOpts { authorized: vec![public], ..Default::default() };
+    let pq = TestServer::start(opts.clone()).await;
+    let classic = TestServer::start(ServerOpts { classic_kex: true, ..opts }).await;
+    let mk = |port: u16| {
+        let mut t = target(port, d.path());
+        t.identity_files = vec![key.clone()];
+        t
+    };
+    let ok = || auto_user(Answers { accept_host: true, ..Default::default() }).0;
+
+    let c = connect(mk(pq.port), ok(), replacer()).await.unwrap();
+    let n = c.negotiated().expect("noms après l'échange de clés");
+    assert_eq!(n.kex, "mlkem768x25519-sha256");
+    assert_eq!(n.host_key, "ssh-ed25519");
+    assert!(!n.cipher.is_empty() && n.cipher != "?" && n.cipher != "none", "{n:?}");
+    assert!(n.integrity().is_none() || n.integrity().is_some_and(|m| m.starts_with("hmac-")), "{n:?}");
+    c.disconnect().await;
+
+    // Saut classique, cible post-quantique : la cible garde SES noms ; la chaîne est classique.
+    let mut t = mk(pq.port);
+    t.jumps = vec![mk(classic.port)];
+    let c = connect(t, ok(), replacer()).await.unwrap();
+    assert_eq!(c.negotiated().map(|n| n.kex).as_deref(), Some("mlkem768x25519-sha256"));
+    assert!(!c.post_quantum());
+    c.disconnect().await;
+    let c = connect(mk(classic.port), ok(), replacer()).await.unwrap();
+    assert_ne!(c.negotiated().map(|n| n.kex).as_deref(), Some("mlkem768x25519-sha256"));
+    c.disconnect().await;
+}
+
 /// 7.1.2 (audit Rb-4) : sous Windows, le tube de l'agent est contrôlé AVANT tout
 /// échange. FAUX agent (serveur d'agent de russh) sur un tube de test propre au
 /// processus ; jamais le vrai agent. Contrôle accepté : la clé de l'agent

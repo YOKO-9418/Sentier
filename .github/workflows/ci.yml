@@ -6,6 +6,8 @@
 # x64 reste « fmt, clippy, test (windows-latest) » : c'est le contrôle exigé par le ruleset de main.
 # 7.1.2 : job « linux » distinct (ubuntu-22.04 x64 et ARM64) : fmt, clippy et tests de core,
 # compilation de platform (vide hors Windows).
+# 7.1.3 : job « msrv » (Rust minimal) : `cargo check --locked --all-targets` avec la toolchain
+# de `rust-version`.
 name: CI
 
 on:
@@ -98,6 +100,40 @@ jobs:
       # vérifiés (XML, syntaxe du script de démarrage) sans ouvrir de Sandbox (absente des runners).
       - name: Outil d'essai Sandbox (tools/sandbox-test.ps1)
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/sandbox-test.ps1 -Exe target/debug/sentier.exe -SansLancer
+
+  # 7.1.3 : version minimale de Rust déclarée (`rust-version` de Cargo.toml) vérifiée
+  # par une compilation avec EXACTEMENT cette toolchain (Windows x64 : seule plateforme
+  # où toute l'application compile). Job DISTINCT : les jobs existants et leurs noms
+  # (dont celui exigé par le ruleset de main) sont inchangés.
+  msrv:
+    name: Rust minimal (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      MSRV: "1.92"
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: rust-version de Cargo.toml = MSRV vérifiée
+        run: |
+          declared=$(tr -d '\r' < Cargo.toml | sed -n 's/^rust-version = "\(.*\)"$/\1/p')
+          echo "déclarée : $declared ; vérifiée : $MSRV"
+          test "$declared" = "$MSRV"
+
+      - name: Toolchain Rust minimale MSVC
+        run: |
+          rustup toolchain install "$MSRV-x86_64-pc-windows-msvc" --profile minimal
+          rustup default "$MSRV-x86_64-pc-windows-msvc"
+          rustc -vV
+          rustc -vV | grep -q "^release: $MSRV\."
+
+      - name: cargo check (toolchain minimale)
+        run: cargo check --locked --all-targets
 
   # 7.1.2 : core (logique portable) et platform (vide hors Windows) vérifiés sous Linux,
   # x64 et ARM64 (runners natifs). Job DISTINCT : le job Windows et son nom (exigé par le

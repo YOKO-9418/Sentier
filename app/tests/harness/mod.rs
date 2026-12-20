@@ -172,27 +172,41 @@ impl Harness {
     }
 
     /// Fait tourner la boucle (tâches postées, minuteurs, rendu) pendant `ms`.
+    /// 7.1.3 : un dernier tour (tâches postées, minuteurs, rendu) suit l'échéance : un
+    /// minuteur échu pendant le dernier rendu (runner chargé) est toujours exécuté ET
+    /// son effet dessiné, donc `pump(N)` exécute tout minuteur de moins de N ms (avant :
+    /// pas toujours) et ne laisse rien à dessiner derrière lui.
     pub fn pump(&self, ms: u64) {
         let end = Instant::now() + Duration::from_millis(ms);
+        let mut last = false;
         loop {
-            loop {
-                let job = self.queue.lock().unwrap().pop_front();
-                match job {
-                    Some(j) => j(),
-                    None => break,
-                }
-            }
-            slint::platform::update_timers_and_animations();
+            self.run_jobs_and_timers();
             self.window.draw_if_needed(|r| {
                 let size = self.window.size();
                 let mut buf = vec![slint::Rgb8Pixel::default(); (size.width * size.height) as usize];
                 r.render(&mut buf, size.width as usize);
             });
-            if Instant::now() >= end {
+            if last {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            // Échéance atteinte : un dernier tour (jobs, minuteurs ET dessin), pour
+            // qu'un minuteur échu entre-temps soit traité et son effet dessiné.
+            last = Instant::now() >= end;
+            if !last {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
+    }
+
+    fn run_jobs_and_timers(&self) {
+        loop {
+            let job = self.queue.lock().unwrap().pop_front();
+            match job {
+                Some(j) => j(),
+                None => break,
+            }
+        }
+        slint::platform::update_timers_and_animations();
     }
 
     /// V7 : rendu complet dans un tampon RGBA PRÉMULTIPLIÉ initialement

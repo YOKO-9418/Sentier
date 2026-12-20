@@ -64,6 +64,11 @@ impl App {
             "tunnels" => self.panel_open(Panel::Tunnels),
             "actions" => self.running_actions_menu(x, y),
             "autolock" => self.prefs_open(),
+            // 7.1.3 : indicateur « Post-quantique / Classique » → Réglages > Connexion SSH.
+            "kex" => {
+                self.ui.set_prefs_tab(crate::prefs_tabs::TAB_SSH_CONNECTION);
+                self.prefs_open();
+            }
             _ => {}
         }
     }

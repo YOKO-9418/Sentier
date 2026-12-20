@@ -100,6 +100,9 @@ pub const PASTE_PREVIEW_MAX_MARKS: usize = 4;
 pub const PREVIEW_WRAP_COLS: usize = 54;
 /// Bannière d'authentification affichée (octets).
 pub const MAX_BANNER_BYTES: usize = 8 * 1024;
+/// 7.1.3 : nom d'algorithme SSH affiché (onglet « Connexion SSH ») : 64 caractères
+/// US-ASCII imprimables au plus (RFC 4251, section 6).
+pub const MAX_ALGO_NAME_BYTES: usize = 64;
 /// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;
 /// au-delà, le shell est refusé (un serveur ne peut plus remplir la mémoire).
 pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;

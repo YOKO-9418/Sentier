@@ -61,6 +61,7 @@ fn v712_ui_state_blank_account() {
     assert!(!h.ui.get_unlocked(), "mode verrouillé refusé au reverrouillage");
     h.app.lock_blank();
     assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillé");
+    // 7.1.3 : attente FIXE voulue : vérifie que RIEN n'arrive pendant ce délai (une attente sur condition n'a rien à attendre).
     h.pump(100);
     assert!(!h.ui.get_dialog_visible(), "conseil jamais répété");
 }

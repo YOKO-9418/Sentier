@@ -51,9 +51,11 @@ pub fn clipboard_unavailable() -> &'static str {
     t("Presse-papiers indisponible.", "Clipboard unavailable.")
 }
 pub fn paste_title(lines: usize) -> String {
-    match lang() {
-        Lang::Fr => format!("Coller {lines} lignes dans le terminal ?"),
-        Lang::EnUs => format!("Paste {lines} lines into the terminal?"),
+    match (lang(), lines) {
+        (Lang::Fr, 1) => "Coller 1 ligne dans le terminal ?".into(),
+        (Lang::EnUs, 1) => "Paste 1 line into the terminal?".into(),
+        (Lang::Fr, _) => format!("Coller {lines} lignes dans le terminal ?"),
+        (Lang::EnUs, _) => format!("Paste {lines} lines into the terminal?"),
     }
 }
 pub fn paste_text() -> &'static str {
@@ -62,6 +64,17 @@ pub fn paste_text() -> &'static str {
          sera exécutée comme si vous l'aviez tapée.",
         "The remote program has not enabled safe pasting (bracketed paste): each line \
          will run as if you had typed it.",
+    )
+}
+/// 7.1.3 (audit Rc-1, Rc-3, R1-1) : collage après Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+].
+pub fn paste_text_literal() -> &'static str {
+    t(
+        "La dernière touche envoyée (Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
+         sécurisé ne peut pas être utilisé. Le texte sera reçu comme si vous l'aviez tapé (il peut \
+         être lu comme des commandes ; chaque ligne complète sera exécutée).",
+        "The last key sent (Escape, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
+         cannot be used. The text will be received as if you had typed it (it may be read as \
+         commands; each complete line will run).",
     )
 }
 pub fn paste() -> &'static str {

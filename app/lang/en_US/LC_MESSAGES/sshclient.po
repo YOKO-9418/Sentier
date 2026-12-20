@@ -686,6 +686,9 @@ msgstr "user@host:~$ ls --color"
 msgid "{} %"
 msgstr "{}%"
 
+msgid "{} : {}"
+msgstr "{}: {}"
+
 msgid "Celui du jeu de couleurs"
 msgstr "From the color scheme"
 
@@ -703,6 +706,45 @@ msgstr "General"
 
 msgid "Sécurité"
 msgstr "Security"
+
+msgid "Protection locale"
+msgstr "Local protection"
+
+msgid "Connexion SSH"
+msgstr "SSH connection"
+
+msgid "Algorithmes négociés avec le serveur pour la session de l'onglet actif, relevés à l'ouverture de cet onglet."
+msgstr "Algorithms negotiated with the server for the active tab's session, read when this tab was opened."
+
+msgid "Aucune session SSH active : sélectionnez une console ou une vue Fichiers connectée, puis rouvrez cet onglet."
+msgstr "No active SSH session: select a connected console or Files view, then reopen this tab."
+
+msgid "Session active"
+msgstr "Active session"
+
+msgid "Échange de clés"
+msgstr "Key exchange"
+
+msgid "Clé d'hôte du serveur"
+msgstr "Server host key"
+
+msgid "Chiffrement"
+msgstr "Encryption"
+
+msgid "Intégrité"
+msgstr "Integrity"
+
+msgid "assurée par le chiffrement (AEAD)"
+msgstr "provided by the cipher (AEAD)"
+
+msgid "Échange de clés de toute la chaîne"
+msgstr "Key exchange of the whole chain"
+
+msgid "Post-quantique"
+msgstr "Post-quantum"
+
+msgid "Classique"
+msgstr "Classic"
 
 msgid "Sessions et transferts"
 msgstr "Sessions and transfers"
@@ -778,6 +820,15 @@ msgstr "Wheel alone = zoom"
 
 msgid "L'historique défile alors avec Maj+PgPréc / Maj+PgSuiv ; vim, tmux et less gardent la molette."
 msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less keep the wheel."
+
+msgid "Ctrl+V envoyé au distant (ne colle plus)"
+msgstr "Send Ctrl+V to the server (no longer pastes)"
+
+msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation."
+msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next paste asks for confirmation."
+
+msgid "Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser."
+msgstr "Ctrl+V pastes, like Ctrl+Shift+V and Shift+Insert."
 
 msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
 msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."

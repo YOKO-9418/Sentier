@@ -24,7 +24,7 @@ use sshclient_core::ssh_config::{resolve, StrictHostKeyChecking};
 use sshclient_core::tunnel::TunnelKind;
 
 use super::{App, Ctx};
-use crate::prefs_tabs::TAB_SECURITY;
+use crate::prefs_tabs::{TAB_SECURITY, TAB_SSH_CONNECTION};
 
 /// Noms de fichiers cités au plus dans une explication.
 const MAX_NAMES_SHOWN: usize = 5;
@@ -150,11 +150,60 @@ fn collect(
 }
 
 impl App {
-    /// Onglet des Réglages changé : résultats vidés en quittant « Sécurité ».
+    /// Onglet des Réglages changé : résultats vidés en quittant « Protection
+    /// locale » (bilan) ou « Connexion SSH » (noms négociés), chacun à part.
     pub fn prefs_tab_changed(self: &Rc<Self>, tab: i32) {
         if tab != TAB_SECURITY {
-            self.security_clear();
+            self.security_score_clear();
         }
+        if tab != TAB_SSH_CONNECTION {
+            self.ssh_conn_clear();
+        }
+    }
+
+    /// 7.1.3 : page « Connexion SSH » construite : instantané des noms négociés
+    /// de la session de l'onglet actif (connexion vivante), nettoyés par `core`
+    /// (`KexNames`) ; rien d'autre n'est lu (jamais le secret partagé).
+    pub fn ssh_conn_open(self: &Rc<Self>) {
+        if !self.ui.get_prefs_visible()
+            || self.ui.get_prefs_tab() != TAB_SSH_CONNECTION
+            || !self.ui.get_unlocked()
+        {
+            return;
+        }
+        let found = {
+            let st = self.st.borrow();
+            App::active_live_conn(&st).and_then(|(alias, c)| {
+                let n = c.negotiated()?;
+                let alias = sshclient_core::sanitize::clean_display(
+                    alias,
+                    sshclient_core::limits::MAX_PATH_DISPLAY_BYTES,
+                );
+                Some((alias, n, c.post_quantum()))
+            })
+        };
+        let Some((alias, n, pq)) = found else {
+            self.ssh_conn_clear();
+            return;
+        };
+        self.ui.set_prefs_conn_alias(alias.into());
+        self.ui.set_prefs_conn_mac(n.integrity().unwrap_or_default().into());
+        self.ui.set_prefs_conn_kex(n.kex.into());
+        self.ui.set_prefs_conn_host_key(n.host_key.into());
+        self.ui.set_prefs_conn_cipher(n.cipher.into());
+        self.ui.set_prefs_conn_pq(pq);
+        self.ui.set_prefs_conn_has(true);
+    }
+
+    /// 7.1.3 : onglet « Connexion SSH » vidé (quitté, Réglages fermés, verrouillage).
+    pub fn ssh_conn_clear(&self) {
+        self.ui.set_prefs_conn_has(false);
+        self.ui.set_prefs_conn_pq(false);
+        self.ui.set_prefs_conn_alias(SharedString::default());
+        self.ui.set_prefs_conn_kex(SharedString::default());
+        self.ui.set_prefs_conn_host_key(SharedString::default());
+        self.ui.set_prefs_conn_cipher(SharedString::default());
+        self.ui.set_prefs_conn_mac(SharedString::default());
     }
 
     /// Page Sécurité construite, ou « Recalculer » : lance UN calcul (le
@@ -274,9 +323,15 @@ impl App {
         self.ui.set_prefs_sec_findings(ModelRc::new(VecModel::from(rows)));
     }
 
-    /// Résultats vidés (et calcul en cours ignoré) : onglet quitté, Réglages
-    /// fermés, verrouillage.
+    /// Bilan et onglet « Connexion SSH » vidés (Réglages fermés, verrouillage).
     pub fn security_clear(&self) {
+        self.security_score_clear();
+        self.ssh_conn_clear();
+    }
+
+    /// Résultats du bilan vidés (et calcul en cours ignoré) : onglet quitté,
+    /// Réglages fermés, verrouillage.
+    fn security_score_clear(&self) {
         {
             let mut st = self.st.borrow_mut();
             st.security.gen = st.security.gen.wrapping_add(1);

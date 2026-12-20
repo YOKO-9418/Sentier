@@ -14,7 +14,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 
 pub use client::{
-    agent_pipe_owner_trusted, connect, default_agent_endpoint, is_post_quantum_kex, Connection,
+    agent_pipe_owner_trusted, connect, default_agent_endpoint, is_post_quantum_kex, Connection, KexNames,
     OPENSSH_AGENT_PIPE,
 };
 
