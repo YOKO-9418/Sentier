@@ -5042,7 +5042,7 @@ dependencies = [
 
 [[package]]
 name = "sshclient"
-version = "7.1.3"
+version = "7.1.4"
 dependencies = [
  "alacritty_terminal",
  "chrono",
@@ -5065,7 +5065,7 @@ dependencies = [
 
 [[package]]
 name = "sshclient-core"
-version = "7.1.3"
+version = "7.1.4"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -5095,7 +5095,7 @@ dependencies = [
 
 [[package]]
 name = "sshclient-platform"
-version = "7.1.3"
+version = "7.1.4"
 dependencies = [
  "sshclient-core",
  "windows",
