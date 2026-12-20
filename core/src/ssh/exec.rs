@@ -30,15 +30,22 @@ impl Connection {
         cancel: &CancellationToken,
         max_output: usize,
     ) -> Result<ExecOutcome, ConnError> {
-        let work = async {
-            let mut ch = tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, self.session_channel()).await.map_err(
-                |_| {
-                    ConnError::Timeout(crate::display::tr(
-                        "ouverture du canal (30 s)",
-                        "opening the channel (30 s)",
-                    ))
-                },
-            )??;
+        let deadline = tokio::time::Instant::now() + timeout;
+        let timed_out = || ConnError::Timeout(crate::display::tr("commande distante", "remote command"));
+        let open = async {
+            tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, self.session_channel()).await.map_err(|_| {
+                ConnError::Timeout(crate::display::tr(
+                    "ouverture du canal (30 s)",
+                    "opening the channel (30 s)",
+                ))
+            })?
+        };
+        let mut ch = tokio::select! {
+            biased;
+            () = cancel.cancelled() => return Err(ConnError::Cancelled),
+            r = tokio::time::timeout_at(deadline, open) => r.map_err(|_| timed_out())??,
+        };
+        let run = async {
             ch.exec(true, command.as_bytes()).await.map_err(|e| ConnError::Channel(e.to_string()))?;
             let mut out = ExecOutcome { exit: None, output: Vec::new(), truncated: false };
             let keep = |data: &[u8], out: &mut ExecOutcome| {
@@ -66,16 +73,17 @@ impl Connection {
                     Some(_) => {}
                 }
             }
-            let _ = ch.close().await;
             Ok(out)
         };
-        tokio::select! {
+        let r = tokio::select! {
             biased;
             () = cancel.cancelled() => Err(ConnError::Cancelled),
-            r = tokio::time::timeout(timeout, work) => match r {
-                Ok(r) => r,
-                Err(_) => Err(ConnError::Timeout(crate::display::tr("commande distante", "remote command"))),
-            },
-        }
+            r = tokio::time::timeout_at(deadline, run) => r.unwrap_or_else(|_| Err(timed_out())),
+        };
+        // 7.1.4 : canal TOUJOURS fermé, y compris sur annulation, délai ou refus
+        // (avant : seule la fin normale le fermait ; la session restait ouverte
+        // sur le serveur, jusqu'à `MaxSessions`).
+        super::client::close_abandoned(&ch).await;
+        r
     }
 }

@@ -841,6 +841,15 @@ async fn try_agent(
     Ok(None)
 }
 
+/// 7.1.4 : ferme (CHANNEL_CLOSE) un canal « session » abandonné avant d'être
+/// confié à son propriétaire (erreur, délai dépassé, annulation). Sans cela le
+/// serveur garde la session ouverte : OpenSSH en accepte `MaxSessions` (10 par
+/// défaut) par connexion, puis refuse toute nouvelle vue (`ConnectFailed`).
+/// Envoi borné : jamais bloquant au-delà de `CHANNEL_CLOSE_TIMEOUT`.
+pub(crate) async fn close_abandoned(ch: &russh::Channel<russh::client::Msg>) {
+    let _ = tokio::time::timeout(crate::limits::CHANNEL_CLOSE_TIMEOUT, ch.close()).await;
+}
+
 impl Connection {
     /// 7.1.2 : `true` seulement si TOUS les échanges de clés de la chaîne (sauts,
     /// cible, rééchanges compris) ont été `mlkem768x25519-sha256`. Lu à chaque appel.
@@ -872,9 +881,14 @@ impl Connection {
 
     /// Ouvre un shell avec PTY `xterm-256color` et annonce `COLORTERM=truecolor`.
     pub async fn open_shell(&self, cols: u16, rows: u16) -> Result<ShellChannel, ConnError> {
-        let work = async {
-            let ch =
-                self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
+        let deadline = tokio::time::Instant::now() + CHANNEL_OPEN_TIMEOUT;
+        let timed_out =
+            || ConnError::Timeout(tr("ouverture du terminal (30 s)", "opening the terminal (30 s)"));
+        let mut ch = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
+            .await
+            .map_err(|_| timed_out())?
+            .map_err(|e| ConnError::Channel(e.to_string()))?;
+        let setup = async {
             ch.request_pty(false, "xterm-256color", u32::from(cols), u32::from(rows), 0, 0, &[])
                 .await
                 .map_err(|e| ConnError::Channel(e.to_string()))?;
@@ -883,11 +897,19 @@ impl Connection {
             // session continue ; une erreur d'envoi (canal fermé) ressort à `request_shell`.
             let _ = ch.set_env(false, "COLORTERM", "truecolor").await;
             ch.request_shell(true).await.map_err(|e| ConnError::Channel(e.to_string()))?;
-            ShellChannel::start(ch).await
+            ShellChannel::confirm(&mut ch).await
         };
-        tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work).await.map_err(|_| {
-            ConnError::Timeout(tr("ouverture du terminal (30 s)", "opening the terminal (30 s)"))
-        })?
+        match tokio::time::timeout_at(deadline, setup).await {
+            Ok(Ok(early)) => Ok(ShellChannel::from_confirmed(ch, early)),
+            Ok(Err(e)) => {
+                close_abandoned(&ch).await;
+                Err(e)
+            }
+            Err(_) => {
+                close_abandoned(&ch).await;
+                Err(timed_out())
+            }
+        }
     }
 
     /// Ouvre le sous-système SFTP (réglages par défaut).
@@ -898,13 +920,17 @@ impl Connection {
     /// Ouvre le sous-système SFTP : négocie les extensions et en déduit
     /// la taille des blocs et le pipeline des transferts.
     pub async fn open_sftp_with(&self, opts: SftpOptions) -> Result<Sftp, ConnError> {
-        let work = async {
-            let mut ch =
-                self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))?;
+        let deadline = tokio::time::Instant::now() + CHANNEL_OPEN_TIMEOUT;
+        let timed_out = || ConnError::Timeout(tr("ouverture SFTP (30 s)", "opening SFTP (30 s)"));
+        let mut ch = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
+            .await
+            .map_err(|_| timed_out())?
+            .map_err(|e| ConnError::Channel(e.to_string()))?;
+        let subsystem = async {
             ch.request_subsystem(true, "sftp").await.map_err(|e| ConnError::Channel(e.to_string()))?;
             loop {
                 match ch.wait().await {
-                    Some(ChannelMsg::Success) => break,
+                    Some(ChannelMsg::Success) => return Ok(()),
                     Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
                         return Err(ConnError::Channel(
                             tr(
@@ -917,13 +943,24 @@ impl Connection {
                     Some(_) => {}
                 }
             }
-            Sftp::new(ch.into_stream(), opts)
-                .await
-                .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
         };
-        tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, work)
+        match tokio::time::timeout_at(deadline, subsystem).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                close_abandoned(&ch).await;
+                return Err(e);
+            }
+            Err(_) => {
+                close_abandoned(&ch).await;
+                return Err(timed_out());
+            }
+        }
+        // Au-delà, le flux ferme le canal quand il est abandonné (échec ou délai
+        // de l'initialisation SFTP compris : `RawSftpSession` se ferme en Drop).
+        tokio::time::timeout_at(deadline, Sftp::new(ch.into_stream(), opts))
             .await
-            .map_err(|_| ConnError::Timeout(tr("ouverture SFTP (30 s)", "opening SFTP (30 s)")))?
+            .map_err(|_| timed_out())?
+            .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
     }
 
     /// Ouvre un canal « session » brut (exec).

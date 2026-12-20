@@ -63,6 +63,10 @@ pub struct ServerOpts {
     pub none_auth: bool,
     /// 7.1.2 : compte sans mot de passe : mot de passe VIDE accepté.
     pub empty_password: bool,
+    /// 7.1.4 : sessions ouvertes au plus par connexion (0 = sans limite), comme
+    /// `MaxSessions` d'OpenSSH : au-delà, ouverture refusée (`ConnectFailed`).
+    /// Une session compte jusqu'à la réception de la fermeture du client.
+    pub max_sessions: usize,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -154,6 +158,7 @@ impl TestServer {
                     kbd_round: 0,
                     sftp_channels: HashSet::new(),
                     tcpip_channels: HashSet::new(),
+                    open_sessions: HashSet::new(),
                 };
                 let cfg = Arc::clone(&config);
                 let t = tokio::spawn(async move {
@@ -188,6 +193,8 @@ struct TestHandler {
     sftp_channels: HashSet<ChannelId>,
     /// Canaux `direct-tcpip` : relayés, jamais renvoyés en écho.
     tcpip_channels: HashSet<ChannelId>,
+    /// 7.1.4 : sessions ouvertes, non encore fermées par le client.
+    open_sessions: HashSet<ChannelId>,
 }
 
 impl server::Handler for TestHandler {
@@ -250,8 +257,24 @@ impl server::Handler for TestHandler {
         reply: server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if self.opts.max_sessions > 0 && self.open_sessions.len() >= self.opts.max_sessions {
+            self.events.push("session refusée");
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        }
+        self.open_sessions.insert(channel.id());
         self.channels.insert(channel.id(), channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    /// 7.1.4 : fermeture reçue du client (y compris la réponse à une fermeture
+    /// du serveur) : la session ne compte plus.
+    async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
+        if self.open_sessions.remove(&channel) {
+            self.events.push("session fermée");
+        }
+        self.channels.remove(&channel);
         Ok(())
     }
 

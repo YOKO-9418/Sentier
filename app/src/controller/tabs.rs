@@ -216,7 +216,11 @@ impl App {
         let Some((shared, on_frame)) =
             self.with_term(tab_id, |t| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
         else {
-            return; // onglet fermé entre-temps : le canal est détruit ici
+            // Onglet fermé entre-temps : canal FERMÉ (7.1.4 : simplement détruit, il
+            // restait ouvert sur le serveur, jusqu'à `MaxSessions`).
+            let w = shell.writer.clone();
+            self.ctx.rt.spawn(async move { w.close().await });
+            return;
         };
         let events: session::EventSink = Arc::new(move |ev| post(move |app| app.term_event(tab_id, ev)));
         let (tx, task) = session::spawn(&self.ctx.rt, shell, shared, on_frame, events);

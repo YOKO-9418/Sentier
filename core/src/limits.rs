@@ -142,6 +142,8 @@ pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const AGENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Délai d'ouverture d'un canal (shell ou SFTP) sur une connexion établie.
 pub const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// 7.1.4 : délai d'envoi de la fermeture d'un canal abandonné (jamais bloquant).
+pub const CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Fréquence maximale de rafraîchissement du terminal (~60 images/s).
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Nombre maximal d'échecs du mot de passe Windows.

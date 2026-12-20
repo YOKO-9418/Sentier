@@ -462,6 +462,12 @@ impl App {
     }
 
     fn attach_sftp(self: &Rc<Self>, tab_id: u64, sftp: Sftp, home: String) {
+        // Onglet fermé entre-temps : session SFTP FERMÉE avant toute file ou tâche
+        // (7.1.4 : simplement détruite, elle pouvait rester ouverte sur le serveur).
+        if self.with_files(tab_id, |_| ()).is_none() {
+            sftp.close();
+            return;
+        }
         let (conflict_tx, mut conflict_rx) = mpsc::channel::<ConflictRequest>(4);
         let preserve_mtime = self.with_files(tab_id, |f| f.preserve_mtime).unwrap_or(true);
         let queue = {
@@ -483,6 +489,7 @@ impl App {
                 post(move |app| app.conflict_dialog(tab_id, req));
             }
         });
+        let spare = sftp.clone();
         let ok = self.with_files(tab_id, |f| {
             f.sftp = Some(sftp);
             f.queue = Some(queue);
@@ -493,6 +500,7 @@ impl App {
         if ok.is_none() {
             t1.abort();
             t2.abort();
+            spare.close();
             return;
         }
         self.set_tab_banner(tab_id, "");

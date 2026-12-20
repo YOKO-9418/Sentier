@@ -897,3 +897,72 @@ async fn v712_windows_agent_pipe_checked() {
     c.disconnect().await;
     server.abort();
 }
+
+/// 7.1.4 (constat de l'utilisateur : « Terminal impossible : canal : Failed to
+/// open channel (ConnectFailed) ») : un canal « session » abandonné (délai,
+/// annulation, sous-système ou shell refusé) est FERMÉ. Serveur limité comme
+/// `MaxSessions` d'OpenSSH : avant le correctif, ces abandons gardaient leurs
+/// sessions ouvertes et toute nouvelle vue était refusée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v714_abandoned_channels_are_closed_max_sessions() {
+    use tokio_util::sync::CancellationToken;
+    let d = TempDir::new("ssh-v714-sessions");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![public.clone()],
+        max_sessions: 2,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key.clone()];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let none = CancellationToken::new();
+
+    for _ in 0..3 {
+        // Commande muette : délai dépassé.
+        let e = c.exec("silent", Duration::from_millis(300), &none, 4096).await.unwrap_err();
+        assert!(matches!(e, ConnError::Timeout(_)), "{e}");
+        // Commande muette : annulée.
+        let cancel = CancellationToken::new();
+        let c2 = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            c2.cancel();
+        });
+        let e = c.exec("silent", Duration::from_secs(20), &cancel, 4096).await.unwrap_err();
+        assert!(matches!(e, ConnError::Cancelled), "{e}");
+        // Sous-système SFTP refusé (serveur sans SFTP).
+        assert!(c.open_sftp().await.is_err(), "SFTP refusé");
+    }
+    // 9 abandons, limite 2 : les deux sessions restent disponibles.
+    let mut a = c.open_shell(80, 24).await.expect("shell 1 après les abandons");
+    let _b = c.open_shell(80, 24).await.expect("shell 2 après les abandons");
+    // Contre-épreuve : la limite du serveur de test fonctionne.
+    let e = c.open_shell(80, 24).await.err().expect("troisième session refusée");
+    assert!(e.to_string().contains("ConnectFailed"), "{e}");
+    assert!(srv.events.contains("session refusée"));
+    assert!(matches!(a.next().await, ShellEvent::Data(_)));
+    assert_eq!(srv.events.all().iter().filter(|e| *e == "session fermée").count(), 9);
+
+    // Shell refusé par le client (préambule de 2 Mio) : canal fermé aussi.
+    let srv2 = TestServer::start(ServerOpts {
+        authorized: vec![public],
+        max_sessions: 1,
+        early_flood: 2 * 1024 * 1024,
+        ..Default::default()
+    })
+    .await;
+    let mut t2 = target(srv2.port, d.path());
+    t2.identity_files = vec![key];
+    known(&t2, &srv2);
+    let (tx, _) = auto_user(Answers::default());
+    let c2 = connect(t2, tx, replacer()).await.unwrap();
+    for _ in 0..3 {
+        assert!(c2.open_shell(80, 24).await.is_err(), "shell refusé");
+    }
+    let r = c2.exec("echo-test", Duration::from_secs(20), &none, 4096).await.expect("session libre");
+    assert_eq!(r.exit, Some(0));
+}

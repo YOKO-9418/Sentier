@@ -50,13 +50,14 @@ pub struct ShellChannel {
 }
 
 impl ShellChannel {
-    /// Attend la confirmation du shell (`want_reply`) puis sépare le canal.
-    pub(crate) async fn start(ch: Channel<Msg>) -> Result<Self, ConnError> {
-        let (mut reader, writer) = ch.split();
+    /// Attend la confirmation du shell (`want_reply`). Le canal reste à
+    /// l'appelant : en cas d'échec, il le ferme (`client::close_abandoned`).
+    /// Renvoie les octets reçus avant la confirmation (bornés).
+    pub(crate) async fn confirm(ch: &mut Channel<Msg>) -> Result<Vec<Vec<u8>>, ConnError> {
         let mut early = Vec::new();
         let mut early_bytes = 0usize;
         loop {
-            match reader.wait().await {
+            match ch.wait().await {
                 Some(ChannelMsg::Success) => break,
                 Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
                     return Err(ConnError::Channel(
@@ -83,7 +84,13 @@ impl ShellChannel {
             }
         }
         early.reverse();
-        Ok(Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early })
+        Ok(early)
+    }
+
+    /// Shell confirmé : sépare le canal (lecture / écriture partageable).
+    pub(crate) fn from_confirmed(ch: Channel<Msg>, early: Vec<Vec<u8>>) -> Self {
+        let (reader, writer) = ch.split();
+        Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early }
     }
 
     /// Prochain événement (annulable : sûr dans un `select!`).
