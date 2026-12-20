@@ -205,8 +205,8 @@ fn v714_opening_start_read_and_mirror_curve() {
                     .unwrap_or_else(|| panic!("{name} : {p} sans déclaration"));
                 if decl.contains("root.opened") {
                     assert!(
-                        text.contains(&format!("root.{p}-start = root.{p};")),
-                        "{name} : départ de {p} non lu"
+                        init_blocks(&text).contains(&format!("root.{p}-start = root.{p};")),
+                        "{name} : départ de {p} non lu dans `init`"
                     );
                     driven += 1;
                 }
@@ -223,10 +223,25 @@ fn v714_opening_start_read_and_mirror_curve() {
         panel.contains("x: root.opened ? root.width * (root.slide + root.slide-out) : 0;"),
         "préparation en place"
     );
-    let cover = panel.find("visible: !root.opened;").expect("cache de préparation");
-    assert!(panel[cover..]
-        .trim_start_matches("visible: !root.opened;")
-        .trim_start()
-        .starts_with("background: Theme.bg;"));
+    // Cache : un Rectangle VIDE (ni zone tactile ni enfant), plein cadre, opaque,
+    // visible seulement avant `opened`, dessiné APRÈS (au-dessus de) la feuille.
+    let cover = panel
+        .find("    Rectangle {\n        visible: !root.opened;\n        background: Theme.bg;\n    }\n")
+        .expect("cache de préparation (Rectangle vide)");
     assert!(cover > panel.find("sheet := Rectangle").expect("feuille"), "cache AU-DESSUS du contenu");
+    assert_eq!(panel.matches("visible: !root.opened;").count(), 1, "un seul cache");
+}
+
+/// 7.1.4 (audit) : blocs `init` des composants animés (au niveau du composant,
+/// après `property <bool> opened;`), où le départ doit être lu.
+fn init_blocks(text: &str) -> String {
+    let mut out = String::new();
+    for (i, _) in text.match_indices("property <bool> opened;") {
+        let rest = &text[i..];
+        let Some(start) = rest.find("\n    init => {") else { continue };
+        let block = &rest[start..];
+        let end = block[1..].find("\n    }").map_or(block.len(), |e| e + 1);
+        out.push_str(&block[..end]);
+    }
+    out
 }
