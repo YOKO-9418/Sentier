@@ -7,10 +7,11 @@
 //! Domaine sans perte = états atteignables par l'application (`tabs.rs`) :
 //! disposition « un » ⇒ groupe B vide et groupe A actif ; identifiants
 //! d'onglets uniques ; onglet actif d'un groupe = l'un de ses onglets (aucun
-//! si le groupe est vide). Hors de ce domaine (jamais atteint), `to_tree` reste
-//! total et ne panique pas : en disposition « un », le groupe B (masqué à
-//! l'écran) n'entre pas dans l'arbre, ce qui rend exactement l'affichage
-//! actuel ; un doublon d'onglet n'est gardé qu'une fois.
+//! si le groupe est vide). Hors de ce domaine (jamais atteint : audit 7.1.4,
+//! Info B-I1), `to_tree` reste total et ne panique pas, mais n'est plus une
+//! copie conforme de la 7.1.3 : en disposition « un », le groupe B (masqué)
+//! n'entre pas dans l'arbre et le focus va à A ; un actif absent devient le
+//! premier onglet du groupe ; un doublon d'onglet n'est gardé qu'une fois.
 //!
 //! Le format de `meta.json` ne change pas : rien de l'arbre n'est enregistré.
 
