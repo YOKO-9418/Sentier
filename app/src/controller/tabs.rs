@@ -49,7 +49,7 @@ pub struct TermTab {
     px: f32,
     rt: tokio::runtime::Handle,
     /// 7.1.3 : la dernière saisie RÉELLEMENT transmise arme une insertion littérale
-    /// du shell (^V, ^Q, Échap, ^X) : le collage suivant ne part pas encadré
+    /// du shell (^V, ^Q, Échap, ^X, ^]) : le collage suivant ne part pas encadré
     /// (`sanitize::paste_plan`). Public pour les tests (lecture).
     pub literal_armed: bool,
 }
@@ -765,7 +765,8 @@ impl App {
     }
 
     /// Collage nettoyé ; confirmation si plusieurs lignes hors bracketed paste.
-    /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré après un ^V ou ^Q).
+    /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré quand une
+    /// insertion littérale est armée : ^V, ^Q, Échap, ^X ou ^], voir `literal_armed`).
     fn paste(self: &Rc<Self>, tab_id: u64) {
         let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
         let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))

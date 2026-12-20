@@ -25,9 +25,10 @@ export struct ThemeColorRow {
 }
 
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
-// V7 : 5 onglets (regroupement validé par l'utilisateur) : Interface (GUI) ·
-// Général, Interface (GUI) · Apparence, Console (CLI) · Apparence, Console
-// (CLI) · Comportement, Sécurité (table : `app/src/prefs_tabs.rs`). Une seule
+// V7 : 5 onglets ; 7.1.3 : 6 onglets (regroupement validé par l'utilisateur) :
+// Interface (GUI) · Général, Interface (GUI) · Apparence, Console (CLI) ·
+// Apparence, Console (CLI) · Comportement, Sécurité · Protection locale,
+// Sécurité · Connexion SSH (table : `app/src/prefs_tabs.rs`). Une seule
 // page construite à la fois ; toutes les valeurs vivent dans la fenêtre
 // principale (`prefs-*`), donc rien n'est perdu en changeant d'onglet.
 // « Annuler » et « Appliquer » valent pour TOUS les onglets. Le choix de

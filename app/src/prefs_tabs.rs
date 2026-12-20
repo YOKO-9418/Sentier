@@ -1,11 +1,11 @@
 //! Onglets de la fenêtre « Réglages ». V6.1 : 4 onglets ; V7 : 5 onglets
 //! (regroupement Console (CLI) / Interface (GUI) validé par l'utilisateur le
-//! 2026-12-05). Table PURE qui sert de preuve qu'aucun réglage n'est perdu :
-//! chaque réglage de la fenêtre est dans un onglet et un seul, et
-//! `ui/prefs.slint` le place bien dans la page de cet onglet (tests
-//! ci-dessous). Les identifiants sont ceux de `settings.json` (inchangés :
-//! aucune migration ; `term_acrylic` garde son nom bien qu'il soit un réglage
-//! de FENÊTRE).
+//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux). Table PURE
+//! qui sert de preuve qu'aucun réglage n'est perdu : chaque réglage de la
+//! fenêtre est dans un onglet et un seul, et `ui/prefs.slint` le place bien
+//! dans la page de cet onglet (tests ci-dessous). Les identifiants sont ceux
+//! de `settings.json` (inchangés : aucune migration ; `term_acrylic` garde son
+//! nom bien qu'il soit un réglage de FENÊTRE).
 
 /// Indices des onglets (= `current-tab` de `PrefsDialog`).
 pub const TAB_UI_GENERAL: i32 = 0;
