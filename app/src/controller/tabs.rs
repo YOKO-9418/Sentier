@@ -9,6 +9,7 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use slint::{ComponentHandle, ModelRc, VecModel};
+use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
 use sshclient_core::ssh::Connection;
 use tokio::sync::mpsc;
@@ -16,6 +17,7 @@ use tokio::task::JoinHandle;
 
 use super::dialogs::DialogSpec;
 use super::files::FilesTab;
+use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
 use crate::term::emu::{Emulator, GridSize};
@@ -102,6 +104,31 @@ pub struct Group {
 }
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(450);
+
+/// 7.1.4 : état des groupes A/B tel que l'adaptateur le lit (identifiant,
+/// session = connexion, type de chaque onglet ; onglet et groupe actifs ;
+/// disposition et partage de l'interface). Lecture seule, rien de conservé.
+pub fn tabs_state(st: &super::State, layout: i32, ratio: f32) -> paneadapter::TabsState {
+    let group = |g: &Group| paneadapter::GroupState {
+        tabs: g
+            .order
+            .iter()
+            .filter_map(|id| st.tabs.iter().find(|t| t.id == *id))
+            .map(|t| TabRef {
+                id: TabId::new(t.id),
+                session: SessionId::new(t.conn_id),
+                kind: if t.is_term() { ViewKind::Terminal } else { ViewKind::Files },
+            })
+            .collect(),
+        active: g.active.map(TabId::new),
+    };
+    let [a, b] = &st.groups;
+    paneadapter::TabsState {
+        groups: [group(a), group(b)],
+        active_group: st.active_group,
+        layout: paneadapter::Layout::from_ui(layout, ratio),
+    }
+}
 
 impl App {
     /// V6 : palette du jeu de couleurs choisi, selon le thème de Windows.
@@ -277,6 +304,7 @@ impl App {
         // V4 I : segments de la barre d'état (onglet fermé, déverrouillage…).
         self.status_segments_refresh();
         let layout = self.ui.get_layout();
+        let ratio = self.ui.get_ratio();
         let (rows, actives, banners, visible_terms, active_group, infos) = {
             let st = self.st.borrow();
             let mut rows: [Vec<TabRow>; 2] = [Vec::new(), Vec::new()];
@@ -284,9 +312,14 @@ impl App {
             let mut banners = [String::new(), String::new()];
             let mut infos = [false; 2];
             let mut visible = Vec::new();
-            for (gi, g) in st.groups.iter().enumerate() {
-                for (i, id) in g.order.iter().enumerate() {
-                    let Some(t) = st.tabs.iter().find(|t| t.id == *id) else { continue };
+            // 7.1.4 : affichage dérivé de l'arbre de volets (adaptateur, pur) :
+            // volet A, puis volet B présent seulement avec deux groupes (B masqué
+            // en disposition « un », comme avant). Rendu A/B identique.
+            let tree = paneadapter::to_tree(&tabs_state(&st, layout, ratio));
+            for pane in tree.panes() {
+                let gi = usize::from(pane.id() == paneadapter::PANE_B);
+                for (i, tab_ref) in pane.tabs().iter().enumerate() {
+                    let Some(t) = st.tabs.iter().find(|t| t.id == tab_ref.id.get()) else { continue };
                     let live = st.conns.iter().any(|c| c.id == t.conn_id && c.is_live());
                     if let Some(r) = rows.get_mut(gi) {
                         r.push(TabRow {
@@ -305,7 +338,7 @@ impl App {
                             },
                         });
                     }
-                    if g.active == Some(*id) {
+                    if pane.active() == Some(tab_ref.id) {
                         if let Some(a) = actives.get_mut(gi) {
                             *a = i32::try_from(i).unwrap_or(-1);
                         }
@@ -315,13 +348,14 @@ impl App {
                         if let Some(f) = infos.get_mut(gi) {
                             *f = t.banner_info;
                         }
-                        if t.is_term() && (gi == 0 || layout != 0) {
+                        // Volet de l'arbre = groupe affiché.
+                        if t.is_term() {
                             visible.push(t.id);
                         }
                     }
                 }
             }
-            (rows, actives, banners, visible, st.active_group, infos)
+            (rows, actives, banners, visible, usize::from(tree.focus() == paneadapter::PANE_B), infos)
         };
         let [ra, rb] = rows;
         self.ui.set_banner_info_a(infos[0]);
