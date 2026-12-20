@@ -909,6 +909,11 @@ impl Connection {
         cancel: &CancellationToken,
         timed_out: impl FnOnce() -> ConnError,
     ) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        // Déjà annulé : RIEN n'est envoyé (le délai de grâce ne concerne qu'une
+        // ouverture réellement demandée au serveur).
+        if cancel.is_cancelled() {
+            return Err(ConnError::Cancelled);
+        }
         let open = self.handle.channel_open_session();
         tokio::pin!(open);
         let abandoned = tokio::select! {

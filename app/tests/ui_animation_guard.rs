@@ -237,7 +237,10 @@ fn v714_opening_start_read_and_mirror_curve() {
 fn init_blocks(text: &str) -> String {
     let mut out = String::new();
     for (i, _) in text.match_indices("property <bool> opened;") {
+        // Limité au composant courant (jamais l'`init` d'un composant suivant).
         let rest = &text[i..];
+        let next = ["\ncomponent ", "\nexport component "].iter().filter_map(|k| rest.find(k)).min();
+        let rest = &rest[..next.unwrap_or(rest.len())];
         let Some(start) = rest.find("\n    init => {") else { continue };
         let block = &rest[start..];
         let end = block[1..].find("\n    }").map_or(block.len(), |e| e + 1);

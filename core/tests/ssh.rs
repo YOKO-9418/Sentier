@@ -988,6 +988,25 @@ async fn v714_abandoned_channels_are_closed_max_sessions() {
     }
     let r = c.exec("echo-test", Duration::from_secs(20), &none, 4096).await.expect("session libre");
     assert_eq!(r.exit, Some(0));
+
+    // 4) Ré-audit : jeton DÉJÀ annulé : aucune ouverture envoyée (avant : le délai
+    // de grâce ouvrait puis refermait une session), réponse immédiate.
+    let done = CancellationToken::new();
+    done.cancel();
+    let before = srv.events.all().len();
+    let t0 = Instant::now();
+    let e = c.exec("silent", Duration::from_secs(20), &done, 4096).await.unwrap_err();
+    assert!(matches!(e, ConnError::Cancelled), "{e}");
+    assert!(t0.elapsed() < Duration::from_millis(300), "{:?}", t0.elapsed());
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(srv.events.all().len(), before, "aucune session ouverte : {:?}", srv.events.all());
+
+    // 5) Ré-audit : délai démesuré (`Duration::MAX`) : plafonné, sans panique
+    // (avant : dépassement d'`Instant`, panique). Serveur sans limite : celui-ci
+    // compte encore la session `echo-test` fermée par le serveur.
+    let (_srv, c) = start(ServerOpts::default()).await;
+    let r = c.exec("echo-test", Duration::MAX, &none, 4096).await.expect("délai plafonné");
+    assert_eq!(r.exit, Some(0));
 }
 
 /// 7.1.4 (audit) : borne des octets reçus avant la confirmation du shell : un
