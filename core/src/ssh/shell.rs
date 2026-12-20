@@ -45,20 +45,20 @@ pub struct ShellChannel {
     reader: ChannelReadHalf,
     pub writer: ShellWriter,
     exit: Option<u32>,
-    /// Octets reçus avant la confirmation du shell (rejoués ensuite).
-    early: Vec<Vec<u8>>,
+    /// Octets reçus avant la confirmation du shell (rejoués ensuite, en un bloc).
+    early: Vec<u8>,
 }
 
 impl ShellChannel {
     /// Attend la confirmation du shell (`want_reply`). Le canal reste à
     /// l'appelant : en cas d'échec, il le ferme (`client::close_abandoned`).
-    /// Renvoie les octets reçus avant la confirmation (bornés).
-    pub(crate) async fn confirm(ch: &mut Channel<Msg>) -> Result<Vec<Vec<u8>>, ConnError> {
+    /// Renvoie les octets reçus avant la confirmation, en UN bloc borné.
+    pub(crate) async fn confirm(ch: &mut Channel<Msg>) -> Result<Vec<u8>, ConnError> {
         let mut early = Vec::new();
-        let mut early_bytes = 0usize;
+        let mut cost = 0usize;
         loop {
             match ch.wait().await {
-                Some(ChannelMsg::Success) => break,
+                Some(ChannelMsg::Success) => return Ok(early),
                 Some(ChannelMsg::Failure) | Some(ChannelMsg::Close) | None => {
                     return Err(ConnError::Channel(
                         crate::display::tr("shell refusé par le serveur", "shell refused by the server")
@@ -67,9 +67,13 @@ impl ShellChannel {
                 }
                 Some(ChannelMsg::Data { data }) => {
                     // V7 (audit) : tampon borné (sinon un serveur pouvait remplir la
-                    // mémoire pendant 30 s avant de confirmer le shell).
-                    early_bytes = early_bytes.saturating_add(data.len());
-                    if early_bytes > crate::limits::MAX_SHELL_EARLY_BYTES {
+                    // mémoire pendant 30 s avant de confirmer le shell). 7.1.4 (audit) :
+                    // un coût FIXE par paquet (une pluie de paquets minuscules ou vides
+                    // ne contourne plus la borne) et un seul tampon contigu.
+                    cost = cost
+                        .saturating_add(data.len())
+                        .saturating_add(crate::limits::SHELL_EARLY_PACKET_COST);
+                    if cost > crate::limits::MAX_SHELL_EARLY_BYTES {
                         return Err(ConnError::Channel(
                             crate::display::tr(
                                 "trop de données reçues avant l'ouverture du shell",
@@ -78,25 +82,23 @@ impl ShellChannel {
                             .into(),
                         ));
                     }
-                    early.push(data.to_vec());
+                    early.extend_from_slice(&data);
                 }
                 Some(_) => {}
             }
         }
-        early.reverse();
-        Ok(early)
     }
 
     /// Shell confirmé : sépare le canal (lecture / écriture partageable).
-    pub(crate) fn from_confirmed(ch: Channel<Msg>, early: Vec<Vec<u8>>) -> Self {
+    pub(crate) fn from_confirmed(ch: Channel<Msg>, early: Vec<u8>) -> Self {
         let (reader, writer) = ch.split();
         Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early }
     }
 
     /// Prochain événement (annulable : sûr dans un `select!`).
     pub async fn next(&mut self) -> ShellEvent {
-        if let Some(d) = self.early.pop() {
-            return ShellEvent::Data(d);
+        if !self.early.is_empty() {
+            return ShellEvent::Data(std::mem::take(&mut self.early));
         }
         loop {
             match self.reader.wait().await {

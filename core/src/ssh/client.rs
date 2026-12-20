@@ -11,6 +11,7 @@ use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKe
 use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
 
 use super::budget::TimeBudget;
 use super::shell::ShellChannel;
@@ -22,9 +23,9 @@ use crate::display::tr;
 use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
-    AGENT_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT, MAX_BANNER_BYTES,
-    MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT,
-    TCP_CONNECT_TIMEOUT,
+    AGENT_TIMEOUT, CANCEL_GRACE, CHANNEL_CLOSE_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT,
+    MAX_BANNER_BYTES, MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS,
+    PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -841,13 +842,31 @@ async fn try_agent(
     Ok(None)
 }
 
-/// 7.1.4 : ferme (CHANNEL_CLOSE) un canal « session » abandonné avant d'être
-/// confié à son propriétaire (erreur, délai dépassé, annulation). Sans cela le
-/// serveur garde la session ouverte : OpenSSH en accepte `MaxSessions` (10 par
-/// défaut) par connexion, puis refuse toute nouvelle vue (`ConnectFailed`).
-/// Envoi borné : jamais bloquant au-delà de `CHANNEL_CLOSE_TIMEOUT`.
-pub(crate) async fn close_abandoned(ch: &russh::Channel<russh::client::Msg>) {
-    let _ = tokio::time::timeout(crate::limits::CHANNEL_CLOSE_TIMEOUT, ch.close()).await;
+/// 7.1.4 : ferme un canal « session » abandonné avant d'être confié à son
+/// propriétaire (erreur, délai dépassé, annulation). Sans cela le serveur garde
+/// la session ouverte : OpenSSH en accepte `MaxSessions` (10 par défaut) par
+/// connexion, puis refuse toute nouvelle vue (`ConnectFailed`).
+///
+/// Tâche détachée (l'appelant n'attend pas) : EOF, puis fermeture du serveur
+/// attendue au plus `CHANNEL_CLOSE_TIMEOUT` (russh y répond et libère tout ; le
+/// canal est LU pendant ce temps, rien ne s'accumule), sinon CHANNEL_CLOSE.
+/// Fermer avant le serveur laisse ~1 Kio dans russh 0.65 jusqu'à la fin de la
+/// connexion (voir `pipe.rs`) : seulement si le serveur ne ferme pas à l'EOF.
+pub(crate) fn close_abandoned(ch: russh::Channel<russh::client::Msg>) {
+    tokio::spawn(async move {
+        let (mut reader, writer) = ch.split();
+        let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.eof()).await;
+        let by_server = async {
+            while let Some(m) = reader.wait().await {
+                if matches!(m, ChannelMsg::Close) {
+                    break;
+                }
+            }
+        };
+        if tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, by_server).await.is_err() {
+            let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.close()).await;
+        }
+    });
 }
 
 impl Connection {
@@ -879,15 +898,39 @@ impl Connection {
         self.handle.is_closed() || matches!(*self.state.borrow(), ConnState::Disconnected(_))
     }
 
+    /// 7.1.4 (audit) : ouvre un canal « session » avant `deadline`, annulable.
+    /// Abandonnée (délai ou annulation) alors que le serveur n'a pas encore
+    /// répondu, l'ouverture est encore attendue au plus `CANCEL_GRACE` : un canal
+    /// confirmé entre-temps est fermé (russh 0.65 le créerait sinon sans
+    /// destinataire, et la session resterait ouverte sur le serveur).
+    pub(crate) async fn open_session_until(
+        &self,
+        deadline: tokio::time::Instant,
+        cancel: &CancellationToken,
+        timed_out: impl FnOnce() -> ConnError,
+    ) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
+        let open = self.handle.channel_open_session();
+        tokio::pin!(open);
+        let abandoned = tokio::select! {
+            biased;
+            () = cancel.cancelled() => ConnError::Cancelled,
+            r = tokio::time::timeout_at(deadline, &mut open) => match r {
+                Ok(r) => return r.map_err(|e| ConnError::Channel(e.to_string())),
+                Err(_) => timed_out(),
+            },
+        };
+        if let Ok(Ok(ch)) = tokio::time::timeout(CANCEL_GRACE, &mut open).await {
+            close_abandoned(ch);
+        }
+        Err(abandoned)
+    }
+
     /// Ouvre un shell avec PTY `xterm-256color` et annonce `COLORTERM=truecolor`.
     pub async fn open_shell(&self, cols: u16, rows: u16) -> Result<ShellChannel, ConnError> {
         let deadline = tokio::time::Instant::now() + CHANNEL_OPEN_TIMEOUT;
         let timed_out =
             || ConnError::Timeout(tr("ouverture du terminal (30 s)", "opening the terminal (30 s)"));
-        let mut ch = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
-            .await
-            .map_err(|_| timed_out())?
-            .map_err(|e| ConnError::Channel(e.to_string()))?;
+        let mut ch = self.open_session_until(deadline, &CancellationToken::new(), timed_out).await?;
         let setup = async {
             ch.request_pty(false, "xterm-256color", u32::from(cols), u32::from(rows), 0, 0, &[])
                 .await
@@ -902,11 +945,11 @@ impl Connection {
         match tokio::time::timeout_at(deadline, setup).await {
             Ok(Ok(early)) => Ok(ShellChannel::from_confirmed(ch, early)),
             Ok(Err(e)) => {
-                close_abandoned(&ch).await;
+                close_abandoned(ch);
                 Err(e)
             }
             Err(_) => {
-                close_abandoned(&ch).await;
+                close_abandoned(ch);
                 Err(timed_out())
             }
         }
@@ -922,10 +965,7 @@ impl Connection {
     pub async fn open_sftp_with(&self, opts: SftpOptions) -> Result<Sftp, ConnError> {
         let deadline = tokio::time::Instant::now() + CHANNEL_OPEN_TIMEOUT;
         let timed_out = || ConnError::Timeout(tr("ouverture SFTP (30 s)", "opening SFTP (30 s)"));
-        let mut ch = tokio::time::timeout_at(deadline, self.handle.channel_open_session())
-            .await
-            .map_err(|_| timed_out())?
-            .map_err(|e| ConnError::Channel(e.to_string()))?;
+        let mut ch = self.open_session_until(deadline, &CancellationToken::new(), timed_out).await?;
         let subsystem = async {
             ch.request_subsystem(true, "sftp").await.map_err(|e| ConnError::Channel(e.to_string()))?;
             loop {
@@ -947,11 +987,11 @@ impl Connection {
         match tokio::time::timeout_at(deadline, subsystem).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
-                close_abandoned(&ch).await;
+                close_abandoned(ch);
                 return Err(e);
             }
             Err(_) => {
-                close_abandoned(&ch).await;
+                close_abandoned(ch);
                 return Err(timed_out());
             }
         }
@@ -961,11 +1001,6 @@ impl Connection {
             .await
             .map_err(|_| timed_out())?
             .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
-    }
-
-    /// Ouvre un canal « session » brut (exec).
-    pub(crate) async fn session_channel(&self) -> Result<russh::Channel<russh::client::Msg>, ConnError> {
-        self.handle.channel_open_session().await.map_err(|e| ConnError::Channel(e.to_string()))
     }
 
     pub async fn disconnect(&self) {

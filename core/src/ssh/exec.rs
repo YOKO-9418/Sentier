@@ -30,21 +30,23 @@ impl Connection {
         cancel: &CancellationToken,
         max_output: usize,
     ) -> Result<ExecOutcome, ConnError> {
-        let deadline = tokio::time::Instant::now() + timeout;
+        // 7.1.4 (audit) : durée plafonnée (jamais de dépassement d'`Instant`).
+        let now = tokio::time::Instant::now();
+        let deadline = now + timeout.min(crate::limits::EXEC_TIMEOUT_CEILING);
         let timed_out = || ConnError::Timeout(crate::display::tr("commande distante", "remote command"));
-        let open = async {
-            tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, self.session_channel()).await.map_err(|_| {
+        // Ouverture : au plus 30 s, dans le délai global.
+        let open_deadline = deadline.min(now + CHANNEL_OPEN_TIMEOUT);
+        let open_timed_out = || {
+            if open_deadline < deadline {
                 ConnError::Timeout(crate::display::tr(
                     "ouverture du canal (30 s)",
                     "opening the channel (30 s)",
                 ))
-            })?
+            } else {
+                timed_out()
+            }
         };
-        let mut ch = tokio::select! {
-            biased;
-            () = cancel.cancelled() => return Err(ConnError::Cancelled),
-            r = tokio::time::timeout_at(deadline, open) => r.map_err(|_| timed_out())??,
-        };
+        let mut ch = self.open_session_until(open_deadline, cancel, open_timed_out).await?;
         let run = async {
             ch.exec(true, command.as_bytes()).await.map_err(|e| ConnError::Channel(e.to_string()))?;
             let mut out = ExecOutcome { exit: None, output: Vec::new(), truncated: false };
@@ -82,8 +84,9 @@ impl Connection {
         };
         // 7.1.4 : canal TOUJOURS fermé, y compris sur annulation, délai ou refus
         // (avant : seule la fin normale le fermait ; la session restait ouverte
-        // sur le serveur, jusqu'à `MaxSessions`).
-        super::client::close_abandoned(&ch).await;
+        // sur le serveur, jusqu'à `MaxSessions`). Fin normale : le serveur a déjà
+        // fermé, la tâche se termine aussitôt.
+        super::client::close_abandoned(ch);
         r
     }
 }

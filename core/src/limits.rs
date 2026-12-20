@@ -106,6 +106,9 @@ pub const MAX_ALGO_NAME_BYTES: usize = 64;
 /// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;
 /// au-delà, le shell est refusé (un serveur ne peut plus remplir la mémoire).
 pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;
+/// 7.1.4 (audit) : coût fixe compté par paquet reçu avant la confirmation du shell
+/// (en plus de sa taille) : 1 Mio = au plus 16 384 paquets, même vides ou d'un octet.
+pub const SHELL_EARLY_PACKET_COST: usize = 64;
 /// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
 pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 
@@ -142,8 +145,11 @@ pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const AGENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Délai d'ouverture d'un canal (shell ou SFTP) sur une connexion établie.
 pub const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
-/// 7.1.4 : délai d'envoi de la fermeture d'un canal abandonné (jamais bloquant).
+/// 7.1.4 : délai d'envoi de la fermeture d'un canal abandonné, et attente bornée
+/// de la fermeture du serveur (jamais bloquant pour l'appelant).
 pub const CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// 7.1.4 (audit) : plafond du délai global d'une commande distante (`exec`).
+pub const EXEC_TIMEOUT_CEILING: Duration = Duration::from_secs(24 * 3600);
 /// Fréquence maximale de rafraîchissement du terminal (~60 images/s).
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Nombre maximal d'échecs du mot de passe Windows.

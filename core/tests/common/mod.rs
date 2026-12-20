@@ -65,8 +65,14 @@ pub struct ServerOpts {
     pub empty_password: bool,
     /// 7.1.4 : sessions ouvertes au plus par connexion (0 = sans limite), comme
     /// `MaxSessions` d'OpenSSH : au-delà, ouverture refusée (`ConnectFailed`).
-    /// Une session compte jusqu'à la réception de la fermeture du client.
+    /// Une session compte jusqu'à la réception de la fermeture du CLIENT (une
+    /// fermeture venue du serveur n'est pas décomptée : les tests n'en dépendent pas).
     pub max_sessions: usize,
+    /// 7.1.4 (audit) : délai avant d'accepter l'ouverture d'une session (réponse
+    /// tardive du serveur).
+    pub open_delay: Duration,
+    /// 7.1.4 (audit) : `n` paquets d'UN octet envoyés avant la confirmation du shell.
+    pub early_tiny: usize,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -257,6 +263,9 @@ impl server::Handler for TestHandler {
         reply: server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if !self.opts.open_delay.is_zero() {
+            tokio::time::sleep(self.opts.open_delay).await;
+        }
         if self.opts.max_sessions > 0 && self.open_sessions.len() >= self.opts.max_sessions {
             self.events.push("session refusée");
             reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
@@ -268,8 +277,8 @@ impl server::Handler for TestHandler {
         Ok(())
     }
 
-    /// 7.1.4 : fermeture reçue du client (y compris la réponse à une fermeture
-    /// du serveur) : la session ne compte plus.
+    /// 7.1.4 : fermeture ENVOYÉE PAR LE CLIENT : la session ne compte plus (russh
+    /// n'appelle pas ce crochet quand le client répond à une fermeture du serveur).
     async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
         if self.open_sessions.remove(&channel) {
             self.events.push("session fermée");
@@ -361,6 +370,9 @@ impl server::Handler for TestHandler {
                 let r = handle.channel_open_x11("127.0.0.1", 3).await;
                 ev.push(format!("ouverture x11 {}", if r.is_ok() { "acceptée" } else { "refusée" }));
             });
+        }
+        for _ in 0..self.opts.early_tiny {
+            session.data(channel, vec![b'x'])?;
         }
         self.events.push("shell");
         session.channel_success(channel)?;

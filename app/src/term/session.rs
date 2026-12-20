@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
 use sshclient_core::ssh::shell::{ShellChannel, ShellEvent};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -84,10 +85,7 @@ pub fn spawn(
                     Some(TermCmd::Resize(s)) => {
                         let _ = writer.resize(s.cols, s.rows).await;
                     }
-                    Some(TermCmd::Close) | None => {
-                        writer.close().await;
-                        break;
-                    }
+                    Some(TermCmd::Close) | None => break,
                 },
                 _ = sleep_until(deadline), if deadline.is_some() => {
                     shared.lock().flush_sync();
@@ -95,6 +93,9 @@ pub fn spawn(
                 }
             }
         }
+        // 7.1.4 (audit) : canal fermé à TOUTE sortie (fermeture demandée, erreur
+        // d'écriture, fin du shell : une seconde fermeture est sans effet), borné.
+        let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.close()).await;
     });
     (tx, task)
 }

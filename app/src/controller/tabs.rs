@@ -9,6 +9,7 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use slint::{ComponentHandle, ModelRc, VecModel};
+use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
 use sshclient_core::ssh::Connection;
@@ -43,6 +44,9 @@ pub struct TermTab {
     pub view: Option<TermView>,
     pub tx: Option<mpsc::Sender<TermCmd>>,
     pub task: Option<JoinHandle<()>>,
+    /// 7.1.4 (audit) : côté écriture du shell, pour fermer le canal si la tâche
+    /// doit être interrompue (file de commandes pleine).
+    writer: Option<sshclient_core::ssh::shell::ShellWriter>,
     pub on_frame: FrameCallback,
     mouse_down: Option<MouseButton>,
     last_click: Option<(Instant, usize, usize, u8)>,
@@ -62,12 +66,18 @@ impl Drop for TermTab {
             let _ = tx.try_send(TermCmd::Close);
         }
         // La tâche se termine sur `Close` (ou quand l'émetteur disparaît) ;
-        // filet de sécurité si l'envoi reste bloqué (contrôle de flux).
+        // filet de sécurité si l'envoi reste bloqué (contrôle de flux) : tâche
+        // interrompue, puis canal fermé (7.1.4 : sinon la session restait
+        // ouverte sur le serveur ; une seconde fermeture est sans effet).
         if let Some(t) = self.task.take() {
             let h = t.abort_handle();
+            let w = self.writer.take();
             self.rt.spawn(async move {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 h.abort();
+                if let Some(w) = w {
+                    let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+                }
             });
         }
     }
@@ -155,6 +165,7 @@ impl App {
                     view: None,
                     tx: None,
                     task: None,
+                    writer: None,
                     on_frame,
                     mouse_down: None,
                     last_click: None,
@@ -219,14 +230,18 @@ impl App {
             // Onglet fermé entre-temps : canal FERMÉ (7.1.4 : simplement détruit, il
             // restait ouvert sur le serveur, jusqu'à `MaxSessions`).
             let w = shell.writer.clone();
-            self.ctx.rt.spawn(async move { w.close().await });
+            self.ctx.rt.spawn(async move {
+                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+            });
             return;
         };
         let events: session::EventSink = Arc::new(move |ev| post(move |app| app.term_event(tab_id, ev)));
+        let writer = shell.writer.clone();
         let (tx, task) = session::spawn(&self.ctx.rt, shell, shared, on_frame, events);
         let size = self.with_term(tab_id, |t| {
             t.tx = Some(tx.clone());
             t.task = Some(task);
+            t.writer = Some(writer);
             t.shared.lock().size()
         });
         if let Some(s) = size {
