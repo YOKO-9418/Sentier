@@ -20,7 +20,7 @@ use sshclient_core::sftp::{
     ConflictRequest, Count, Direction, Entry, EntryKind, JobId, JobState, QueueSnapshot, Sftp, SftpError,
     TransferItem, TransferOptions, TransferQueue,
 };
-use sshclient_core::ssh::Connection;
+use sshclient_core::ssh::{ConnError, Connection};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -456,7 +456,12 @@ impl App {
             };
             post(move |app| match r {
                 Ok(sftp) => app.attach_sftp(tab_id, sftp, home),
-                Err(e) => app.set_tab_banner(tab_id, &tr::sftp_failed(&e.to_string())),
+                // 7.1.4 : refus faute de place : vue rouverte sur une autre connexion.
+                Err(e) => {
+                    if !(matches!(e, ConnError::SessionRefused(_)) && app.reopen_elsewhere(tab_id)) {
+                        app.set_tab_banner(tab_id, &tr::sftp_failed(&e.to_string()));
+                    }
+                }
             });
         });
     }

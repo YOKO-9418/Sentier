@@ -94,6 +94,8 @@ component TabGroup inherits Rectangle {
     callback drag-ended();
     // V4 I : menus contextuels.
     callback tab-menu(int, length, length);
+    // 7.1.4 : bouton « + » de la barre d'onglets.
+    callback tab-add-menu(length, length);
     callback files-menu(int, int, bool, length, length);
     callback files-view-menu(length, length);
     callback term-menu(bool, length, length) -> bool;
@@ -129,6 +131,7 @@ component TabGroup inherits Rectangle {
             drop-other(f) => { root.move-other(f); }
             drag-ended => { root.drag-ended(); }
             menu(i, x, y) => { root.tab-menu(i, x, y); }
+            add-menu(x, y) => { root.tab-add-menu(x, y); }
         }
         Rectangle {
             vertical-stretch: 1;
@@ -166,11 +169,16 @@ component TabGroup inherits Rectangle {
                 reconnect => { root.reconnect(); }
                 activated => { root.activated(); }
             }
+            // 7.1.4 : groupe vide : un clic le rend actif (un double-clic sur une
+            // session ouvre alors son onglet ICI).
+            if !root.is-term && !root.is-files: TouchArea {
+                clicked => { root.activated(); }
+            }
             // 7.1.1 : renvoi à la ligne (zone étroite : panneau ouvert, côte à côte).
             if !root.is-term && !root.is-files: Text {
                 x: 12px;
                 width: max(0px, parent.width - 24px);
-                text: @tr("Double-cliquez sur une session pour ouvrir un terminal.");
+                text: @tr("Cliquez sur + pour ouvrir un onglet dans ce groupe, ou double-cliquez sur une session.");
                 color: Theme.muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -324,6 +332,8 @@ export component AppWindow inherits Window {
     callback ctx-menu-step(int, int) -> int;
     callback session-menu(int, length, length);
     callback tab-menu(int, int, length, length);
+    // 7.1.4 : (groupe, position) du bouton « + ».
+    callback tab-add-menu(int, length, length);
     callback action-menu(int, length, length);
     callback files-menu(int, int, int, bool, length, length);
     // 7.1.1 : menu « Affichage » de la vue Fichiers (groupe, position).
@@ -890,6 +900,7 @@ export component AppWindow inherits Window {
                         reorder(f, t) => { root.tab-reorder(0, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
+                        tab-add-menu(x, y) => { root.tab-add-menu(0, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(0, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
@@ -959,6 +970,7 @@ export component AppWindow inherits Window {
                         reorder(f, t) => { root.tab-reorder(1, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
+                        tab-add-menu(x, y) => { root.tab-add-menu(1, x, y); }
                         files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(1, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }

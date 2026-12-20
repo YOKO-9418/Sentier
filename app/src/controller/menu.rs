@@ -45,6 +45,12 @@ pub enum MenuTarget {
         group: usize,
         tab: u64,
     },
+    /// 7.1.4 : bouton « + » d'une barre d'onglets : nouvel onglet dans `group`,
+    /// sur la session `alias` (lue à l'ouverture du menu).
+    NewTab {
+        group: usize,
+        alias: Option<String>,
+    },
 }
 
 #[derive(Default)]
@@ -182,6 +188,30 @@ impl App {
             entry("close", IconName::Close, tx::close_tab(), tx::kbd_close_tab().into()),
         ];
         self.menu_show(MenuTarget::Tab(id), e, x, y);
+    }
+
+    /// 7.1.4 : bouton « + » d'une barre d'onglets : nouvel onglet DANS CE
+    /// GROUPE, sur la session de son onglet actif (groupe vide : celle de
+    /// l'onglet actif de l'autre groupe), ou sur une autre session (palette
+    /// réduite aux sessions). Mêmes fonctions que le double-clic et la palette.
+    pub fn tab_add_menu(self: &Rc<Self>, group: usize, x: f32, y: f32) {
+        let group = group.min(1);
+        let alias = {
+            let st = self.st.borrow();
+            let of = |g: usize| {
+                let id = st.groups.get(g).and_then(|g| g.active)?;
+                st.tabs.iter().find(|t| t.id == id).map(|t| t.alias.clone())
+            };
+            of(group).or_else(|| of(1 - group))
+        };
+        let mut e = Vec::new();
+        if let Some(a) = &alias {
+            e.push(entry("terminal", IconName::Terminal, &tx::add_terminal(a), String::new()));
+            e.push(entry("files", IconName::Files, &tx::add_files(a), String::new()));
+            e.push(separator());
+        }
+        e.push(entry("other", IconName::Connect, tx::other_session(), String::new()));
+        self.menu_show(MenuTarget::NewTab { group, alias }, e, x, y);
     }
 
     pub fn action_menu(self: &Rc<Self>, id: i32, x: f32, y: f32) {
@@ -417,6 +447,27 @@ impl App {
                     "close" => self.tab_close(gr, i),
                     _ => {}
                 }
+            }
+            Some(MenuTarget::NewTab { group, alias }) => {
+                let kind = match id {
+                    "terminal" => NewTab::Terminal,
+                    "files" => NewTab::Files,
+                    "other" => {
+                        // La palette ouvre dans le groupe actif : celui du « + ».
+                        self.group_activated(group);
+                        self.palette_open_sessions();
+                        return;
+                    }
+                    _ => return,
+                };
+                let Some(alias) = alias else { return };
+                // Session supprimée entre-temps : rien n'est ouvert (liste
+                // complète, pas seulement les lignes filtrées affichées).
+                if !self.st.borrow().sessions.iter().any(|s| s.alias == alias) {
+                    self.status(tx::session_not_found(), true);
+                    return;
+                }
+                self.open_session(&alias, kind, false, group);
             }
             Some(MenuTarget::Action(aid)) => {
                 let Ok(i) = i32::try_from(aid) else { return };

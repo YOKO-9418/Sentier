@@ -73,6 +73,9 @@ pub struct ServerOpts {
     pub open_delay: Duration,
     /// 7.1.4 (audit) : `n` paquets d'UN octet envoyés avant la confirmation du shell.
     pub early_tiny: usize,
+    /// 7.1.4 : toute session refusée « interdite par l'administrateur » (refus
+    /// qui n'est PAS un manque de place).
+    pub sessions_prohibited: bool,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -265,6 +268,10 @@ impl server::Handler for TestHandler {
     ) -> Result<(), Self::Error> {
         if !self.opts.open_delay.is_zero() {
             tokio::time::sleep(self.opts.open_delay).await;
+        }
+        if self.opts.sessions_prohibited {
+            reply.reject(russh::ChannelOpenFailure::AdministrativelyProhibited).await;
+            return Ok(());
         }
         if self.opts.max_sessions > 0 && self.open_sessions.len() >= self.opts.max_sessions {
             self.events.push("session refusée");

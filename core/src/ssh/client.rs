@@ -842,6 +842,20 @@ async fn try_agent(
     Ok(None)
 }
 
+/// 7.1.4 : erreur d'ouverture d'un canal « session ». Refus faute de place
+/// (`ConnectFailed`, `ResourceShortage`) : erreur typée `SessionRefused` (une
+/// autre connexion peut l'accepter) ; tout autre refus (dont « interdit par
+/// l'administrateur ») reste une erreur de canal ordinaire.
+fn open_error(e: russh::Error) -> ConnError {
+    use russh::ChannelOpenFailure as F;
+    let full = matches!(e, russh::Error::ChannelOpenFailure(F::ConnectFailed | F::ResourceShortage));
+    if full {
+        ConnError::SessionRefused(e.to_string())
+    } else {
+        ConnError::Channel(e.to_string())
+    }
+}
+
 /// 7.1.4 : ferme un canal « session » abandonné avant d'être confié à son
 /// propriétaire (erreur, délai dépassé, annulation). Sans cela le serveur garde
 /// la session ouverte : OpenSSH en accepte `MaxSessions` (10 par défaut) par
@@ -920,7 +934,7 @@ impl Connection {
             biased;
             () = cancel.cancelled() => ConnError::Cancelled,
             r = tokio::time::timeout_at(deadline, &mut open) => match r {
-                Ok(r) => return r.map_err(|e| ConnError::Channel(e.to_string())),
+                Ok(r) => return r.map_err(open_error),
                 Err(_) => timed_out(),
             },
         };

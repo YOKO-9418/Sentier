@@ -146,16 +146,39 @@ impl App {
     }
 
     /// Ouvre une vue (terminal ou fichiers) sur la session : réutilise la
-    /// connexion existante, sauf si `force_new`.
+    /// connexion existante (7.1.4 : une qui a encore de la place), sauf si `force_new`.
     pub fn open_session(self: &Rc<Self>, alias: &str, kind: NewTab, force_new: bool, group: usize) {
         if !force_new {
-            if let Some((conn_id, conn)) = self.live_conn(alias) {
+            if let Some((conn_id, conn)) = self.view_conn(alias) {
                 // Vue supplémentaire sur une connexion établie : pas de nouvelle vérification.
                 let tab = self.create_tab(conn_id, alias, kind, group);
                 self.start_tab(tab, conn);
                 return;
             }
         }
+        let conn_id = self.new_conn_entry(alias);
+        let tab = self.create_tab(conn_id, alias, kind, group);
+        self.set_tab_info(tab, tx::tab_connecting());
+        self.begin_connect(conn_id, alias);
+    }
+
+    /// 7.1.4 : connexion vivante pour une NOUVELLE VUE ; celles dont le serveur
+    /// a refusé une session faute de place sont évitées.
+    fn view_conn(&self, alias: &str) -> Option<(u64, Arc<Connection>)> {
+        let st = self.st.borrow();
+        st.conns
+            .iter()
+            .find(|c| {
+                c.alias == alias
+                    && !st.full_conns.contains(&c.id)
+                    && c.is_live()
+                    && c.conn.as_ref().is_some_and(|x| !x.is_closed())
+            })
+            .and_then(|c| c.conn.clone().map(|x| (c.id, x)))
+    }
+
+    /// Nouvelle connexion (en cours) pour des vues de la session : son id.
+    fn new_conn_entry(&self, alias: &str) -> u64 {
         let conn_id = self.st.borrow_mut().new_id();
         self.st.borrow_mut().conns.push(ConnEntry {
             id: conn_id,
@@ -166,8 +189,12 @@ impl App {
             tasks: Vec::new(),
             on_ready: Vec::new(),
         });
-        let tab = self.create_tab(conn_id, alias, kind, group);
-        self.set_tab_info(tab, tx::tab_connecting());
+        conn_id
+    }
+
+    /// Résolution (hors du thread UI) puis connexion ; ses onglets démarrent à
+    /// l'établissement (`on_connected`), sont fermés en cas d'échec.
+    fn begin_connect(self: &Rc<Self>, conn_id: u64, alias: &str) {
         self.status(tx::connecting_to(alias), false);
         let ctx = self.ctx.clone();
         let a = alias.to_owned();
@@ -183,6 +210,53 @@ impl App {
                 Err(e) => app.on_connect_failed(conn_id, e, false),
             },
         );
+    }
+
+    /// 7.1.4 (constat : « SFTP impossible : canal : Failed to open channel
+    /// (ConnectFailed) » avec de nombreux onglets) : le serveur a refusé la vue
+    /// `tab_id` faute de place sur sa connexion (OpenSSH : `MaxSessions`, 10 par
+    /// défaut). La connexion n'est plus proposée aux nouvelles vues ; si elle
+    /// porte d'autres onglets, la vue est rouverte sur une autre connexion de la
+    /// session qui a de la place, sinon sur une NOUVELLE connexion (mêmes
+    /// vérifications ; authentification éventuellement redemandée). Seule sur sa
+    /// connexion, la vue n'est jamais relancée (aucune boucle possible : chaque
+    /// refus retire une connexion des candidates) : `false`, le refus s'affiche.
+    pub(crate) fn reopen_elsewhere(self: &Rc<Self>, tab_id: u64) -> bool {
+        let alias = {
+            let mut st = self.st.borrow_mut();
+            let Some((alias, old)) =
+                st.tabs.iter().find(|t| t.id == tab_id).map(|t| (t.alias.clone(), t.conn_id))
+            else {
+                return false;
+            };
+            let shared = st.tabs.iter().any(|t| t.id != tab_id && t.conn_id == old);
+            let live: Vec<u64> = st.conns.iter().map(|c| c.id).collect();
+            st.full_conns.retain(|id| live.contains(id));
+            st.full_conns.insert(old);
+            if !shared {
+                return false;
+            }
+            alias
+        };
+        self.status(tx::session_limit_reached(&alias), false);
+        let rebind = |app: &Self, conn_id: u64| {
+            if let Some(t) = app.st.borrow_mut().tabs.iter_mut().find(|t| t.id == tab_id) {
+                t.conn_id = conn_id;
+            }
+        };
+        match self.view_conn(&alias) {
+            Some((conn_id, conn)) => {
+                rebind(self, conn_id);
+                self.start_tab(tab_id, conn);
+            }
+            None => {
+                let conn_id = self.new_conn_entry(&alias);
+                rebind(self, conn_id);
+                self.set_tab_info(tab_id, tx::tab_connecting());
+                self.begin_connect(conn_id, &alias);
+            }
+        }
+        true
     }
 
     fn spawn_connect(self: &Rc<Self>, conn_id: u64, target: ConnectTarget) {
@@ -374,6 +448,7 @@ impl App {
             let mut st = self.st.borrow_mut();
             st.conns.iter().position(|c| c.id == conn_id).map(|i| st.conns.remove(i))
         };
+        self.st.borrow_mut().full_conns.remove(&conn_id);
         if let Some(e) = entry {
             if let Some(c) = e.conn.clone() {
                 self.ctx.rt.spawn(async move { c.disconnect().await });

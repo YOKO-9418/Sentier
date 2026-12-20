@@ -7,6 +7,8 @@ import { Icon, IconName, IconButton } from "icons.slint";
 // silencieux) ; glisser pour réordonner (capture du pointeur, seuil de 5 px,
 // repère d'insertion, Échap annule) ; déposer sur la barre de l'autre groupe =
 // « Déplacer vers l'autre groupe » ; clic milieu = fermer.
+// 7.1.4 : « + » juste après le dernier onglet (à droite quand la barre déborde) :
+// menu d'un nouvel onglet DANS CE GROUPE.
 export component TabBar inherits Rectangle {
     in property <[TabRow]> tabs;
     in property <int> active;
@@ -29,12 +31,16 @@ export component TabBar inherits Rectangle {
     callback drag-ended();
     // V4 I : menu contextuel (onglet, position dans la fenêtre).
     callback menu(int, length, length);
+    // 7.1.4 : bouton « + » (position du menu dans la fenêtre).
+    callback add-menu(length, length);
 
     property <length> min-tab: 140px;
     property <length> max-tab: 240px;
-    property <bool> overflow: root.tabs.length * root.min-tab > root.width;
+    // 7.1.4 : place réservée au bouton « + ».
+    property <length> plus-w: 30px;
+    property <bool> overflow: root.tabs.length * root.min-tab > root.width - root.plus-w;
     property <length> chev: root.overflow ? 26px : 0px;
-    property <length> view-w: root.width - 2 * root.chev;
+    property <length> view-w: root.width - 2 * root.chev - root.plus-w;
     property <length> tab-w: root.tabs.length == 0 ? root.max-tab
         : max(root.min-tab, min(root.max-tab, root.view-w / root.tabs.length));
 
@@ -98,7 +104,7 @@ export component TabBar inherits Rectangle {
         clicked => { flick.content-x = min(0px, flick.content-x + root.tab-w); }
     }
     if root.overflow: IconButton {
-        x: parent.width - 25px;
+        x: parent.width - root.plus-w - 25px;
         y: (parent.height - self.height) / 2;
         width: 24px;
         icon: IconName.chevron-right;
@@ -238,6 +244,16 @@ export component TabBar inherits Rectangle {
             height: root.height;
             background: Theme.accent;
         }
+    }
+
+    // 7.1.4 : nouvel onglet dans ce groupe (sans débordement, la largeur des
+    // onglets laisse toujours la place du bouton : jamais rogné ni masqué).
+    IconButton {
+        x: root.overflow ? root.width - root.plus-w + 1px : root.tabs.length * root.tab-w + 1px;
+        y: (parent.height - self.height) / 2;
+        icon: IconName.plus;
+        label: @tr("Nouvel onglet dans ce groupe");
+        clicked => { root.add-menu(self.absolute-position.x, self.absolute-position.y + self.height); }
     }
 
     // Glisser au-dessus de l'autre groupe : indication explicite.

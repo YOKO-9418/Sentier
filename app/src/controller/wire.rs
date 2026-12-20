@@ -165,6 +165,11 @@ pub fn wire(ui: &AppWindow) {
         r
     });
     ui.on_session_menu(|i, x, y| with_app(|a| a.session_menu(i, x, y)));
+    ui.on_tab_add_menu(|g, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.tab_add_menu(g, x, y));
+        }
+    });
     ui.on_tab_menu(|g, i, x, y| {
         if let (Ok(g), Ok(i)) = (usize::try_from(g), usize::try_from(i)) {
             with_app(|a| a.tab_menu(g, i, x, y));

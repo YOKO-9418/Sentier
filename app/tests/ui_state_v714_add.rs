@@ -1,0 +1,149 @@
+//! 7.1.4 (retours de l'utilisateur) : bouton « + » de la barre d'onglets et
+//! limite de sessions du serveur.
+//!
+//! - « + » d'un groupe : menu « Terminal SSH » / « Fichiers SFTP » sur la
+//!   session de l'onglet actif du groupe (groupe vide : celle de l'autre
+//!   groupe), puis « Autre session… » (palette réduite aux sessions) ; l'onglet
+//!   s'ouvre dans le groupe du « + », sur la connexion existante.
+//! - Serveur limité à 2 sessions par connexion (`MaxSessions`) : la vue de trop
+//!   est rouverte sur une NOUVELLE connexion (aucune autre connexion créée), la
+//!   connexion pleine n'est plus proposée, puis de nouveau après une fermeture.
+//!
+//! Vraie connexion au serveur de test de `core` (clé sans phrase de passe dans
+//! le dossier `.ssh` du banc, hôte connu). Un seul banc par processus.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "harness/mod.rs"]
+mod harness;
+
+#[path = "../../core/tests/common/mod.rs"]
+mod common;
+
+use harness::Harness;
+use slint::Model;
+use sshclient_app::controller::tabs::{NewTab, TabKind};
+use sshclient_core::testutil::TempDir;
+
+fn ids(h: &Harness) -> Vec<String> {
+    let m = h.ui.get_ctx_menu_entries();
+    (0..m.row_count()).filter_map(|i| m.row_data(i)).map(|e| e.id.to_string()).collect()
+}
+
+/// Vue prête : terminal relié à son shell, ou session SFTP ouverte.
+fn ready(h: &Harness, id: u64) -> bool {
+    let st = h.app.st.borrow();
+    st.tabs.iter().find(|t| t.id == id).is_some_and(|t| match &t.kind {
+        TabKind::Term(x) => x.tx.is_some(),
+        TabKind::Files(f) => f.sftp.is_some(),
+    })
+}
+
+fn conn_of(h: &Harness, id: u64) -> u64 {
+    h.app.st.borrow().tabs.iter().find(|t| t.id == id).map(|t| t.conn_id).unwrap()
+}
+
+fn conns(h: &Harness) -> usize {
+    h.app.st.borrow().conns.len()
+}
+
+#[test]
+fn v714_add_button_and_session_limit() {
+    let h = Harness::new("v714-add");
+
+    // Serveur limité à 2 sessions par connexion ; session « demo » du banc dirigée
+    // vers lui (clé par défaut du dossier `.ssh`, hôte connu : aucune question).
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+    let d = TempDir::new("v714-add-srv");
+    let ssh = h.app.ctx.ssh_dir.clone();
+    let (_key, public) = common::write_key(&ssh, "id_ed25519", None);
+    let srv = rt.block_on(common::TestServer::start(common::ServerOpts {
+        authorized: vec![public],
+        sftp_root: Some(d.path().to_path_buf()),
+        max_sessions: 2,
+        ..Default::default()
+    }));
+    std::fs::write(
+        ssh.join("config"),
+        format!(
+            "Host demo\r\n    HostName 127.0.0.1\r\n    Port {}\r\n    User {}\r\n    IdentityAgent none\r\n",
+            srv.port,
+            common::USER
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ssh.join("known_hosts"),
+        format!("[127.0.0.1]:{} {}\n", srv.port, srv.host_public().to_openssh().unwrap()),
+    )
+    .unwrap();
+
+    // 1. Aucun onglet : « + » ne propose que « Autre session… » ; la palette
+    //    ne liste alors que les sessions (terminal, fichiers).
+    h.app.tab_add_menu(0, 10.0, 10.0);
+    assert_eq!(ids(&h), ["other"]);
+    h.app.menu_activated("other");
+    assert!(h.wait_for(2000, || h.ui.get_palette_visible()));
+    let rows = h.ui.get_palette_rows();
+    let labels: Vec<String> =
+        (0..rows.row_count()).filter_map(|i| rows.row_data(i)).map(|r| r.label.into()).collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert!(labels.iter().all(|l| l.contains("demo")), "{labels:?}");
+    h.app.palette_close();
+    h.pump(300);
+
+    // 2. Premier terminal (groupe A), vraie connexion.
+    h.app.open_session("demo", NewTab::Terminal, false, 0);
+    let a = h.app.active_tab(0).unwrap();
+    assert!(h.wait_for(15000, || ready(&h, a)), "terminal sur la connexion A");
+    let conn_a = conn_of(&h, a);
+    assert_eq!(conns(&h), 1);
+
+    // 3. « + » du groupe B (vide) : session de l'onglet actif de A ; « Fichiers
+    //    SFTP » ouvre DANS B, sur la même connexion.
+    h.app.tab_add_menu(1, 10.0, 10.0);
+    assert_eq!(ids(&h), ["terminal", "files", "", "other"]);
+    let m = h.ui.get_ctx_menu_entries();
+    assert!(m.row_data(0).unwrap().label.contains("demo"));
+    assert!(m.row_data(2).unwrap().separator);
+    h.app.menu_activated("files");
+    let b = h.app.active_tab(1).expect("onglet ouvert dans le groupe B");
+    assert_ne!(h.ui.get_layout(), 0, "groupe B affiché");
+    assert!(h.wait_for(15000, || ready(&h, b)), "fichiers sur la connexion A");
+    assert_eq!(conn_of(&h, b), conn_a);
+    assert_eq!(conns(&h), 1);
+    assert!(h.app.st.borrow().groups[0].order == [a]);
+
+    // 4. Troisième vue (« + » du groupe A > Terminal) : refusée par le serveur
+    //    (2 sessions au plus), rouverte sur UNE nouvelle connexion, dans A.
+    h.app.tab_add_menu(0, 10.0, 10.0);
+    h.app.menu_activated("terminal");
+    let c = h.app.active_tab(0).unwrap();
+    assert_ne!(c, a);
+    assert!(h.wait_for(15000, || ready(&h, c)), "terminal rouvert sur une autre connexion");
+    assert!(srv.events.contains("session refusée"), "la limite du serveur a joué");
+    let conn_c = conn_of(&h, c);
+    assert_ne!(conn_c, conn_a);
+    assert_eq!(conns(&h), 2, "une seule nouvelle connexion");
+    assert!(h.app.st.borrow().full_conns.contains(&conn_a));
+    assert!(h.app.st.borrow().groups[0].order == [a, c]);
+    assert!(h.app.st.borrow().tabs.iter().all(|t| t.banner.is_empty()), "aucune erreur affichée");
+
+    // 5. Nouvelle vue : la connexion pleine n'est plus proposée (va sur C).
+    h.app.open_session("demo", NewTab::Terminal, false, 0);
+    let e = h.app.active_tab(0).unwrap();
+    assert_eq!(conn_of(&h, e), conn_c);
+    assert!(h.wait_for(15000, || ready(&h, e)));
+    assert_eq!(conns(&h), 2);
+
+    // 6. Un onglet de A se ferme : A de nouveau proposée.
+    h.app.remove_tab(b);
+    h.pump(100);
+    assert!(!h.app.st.borrow().full_conns.contains(&conn_a));
+
+    for id in [a, c, e] {
+        h.app.remove_tab(id);
+    }
+    h.pump(300);
+    assert_eq!(conns(&h), 0, "connexions libérées");
+    assert!(h.app.st.borrow().full_conns.is_empty());
+}

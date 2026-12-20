@@ -76,8 +76,11 @@ msgstr "Clear"
 msgid "Annuler la capture"
 msgstr "Cancel capture"
 
-msgid "Double-cliquez sur une session pour ouvrir un terminal."
-msgstr "Double-click a session to open a terminal."
+msgid "Cliquez sur + pour ouvrir un onglet dans ce groupe, ou double-cliquez sur une session."
+msgstr "Click + to open a tab in this group, or double-click a session."
+
+msgid "Nouvel onglet dans ce groupe"
+msgstr "New tab in this group"
 
 msgid "Sentier"
 msgstr "Sentier"

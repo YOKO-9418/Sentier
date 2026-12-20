@@ -963,6 +963,10 @@ async fn v714_abandoned_channels_are_closed_max_sessions() {
     // Contre-épreuve : la limite du serveur de test fonctionne.
     let e = c.open_shell(80, 24).await.err().expect("troisième session refusée");
     assert!(e.to_string().contains("ConnectFailed"), "{e}");
+    // 7.1.4 (bouton « + ») : refus faute de place TYPÉ (l'appli ouvre la vue ailleurs).
+    assert!(matches!(e, ConnError::SessionRefused(_)), "{e:?}");
+    let Err(e) = c.open_sftp().await else { panic!("SFTP refusé à la limite") };
+    assert!(matches!(e, ConnError::SessionRefused(_)), "{e:?}");
     assert!(srv.events.contains("session refusée"));
     assert!(matches!(a.next().await, ShellEvent::Data(_)));
 
@@ -1051,4 +1055,30 @@ async fn v714_shell_early_tiny_packets_bounded() {
             }
         }
     }
+}
+
+/// 7.1.4 : seul un refus FAUTE DE PLACE est `SessionRefused` (l'appli ouvre
+/// alors la vue sur une autre connexion) ; un refus « interdit par
+/// l'administrateur » reste une erreur de canal ordinaire, pour le shell comme
+/// pour SFTP (aucune nouvelle connexion tentée pour rien).
+#[tokio::test]
+async fn v714_session_refusal_typed() {
+    let d = TempDir::new("v714-refusal");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let srv = TestServer::start(ServerOpts {
+        authorized: vec![public],
+        sessions_prohibited: true,
+        ..Default::default()
+    })
+    .await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    let (tx, _ev) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let c = connect(t, tx, Arc::new(RenameReplacer)).await.expect("connexion");
+    let e = c.open_shell(80, 24).await.err().expect("shell interdit");
+    assert!(matches!(e, ConnError::Channel(_)), "{e:?}");
+    assert!(e.to_string().contains("AdministrativelyProhibited"), "{e}");
+    let Err(e) = c.open_sftp().await else { panic!("SFTP interdit") };
+    assert!(matches!(e, ConnError::Channel(_)), "{e:?}");
+    c.disconnect().await;
 }

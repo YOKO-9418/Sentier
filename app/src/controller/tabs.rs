@@ -12,7 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
-use sshclient_core::ssh::Connection;
+use sshclient_core::ssh::{ConnError, Connection};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -218,7 +218,12 @@ impl App {
             let r = conn.open_shell(size.cols, size.rows).await;
             post(move |app| match r {
                 Ok(shell) => app.attach_shell(tab_id, shell),
-                Err(e) => app.set_tab_banner(tab_id, &tr::terminal_failed(&e.to_string())),
+                // 7.1.4 : refus faute de place : vue rouverte sur une autre connexion.
+                Err(e) => {
+                    if !(matches!(e, ConnError::SessionRefused(_)) && app.reopen_elsewhere(tab_id)) {
+                        app.set_tab_banner(tab_id, &tr::terminal_failed(&e.to_string()));
+                    }
+                }
             });
         });
     }
@@ -583,6 +588,8 @@ impl App {
                     }
                 }
             }
+            // 7.1.4 : une session se libère sur cette connexion : de nouveau proposée.
+            st.full_conns.remove(&tab.conn_id);
             // Groupe B vide : retour à un seul groupe.
             if st.groups[1].order.is_empty() {
                 st.active_group = 0;
@@ -720,7 +727,11 @@ impl App {
             let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
             (t.alias.clone(), t.conn_id)
         };
-        let conn = if force_new {
+        // 7.1.4 : connexion pleine (le serveur a refusé une session faute de
+        // place) : la vue va sur une autre connexion de la session qui a de la
+        // place, sinon sur une nouvelle.
+        let full = self.st.borrow().full_conns.contains(&conn_id);
+        let conn = if force_new || full {
             None
         } else {
             self.st
@@ -735,7 +746,7 @@ impl App {
                 let t = self.create_tab(conn_id, &alias, kind, group);
                 self.start_tab(t, c);
             }
-            None => self.open_session(&alias, kind, true, group),
+            None => self.open_session(&alias, kind, force_new || !full, group),
         }
     }
 

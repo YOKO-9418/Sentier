@@ -217,6 +217,10 @@ pub struct State {
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,
     pub conns: Vec<conns::ConnEntry>,
+    /// 7.1.4 : connexions dont le serveur a refusé une session faute de place
+    /// (`MaxSessions`) : plus proposées pour une nouvelle vue tant qu'aucun de
+    /// leurs onglets ne s'est fermé. Bornée par les connexions existantes.
+    pub full_conns: std::collections::HashSet<u64>,
     pub tabs: Vec<tabs::Tab>,
     pub groups: [tabs::Group; 2],
     pub active_group: usize,
