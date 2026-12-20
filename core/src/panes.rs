@@ -754,13 +754,27 @@ mod tests {
                     }
                 };
                 let r = next();
+                let before = t.clone();
                 let ok = match next() % 6 {
                     0 | 1 => {
                         let n = usize::try_from(next() % 3).unwrap();
-                        let tabs: Vec<u64> = (0..n as u64).map(|k| next_tab + k).collect();
+                        let mut tabs: Vec<u64> = (0..n as u64).map(|k| next_tab + k).collect();
+                        // Parfois un identifiant DÉJÀ présent : volet, ou onglet (refusés).
+                        let mut id = next_pane;
+                        match next() % 16 {
+                            0 => id = panes[usize::try_from(r).unwrap() % panes.len()],
+                            1 => {
+                                let live: Vec<u64> =
+                                    t.panes().iter().flat_map(|p| p.tabs()).map(|x| x.id.get()).collect();
+                                if let Some(dup) = live.get(usize::try_from(r).unwrap() % live.len().max(1)) {
+                                    tabs.push(*dup);
+                                }
+                            }
+                            _ => {}
+                        }
                         let dir = if r % 2 == 0 { Direction::Horizontal } else { Direction::Vertical };
                         let ratio = Ratio::new(f32::from_bits(u32::try_from(next() >> 32).unwrap()));
-                        let res = t.split(pick(r), dir, ratio, pane(next_pane, &tabs));
+                        let res = t.split(pick(r), dir, ratio, pane(id, &tabs));
                         if res.is_ok() {
                             next_pane += 1;
                             next_tab += n as u64;
@@ -781,6 +795,8 @@ mod tests {
                     }
                 };
                 if let Err(e) = ok {
+                    // Un refus laisse l'arbre (focus compris) INCHANGÉ.
+                    assert_eq!(t, before, "refus {e:?} non atomique (graine {seed:#x})");
                     refused.push(e);
                 }
                 max_panes = max_panes.max(t.pane_count());
@@ -806,9 +822,11 @@ mod tests {
             max_depth = max_depth.max(depth);
         }
         // Le générateur atteint les deux limites et exerce chaque refus des
-        // opérations (`DuplicateTab`, `NoActiveTab` : constructeur, testé à part).
+        // opérations (`NoActiveTab` : constructeur seulement, testé à part).
         assert_eq!((max_panes, max_depth), (MAX_PANES, MAX_PANE_DEPTH));
         for e in [
+            PaneError::DuplicatePane,
+            PaneError::DuplicateTab,
             PaneError::UnknownPane,
             PaneError::UnknownTab,
             PaneError::TooManyPanes,

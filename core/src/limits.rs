@@ -411,10 +411,12 @@ pub fn zoomed_font_px(current: u16, steps: i32) -> u16 {
     u16::try_from(v.clamp(i64::from(MIN_FONT_PX), i64::from(MAX_FONT_PX))).unwrap_or(DEFAULT_FONT_PX)
 }
 
-/// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
+/// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`. Bornes
+/// invalides (`min > max` ou NaN, où `f32::clamp` paniquerait) → `default`
+/// (audit 7.1.4, Info A-I6).
 #[must_use]
 pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
-    if v.is_finite() {
+    if v.is_finite() && min <= max {
         v.clamp(min, max)
     } else {
         default
@@ -627,5 +629,15 @@ mod tests {
             let r = s(v);
             assert!((MIN_SPLIT_RATIO..=MAX_SPLIT_RATIO).contains(&r), "{v} → {r}");
         }
+    }
+
+    /// Audit 7.1.4 (Info A-I6) : bornes invalides (inversées ou NaN) → valeur
+    /// par défaut, sans panique (`f32::clamp` paniquait avant).
+    #[test]
+    fn v714_ratio_invalid_bounds_no_panic() {
+        assert!((bounded_ratio(0.3, 0.9, 0.1, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, f32::NAN, 0.9, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, 0.1, f32::NAN, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, 0.2, 0.2, 0.5) - 0.2).abs() < f32::EPSILON);
     }
 }
