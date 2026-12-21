@@ -100,6 +100,15 @@ fn v714_add_button_and_session_limit() {
     assert!(labels.iter().all(|l| l.contains("demo")), "{labels:?}");
     h.app.palette_close();
     h.pump(300);
+    // Audit : deux groupes, B (vide) rendu actif, retour à un seul groupe :
+    // A redevient le groupe actif (avant : B, et la vue suivante rouvrait deux
+    // groupes) ; aucune cible écrite avec un seul groupe.
+    h.app.layout_changed(1);
+    h.app.group_activated(1);
+    assert!(!h.ui.get_open_side().is_empty());
+    h.app.layout_changed(0);
+    assert_eq!(h.app.st.borrow().active_group, 0);
+    assert!(h.ui.get_open_side().is_empty());
 
     // 2. Premier terminal (groupe A), vraie connexion ; AVANT qu'elle soit
     //    établie, « + » du groupe B (vide) : session de l'onglet actif de A ;
@@ -131,6 +140,12 @@ fn v714_add_button_and_session_limit() {
     let side_a = h.ui.get_open_side();
     assert!(!side_a.is_empty() && side_a != side_b, "{side_a} / {side_b}");
     assert_eq!(h.app.st.borrow().active_group, 0);
+    // Superposé : autre cible (haut / bas) ; retour côte à côte.
+    h.app.layout_changed(2);
+    let side_top = h.ui.get_open_side();
+    assert!(!side_top.is_empty() && side_top != side_a && side_top != side_b, "{side_top}");
+    h.app.layout_changed(1);
+    assert_eq!(h.ui.get_open_side(), side_a);
 
     // 4. Deux vues de plus, coup sur coup (« + » du groupe A > Terminal, deux
     //    fois) : refusées par le serveur (2 sessions au plus), rouvertes sur UNE

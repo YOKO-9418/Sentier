@@ -736,6 +736,10 @@ impl App {
             for id in b {
                 self.move_to_group(id, 0);
             }
+            // 7.1.4 (audit) : un seul groupe : A est le groupe actif, même si B
+            // (vide) l'était ; sinon la vue suivante s'ouvrait dans B et
+            // rebasculait en deux groupes.
+            self.st.borrow_mut().active_group = 0;
         }
         self.ui.set_layout(layout);
         self.refresh_tabs();

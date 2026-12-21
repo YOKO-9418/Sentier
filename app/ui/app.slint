@@ -378,12 +378,12 @@ export component AppWindow inherits Window {
     in-out property <int> layout;
     in-out property <float> ratio: 0.5;
     in property <int> active-group;
-    // 7.1.4 : côté du groupe où s'ouvre un onglet par les boutons de la liste et
-    // le double-clic (le groupe actif, encadré) ; vide avec un seul groupe.
-    // Lisible par les tests.
+    // 7.1.4 : groupe où s'ouvre un onglet par les boutons de la liste et le
+    // double-clic (le groupe actif, encadré), écrit sous les boutons ; vide avec
+    // un seul groupe. Lisible par les tests.
     out property <string> open-side: root.layout == 0 ? ""
-        : root.layout == 1 ? (root.active-group == 0 ? @tr("gauche") : @tr("droite"))
-        : (root.active-group == 0 ? @tr("haut") : @tr("bas"));
+        : root.layout == 1 ? (root.active-group == 0 ? @tr("Ouverture dans le groupe de gauche") : @tr("Ouverture dans le groupe de droite"))
+        : (root.active-group == 0 ? @tr("Ouverture dans le groupe du haut") : @tr("Ouverture dans le groupe du bas"));
     in property <[TabRow]> tabs-a;
     in property <[TabRow]> tabs-b;
     in property <int> active-a: -1;
@@ -865,16 +865,22 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 4px;
                             Button {
-                                // 7.1.4 : deux groupes : la cible est écrite.
-                                text: root.open-side == "" ? @tr("Terminal") : @tr("Terminal → {}", root.open-side);
+                                text: @tr("Terminal");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-terminal(root.selected-session); }
                             }
                             Button {
-                                text: root.open-side == "" ? @tr("Fichiers (SFTP)") : @tr("Fichiers → {}", root.open-side);
+                                text: @tr("Fichiers (SFTP)");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-files(root.selected-session); }
                             }
+                        }
+                        // 7.1.4 : deux groupes : la cible des boutons est écrite
+                        // (ligne à part : libellés des boutons jamais rognés).
+                        if root.open-side != "": Text {
+                            text: root.open-side;
+                            color: Theme.muted;
+                            overflow: elide;
                         }
                     }
                     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }

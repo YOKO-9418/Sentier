@@ -27,8 +27,6 @@ const SAME: &[&str] = &[
     "Local",
     "Interface (GUI)",
     "Console (CLI)",
-    // 7.1.4 : cible des boutons de la liste (« Terminal → droite »).
-    "Terminal → {}",
 ];
 
 /// Une entrée du `.po` : (contexte, msgid, pluriel) → (msgstr…, fuzzy).
