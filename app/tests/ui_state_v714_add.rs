@@ -25,7 +25,7 @@ mod harness;
 mod common;
 
 use harness::Harness;
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use sshclient_app::controller::tabs::{NewTab, TabKind};
 use sshclient_app::term::session::TermCmd;
 use sshclient_core::testutil::TempDir;
