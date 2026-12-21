@@ -143,6 +143,11 @@ fn v714_add_button_and_session_limit() {
     {
         use slint::platform::{PointerEventButton, WindowEvent};
         use slint::LogicalPosition;
+        // Le menu « + » ouvert plus haut (ligne activée par le contrôleur, sans
+        // clic) couvre encore la fenêtre : fermé comme par un vrai clic sur une
+        // ligne, pour que survol et appui atteignent le terminal.
+        h.app.menu_close();
+        h.pump(50);
         let w = h.ui.window();
         let p = LogicalPosition::new(400.0, 360.0);
         for x in [380.0, 400.0, 420.0, 400.0] {
