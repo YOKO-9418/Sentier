@@ -175,11 +175,18 @@ pub struct Settings {
     /// importé d'une sauvegarde (`LOCAL_SECURITY_KEYS`).
     #[serde(deserialize_with = "lenient_false")]
     pub ctrl_v_remote: bool,
+    /// 7.1.4 : onglets en trop sur la ligne d'un groupe : identifiant de la liste
+    /// FERMÉE `limits::TAB_OVERFLOW_IDS` (« list » = surplus dans la liste du
+    /// bouton voisin du « + », défaut). Lecture tolérante ; EXCLU de la
+    /// sauvegarde chiffrée (réglage d'apparence de ce poste).
+    #[serde(deserialize_with = "lenient_tab_overflow")]
+    pub ui_tab_overflow: String,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
-/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 2026-12-12 : + thème, couleurs et animations.
-pub const APPEARANCE_KEYS: [&str; 14] = [
+/// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 2026-12-12 : + thème, couleurs et animations ;
+/// 7.1.4 : + `ui_tab_overflow`.
+pub const APPEARANCE_KEYS: [&str; 15] = [
     "term_scheme",
     "term_bg",
     "term_opacity",
@@ -194,6 +201,7 @@ pub const APPEARANCE_KEYS: [&str; 14] = [
     "ui_colors_dark",
     "ui_colors_blue",
     "ui_animations",
+    "ui_tab_overflow",
 ];
 
 /// 2026-12-12 : politique Windows Hello de CE poste : exclue de la sauvegarde
@@ -326,6 +334,14 @@ fn lenient_ui_theme<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D:
     })
 }
 
+/// 7.1.4 : onglets en trop : identifiant connu, sinon « list ».
+fn lenient_tab_overflow<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match scalar_in(d)? {
+        Scalar::Str(s) => sshclient_core::limits::sanitize_tab_overflow(&s).to_owned(),
+        _ => sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
+    })
+}
+
 /// 2026-12-12 : couleurs d'un thème : texte valide et lisible, sinon vide (origine).
 fn lenient_ui_colors<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match scalar_in(d)? {
@@ -418,6 +434,7 @@ impl Default for Settings {
             blank_account_warned: false,
             windows_account_blank: None,
             ctrl_v_remote: false,
+            ui_tab_overflow: sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
         }
     }
 }
@@ -515,6 +532,7 @@ impl Settings {
         self.ui_colors_dark.clone_from(&local.ui_colors_dark);
         self.ui_colors_blue.clone_from(&local.ui_colors_blue);
         self.ui_animations = local.ui_animations;
+        self.ui_tab_overflow.clone_from(&local.ui_tab_overflow);
     }
 
     /// 2026-12-12 : recopie la politique Windows Hello de `local` (import).
@@ -1196,6 +1214,46 @@ mod tests {
         imported.keep_appearance_of(&local);
         assert!(!imported.ui_animations, "réglage du poste gardé à l'import");
         let s = Settings { ui_animations: false, ..Settings::default() };
+        s.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0, s);
+    }
+
+    /// 7.1.4 : `ui_tab_overflow` (onglets en trop) : absente (fichier antérieur)
+    /// → « list » ; valeur inconnue, d'un autre type ou hostile → « list », sans
+    /// quarantaine ; propre au poste (exclue de la sauvegarde, gardée à l'import).
+    #[test]
+    fn v714_ui_tab_overflow_lenient() {
+        let d = TempDir::new("v714-tab-overflow");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+        let long = format!("\"{}\"", "g".repeat(100_000));
+        let cases: Vec<(String, &str)> = vec![
+            (String::new(), "list"),
+            ("\"ui_tab_overflow\": \"group\",".into(), "group"),
+            ("\"ui_tab_overflow\": \"compact\",".into(), "compact"),
+            ("\"ui_tab_overflow\": \"list\",".into(), "list"),
+            ("\"ui_tab_overflow\": \"Group\",".into(), "list"),
+            ("\"ui_tab_overflow\": \"group \",".into(), "list"),
+            ("\"ui_tab_overflow\": 2,".into(), "list"),
+            ("\"ui_tab_overflow\": null,".into(), "list"),
+            ("\"ui_tab_overflow\": [\"group\"],".into(), "list"),
+            (format!("\"ui_tab_overflow\": {long},"), "list"),
+            (format!("\"ui_tab_overflow\": {deep},"), "list"),
+        ];
+        for (field, want) in cases {
+            std::fs::write(&p, format!("{{{field} \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            let what = field.get(..40).unwrap_or(&field).to_owned();
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!(s.font_px, 20, "{what}");
+            assert_eq!(s.ui_tab_overflow, want, "{what}");
+        }
+        assert!(APPEARANCE_KEYS.contains(&"ui_tab_overflow"), "exclue de la sauvegarde");
+        let local = Settings { ui_tab_overflow: "group".into(), ..Settings::default() };
+        let mut imported = Settings { ui_tab_overflow: "compact".into(), ..Settings::default() };
+        imported.keep_appearance_of(&local);
+        assert_eq!(imported.ui_tab_overflow, "group", "réglage du poste gardé à l'import");
+        let s = Settings { ui_tab_overflow: "compact".into(), ..Settings::default() };
         s.save(&p, &RenameReplacer).unwrap();
         assert_eq!(Settings::load(&p).0, s);
     }

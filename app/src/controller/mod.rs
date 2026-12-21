@@ -224,6 +224,10 @@ pub struct State {
     pub tabs: Vec<tabs::Tab>,
     pub groups: [tabs::Group; 2],
     pub active_group: usize,
+    /// 7.1.4 : places de chaque barre d'onglets pour des onglets de largeur
+    /// ordinaire (rapportées par l'interface ; `None` : pas encore connues,
+    /// aucun onglet rangé).
+    pub tab_capacity: [Option<usize>; 2],
     pub next_id: u64,
     pub status: String,
     pub status_error: bool,

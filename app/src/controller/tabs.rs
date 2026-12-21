@@ -9,10 +9,11 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use slint::{ComponentHandle, ModelRc, VecModel};
-use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
+use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
 use sshclient_core::ssh::{ConnError, Connection};
+use sshclient_core::tabstrip::{self, Overflow, Strip};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -147,6 +148,19 @@ pub fn tabs_state(st: &super::State, layout: i32, ratio: f32) -> paneadapter::Ta
         active_group: st.active_group,
         layout: paneadapter::Layout::from_ui(layout, ratio),
     }
+}
+
+/// 7.1.4 : places d'une barre d'onglets (`core::tabstrip`) : regroupement par
+/// session (alias), places rapportées par l'interface (inconnues : aucune
+/// limite), mode du réglage.
+fn strip_of(st: &super::State, group: usize, tabs: &[&Tab], active: Option<usize>) -> Strip {
+    let keys: Vec<&str> = tabs.iter().map(|t| t.alias.as_str()).collect();
+    let cap = st.tab_capacity.get(group).copied().flatten().unwrap_or(usize::MAX);
+    tabstrip::strip(&keys, active, cap, Overflow::from_id(&st.settings.ui_tab_overflow))
+}
+
+fn to_i32(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
 }
 
 impl App {
@@ -349,9 +363,11 @@ impl App {
         self.status_segments_refresh();
         let layout = self.ui.get_layout();
         let ratio = self.ui.get_ratio();
-        let (rows, actives, banners, visible_terms, active_group, infos) = {
+        let (rows, actives, banners, visible_terms, active_group, infos, places) = {
             let st = self.st.borrow();
             let mut rows: [Vec<TabRow>; 2] = [Vec::new(), Vec::new()];
+            // 7.1.4 : (places affichées, onglets non affichés) de chaque barre.
+            let mut places = [(0i32, 0i32); 2];
             let mut actives = [-1i32; 2];
             let mut banners = [String::new(), String::new()];
             let mut infos = [false; 2];
@@ -362,8 +378,15 @@ impl App {
             let tree = paneadapter::to_tree(&tabs_state(&st, layout, ratio));
             for pane in tree.panes() {
                 let gi = usize::from(pane.id() == paneadapter::PANE_B);
-                for (i, tab_ref) in pane.tabs().iter().enumerate() {
-                    let Some(t) = st.tabs.iter().find(|t| t.id == tab_ref.id.get()) else { continue };
+                let here: Vec<&Tab> =
+                    pane.tabs().iter().filter_map(|r| st.tabs.iter().find(|t| t.id == r.id.get())).collect();
+                let active = pane.active().and_then(|a| here.iter().position(|t| t.id == a.get()));
+                // 7.1.4 : places de la barre (onglets en trop rangés ou regroupés).
+                let strip = strip_of(&st, gi, &here, active);
+                if let Some(p) = places.get_mut(gi) {
+                    *p = (to_i32(strip.shown), to_i32(strip.hidden()));
+                }
+                for (i, t) in here.iter().enumerate() {
                     let live = st.conns.iter().any(|c| c.id == t.conn_id && c.is_live());
                     if let Some(r) = rows.get_mut(gi) {
                         r.push(TabRow {
@@ -380,9 +403,11 @@ impl App {
                             } else {
                                 2
                             },
+                            slot: strip.slots.get(i).copied().flatten().map_or(-1, to_i32),
+                            members: strip.members.get(i).copied().map_or(1, to_i32),
                         });
                     }
-                    if pane.active() == Some(tab_ref.id) {
+                    if active == Some(i) {
                         if let Some(a) = actives.get_mut(gi) {
                             *a = i32::try_from(i).unwrap_or(-1);
                         }
@@ -399,9 +424,16 @@ impl App {
                     }
                 }
             }
-            (rows, actives, banners, visible, usize::from(tree.focus() == paneadapter::PANE_B), infos)
+            (rows, actives, banners, visible, usize::from(tree.focus() == paneadapter::PANE_B), infos, places)
         };
         let [ra, rb] = rows;
+        let [(shown_a, hidden_a), (shown_b, hidden_b)] = places;
+        self.ui.set_tabs_shown_a(shown_a);
+        self.ui.set_tabs_shown_b(shown_b);
+        self.ui.set_tabs_hidden_a(hidden_a);
+        self.ui.set_tabs_hidden_b(hidden_b);
+        let mode = tab_overflow_index(&self.st.borrow().settings.ui_tab_overflow);
+        self.ui.set_tab_mode(to_i32(mode));
         self.ui.set_banner_info_a(infos[0]);
         self.ui.set_banner_info_b(infos[1]);
         self.ui.set_tabs_a(ModelRc::new(VecModel::from(ra)));
@@ -630,6 +662,36 @@ impl App {
     pub fn tab_move(self: &Rc<Self>, group: usize, index: usize) {
         let Some(id) = self.tab_id_at(group, index) else { return };
         self.move_to_group_at(id, 1 - group.min(1), None);
+    }
+
+    /// 7.1.4 : places de la barre du groupe `group` rapportées par l'interface
+    /// (largeur changée) ; réaffichage seulement si elles changent.
+    pub fn tab_capacity(self: &Rc<Self>, group: usize, capacity: i32) {
+        let cap = usize::try_from(capacity).unwrap_or(1).max(1);
+        let changed = {
+            let mut st = self.st.borrow_mut();
+            let Some(c) = st.tab_capacity.get_mut(group) else { return };
+            let changed = *c != Some(cap);
+            *c = Some(cap);
+            changed
+        };
+        if changed {
+            self.refresh_tabs();
+        }
+    }
+
+    /// 7.1.4 : glisser dans la barre : la place de dépôt (`0..=places
+    /// affichées`) devient un rang du groupe (onglets rangés ou regroupés sautés).
+    pub fn tab_reorder_slot(self: &Rc<Self>, group: usize, from: usize, slot: usize) {
+        let to = {
+            let st = self.st.borrow();
+            let Some(g) = st.groups.get(group) else { return };
+            let here: Vec<&Tab> =
+                g.order.iter().filter_map(|id| st.tabs.iter().find(|t| t.id == *id)).collect();
+            let active = g.active.and_then(|a| here.iter().position(|t| t.id == a));
+            strip_of(&st, group, &here, active).insert_index(slot)
+        };
+        self.tab_reorder(group, from, to);
     }
 
     /// V4 F : glisser-déposer dans la barre d'un groupe : l'onglet `from` passe

@@ -35,6 +35,7 @@ pub mod shortcuts;
 pub mod socks;
 pub mod ssh;
 pub mod ssh_config;
+pub mod tabstrip;
 pub mod tunnel;
 pub mod uitheme;
 pub mod vault;

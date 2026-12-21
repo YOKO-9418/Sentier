@@ -96,6 +96,12 @@ component TabGroup inherits Rectangle {
     callback tab-menu(int, length, length);
     // 7.1.4 : bouton « + » de la barre d'onglets.
     callback tab-add-menu(length, length);
+    // 7.1.4 : liste des onglets, places de la barre (voir `TabBar`).
+    callback tab-list-menu(length, length);
+    callback tab-capacity(int);
+    in property <int> tabs-shown;
+    in property <int> tabs-hidden;
+    in property <int> tab-mode;
     callback files-menu(int, int, bool, length, length);
     callback files-view-menu(length, length);
     callback term-menu(bool, length, length) -> bool;
@@ -132,6 +138,11 @@ component TabGroup inherits Rectangle {
             drag-ended => { root.drag-ended(); }
             menu(i, x, y) => { root.tab-menu(i, x, y); }
             add-menu(x, y) => { root.tab-add-menu(x, y); }
+            list-menu(x, y) => { root.tab-list-menu(x, y); }
+            capacity-changed(c) => { root.tab-capacity(c); }
+            shown: root.tabs-shown;
+            hidden: root.tabs-hidden;
+            mode: root.tab-mode;
         }
         Rectangle {
             vertical-stretch: 1;
@@ -334,6 +345,9 @@ export component AppWindow inherits Window {
     callback tab-menu(int, int, length, length);
     // 7.1.4 : (groupe, position) du bouton « + ».
     callback tab-add-menu(int, length, length);
+    // 7.1.4 : liste des onglets d'un groupe ; places d'une barre (groupe, places).
+    callback tab-list-menu(int, length, length);
+    callback tab-capacity(int, int);
     callback action-menu(int, length, length);
     callback files-menu(int, int, int, bool, length, length);
     // 7.1.1 : menu « Affichage » de la vue Fichiers (groupe, position).
@@ -388,6 +402,13 @@ export component AppWindow inherits Window {
     in property <[TabRow]> tabs-b;
     in property <int> active-a: -1;
     in property <int> active-b: -1;
+    // 7.1.4 : places affichées et onglets non affichés de chaque barre ; mode des
+    // onglets en trop (0 liste, 1 réduits jusqu'aux icônes, 2 regroupés).
+    in property <int> tabs-shown-a;
+    in property <int> tabs-shown-b;
+    in property <int> tabs-hidden-a;
+    in property <int> tabs-hidden-b;
+    in property <int> tab-mode;
     in property <image> term-image-a;
     in property <image> term-image-b;
     in property <string> banner-a;
@@ -513,6 +534,8 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-ui-logo: 0;
     in-out property <int> prefs-ui-theme: 0;
     in-out property <bool> prefs-ui-animations: true;
+    // 7.1.4 : onglets en trop (ordre = `limits::TAB_OVERFLOW_IDS`).
+    in-out property <int> prefs-ui-tab-overflow: 0;
     in-out property <int> prefs-theme-edit: 0;
     in property <[ThemeColorRow]> prefs-theme-rows;
     in property <string> prefs-theme-error;
@@ -925,6 +948,11 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
                         tab-add-menu(x, y) => { root.tab-add-menu(0, x, y); }
+                        tab-list-menu(x, y) => { root.tab-list-menu(0, x, y); }
+                        tab-capacity(c) => { root.tab-capacity(0, c); }
+                        tabs-shown: root.tabs-shown-a;
+                        tabs-hidden: root.tabs-hidden-a;
+                        tab-mode: root.tab-mode;
                         files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(0, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
@@ -995,6 +1023,11 @@ export component AppWindow inherits Window {
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
                         tab-add-menu(x, y) => { root.tab-add-menu(1, x, y); }
+                        tab-list-menu(x, y) => { root.tab-list-menu(1, x, y); }
+                        tab-capacity(c) => { root.tab-capacity(1, c); }
+                        tabs-shown: root.tabs-shown-b;
+                        tabs-hidden: root.tabs-hidden-b;
+                        tab-mode: root.tab-mode;
                         files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(1, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }
@@ -1339,6 +1372,7 @@ export component AppWindow inherits Window {
             ui-logo <=> root.prefs-ui-logo;
             ui-theme <=> root.prefs-ui-theme;
             ui-animations <=> root.prefs-ui-animations;
+            ui-tab-overflow <=> root.prefs-ui-tab-overflow;
             theme-edit <=> root.prefs-theme-edit;
             theme-rows: root.prefs-theme-rows;
             theme-error: root.prefs-theme-error;

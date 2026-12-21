@@ -95,6 +95,7 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> ui-theme: 0;
     // 7.1.1 : animation à l'ouverture (menus, panneaux, palette, fenêtres).
     in-out property <bool> ui-animations: true;
+    in-out property <int> ui-tab-overflow: 0;
     in-out property <int> theme-edit: 0;
     in property <[ThemeColorRow]> theme-rows;
     in property <string> theme-error;
@@ -299,6 +300,16 @@ export component PrefsDialog inherits DialogFrame {
                     text: @tr("Animer l'ouverture et la fermeture des menus, panneaux et fenêtres");
                     checked <=> root.ui-animations;
                     toggled => { root.appearance-changed(); }
+                }
+            }
+            // 7.1.4 : onglets qui ne tiennent plus sur la ligne d'un groupe
+            // (ordre = `limits::TAB_OVERFLOW_IDS`).
+            Row {
+                FieldLabel { text: @tr("Onglets en trop"); vertical-alignment: center; }
+                ComboBox {
+                    model: [@tr("Rangés dans la liste des onglets"), @tr("Réduits jusqu'aux icônes"), @tr("Regroupés par session")];
+                    current-index <=> root.ui-tab-overflow;
+                    selected => { root.appearance-changed(); }
                 }
             }
         }

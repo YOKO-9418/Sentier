@@ -72,6 +72,14 @@ pub fn add_files(alias: &str) -> String {
 pub fn other_session() -> &'static str {
     t("Autre session…", "Other session…")
 }
+/// 7.1.4 : liste des onglets d'un groupe (onglet actif marqué ; trop d'onglets
+/// pour la fenêtre : la palette les montre tous).
+pub fn tab_active() -> &'static str {
+    t("actif", "active")
+}
+pub fn all_tabs() -> &'static str {
+    t("Tous les onglets…", "All tabs…")
+}
 pub fn new_terminal_here() -> &'static str {
     t("Nouveau terminal sur cette connexion", "New terminal on this connection")
 }

@@ -16,8 +16,8 @@ use std::rc::Rc;
 
 use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use sshclient_core::limits::{
-    bounded_opacity, bounded_ui_opacity, logo_id, logo_index, ui_theme_id, ui_theme_index,
-    MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT,
+    bounded_opacity, bounded_ui_opacity, logo_id, logo_index, tab_overflow_id, tab_overflow_index,
+    ui_theme_id, ui_theme_index, MAX_TERM_OPACITY_PCT, MAX_UI_OPACITY_PCT,
 };
 use sshclient_core::schemes;
 use sshclient_core::uitheme::{self, UiPalette};
@@ -48,6 +48,8 @@ pub struct Appearance {
     pub colors: [String; 3],
     /// 7.1.1 : animations d'ouverture (menus, fenêtres, panneaux).
     pub animations: bool,
+    /// 7.1.4 : onglets en trop (identifiant de `limits::TAB_OVERFLOW_IDS`).
+    pub tab_overflow: String,
 }
 
 impl Appearance {
@@ -65,6 +67,7 @@ impl Appearance {
             theme: s.ui_theme.clone(),
             colors: [s.ui_colors_light.clone(), s.ui_colors_dark.clone(), s.ui_colors_blue.clone()],
             animations: s.ui_animations,
+            tab_overflow: s.ui_tab_overflow.clone(),
         }
     }
 
@@ -84,6 +87,7 @@ impl Appearance {
         s.ui_colors_dark.clone_from(d);
         s.ui_colors_blue.clone_from(b);
         s.ui_animations = self.animations;
+        s.ui_tab_overflow.clone_from(&self.tab_overflow);
     }
 
     /// Valeurs par défaut (= comportement d'avant la V6).
@@ -148,6 +152,7 @@ impl App {
         self.ui.set_prefs_ui_logo(i32::try_from(logo_index(&a.logo)).unwrap_or(0));
         self.ui.set_prefs_ui_theme(i32::try_from(ui_theme_index(&a.theme)).unwrap_or(0));
         self.ui.set_prefs_ui_animations(a.animations);
+        self.ui.set_prefs_ui_tab_overflow(i32::try_from(tab_overflow_index(&a.tab_overflow)).unwrap_or(0));
         self.appearance_preview_colors(a);
     }
 
@@ -176,6 +181,7 @@ impl App {
             // Couleurs : copie de travail (modifiées champ par champ, `theme_color_edited`).
             colors: Appearance::of(&self.st.borrow().settings).colors,
             animations: self.ui.get_prefs_ui_animations(),
+            tab_overflow: tab_overflow_id(i64::from(self.ui.get_prefs_ui_tab_overflow())).to_owned(),
         }
     }
 
@@ -219,7 +225,7 @@ impl App {
     /// la vue Fichiers, acrylique (réglage de fenêtre) et (7.1.0) logo aux
     /// défauts, le reste gardé.
     /// 7.1.1 : aussi le thème (« Système »), les couleurs des 3 thèmes (origine) et
-    /// les animations d'ouverture (activées).
+    /// les animations d'ouverture (activées) ; 7.1.4 : onglets en trop (liste).
     pub fn appearance_reset_ui(self: &Rc<Self>) {
         let d = Appearance::defaults();
         let a = Appearance {
@@ -229,6 +235,7 @@ impl App {
             theme: d.theme,
             colors: d.colors,
             animations: d.animations,
+            tab_overflow: d.tab_overflow,
             ..self.appearance_from_ui()
         };
         self.appearance_to_ui(&a);
@@ -260,6 +267,9 @@ impl App {
         }
         if before.animations != a.animations {
             self.ui.global::<crate::ui::Theme>().set_animations(a.animations);
+        }
+        if before.tab_overflow != a.tab_overflow {
+            self.refresh_tabs();
         }
     }
 

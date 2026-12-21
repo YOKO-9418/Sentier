@@ -82,6 +82,21 @@ msgstr "Click + to open a tab in this group, or double-click a session."
 msgid "Nouvel onglet dans ce groupe"
 msgstr "New tab in this group"
 
+msgid "Liste des onglets de ce groupe"
+msgstr "List of tabs in this group"
+
+msgid "Onglets en trop"
+msgstr "Tabs that do not fit"
+
+msgid "Rangés dans la liste des onglets"
+msgstr "Moved to the tab list"
+
+msgid "Réduits jusqu'aux icônes"
+msgstr "Shrunk down to icons"
+
+msgid "Regroupés par session"
+msgstr "Grouped by session"
+
 msgid "Ouverture dans le groupe de gauche"
 msgstr "Opens in the left group"
 

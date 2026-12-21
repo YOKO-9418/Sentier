@@ -72,4 +72,8 @@ export struct TabRow {
     connected: bool,
     // V4 : 0 connexion en cours, 1 connecté, 2 déconnecté/erreur (pastille : forme ET couleur).
     state: int,
+    // 7.1.4 : place affichée dans la barre (-1 : rangé dans la liste des onglets
+    // ou représenté par un autre onglet de sa session) ; onglets représentés.
+    slot: int,
+    members: int,
 }
