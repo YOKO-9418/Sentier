@@ -130,7 +130,8 @@ mod tests {
             per_tab[t] += 1;
         }
         // 7.1.3 : « Connexion SSH » n'affiche que de l'information (aucun réglage).
-        assert_eq!(per_tab, [7, 5, 5, 4, 3, 0], "aucun onglet de réglages vide");
+        // 7.1.4 : + « Onglets en trop » (Interface · Apparence).
+        assert_eq!(per_tab, [7, 6, 5, 4, 3, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
