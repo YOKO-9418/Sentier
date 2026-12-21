@@ -214,6 +214,54 @@ export component IconButton inherits Rectangle {
     }
 }
 
+// 7.1.4 : bouton à texte aux couleurs de Sentier (thème), partout à la place du
+// bouton standard (gris clair, accent de Windows étranger au thème). Clavier :
+// Entrée ou Espace = cliquer (comme le bouton standard) ; Tab l'atteint ; le
+// focus se voit (anneau de 2 px). Aucune animation.
+export component ThemeButton inherits FocusScope {
+    in property <string> text;
+    in property <bool> primary;
+    callback clicked();
+    min-width: lbl.preferred-width + 16px;
+    preferred-width: max(88px, lbl.preferred-width + 32px);
+    height: 32px;
+    focus-on-click: false;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    key-pressed(e) => {
+        if root.enabled && (e.text == Key.Return || e.text == " ") {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: !root.enabled ? Theme.surface-alt
+            : root.primary ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.15) : Theme.accent)
+            : (ta.pressed ? Theme.border : ta.has-hover ? Theme.hover : Theme.surface-alt);
+        border-width: root.has-focus ? 2px : 1px;
+        border-color: root.has-focus ? (root.primary ? Theme.text : Theme.accent)
+            : root.primary && root.enabled ? Theme.accent : Theme.border;
+        lbl := Text {
+            x: 8px;
+            width: max(0px, parent.width - 16px);
+            text: root.text;
+            color: !root.enabled ? Theme.muted : root.primary ? Theme.accent-text : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
 // Bouton de barre d'outils : icône + texte (le `Button` standard n'accepte qu'une image).
 export component ToolButton inherits Rectangle {
     in property <IconName> icon;

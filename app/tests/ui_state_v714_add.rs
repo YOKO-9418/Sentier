@@ -136,6 +136,28 @@ fn v714_add_button_and_session_limit() {
     let side_b = h.ui.get_open_side();
     assert!(!side_b.is_empty(), "deux groupes : cible écrite");
     assert_eq!(h.app.st.borrow().active_group, 1);
+    // Retour de test : SURVOLER le terminal de A le rendait actif (et lui donnait
+    // le clavier), alors que le premier APPUI, avalé par le champ de focus,
+    // n'atteignait pas le terminal. Vrais évènements pointeur : survol = rien ;
+    // appui = A actif ; le contrôleur ne réagit qu'à l'appui.
+    {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        use slint::LogicalPosition;
+        let w = h.ui.window();
+        let p = LogicalPosition::new(400.0, 360.0);
+        for x in [380.0, 400.0, 420.0, 400.0] {
+            w.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(x, 360.0) });
+        }
+        h.pump(50);
+        assert_eq!(h.app.st.borrow().active_group, 1, "survol du terminal de A : groupe inchangé");
+        h.app.term_mouse(0, 2, 3, 10.0, 10.0, false, false, false);
+        h.app.term_mouse(0, 1, 0, 10.0, 10.0, false, false, false);
+        assert_eq!(h.app.st.borrow().active_group, 1, "mouvement, relâchement : groupe inchangé");
+        w.dispatch_event(WindowEvent::PointerPressed { position: p, button: PointerEventButton::Left });
+        w.dispatch_event(WindowEvent::PointerReleased { position: p, button: PointerEventButton::Left });
+        h.pump(50);
+        assert_eq!(h.app.st.borrow().active_group, 0, "premier appui sur le terminal de A : A actif");
+    }
     h.app.group_activated(0);
     let side_a = h.ui.get_open_side();
     assert!(!side_a.is_empty() && side_a != side_b, "{side_a} / {side_b}");

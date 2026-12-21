@@ -1,6 +1,6 @@
-import { Button, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Icon, IconName, IconButton } from "icons.slint";
+import { Icon, IconName, IconButton, ThemeButton } from "icons.slint";
 
 // Bouton du pied d'un cadre. `id` est rendu au rappel `button(id)`.
 export struct FrameButton {
@@ -189,17 +189,25 @@ export component DialogFrame inherits Rectangle {
             }
 
             VerticalLayout {
+                // 7.1.4 : marges symétriques : 20 px à gauche ; à droite, 12 px + la
+                // marge interne du bouton fermer (8 px) = 20 px jusqu'au « × ».
                 hdr := HorizontalLayout {
                     padding-left: 20px;
-                    padding-right: 10px;
-                    padding-top: 12px;
-                    padding-bottom: 4px;
+                    padding-right: 12px;
+                    padding-top: 16px;
+                    padding-bottom: 8px;
                     spacing: 10px;
-                    if root.icon != IconName.none: Icon {
-                        y: (parent.height - self.height) / 2;
-                        name: root.icon;
-                        size: 20px;
-                        tint: root.danger ? Theme.danger : Theme.text;
+                    // 7.1.4 : centrée sur `parent.height`, marges comprises (haut ≠
+                    // bas), l'icône restait ~4 px au-dessus du texte : elle est
+                    // centrée dans un conteneur de la hauteur du titre seulement.
+                    if root.icon != IconName.none: Rectangle {
+                        width: 20px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: root.icon;
+                            size: 20px;
+                            tint: root.danger ? Theme.danger : Theme.text;
+                        }
                     }
                     Text {
                         text: root.title;
@@ -211,7 +219,6 @@ export component DialogFrame inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                     closebtn := CloseButton {
-                        y: (parent.height - self.height) / 2;
                         label: @tr("Fermer (Échap)");
                         activated => { root.close(); }
                     }
@@ -392,7 +399,11 @@ export component DialogFrame inherits Rectangle {
                             }
                         }
                     }
+                    // 7.1.4 : hauteur minimale de la zone défilante ramenée à 0 : celle
+                    // du style dépassait un corps d'une ligne et écrasait le pied
+                    // (bouton collé au bord du bas, vide au-dessus).
                     sv := ScrollView {
+                        min-height: 0px;
                         horizontal-stretch: 1;
                         content-width: self.visible-width;
                         content-height: max(self.visible-height, body.min-height);
@@ -411,11 +422,11 @@ export component DialogFrame inherits Rectangle {
                 ftr := HorizontalLayout {
                     padding-left: 20px;
                     padding-right: 20px;
-                    padding-top: 6px;
+                    padding-top: 8px;
                     padding-bottom: 16px;
                     spacing: 8px;
                     alignment: end;
-                    for b[i] in root.buttons: Button {
+                    for b[i] in root.buttons: ThemeButton {
                         text: b.label;
                         primary: b.primary;
                         enabled: b.enabled;
@@ -536,11 +547,15 @@ export component PanelFrame inherits Rectangle {
                     padding-top: 8px;
                     padding-bottom: 2px;
                     spacing: 8px;
-                    if root.icon != IconName.none: Icon {
-                        y: (parent.height - self.height) / 2;
-                        name: root.icon;
-                        size: 18px;
-                        tint: Theme.text;
+                    // 7.1.4 : icône centrée sur le titre (voir `DialogFrame`).
+                    if root.icon != IconName.none: Rectangle {
+                        width: 18px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            name: root.icon;
+                            size: 18px;
+                            tint: Theme.text;
+                        }
                     }
                     Text {
                         text: root.title;
@@ -552,7 +567,6 @@ export component PanelFrame inherits Rectangle {
                         horizontal-stretch: 1;
                     }
                     CloseButton {
-                        y: (parent.height - self.height) / 2;
                         label: @tr("Fermer le panneau (Échap)");
                         activated => { root.close(); }
                     }
@@ -576,10 +590,10 @@ export component PanelFrame inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 4px;
-                    padding-bottom: 10px;
+                    padding-bottom: 12px;
                     spacing: 6px;
                     alignment: end;
-                    for b in root.buttons: Button {
+                    for b in root.buttons: ThemeButton {
                         text: b.label;
                         primary: b.primary;
                         enabled: b.enabled;

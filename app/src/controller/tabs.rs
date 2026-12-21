@@ -1038,7 +1038,10 @@ impl App {
         alt: bool,
         shift: bool,
     ) {
-        self.group_activated(group);
+        // 7.1.4 : seul un appui rend le groupe actif (survol et relâchement : rien).
+        if kind == 0 {
+            self.group_activated(group);
+        }
         let Some(id) = self.active_tab(group) else { return };
         let Some((col, line)) = self.cell_at(id, x, y) else { return };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return };

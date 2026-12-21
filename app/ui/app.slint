@@ -1,4 +1,4 @@
-import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
+import { LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
 import { Theme, UiLook, SessionRow, TabRow } from "theme.slint";
 import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
@@ -15,7 +15,7 @@ import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
 import { TunnelsPanel, TunnelRow } from "tunnels.slint";
 import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
-import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
+import { Icon, IconName, IconButton, ToolButton, ThemeButton } from "icons.slint";
 import { Brand } from "logo.slint";
 
 export { Brand, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
@@ -823,15 +823,22 @@ export component AppWindow inherits Window {
                             text <=> root.search;
                             edited(t) => { root.search-edited(t); }
                         }
+                        // 7.1.4 : boutons de même largeur (sauf si un libellé l'empêche :
+                        // jamais abrégé), alignés sur les bords du champ de recherche
+                        // (aucun ne dépasse du panneau).
                         HorizontalLayout {
                             spacing: 4px;
-                            Button { text: @tr("Nouvelle"); clicked => { root.session-new(); } }
-                            Button {
+                            ThemeButton { text: @tr("Nouvelle"); preferred-width: 0px; horizontal-stretch: 1; clicked => { root.session-new(); } }
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Modifier");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-edit(root.selected-session); }
                             }
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Supprimer");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-delete(root.selected-session); }
@@ -864,12 +871,16 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 4px;
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Terminal");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-terminal(root.selected-session); }
                             }
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Fichiers (SFTP)");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-files(root.selected-session); }

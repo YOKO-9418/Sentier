@@ -1,7 +1,7 @@
-import { Button, SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
+import { SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
-import { IconName } from "icons.slint";
+import { IconName, ThemeButton } from "icons.slint";
 import { Logo } from "logo.slint";
 
 // V6.1 : un constat du bilan de sécurité (textes mis en forme par Rust).
@@ -379,14 +379,14 @@ export component PrefsDialog inherits DialogFrame {
             spacing: 8px;
             HorizontalLayout {
                 alignment: start;
-                Button {
+                ThemeButton {
                     text: @tr("Couleurs d'origine de ce thème");
                     clicked => { root.theme-colors-reset(); }
                 }
             }
             HorizontalLayout {
                 alignment: start;
-                Button {
+                ThemeButton {
                     text: @tr("Réinitialiser l'apparence de l'interface");
                     clicked => { root.ui-reset(); }
                 }
@@ -433,7 +433,7 @@ export component PrefsDialog inherits DialogFrame {
                         current-index <=> root.font-family;
                         selected => { root.appearance-changed(); }
                     }
-                    Button {
+                    ThemeButton {
                         text: @tr("Rechercher les polices installées");
                         clicked => { root.font-scan(); }
                     }
@@ -496,7 +496,7 @@ export component PrefsDialog inherits DialogFrame {
         }
         HorizontalLayout {
             alignment: start;
-            Button {
+            ThemeButton {
                 text: @tr("Réinitialiser l'apparence de la console");
                 clicked => { root.appearance-reset(); }
             }
@@ -655,7 +655,7 @@ export component PrefsDialog inherits DialogFrame {
             // Hauteur naturelle, centré (le résumé peut tenir sur plusieurs lignes).
             VerticalLayout {
                 alignment: center;
-                Button {
+                ThemeButton {
                     text: @tr("Recalculer");
                     enabled: !root.sec-busy;
                     clicked => { root.sec-recompute(); }
@@ -707,7 +707,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
                 if f.fix == "autolock": VerticalLayout {
                     alignment: center;
-                    Button {
+                    ThemeButton {
                         text: @tr("Régler");
                         clicked => { autolock-spin.focus(); }
                     }

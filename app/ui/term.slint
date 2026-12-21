@@ -1,4 +1,3 @@
-import { Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconName, ToolButton } from "icons.slint";
 
@@ -61,8 +60,13 @@ export component TermPane inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: text;
         pointer-event(e) => {
-            fs.focus();
-            root.activated();
+            // 7.1.4 : seul un APPUI prend le clavier et rend le groupe actif ;
+            // un simple survol (`move`) ne change rien (sinon passer la souris
+            // sur un terminal volait le clavier et le groupe à l'autre vue).
+            if e.kind == PointerEventKind.down {
+                fs.focus();
+                root.activated();
+            }
             // V4 I : clic droit = menu Copier/Coller, sauf si le distant a demandé
             // la souris (Maj+clic droit force le menu) ; le clic n'est alors pas envoyé.
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.down
@@ -84,7 +88,12 @@ export component TermPane inherits Rectangle {
         }
     }
 
+    // 7.1.4 : ne prend PAS le focus au clic : sinon, terminal sans focus, le
+    // premier appui était avalé ici (focus seulement) et n'atteignait jamais la
+    // zone tactile (ni groupe actif, ni sélection) ; c'est l'appui de la zone
+    // tactile qui donne le focus.
     fs := FocusScope {
+        focus-on-click: false;
         key-pressed(e) => {
             if root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
                 return accept;

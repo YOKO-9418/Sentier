@@ -1,7 +1,7 @@
-import { Button, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
-import { IconName } from "icons.slint";
+import { IconName, ThemeButton } from "icons.slint";
 
 export struct ShortcutRow {
     label: string,
@@ -107,8 +107,8 @@ export component ShortcutsDialog inherits DialogFrame {
             start => { root.start-capture(); }
             key(t, c, a, s, m) => { root.key(t, c, a, s, m); }
         }
-        Button { text: @tr("Effacer"); enabled: root.selected >= 0; clicked => { root.clear(); } }
-        Button { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
+        ThemeButton { text: @tr("Effacer"); enabled: root.selected >= 0; clicked => { root.clear(); } }
+        ThemeButton { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
     }
     if root.message != "": FieldLabel { text: root.message; }
 }
