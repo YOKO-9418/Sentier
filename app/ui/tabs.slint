@@ -1,7 +1,8 @@
 import { Theme, TabRow } from "theme.slint";
 import { Icon, IconName, IconButton } from "icons.slint";
 
-// Barre d'onglets d'un groupe. Le groupe actif est souligné en couleur d'accent.
+// Barre d'onglets d'un groupe. Le groupe actif est souligné en couleur d'accent
+// et, 7.1.4, marqué d'un bandeau d'accent en haut.
 // V4 F : largeur uniforme (positions absolues, aucune boucle de mise en page) ;
 // au-delà de la largeur minimale, défilement avec chevrons (jamais de rognage
 // silencieux) ; glisser pour réordonner (capture du pointeur, seuil de 5 px,
@@ -254,6 +255,17 @@ export component TabBar inherits Rectangle {
         icon: IconName.plus;
         label: @tr("Nouvel onglet dans ce groupe");
         clicked => { root.add-menu(self.absolute-position.x, self.absolute-position.y + self.height); }
+    }
+
+    // 7.1.4 : bandeau du groupe actif (celui où s'ouvrent les nouveaux onglets) :
+    // barre pleine de 3 px en haut, par-dessus la marge haute des onglets (aucun
+    // décalage, donc aucun redimensionnement du terminal), sans zone de clic.
+    if root.group-active: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: 3px;
+        background: Theme.accent;
     }
 
     // Glisser au-dessus de l'autre groupe : indication explicite.
