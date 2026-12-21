@@ -4,7 +4,8 @@
 //! - « + » d'un groupe : menu « Terminal SSH » / « Fichiers SFTP » sur la
 //!   session de l'onglet actif du groupe (groupe vide : celle de l'autre
 //!   groupe), puis « Autre session… » (palette réduite aux sessions) ; l'onglet
-//!   s'ouvre dans le groupe du « + », sur la connexion existante.
+//!   s'ouvre dans le groupe du « + », sur la connexion existante ; avec deux
+//!   groupes, les boutons de la liste écrivent leur cible (le groupe actif).
 //! - Serveur limité à 2 sessions par connexion (`MaxSessions`) : deux vues de
 //!   trop, coup sur coup, sont rouvertes sur UNE nouvelle connexion ; la
 //!   connexion pleine n'est plus proposée, puis de nouveau après une fermeture ;
@@ -121,6 +122,15 @@ fn v714_add_button_and_session_limit() {
     assert_eq!(conn_of(&h, b), conn_a);
     assert_eq!(conns(&h), 1);
     assert!(h.app.st.borrow().groups[0].order == [a]);
+    // Boutons de la liste et double-clic : cible écrite = groupe actif (B,
+    // celui du dernier onglet ouvert) ; un clic dans A la change.
+    let side_b = h.ui.get_open_side();
+    assert!(!side_b.is_empty(), "deux groupes : cible écrite");
+    assert_eq!(h.app.st.borrow().active_group, 1);
+    h.app.group_activated(0);
+    let side_a = h.ui.get_open_side();
+    assert!(!side_a.is_empty() && side_a != side_b, "{side_a} / {side_b}");
+    assert_eq!(h.app.st.borrow().active_group, 0);
 
     // 4. Deux vues de plus, coup sur coup (« + » du groupe A > Terminal, deux
     //    fois) : refusées par le serveur (2 sessions au plus), rouvertes sur UNE
@@ -210,4 +220,7 @@ fn v714_add_button_and_session_limit() {
     h.pump(300);
     assert_eq!(conns(&h), 0, "connexions libérées");
     assert!(h.app.st.borrow().full_conns.is_empty());
+    // Un seul groupe : boutons sans cible écrite.
+    assert_eq!(h.ui.get_layout(), 0);
+    assert!(h.ui.get_open_side().is_empty());
 }

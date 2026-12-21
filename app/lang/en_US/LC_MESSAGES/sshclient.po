@@ -82,6 +82,24 @@ msgstr "Click + to open a tab in this group, or double-click a session."
 msgid "Nouvel onglet dans ce groupe"
 msgstr "New tab in this group"
 
+msgid "gauche"
+msgstr "left"
+
+msgid "droite"
+msgstr "right"
+
+msgid "haut"
+msgstr "top"
+
+msgid "bas"
+msgstr "bottom"
+
+msgid "Terminal → {}"
+msgstr "Terminal → {}"
+
+msgid "Fichiers → {}"
+msgstr "Files → {}"
+
 msgid "Sentier"
 msgstr "Sentier"
 

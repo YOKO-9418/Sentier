@@ -378,6 +378,12 @@ export component AppWindow inherits Window {
     in-out property <int> layout;
     in-out property <float> ratio: 0.5;
     in property <int> active-group;
+    // 7.1.4 : côté du groupe où s'ouvre un onglet par les boutons de la liste et
+    // le double-clic (le groupe actif, encadré) ; vide avec un seul groupe.
+    // Lisible par les tests.
+    out property <string> open-side: root.layout == 0 ? ""
+        : root.layout == 1 ? (root.active-group == 0 ? @tr("gauche") : @tr("droite"))
+        : (root.active-group == 0 ? @tr("haut") : @tr("bas"));
     in property <[TabRow]> tabs-a;
     in property <[TabRow]> tabs-b;
     in property <int> active-a: -1;
@@ -859,12 +865,13 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             spacing: 4px;
                             Button {
-                                text: @tr("Terminal");
+                                // 7.1.4 : deux groupes : la cible est écrite.
+                                text: root.open-side == "" ? @tr("Terminal") : @tr("Terminal → {}", root.open-side);
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-terminal(root.selected-session); }
                             }
                             Button {
-                                text: @tr("Fichiers (SFTP)");
+                                text: root.open-side == "" ? @tr("Fichiers (SFTP)") : @tr("Fichiers → {}", root.open-side);
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-files(root.selected-session); }
                             }
