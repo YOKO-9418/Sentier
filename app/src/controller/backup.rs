@@ -762,7 +762,7 @@ mod tests {
         // L'utilisateur choisit de remplacer « web ».
         items[web].include = true;
         let report = apply(&b, &data, &items, false).unwrap();
-        assert!(report.contains("2 session(s)"), "{report}");
+        assert!(report.contains("2 sessions"), "{report}");
         let cfg = std::fs::read_to_string(b.config_path()).unwrap();
         assert!(cfg.contains("web.example") && cfg.contains("db.example"));
         // Chemin `~` réexpansé vers le profil courant.
@@ -841,7 +841,7 @@ mod tests {
             i.include = true;
         }
         let report = apply(&b, &data, &items, false).unwrap();
-        assert!(report.contains("1 session(s)") && report.contains("1 action(s)"), "{report}");
+        assert!(report.contains("1 session") && report.contains("1 action ("), "{report}");
         let cfg = std::fs::read_to_string(b.config_path()).unwrap();
         assert!(cfg.contains("bonne.example") && !cfg.contains("hote-v5"), "{cfg}");
         let (acts, _) = Actions::load(&b.data_dir.join("actions.json"));

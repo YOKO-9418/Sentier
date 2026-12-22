@@ -62,7 +62,8 @@ async fn rsa_identity_refused_ed25519_unchanged() {
     let (tx, _) = auto_user(Answers::default());
     let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
     assert!(matches!(e, ConnError::Auth(_)), "{e}");
-    assert!(e.to_string().contains("clé RSA non prise en charge, utilise ed25519"), "{e}");
+    // 7.1.4 : vouvoiement, comme partout ailleurs (avant : « utilise »).
+    assert!(e.to_string().contains("clé RSA non prise en charge, utilisez ed25519"), "{e}");
     assert!(!srv.events.contains("auth publickey"), "aucune clé RSA proposée au serveur");
 
     t.identity_files = vec![rsa, ed];

@@ -293,8 +293,8 @@ fn check_identity_file(v: &str) -> Option<String> {
     if v.to_ascii_lowercase().ends_with(".ppk") {
         return Some(
             tr(
-                "Les clés au format PuTTY (.ppk) ne sont pas prises en charge : convertissez-la au format OpenSSH \
-                 (PuTTYgen, menu Conversions > Export OpenSSH key).",
+                "Clé au format PuTTY (.ppk) non prise en charge : convertissez-la au format OpenSSH (PuTTYgen, menu \
+                 Conversions > Export OpenSSH key).",
                 "PuTTY keys (.ppk) are not supported: convert the key to OpenSSH format \
                  (PuTTYgen, Conversions menu > Export OpenSSH key).",
             )

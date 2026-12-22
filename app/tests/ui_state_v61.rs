@@ -267,10 +267,8 @@ fn security_with_sandbox_keys(h: &Harness) {
     assert!(score <= 70, "plafond : {score}");
     assert!(!h.ui.get_prefs_sec_level().is_empty(), "niveau en texte");
     let fr = sshclient_core::display::lang() == sshclient_core::display::Lang::Fr;
-    let k = finding(
-        h,
-        if fr { "Clés protégées par une phrase secrète" } else { "Keys protected by a passphrase" },
-    );
+    let k =
+        finding(h, if fr { "Clés protégées par une passphrase" } else { "Keys protected by a passphrase" });
     assert_eq!(k.kind, 1);
     assert!(k.detail.contains("id_rsa"), "{}", k.detail);
     assert!(!k.detail.contains(&*ssh.to_string_lossy()), "jamais de chemin complet : {}", k.detail);

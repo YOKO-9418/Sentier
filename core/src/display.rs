@@ -289,6 +289,17 @@ pub fn plural<'a>(lang: Lang, n: u64, one: &'a str, many: &'a str) -> &'a str {
     }
 }
 
+/// 7.1.4 : forme française accordée (0 et 1 au singulier) d'un nombre :
+/// « 1 tunnel ignoré », « 3 tunnels ignorés » (avant : « tunnel(s) ignoré(s) »).
+pub fn fr_n<'a>(n: impl TryInto<u64>, one: &'a str, many: &'a str) -> &'a str {
+    plural(Lang::Fr, n.try_into().unwrap_or(u64::MAX), one, many)
+}
+
+/// 7.1.4 : forme anglaise accordée (1 seulement au singulier).
+pub fn en_n<'a>(n: impl TryInto<u64>, one: &'a str, many: &'a str) -> &'a str {
+    plural(Lang::EnUs, n.try_into().unwrap_or(u64::MAX), one, many)
+}
+
 fn sep_char(r: &Resolved) -> char {
     match r.sep {
         DecimalSep::Point => '.',
@@ -419,6 +430,20 @@ mod tests {
 
     /// 7.1.4 : dialogue « Connexion impossible » : phrase propre, jamais un nom
     /// technique ou un chemin modifié (retour de test du 2026-12-22).
+    #[test]
+    fn v714_counted_forms() {
+        // Français : 0 et 1 au singulier ; anglais : 1 seulement.
+        assert_eq!(fr_n(0u32, "tunnel actif", "tunnels actifs"), "tunnel actif");
+        assert_eq!(fr_n(1usize, "tunnel actif", "tunnels actifs"), "tunnel actif");
+        assert_eq!(fr_n(2u64, "tunnel actif", "tunnels actifs"), "tunnels actifs");
+        assert_eq!(en_n(0u32, "tunnel", "tunnels"), "tunnels");
+        assert_eq!(en_n(1usize, "tunnel", "tunnels"), "tunnel");
+        assert_eq!(en_n(2u64, "tunnel", "tunnels"), "tunnels");
+        // Négatif ou hors bornes : jamais de panique, forme plurielle.
+        assert_eq!(fr_n(-1i64, "clé", "clés"), "clés");
+        assert_eq!(en_n(i64::MIN, "key", "keys"), "keys");
+    }
+
     #[test]
     fn v714_sentence_for_dialogs() {
         assert_eq!(sentence("connexion annulée"), "Connexion annulée.");

@@ -168,10 +168,10 @@ msgid "Un seul groupe"
 msgstr "Single group"
 
 msgid "Groupes côte à côte"
-msgstr "Groups side by side"
+msgstr "Side-by-side groups"
 
 msgid "Groupes superposés"
-msgstr "Groups stacked"
+msgstr "Stacked groups"
 
 msgid "Mode verrouillé : passphrases enregistrées inaccessibles (ni lues ni modifiées)."
 msgstr "Locked mode: saved passphrases are inaccessible (neither read nor changed)."
@@ -723,7 +723,7 @@ msgid "Celui du jeu de couleurs"
 msgstr "From the color scheme"
 
 msgid "Celui de Sentier (clair ou sombre selon Windows)"
-msgstr "Sentier's (light or dark, following Windows)"
+msgstr "From Sentier (light or dark, following Windows)"
 
 msgid "Flou (matériau acrylique)"
 msgstr "Blur (acrylic material)"
@@ -885,7 +885,7 @@ msgid "Monochrome blanc"
 msgstr "Monochrome white"
 
 msgid "Celui du logo Sentier (bleu nuit)"
-msgstr "The Sentier logo's (night blue)"
+msgstr "From the Sentier logo (midnight blue)"
 
 msgid "Windows Hello à la connexion"
 msgstr "Windows Hello when connecting"
@@ -936,10 +936,10 @@ msgid "Thème à modifier"
 msgstr "Theme to edit"
 
 msgid "Tapez une couleur au format #RRGGBB (par exemple #0064FF) dans un champ : l'aperçu est immédiat, « Appliquer » l'enregistre, « Annuler » rétablit. Les autres couleurs (survol, texte atténué, texte sur l'accent…) en sont déduites ; une couleur qui rendrait le texte illisible est refusée."
-msgstr "Type a color as #RRGGBB (for example #0064FF) in a field: the preview is immediate, \"Apply\" saves it, \"Cancel\" restores. The other colors (hover, dimmed text, text on the accent…) are derived from them; a color that would make the text unreadable is refused."
+msgstr "Type a color as #RRGGBB (for example #0064FF) in a field: the preview is immediate, “Apply” saves it, “Cancel” restores. The other colors (hover, dimmed text, text on the accent…) are derived from them; a color that would make the text unreadable is refused."
 
 msgid "Ce thème n'est pas celui affiché : ses couleurs se verront quand il sera choisi dans « Thème de l'interface »."
-msgstr "This theme is not the one displayed: its colors will show once it is chosen in \"Interface theme\"."
+msgstr "This theme is not the one displayed: its colors will show once it is chosen in “Interface theme”."
 
 msgid "Couleurs d'origine de ce thème"
 msgstr "Original colors of this theme"

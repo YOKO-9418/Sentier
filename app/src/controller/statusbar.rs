@@ -140,7 +140,8 @@ mod tests {
         assert_eq!(crate::i18n::statusbar::connections(0), "0 connections");
         assert_eq!(crate::i18n::statusbar::transfers_summary(2, "1.5 MB/s"), "2 transfers 1.5 MB/s");
         set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
-        assert_eq!(crate::i18n::statusbar::connections(2), "2 connexion(s)");
+        assert_eq!(crate::i18n::statusbar::connections(2), "2 connexions");
+        assert_eq!(crate::i18n::statusbar::connections(1), "1 connexion");
         set_thread_override(None);
     }
 }

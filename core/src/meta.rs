@@ -230,19 +230,21 @@ impl LoadCounts {
         if self.rejected > 0 {
             let what =
                 plural(lang(), n(self.rejected), "invalid or excess entry", "invalid or excess entries");
-            parts.push(tr_fmt!(
-                "{} entrée(s) invalide(s) ou en surnombre ignorée(s)",
-                "{} {what} ignored",
-                self.rejected
-            ));
+            let fr = crate::display::fr_n(
+                self.rejected,
+                "entrée invalide ou en surnombre ignorée",
+                "entrées invalides ou en surnombre ignorées",
+            );
+            parts.push(tr_fmt!("{} {fr}", "{} {what} ignored", self.rejected));
         }
         if self.layout_ignored > 0 {
             let what = plural(lang(), n(self.layout_ignored), "invalid layout", "invalid layouts");
-            parts.push(tr_fmt!(
-                "{} disposition(s) invalide(s) ignorée(s)",
-                "{} {what} ignored",
-                self.layout_ignored
-            ));
+            let fr = crate::display::fr_n(
+                self.layout_ignored,
+                "disposition invalide ignorée",
+                "dispositions invalides ignorées",
+            );
+            parts.push(tr_fmt!("{} {fr}", "{} {what} ignored", self.layout_ignored));
         }
         (!parts.is_empty()).then(|| tr_fmt!("meta.json : {}.", "meta.json: {}.", parts.join(", ")))
     }
@@ -536,7 +538,7 @@ mod tests {
         let p = d.path().join("meta.json");
         std::fs::write(&p, json).unwrap();
         let (_, w) = Meta::load(&p);
-        assert!(w.unwrap().contains("7 disposition(s) invalide(s) ignorée(s)"));
+        assert!(w.unwrap().contains("7 dispositions invalides ignorées"));
         // Énorme et aléatoire : aucune panique, toujours dans les bornes.
         let huge =
             format!(r#"{{"sessions":{{"x":{{"favori":true,"disposition":"{}"}}}}}}"#, "c".repeat(500_000));

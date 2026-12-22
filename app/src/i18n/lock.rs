@@ -1,7 +1,7 @@
 //! Textes de la zone « lock » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 fn n64(n: usize) -> u64 {
@@ -21,7 +21,7 @@ pub fn app_files() -> &'static str {
 }
 pub fn more_warnings(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!(" (+{n} autre(s))"),
+        Lang::Fr => format!(" (+{n} {})", fr(n64(n), "autre", "autres")),
         Lang::EnUs => format!(" (+{n} more)"),
     }
 }
@@ -76,7 +76,9 @@ pub fn blank_account_advice(hello_possible: bool) -> &'static str {
 }
 pub fn journal_info(path: &str, n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{path} — {n} dernière(s) ligne(s) (500 au plus)."),
+        Lang::Fr => {
+            format!("{path} — {n} {} (500 au plus).", fr(n64(n), "dernière ligne", "dernières lignes"))
+        }
         Lang::EnUs => {
             format!("{path} — last {n} {} (500 at most).", plural(Lang::EnUs, n64(n), "line", "lines"))
         }
@@ -84,7 +86,7 @@ pub fn journal_info(path: &str, n: usize) -> String {
 }
 pub fn journal_dropped(n: u64) -> String {
     match lang() {
-        Lang::Fr => format!(" {n} événement(s) perdu(s) (file pleine)."),
+        Lang::Fr => format!(" {n} {} (file pleine).", fr(n, "événement perdu", "événements perdus")),
         Lang::EnUs => format!(" {n} {} lost (queue full).", plural(Lang::EnUs, n, "event", "events")),
     }
 }
@@ -155,7 +157,9 @@ mod tests {
             assert_eq!(why_hello(), "Unlock Sentier");
         });
         assert_eq!(ready(), "Prêt.");
-        assert_eq!(journal_info("p", 3), "p — 3 dernière(s) ligne(s) (500 au plus).");
+        // 7.1.4 : accord exact (avant : « dernière(s) ligne(s) »).
+        assert_eq!(journal_info("p", 3), "p — 3 dernières lignes (500 au plus).");
+        assert_eq!(journal_info("p", 1), "p — 1 dernière ligne (500 au plus).");
     }
 
     /// V5.2 D.4 : journal affiché en anglais (types et résultats connus),

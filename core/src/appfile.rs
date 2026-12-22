@@ -198,8 +198,10 @@ pub fn load_json_tolerant_raw<T: DeserializeOwned + Default>(
         Ok(v) => (Loaded { value: v, warning: None }, Some(bytes)),
         Err(e) => {
             let (line, col) = (e.line(), e.column());
-            let reason =
-                tr_fmt!("JSON invalide ligne {line} colonne {col}", "invalid JSON line {line} column {col}");
+            let reason = tr_fmt!(
+                "JSON invalide (ligne {line}, colonne {col})",
+                "invalid JSON (line {line}, column {col})"
+            );
             (corrupt(path, &name, &reason), None)
         }
     }

@@ -46,7 +46,7 @@ impl std::fmt::Display for KeyError {
             }
             Self::Invalid => tr("format de clé non reconnu", "unrecognized key format").to_owned(),
             Self::Rsa => tr(
-                "clé RSA non prise en charge, utilise ed25519 (Outils > Générer une clé)",
+                "clé RSA non prise en charge, utilisez ed25519 (Outils > Générer une clé SSH)",
                 "RSA key not supported, use ed25519 (Tools > Generate SSH key)",
             )
             .to_owned(),

@@ -493,7 +493,7 @@ impl Command {
                 "For the connection of the active session: switches from its console to its Files view and back; opens the other view if missing (active connection only, never a new connection). Ctrl+Shift+F by default: Ctrl+F is still sent to the remote.",
             )),
             c if c.session_number().is_some() => Some(tr(
-                "Session N dans l'ordre des onglets (consoles et vues Fichiers, groupe 1 puis groupe 2) ; sans effet s'il n'y a pas de session N. Ctrl+F1 à Ctrl+F9 par défaut : ces touches ne sont plus envoyées au distant (byobu les utilise : réassigne ou efface-les ici si besoin).",
+                "Session N dans l'ordre des onglets (consoles et vues Fichiers, groupe 1 puis groupe 2) ; sans effet s'il n'y a pas de session N. Ctrl+F1 à Ctrl+F9 par défaut : ces touches ne sont plus envoyées au distant (byobu les utilise : réassignez-les ou effacez-les ici si besoin).",
                 "Session N in tab order (consoles and Files views, group 1 then group 2); no effect if there is no session N. Ctrl+F1 to Ctrl+F9 by default: these keys are no longer sent to the remote (byobu uses them: reassign or clear them here if needed).",
             )),
             _ => None,
@@ -750,8 +750,10 @@ impl Bindings {
         let mut warning = l.warning;
         let (b, rejected) = Bindings::from_entries(&l.value.raccourcis);
         if rejected > 0 && warning.is_none() {
+            let fr =
+                crate::display::fr_n(rejected, "raccourci invalide ignoré", "raccourcis invalides ignorés");
             warning = Some(crate::tr_fmt!(
-                "raccourcis.json : {rejected} raccourci(s) invalide(s) ignoré(s).",
+                "raccourcis.json : {rejected} {fr}.",
                 "raccourcis.json: invalid shortcuts ignored: {rejected}."
             ));
         }

@@ -2,7 +2,7 @@
 //! Liste des sessions : sections, statut, favoris, export.
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 
 pub fn favorites() -> &'static str {
@@ -51,7 +51,10 @@ pub fn replace_file_text(path: &str) -> String {
 }
 pub fn exported(n: usize, path: &str) -> String {
     match lang() {
-        Lang::Fr => format!("{n} session(s) exportée(s) vers « {path} »."),
+        Lang::Fr => format!(
+            "{n} {} vers « {path} ».",
+            fr(u64::try_from(n).unwrap_or(u64::MAX), "session exportée", "sessions exportées")
+        ),
         Lang::EnUs => format!(
             "{n} {} exported to “{path}”.",
             plural(Lang::EnUs, u64::try_from(n).unwrap_or(u64::MAX), "session", "sessions")

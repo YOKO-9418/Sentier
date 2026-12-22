@@ -1777,7 +1777,8 @@ mod tests {
         use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
         set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
         assert_eq!(queue_summary(None), "aucun");
-        assert_eq!(tr::items(3), "3 élément(s)");
+        assert_eq!(tr::items(3), "3 éléments");
+        assert_eq!(tr::items(1), "1 élément");
         assert_eq!(
             tr::delete_text(1, 2, 0),
             "1 fichier(s), 2 dossier(s), 0 lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
@@ -1787,7 +1788,7 @@ mod tests {
             tr::conflict_detail(10, "d1", None, "d2", Some(4)),
             "Source      : 10 octets — d1\nDestination : (absente) — d2\nFichier partiel (.part) : 4 octets"
         );
-        assert_eq!(tr::transfer_question(true, 2, "/x"), "Déplacer 2 élément(s) vers « /x » ?");
+        assert_eq!(tr::transfer_question(true, 2, "/x"), "Déplacer 2 éléments vers « /x » ?");
         set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
         assert_eq!(queue_summary(None), "none");
         assert_eq!(tr::items(1), "1 item");
