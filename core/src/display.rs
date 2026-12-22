@@ -392,8 +392,46 @@ pub fn date_time(secs: Option<u64>, r: &Resolved) -> String {
         .unwrap_or_default()
 }
 
+/// 7.1.4 : texte d'erreur réseau (minuscule initiale, sans point, fait pour la
+/// barre d'état) présenté en phrase dans un dialogue : majuscule au premier mot
+/// s'il n'est fait que de lettres (jamais `known_hosts`, un chemin ni un nom
+/// d'hôte), point final s'il manque.
+pub fn sentence(s: &str) -> String {
+    let s = s.trim();
+    let first_word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+    let mut out = String::with_capacity(s.len() + 1);
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_lowercase() && first_word.chars().all(char::is_alphabetic) => {
+            out.extend(c.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+        _ => out.push_str(s),
+    }
+    if out.chars().last().is_some_and(|c| c.is_alphanumeric() || c == ')' || c == '»') {
+        out.push('.');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// 7.1.4 : dialogue « Connexion impossible » : phrase propre, jamais un nom
+    /// technique ou un chemin modifié (retour de test du 2026-12-22).
+    #[test]
+    fn v714_sentence_for_dialogs() {
+        assert_eq!(sentence("connexion annulée"), "Connexion annulée.");
+        assert_eq!(sentence("Connexion annulée."), "Connexion annulée.");
+        assert_eq!(sentence("délai dépassé : ouverture"), "Délai dépassé : ouverture.");
+        assert_eq!(sentence("authentification refusée (clé)"), "Authentification refusée (clé).");
+        assert_eq!(sentence("known_hosts : ligne 3"), "known_hosts : ligne 3.");
+        assert_eq!(sentence("host.example.com refused"), "host.example.com refused.");
+        assert_eq!(sentence("C:/x introuvable"), "C:/x introuvable.");
+        assert_eq!(sentence("éclair"), "Éclair.");
+        assert_eq!(sentence("  "), "");
+        assert_eq!(sentence("fin ?"), "Fin ?");
+    }
     use super::*;
     use crate::testutil::Rng;
 

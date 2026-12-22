@@ -434,7 +434,8 @@ impl App {
         }
         let spec = DialogSpec {
             title: tx::connect_failed_title(&alias),
-            text: err,
+            // 7.1.4 : en phrase (majuscule, point) ; la barre d'état garde le court.
+            text: sshclient_core::display::sentence(&err),
             danger: true,
             buttons,
             ..DialogSpec::default()

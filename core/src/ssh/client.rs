@@ -698,6 +698,11 @@ async fn authenticate(
     Err(ConnError::Auth(tried.join(tr(" ; ", "; "))))
 }
 
+/// Refus venant de la passphrase stockée : jamais présenté comme un refus du serveur.
+fn stored_cancel(m: String) -> ConnError {
+    ConnError::Other(m)
+}
+
 enum KeyAttempt {
     Success,
     Rejected(String),
@@ -743,7 +748,10 @@ async fn try_key_file(
                 }
             },
             StoredDecision::PromptInstead => {}
-            StoredDecision::Cancel(m) => return Err(ConnError::Auth(m)),
+            // 7.1.4 : annulation de l'utilisateur ou trois échecs Windows : le texte
+            // dit déjà ce qui s'est passé (avant : « authentification refusée
+            // (Connexion annulée.) », retour de test du 2026-12-22).
+            StoredDecision::Cancel(m) => return Err(stored_cancel(m)),
         }
         let mut attempt = 0;
         while decoded.is_none() && attempt < PROMPT_ATTEMPTS {
@@ -1140,6 +1148,16 @@ fn agent_endpoint_from_env(v: Option<String>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// 7.1.4 : annuler la vérification Windows (ou trois échecs) n'est pas un refus
+    /// d'authentification du serveur (avant : « authentification refusée (Connexion
+    /// annulée.) »).
+    #[test]
+    fn v714_stored_cancel_is_not_auth_refused() {
+        let e = stored_cancel("Connexion annulée.".into());
+        assert!(!matches!(e, ConnError::Auth(_)));
+        assert_eq!(e.to_string(), "Connexion annulée.");
+    }
     use super::*;
 
     /// V3 B1 : aucun algorithme RSA annoncé, même si l'hôte est connu en RSA.
