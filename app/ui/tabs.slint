@@ -11,10 +11,11 @@ import { Icon, IconName, IconButton } from "icons.slint";
 // 7.1.4 : « + » juste après le dernier onglet (à droite quand la barre déborde) :
 // menu d'un nouvel onglet DANS CE GROUPE.
 // 7.1.4 : bouton « liste » juste avant le « + » : menu de TOUS les onglets du
-// groupe (nombre d'onglets non affichés écrit à côté). Onglets en trop (réglage) :
-// rangés dans la liste (places calculées par `core::tabstrip`, l'onglet actif
-// toujours affiché), réduits jusqu'aux icônes puis défilement, ou regroupés par
-// session (un onglet « session (n) », ni glissé ni fermé d'un clic).
+// groupe (nombre d'onglets non affichés écrit à côté). « Regroupement des
+// onglets » (réglage) : dans la liste (places calculées par `core::tabstrip`,
+// l'onglet actif toujours affiché), réduits en icônes (titre tronqué, puis icône
+// seule sur 40 px, défilement qui garde l'actif visible), ou par session (un
+// onglet « session (n) », ni glissé ni fermé d'un clic).
 export component TabBar inherits Rectangle {
     in property <[TabRow]> tabs;
     in property <int> active;
@@ -49,7 +50,7 @@ export component TabBar inherits Rectangle {
     in property <int> hidden;
     in property <int> mode;
 
-    property <length> min-tab: root.mode == 1 ? 52px : 140px;
+    property <length> min-tab: root.mode == 1 ? 40px : 140px;
     property <length> max-tab: 240px;
     // 7.1.4 : place réservée aux boutons « liste » et « + ».
     property <length> plus-w: 30px;
@@ -61,10 +62,30 @@ export component TabBar inherits Rectangle {
     property <bool> overflow: root.shown * root.min-tab > root.width - root.plus-w - root.list-w;
     property <length> chev: root.overflow ? 26px : 0px;
     property <length> view-w: root.width - 2 * root.chev - root.plus-w - root.list-w;
-    property <length> tab-w: root.shown <= 0 ? root.max-tab
-        : max(root.min-tab, min(root.max-tab, root.view-w / root.shown));
-    // 7.1.4 : onglets réduits : icônes seules (titre en infobulle).
-    property <bool> narrow: root.mode == 1 && root.tab-w < 100px;
+    property <length> fair-w: root.shown <= 0 ? root.max-tab : root.view-w / root.shown;
+    // 7.1.4 : onglets réduits : le titre reste (tronqué) tant que l'onglet garde
+    // 100 px ; en dessous (titre illisible), icônes seules, serrées sur 40 px
+    // (titre en infobulle ; retour de test du 2026-12-22 : onglets larges et
+    // vides, « très moche »).
+    property <bool> narrow: root.mode == 1 && root.fair-w < 100px;
+    property <length> tab-w: root.narrow ? root.min-tab : max(root.min-tab, min(root.max-tab, root.fair-w));
+
+    // 7.1.4 : l'onglet actif reste dans la zone défilée (barre qui déborde :
+    // nouvel onglet, onglet choisi dans la liste, fenêtre rétrécie).
+    function reveal() {
+        if root.overflow && root.active >= 0 && root.active < root.tabs.length {
+            if max(0, root.tabs[root.active].slot) * root.tab-w + flick.content-x < 0 {
+                flick.content-x = 0 - max(0, root.tabs[root.active].slot) * root.tab-w;
+            } else if (max(0, root.tabs[root.active].slot) + 1) * root.tab-w + flick.content-x > flick.width {
+                flick.content-x = flick.width - (max(0, root.tabs[root.active].slot) + 1) * root.tab-w;
+            }
+        }
+    }
+    changed active => { root.reveal(); }
+    changed shown => { root.reveal(); }
+    changed tab-w => { root.reveal(); }
+    changed view-w => { root.reveal(); }
+    changed overflow => { root.reveal(); }
 
     // État du glisser.
     property <int> drag-from: -1;
@@ -222,7 +243,7 @@ export component TabBar inherits Rectangle {
                         }
                     }
                 }
-                HorizontalLayout {
+                if !root.narrow: HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 4px;
                     spacing: 6px;
@@ -242,7 +263,7 @@ export component TabBar inherits Rectangle {
                         name: t.kind == 0 ? IconName.terminal : IconName.files;
                         tint: i == root.active ? Theme.text : Theme.muted;
                     }
-                    if !root.narrow: Text {
+                    Text {
                         text: t.title;
                         color: i == root.active ? Theme.text : Theme.muted;
                         vertical-alignment: center;
@@ -266,7 +287,8 @@ export component TabBar inherits Rectangle {
                             }
                         }
                     }
-                    if t.members <= 1 && !root.narrow: IconButton {
+                    // Onglet étroit (mode réduit) : croix sur l'onglet actif seulement.
+                    if t.members <= 1 && (root.tab-w >= 140px || i == root.active): IconButton {
                         y: (parent.height - self.height) / 2;
                         width: 22px;
                         height: 22px;
@@ -276,7 +298,27 @@ export component TabBar inherits Rectangle {
                         clicked => { root.close(i); }
                     }
                 }
-                // 7.1.4 : onglet réduit aux icônes : titre en infobulle.
+                // 7.1.4 : onglet réduit à son icône, centrée ; pastille d'état en
+                // coin (même forme et même couleur qu'en grand).
+                if root.narrow: Rectangle {
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        size: 16px;
+                        name: t.kind == 0 ? IconName.terminal : IconName.files;
+                        tint: i == root.active ? Theme.text : Theme.muted;
+                    }
+                    Icon {
+                        x: parent.width / 2 + 5px;
+                        y: parent.height / 2 + 2px;
+                        size: 8px;
+                        name: t.state == 1 ? IconName.status-ok : t.state == 0 ? IconName.status-busy : IconName.status-down;
+                        tint: t.state == 1 ? Theme.ok : t.state == 0 ? Theme.accent : Theme.danger;
+                        accessible-role: text;
+                        accessible-label: t.state == 1 ? @tr("Connecté") : t.state == 0 ? @tr("Connexion en cours") : @tr("Déconnecté");
+                    }
+                }
+                // Titre en infobulle.
                 if root.narrow: Tooltip {
                     Rectangle {
                         background: Theme.surface;
