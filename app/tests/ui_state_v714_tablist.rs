@@ -1,8 +1,8 @@
-//! 7.1.4 (retour de l'utilisateur) : onglets en trop et liste des onglets.
+//! 7.1.4 (retour de l'utilisateur) : regroupement des onglets et liste des onglets.
 //!
 //! - Places de la barre RAPPORTÉES par l'interface (vraie fenêtre de test) ;
 //!   valeurs hostiles bornées.
-//! - « Rangés dans la liste » (défaut) : seuls les onglets qui tiennent sont
+//! - « Dans la liste des onglets » (défaut) : seuls les onglets qui tiennent sont
 //!   affichés, l'onglet actif toujours ; le nombre d'onglets rangés est publié ;
 //!   le bouton liste montre TOUS les onglets du groupe (actif marqué), une ligne
 //!   rend l'onglet actif (il prend une place de la barre) ; glisser : la place
@@ -10,8 +10,8 @@
 //! - Trop d'onglets pour la hauteur de la fenêtre : lignes autour de l'actif
 //!   puis « Tous les onglets… » (palette).
 //! - Réglage (Réglages > Interface · Apparence) : aperçu immédiat, « Annuler »
-//!   rétablit ; « Regroupés par session » : un onglet par session et nombre ;
-//!   « Réduits jusqu'aux icônes » : rien n'est rangé.
+//!   rétablit ; « Par session » : un onglet par session et nombre ;
+//!   « Réduits en icônes » : rien n'est rangé.
 //! - Négatifs : ligne d'un onglet fermé entre-temps (rien), verrouillé (aucun
 //!   menu), groupe ou places hors bornes.
 //!
@@ -56,7 +56,7 @@ fn v714_tab_overflow_and_tab_list() {
     assert!((2..aliases.len()).contains(&cap), "fenêtre de test : {cap} places");
     let n = aliases.len();
 
-    // 2. Rangés dans la liste (défaut) : `cap` places, l'actif (dernier créé)
+    // 2. Dans la liste des onglets (défaut) : `cap` places, l'actif (dernier créé)
     //    affiché à la dernière place, les autres rangés.
     assert_eq!(h.app.settings_snapshot().ui_tab_overflow, "list");
     h.app.refresh_tabs();
@@ -155,7 +155,7 @@ fn v714_tab_overflow_and_tab_list() {
     h.pump(30);
     assert_eq!(h.ui.get_tab_mode(), 0, "annulé");
     assert_eq!(h.app.settings_snapshot().ui_tab_overflow, "list");
-    // Réduits jusqu'aux icônes : rien n'est rangé ; enregistré par « Appliquer ».
+    // Réduits en icônes : rien n'est rangé ; enregistré par « Appliquer ».
     h.app.prefs_open();
     h.pump(30);
     h.ui.set_prefs_ui_tab_overflow(1);

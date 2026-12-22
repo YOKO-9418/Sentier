@@ -130,7 +130,7 @@ mod tests {
             per_tab[t] += 1;
         }
         // 7.1.3 : « Connexion SSH » n'affiche que de l'information (aucun réglage).
-        // 7.1.4 : + « Onglets en trop » (Interface · Apparence).
+        // 7.1.4 : + « Regroupement des onglets » (Interface · Apparence).
         assert_eq!(per_tab, [7, 6, 5, 4, 3, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {

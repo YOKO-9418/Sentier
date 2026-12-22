@@ -620,7 +620,7 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// « Rechercher les polices installées » : balayage hors du fil de
+    /// « Chercher les polices » : balayage hors du fil de
     /// l'interface (registre, en-têtes, mesure des avances) ; résultat ignoré
     /// si les Réglages ont été fermés entre-temps.
     pub fn font_scan(self: &Rc<Self>) {

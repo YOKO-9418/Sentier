@@ -85,17 +85,17 @@ msgstr "New tab in this group"
 msgid "Liste des onglets de ce groupe"
 msgstr "List of tabs in this group"
 
-msgid "Onglets en trop"
-msgstr "Tabs that do not fit"
+msgid "Regroupement des onglets"
+msgstr "Tab grouping"
 
-msgid "Rangés dans la liste des onglets"
-msgstr "Moved to the tab list"
+msgid "Dans la liste des onglets"
+msgstr "In the tab list"
 
-msgid "Réduits jusqu'aux icônes"
-msgstr "Shrunk down to icons"
+msgid "Réduits en icônes"
+msgstr "Shrunk to icons"
 
-msgid "Regroupés par session"
-msgstr "Grouped by session"
+msgid "Par session"
+msgstr "By session"
 
 msgid "Ouverture dans le groupe de gauche"
 msgstr "Opens in the left group"
@@ -530,11 +530,11 @@ msgstr "Scrollback lines (100 to 100,000)"
 msgid "Transferts simultanés (1 à 4)"
 msgstr "Concurrent transfers (1 to 4)"
 
-msgid "Actualisation automatique des statuts (minutes, 0 = jamais)"
-msgstr "Automatic status refresh (minutes, 0 = never)"
+msgid "Actualisation des statuts (minutes, 0 = jamais)"
+msgstr "Status refresh (minutes, 0 = never)"
 
-msgid "Verrouillage automatique après inactivité (minutes, 0 = jamais)"
-msgstr "Auto-lock after inactivity (minutes, 0 = never)"
+msgid "Verrouillage après inactivité (min, 0 = jamais)"
+msgstr "Lock after inactivity (minutes, 0 = never)"
 
 msgid "Langue et formats"
 msgstr "Language and formats"
@@ -728,8 +728,8 @@ msgstr "Sentier's (light or dark, following Windows)"
 msgid "Flou (matériau acrylique)"
 msgstr "Blur (acrylic material)"
 
-msgid "Rechercher les polices installées"
-msgstr "Search installed fonts"
+msgid "Chercher les polices"
+msgstr "Find fonts"
 
 msgid "Général"
 msgstr "General"
@@ -809,8 +809,8 @@ msgstr "Enable blur"
 msgid "Effets d'animation"
 msgstr "Animation effects"
 
-msgid "Animer l'ouverture et la fermeture des menus, panneaux et fenêtres"
-msgstr "Animate opening and closing of menus, panels and windows"
+msgid "Animer les menus, panneaux et fenêtres"
+msgstr "Animate menus, panels and windows"
 
 msgid "Flou indisponible : Windows 11 version 22H2 ou ultérieure requise."
 msgstr "Blur unavailable: requires Windows 11 version 22H2 or later."
