@@ -1781,7 +1781,13 @@ mod tests {
         assert_eq!(tr::items(1), "1 élément");
         assert_eq!(
             tr::delete_text(1, 2, 0),
-            "1 fichier(s), 2 dossier(s), 0 lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
+            "1 fichier, 2 dossiers, 0 lien symbolique (les liens ne sont jamais suivis).\n\
+             Cette action est définitive."
+        );
+        // 7.1.4 : accord exact (avant : « fichier(s) »…), pluriel au-delà de 1.
+        assert_eq!(
+            tr::delete_text(0, 1, 3),
+            "0 fichier, 1 dossier, 3 liens symboliques (les liens ne sont jamais suivis).\n\
              Cette action est définitive."
         );
         assert_eq!(
