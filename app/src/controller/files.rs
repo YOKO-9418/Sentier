@@ -20,7 +20,7 @@ use sshclient_core::sftp::{
     ConflictRequest, Count, Direction, Entry, EntryKind, JobId, JobState, QueueSnapshot, Sftp, SftpError,
     TransferItem, TransferOptions, TransferQueue,
 };
-use sshclient_core::ssh::Connection;
+use sshclient_core::ssh::{ConnError, Connection};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -456,12 +456,23 @@ impl App {
             };
             post(move |app| match r {
                 Ok(sftp) => app.attach_sftp(tab_id, sftp, home),
-                Err(e) => app.set_tab_banner(tab_id, &tr::sftp_failed(&e.to_string())),
+                // 7.1.4 : refus faute de place : vue rouverte sur une autre connexion.
+                Err(e) => {
+                    if !(matches!(e, ConnError::SessionRefused(_)) && app.reopen_elsewhere(tab_id)) {
+                        app.set_tab_banner(tab_id, &tr::sftp_failed(&e.to_string()));
+                    }
+                }
             });
         });
     }
 
     fn attach_sftp(self: &Rc<Self>, tab_id: u64, sftp: Sftp, home: String) {
+        // Onglet fermé entre-temps : session SFTP FERMÉE avant toute file ou tâche
+        // (7.1.4 : simplement détruite, elle pouvait rester ouverte sur le serveur).
+        if self.with_files(tab_id, |_| ()).is_none() {
+            sftp.close();
+            return;
+        }
         let (conflict_tx, mut conflict_rx) = mpsc::channel::<ConflictRequest>(4);
         let preserve_mtime = self.with_files(tab_id, |f| f.preserve_mtime).unwrap_or(true);
         let queue = {
@@ -483,6 +494,7 @@ impl App {
                 post(move |app| app.conflict_dialog(tab_id, req));
             }
         });
+        let spare = sftp.clone();
         let ok = self.with_files(tab_id, |f| {
             f.sftp = Some(sftp);
             f.queue = Some(queue);
@@ -493,6 +505,7 @@ impl App {
         if ok.is_none() {
             t1.abort();
             t2.abort();
+            spare.close();
             return;
         }
         self.set_tab_banner(tab_id, "");
@@ -1764,17 +1777,24 @@ mod tests {
         use sshclient_core::display::{set_thread_override, Lang, LangPref, Prefs};
         set_thread_override(Some(Prefs::default().resolve(Lang::Fr)));
         assert_eq!(queue_summary(None), "aucun");
-        assert_eq!(tr::items(3), "3 élément(s)");
+        assert_eq!(tr::items(3), "3 éléments");
+        assert_eq!(tr::items(1), "1 élément");
         assert_eq!(
             tr::delete_text(1, 2, 0),
-            "1 fichier(s), 2 dossier(s), 0 lien(s) symbolique(s) (les liens ne sont jamais suivis).\n\
+            "1 fichier, 2 dossiers, 0 lien symbolique (les liens ne sont jamais suivis).\n\
+             Cette action est définitive."
+        );
+        // 7.1.4 : accord exact (avant : « fichier(s) »…), pluriel au-delà de 1.
+        assert_eq!(
+            tr::delete_text(0, 1, 3),
+            "0 fichier, 1 dossier, 3 liens symboliques (les liens ne sont jamais suivis).\n\
              Cette action est définitive."
         );
         assert_eq!(
             tr::conflict_detail(10, "d1", None, "d2", Some(4)),
             "Source      : 10 octets — d1\nDestination : (absente) — d2\nFichier partiel (.part) : 4 octets"
         );
-        assert_eq!(tr::transfer_question(true, 2, "/x"), "Déplacer 2 élément(s) vers « /x » ?");
+        assert_eq!(tr::transfer_question(true, 2, "/x"), "Déplacer 2 éléments vers « /x » ?");
         set_thread_override(Some(Prefs { lang: LangPref::EnUs, ..Prefs::default() }.resolve(Lang::EnUs)));
         assert_eq!(queue_summary(None), "none");
         assert_eq!(tr::items(1), "1 item");

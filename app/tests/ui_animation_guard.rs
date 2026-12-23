@@ -169,3 +169,82 @@ fn v711_animations_bounded() {
     let lock = component(&dialogs, "LockScreen");
     assert!(!lock.contains("animate") && !lock.contains("Timer"), "écran de verrouillage instantané");
 }
+
+/// 7.1.4 — ouverture UNIFORME et fiable : toute propriété animée qui dépend de
+/// `opened` est LUE à la création (`root.X-start = root.X;` dans `init`) : Slint
+/// n'anime que depuis une valeur déjà lue, et un élément créé pendant un clic
+/// pouvait voir son minuteur partir avant la première image (ouverture d'un
+/// coup). Ouverture (150 ms) : courbe miroir exact de la fermeture. Panneaux :
+/// image de préparation sous un cache opaque avant le glissement.
+#[test]
+fn v714_opening_start_read_and_mirror_curve() {
+    let mut driven = 0;
+    for name in ANIMATED {
+        let text = code(
+            &std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(name)).unwrap(),
+        );
+        for line in text.lines().map(str::trim).filter(|l| l.starts_with("animate ")) {
+            if line.contains("duration: 150ms") {
+                assert!(
+                    line.contains("easing: cubic-bezier(0, 0, 0.4, 1);"),
+                    "{name} : courbe d'ouverture {line}"
+                );
+            } else {
+                assert!(line.contains("duration: 100ms"), "{name} : durée {line}");
+                assert!(
+                    line.contains("easing: cubic-bezier(0.6, 0, 1, 1);"),
+                    "{name} : courbe de fermeture {line}"
+                );
+            }
+            let props = line["animate ".len()..].split('{').next().unwrap_or("");
+            for p in props.split(',').map(str::trim) {
+                let decl = text
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| l.starts_with("property <") && l.contains(&format!("> {p}: ")))
+                    .unwrap_or_else(|| panic!("{name} : {p} sans déclaration"));
+                if decl.contains("root.opened") {
+                    assert!(
+                        init_blocks(&text).contains(&format!("root.{p}-start = root.{p};")),
+                        "{name} : départ de {p} non lu dans `init`"
+                    );
+                    driven += 1;
+                }
+            }
+        }
+    }
+    // Dialogue (rise, fade), panneau (slide), palette (drop, fade), menu (reveal, fold).
+    assert_eq!(driven, 7, "propriétés d'ouverture trouvées");
+
+    let frame =
+        code(&std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/frame.slint")).unwrap());
+    let panel = component(&frame, "PanelFrame");
+    assert!(
+        panel.contains("x: root.opened ? root.width * (root.slide + root.slide-out) : 0;"),
+        "préparation en place"
+    );
+    // Cache : un Rectangle VIDE (ni zone tactile ni enfant), plein cadre, opaque,
+    // visible seulement avant `opened`, dessiné APRÈS (au-dessus de) la feuille.
+    let cover = panel
+        .find("    Rectangle {\n        visible: !root.opened;\n        background: Theme.bg;\n    }\n")
+        .expect("cache de préparation (Rectangle vide)");
+    assert!(cover > panel.find("sheet := Rectangle").expect("feuille"), "cache AU-DESSUS du contenu");
+    assert_eq!(panel.matches("visible: !root.opened;").count(), 1, "un seul cache");
+}
+
+/// 7.1.4 (audit) : blocs `init` des composants animés (au niveau du composant,
+/// après `property <bool> opened;`), où le départ doit être lu.
+fn init_blocks(text: &str) -> String {
+    let mut out = String::new();
+    for (i, _) in text.match_indices("property <bool> opened;") {
+        // Limité au composant courant (jamais l'`init` d'un composant suivant).
+        let rest = &text[i..];
+        let next = ["\ncomponent ", "\nexport component "].iter().filter_map(|k| rest.find(k)).min();
+        let rest = &rest[..next.unwrap_or(rest.len())];
+        let Some(start) = rest.find("\n    init => {") else { continue };
+        let block = &rest[start..];
+        let end = block[1..].find("\n    }").map_or(block.len(), |e| e + 1);
+        out.push_str(&block[..end]);
+    }
+    out
+}

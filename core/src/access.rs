@@ -12,13 +12,11 @@ use crate::secret::SecretString;
 use crate::tr_fmt;
 use crate::vault::{Vault, VaultError};
 
-/// « Mot de passe incorrect (N essai(s) restant(s)). »
+/// « Mot de passe incorrect (2 essais restants). », accordé (7.1.4).
 fn incorrect_message(left: u32) -> String {
-    let tries = crate::display::plural(crate::display::lang(), u64::from(left), "try", "tries");
-    tr_fmt!(
-        "Mot de passe incorrect ({left} essai(s) restant(s)).",
-        "Incorrect password ({left} {tries} left)."
-    )
+    let tries = crate::display::en_n(left, "try", "tries");
+    let essais = crate::display::fr_n(left, "essai restant", "essais restants");
+    tr_fmt!("Mot de passe incorrect ({left} {essais}).", "Incorrect password ({left} {tries} left).")
 }
 
 fn hello_refused() -> String {

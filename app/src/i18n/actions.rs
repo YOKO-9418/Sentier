@@ -1,7 +1,7 @@
 //! Textes de la zone « actions » (V5.2 D : une fonction par texte, français et anglais).
 
 #[allow(unused_imports)]
-use super::{lang, t, Lang};
+use super::{fr, lang, t, Lang};
 use sshclient_core::display::plural;
 use sshclient_core::shortcuts::Combo;
 
@@ -115,7 +115,9 @@ pub fn action_error(name: &str, e: &str) -> String {
 }
 pub fn canceled(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} action(s) annulée(s)."),
+        Lang::Fr => {
+            format!("{n} {}.", fr(u64::try_from(n).unwrap_or(u64::MAX), "action annulée", "actions annulées"))
+        }
         Lang::EnUs => {
             let w = plural(Lang::EnUs, u64::try_from(n).unwrap_or(u64::MAX), "action", "actions");
             format!("{n} {w} canceled.")
@@ -233,7 +235,9 @@ pub(crate) mod tests {
             assert_eq!(combo_refused("F1", "why"), "F1 refused: why");
         });
         assert_eq!(action_named("a"), "action « a »");
-        assert_eq!(canceled(0), "0 action(s) annulée(s).");
+        // 7.1.4 : accord exact, 0 au singulier en français (avant : « action(s) annulée(s) »).
+        assert_eq!(canceled(0), "0 action annulée.");
+        assert_eq!(canceled(3), "3 actions annulées.");
         assert_eq!(saved(false), "Action enregistrée.");
         assert_eq!(stored_combo_label("pas une combinaison"), "pas une combinaison");
     }

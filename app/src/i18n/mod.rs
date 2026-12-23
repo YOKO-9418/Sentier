@@ -42,6 +42,13 @@ pub(crate) fn t(fr: &'static str, en: &'static str) -> &'static str {
     sshclient_core::display::tr(fr, en)
 }
 
+/// 7.1.4 : accord français (0 et 1 au singulier) : « 1 fichier ignoré »,
+/// « 3 fichiers ignorés » (avant : « fichier(s) ignoré(s) », retour de test du
+/// 2026-12-22 sur l'orthographe et la grammaire).
+pub(crate) fn fr<'a>(n: u64, one: &'a str, many: &'a str) -> &'a str {
+    sshclient_core::display::plural(Lang::Fr, n, one, many)
+}
+
 // Tables de textes, une par zone de l'application (V5.2 D).
 pub mod actions;
 pub mod app;

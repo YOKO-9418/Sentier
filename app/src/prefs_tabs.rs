@@ -1,11 +1,11 @@
 //! Onglets de la fenêtre « Réglages ». V6.1 : 4 onglets ; V7 : 5 onglets
 //! (regroupement Console (CLI) / Interface (GUI) validé par l'utilisateur le
-//! 2026-12-05). Table PURE qui sert de preuve qu'aucun réglage n'est perdu :
-//! chaque réglage de la fenêtre est dans un onglet et un seul, et
-//! `ui/prefs.slint` le place bien dans la page de cet onglet (tests
-//! ci-dessous). Les identifiants sont ceux de `settings.json` (inchangés :
-//! aucune migration ; `term_acrylic` garde son nom bien qu'il soit un réglage
-//! de FENÊTRE).
+//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux). Table PURE
+//! qui sert de preuve qu'aucun réglage n'est perdu : chaque réglage de la
+//! fenêtre est dans un onglet et un seul, et `ui/prefs.slint` le place bien
+//! dans la page de cet onglet (tests ci-dessous). Les identifiants sont ceux
+//! de `settings.json` (inchangés : aucune migration ; `term_acrylic` garde son
+//! nom bien qu'il soit un réglage de FENÊTRE).
 
 /// Indices des onglets (= `current-tab` de `PrefsDialog`).
 pub const TAB_UI_GENERAL: i32 = 0;
@@ -30,11 +30,12 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 24 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 25 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
-/// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_remote`). Les couleurs des thèmes
+/// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_remote` ;
+/// 7.1.4 : + `ui_tab_overflow`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 24] = [
+pub const WINDOW_SETTINGS: [TabSetting; 25] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -47,6 +48,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 24] = [
     s("ui_opacity", "ui-opacity", TAB_UI_APPEARANCE),
     s("term_acrylic", "acrylic", TAB_UI_APPEARANCE),
     s("ui_animations", "ui-animations", TAB_UI_APPEARANCE),
+    s("ui_tab_overflow", "ui-tab-overflow", TAB_UI_APPEARANCE),
     s("term_scheme", "scheme", TAB_CONSOLE_APPEARANCE),
     s("term_bg", "term-bg", TAB_CONSOLE_APPEARANCE),
     s("term_font", "font-family", TAB_CONSOLE_APPEARANCE),
@@ -112,6 +114,7 @@ mod tests {
             "hello_each_connection",
             "hello_grace_min",
             "ui_animations",
+            "ui_tab_overflow",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -127,7 +130,8 @@ mod tests {
             per_tab[t] += 1;
         }
         // 7.1.3 : « Connexion SSH » n'affiche que de l'information (aucun réglage).
-        assert_eq!(per_tab, [7, 5, 5, 4, 3, 0], "aucun onglet de réglages vide");
+        // 7.1.4 : + « Regroupement des onglets » (Interface · Apparence).
+        assert_eq!(per_tab, [7, 6, 5, 4, 3, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -254,6 +258,8 @@ mod tests {
             "windows_account_blank",
             // 7.1.3 : Ctrl+V colle (comme Ctrl+Maj+V).
             "ctrl_v_remote",
+            // 7.1.4 : onglets en trop dans la liste (aucun onglet retiré avant).
+            "ui_tab_overflow",
         ]
         .iter()
         .map(|k| (*k).to_owned())
@@ -266,5 +272,6 @@ mod tests {
         assert_eq!(s.hello_grace_min, 0);
         assert!(s.ui_animations);
         assert!(!s.ctrl_v_remote);
+        assert_eq!(s.ui_tab_overflow, "list");
     }
 }

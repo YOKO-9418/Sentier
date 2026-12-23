@@ -62,7 +62,8 @@ async fn rsa_identity_refused_ed25519_unchanged() {
     let (tx, _) = auto_user(Answers::default());
     let e = connect(t.clone(), tx, replacer()).await.unwrap_err();
     assert!(matches!(e, ConnError::Auth(_)), "{e}");
-    assert!(e.to_string().contains("clé RSA non prise en charge, utilise ed25519"), "{e}");
+    // 7.1.4 : vouvoiement, comme partout ailleurs (avant : « utilise »).
+    assert!(e.to_string().contains("clé RSA non prise en charge, utilisez ed25519"), "{e}");
     assert!(!srv.events.contains("auth publickey"), "aucune clé RSA proposée au serveur");
 
     t.identity_files = vec![rsa, ed];
@@ -896,4 +897,194 @@ async fn v712_windows_agent_pipe_checked() {
     assert!(seen.contains("password"));
     c.disconnect().await;
     server.abort();
+}
+
+/// Attend que le serveur de test ait reçu `n` fermetures de session du client
+/// (la fermeture d'un canal abandonné part d'une tâche détachée).
+async fn wait_closed(srv: &TestServer, n: usize) {
+    let t0 = Instant::now();
+    while srv.events.all().iter().filter(|e| *e == "session fermée").count() < n {
+        assert!(t0.elapsed() < Duration::from_secs(20), "{:?}", srv.events.all());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// 7.1.4 (constat de l'utilisateur : « Terminal impossible : canal : Failed to
+/// open channel (ConnectFailed) ») : un canal « session » abandonné (délai,
+/// annulation, sous-système ou shell refusé, ouverture annulée avant la réponse
+/// du serveur) est FERMÉ. Serveur limité comme `MaxSessions` d'OpenSSH : avant
+/// le correctif, ces abandons gardaient leurs sessions ouvertes et toute
+/// nouvelle vue était refusée.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v714_abandoned_channels_are_closed_max_sessions() {
+    use tokio_util::sync::CancellationToken;
+    let d = TempDir::new("ssh-v714-sessions");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    let start = |opts: ServerOpts| {
+        let (key, public) = (key.clone(), public.clone());
+        let dir = d.path().to_path_buf();
+        async move {
+            let srv = TestServer::start(ServerOpts { authorized: vec![public], ..opts }).await;
+            let mut t = target(srv.port, &dir);
+            t.identity_files = vec![key];
+            known(&t, &srv);
+            let (tx, _) = auto_user(Answers::default());
+            let c = connect(t, tx, replacer()).await.unwrap();
+            (srv, c)
+        }
+    };
+    let cancel_after = |ms: u64| {
+        let cancel = CancellationToken::new();
+        let c2 = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(ms)).await;
+            c2.cancel();
+        });
+        cancel
+    };
+    let none = CancellationToken::new();
+
+    // 1) Limite 2 : 3 × (exec hors délai, exec annulé, SFTP refusé).
+    let (srv, c) = start(ServerOpts { max_sessions: 2, ..Default::default() }).await;
+    // Fermeture détachée (attente bornée de celle du serveur) : attendue avant
+    // l'abandon suivant, sinon la limite serait atteinte par des sessions
+    // encore en cours de fermeture.
+    for i in 0..3 {
+        let e = c.exec("silent", Duration::from_millis(300), &none, 4096).await.unwrap_err();
+        assert!(matches!(e, ConnError::Timeout(_)), "{e}");
+        wait_closed(&srv, 3 * i + 1).await;
+        let e = c.exec("silent", Duration::from_secs(20), &cancel_after(100), 4096).await.unwrap_err();
+        assert!(matches!(e, ConnError::Cancelled), "{e}");
+        wait_closed(&srv, 3 * i + 2).await;
+        assert!(c.open_sftp().await.is_err(), "SFTP refusé");
+        wait_closed(&srv, 3 * i + 3).await;
+    }
+    let mut a = c.open_shell(80, 24).await.expect("shell 1 après les abandons");
+    let _b = c.open_shell(80, 24).await.expect("shell 2 après les abandons");
+    // Contre-épreuve : la limite du serveur de test fonctionne.
+    let e = c.open_shell(80, 24).await.err().expect("troisième session refusée");
+    assert!(e.to_string().contains("ConnectFailed"), "{e}");
+    // 7.1.4 (bouton « + ») : refus faute de place TYPÉ (l'appli ouvre la vue ailleurs).
+    assert!(matches!(e, ConnError::SessionRefused(_)), "{e:?}");
+    let Err(e) = c.open_sftp().await else { panic!("SFTP refusé à la limite") };
+    assert!(matches!(e, ConnError::SessionRefused(_)), "{e:?}");
+    assert!(srv.events.contains("session refusée"));
+    assert!(matches!(a.next().await, ShellEvent::Data(_)));
+
+    // 2) Limite 1 : shell refusé par le client (préambule de 2 Mio), 3 fois.
+    let (srv, c) =
+        start(ServerOpts { max_sessions: 1, early_flood: 2 * 1024 * 1024, ..Default::default() }).await;
+    for i in 1..=3 {
+        assert!(c.open_shell(80, 24).await.is_err(), "shell refusé");
+        wait_closed(&srv, i).await;
+    }
+    let r = c.exec("echo-test", Duration::from_secs(20), &none, 4096).await.expect("session libre");
+    assert_eq!(r.exit, Some(0));
+
+    // 3) Limite 1, serveur lent à confirmer (400 ms) : action annulée PENDANT
+    // l'ouverture, 3 fois ; le canal confirmé ensuite est fermé (délai de grâce).
+    let (srv, c) =
+        start(ServerOpts { max_sessions: 1, open_delay: Duration::from_millis(400), ..Default::default() })
+            .await;
+    for i in 1..=3 {
+        let e = c.exec("silent", Duration::from_secs(20), &cancel_after(50), 4096).await.unwrap_err();
+        assert!(matches!(e, ConnError::Cancelled), "{e}");
+        wait_closed(&srv, i).await;
+    }
+    let r = c.exec("echo-test", Duration::from_secs(20), &none, 4096).await.expect("session libre");
+    assert_eq!(r.exit, Some(0));
+
+    // 4) Ré-audit : jeton DÉJÀ annulé : aucune ouverture envoyée (avant : le délai
+    // de grâce ouvrait puis refermait une session), réponse immédiate.
+    let done = CancellationToken::new();
+    done.cancel();
+    let before = srv.events.all().len();
+    let t0 = Instant::now();
+    let e = c.exec("silent", Duration::from_secs(20), &done, 4096).await.unwrap_err();
+    assert!(matches!(e, ConnError::Cancelled), "{e}");
+    assert!(t0.elapsed() < Duration::from_millis(300), "{:?}", t0.elapsed());
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(srv.events.all().len(), before, "aucune session ouverte : {:?}", srv.events.all());
+
+    // 5) Ré-audit : délai démesuré (`Duration::MAX`) : plafonné, sans panique
+    // (avant : dépassement d'`Instant`, panique). Serveur sans limite : celui-ci
+    // compte encore la session `echo-test` fermée par le serveur.
+    let (_srv, c) = start(ServerOpts::default()).await;
+    let r = c.exec("echo-test", Duration::MAX, &none, 4096).await.expect("délai plafonné");
+    assert_eq!(r.exit, Some(0));
+}
+
+/// 7.1.4 (audit) : borne des octets reçus avant la confirmation du shell : un
+/// coût fixe par paquet ; une pluie de paquets d'un octet (20 000, soit 20 Kio)
+/// fait refuser le shell (avant : accepté, ~20 000 tampons alloués) ; un petit
+/// préambule de 1 000 paquets reste rejoué intégralement.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v714_shell_early_tiny_packets_bounded() {
+    let d = TempDir::new("ssh-v714-early");
+    let (key, public) = write_key(d.path(), "id_ed25519", None);
+    for (n, refused) in [(1_000usize, false), (20_000, true)] {
+        let srv = TestServer::start(ServerOpts {
+            authorized: vec![public.clone()],
+            early_tiny: n,
+            ..Default::default()
+        })
+        .await;
+        let mut t = target(srv.port, d.path());
+        t.identity_files = vec![key.clone()];
+        known(&t, &srv);
+        let (tx, _) = auto_user(Answers::default());
+        let c = connect(t, tx, replacer()).await.unwrap();
+        match c.open_shell(80, 24).await {
+            Err(e) => {
+                assert!(refused, "{n} paquets : {e}");
+                assert!(
+                    e.to_string().contains("avant l'ouverture du shell")
+                        || e.to_string().contains("before the shell"),
+                    "{e}"
+                );
+            }
+            Ok(mut sh) => {
+                assert!(!refused, "{n} paquets : shell accepté");
+                let mut got = 0usize;
+                while got < n {
+                    match sh.next().await {
+                        ShellEvent::Data(d) => got += d.iter().filter(|b| **b == b'x').count(),
+                        ShellEvent::Closed(_) => panic!("fermé"),
+                    }
+                }
+                assert_eq!(got, n);
+            }
+        }
+    }
+}
+
+/// 7.1.4 : seul un refus FAUTE DE PLACE (`ConnectFailed`, `ResourceShortage`)
+/// est `SessionRefused` (l'appli ouvre alors la vue sur une autre connexion) ;
+/// un refus « interdit par l'administrateur » reste une erreur de canal
+/// ordinaire, pour le shell comme pour SFTP (aucune nouvelle connexion tentée
+/// pour rien).
+#[tokio::test]
+async fn v714_session_refusal_typed() {
+    use russh::ChannelOpenFailure as F;
+    for (reason, full) in [(F::AdministrativelyProhibited, false), (F::ResourceShortage, true)] {
+        let d = TempDir::new("v714-refusal");
+        let (key, public) = write_key(d.path(), "id_ed25519", None);
+        let srv = TestServer::start(ServerOpts {
+            authorized: vec![public],
+            refuse_sessions: Some(reason.clone()),
+            ..Default::default()
+        })
+        .await;
+        let mut t = target(srv.port, d.path());
+        t.identity_files = vec![key];
+        let (tx, _ev) = auto_user(Answers { accept_host: true, ..Default::default() });
+        let c = connect(t, tx, Arc::new(RenameReplacer)).await.expect("connexion");
+        let e = c.open_shell(80, 24).await.err().expect("shell refusé");
+        assert_eq!(matches!(e, ConnError::SessionRefused(_)), full, "{reason:?} : {e:?}");
+        assert_eq!(matches!(e, ConnError::Channel(_)), !full, "{reason:?} : {e:?}");
+        assert!(e.to_string().contains(&format!("{reason:?}")), "{e}");
+        let Err(e) = c.open_sftp().await else { panic!("SFTP refusé") };
+        assert_eq!(matches!(e, ConnError::SessionRefused(_)), full, "{reason:?} : {e:?}");
+        c.disconnect().await;
+    }
 }

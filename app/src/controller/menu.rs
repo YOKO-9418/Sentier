@@ -45,6 +45,17 @@ pub enum MenuTarget {
         group: usize,
         tab: u64,
     },
+    /// 7.1.4 : bouton « + » d'une barre d'onglets : nouvel onglet dans `group`,
+    /// sur la session `alias` (lue à l'ouverture du menu).
+    NewTab {
+        group: usize,
+        alias: Option<String>,
+    },
+    /// 7.1.4 : liste des onglets d'un groupe : identifiants relevés à
+    /// l'ouverture (ligne `n` = `ids[n]`, retrouvé à l'activation).
+    TabList {
+        ids: Vec<u64>,
+    },
 }
 
 #[derive(Default)]
@@ -94,6 +105,19 @@ fn entry(id: &str, icon: IconName, label: &str, shortcut: String) -> MenuEntry {
 
 fn separator() -> MenuEntry {
     MenuEntry { separator: true, ..MenuEntry::default() }
+}
+
+/// 7.1.4 : lignes `start..end` de la liste des onglets (`n` onglets, actif
+/// `active`) pour une fenêtre de `fit` lignes : toutes si elles tiennent ;
+/// sinon `fit - 2` (3 au moins) autour de l'actif, la place restante étant
+/// pour un séparateur et « Tous les onglets… ».
+fn list_window(n: usize, active: usize, fit: usize) -> (usize, usize) {
+    if n <= fit.max(3) {
+        return (0, n);
+    }
+    let keep = fit.saturating_sub(2).max(3);
+    let start = active.saturating_sub(keep / 2).min(n.saturating_sub(keep));
+    (start, start.saturating_add(keep).min(n))
 }
 
 impl App {
@@ -182,6 +206,82 @@ impl App {
             entry("close", IconName::Close, tx::close_tab(), tx::kbd_close_tab().into()),
         ];
         self.menu_show(MenuTarget::Tab(id), e, x, y);
+    }
+
+    /// 7.1.4 : bouton « + » d'une barre d'onglets : nouvel onglet DANS CE
+    /// GROUPE, sur la session de son onglet actif (groupe vide : celle de
+    /// l'onglet actif de l'autre groupe), ou sur une autre session (palette
+    /// réduite aux sessions). Mêmes fonctions que le double-clic et la palette.
+    pub fn tab_add_menu(self: &Rc<Self>, group: usize, x: f32, y: f32) {
+        let group = group.min(1);
+        let alias = {
+            let st = self.st.borrow();
+            let of = |g: usize| {
+                let id = st.groups.get(g).and_then(|g| g.active)?;
+                st.tabs.iter().find(|t| t.id == id).map(|t| t.alias.clone())
+            };
+            of(group).or_else(|| of(1 - group))
+        };
+        let mut e = Vec::new();
+        if let Some(a) = &alias {
+            e.push(entry("terminal", IconName::Terminal, &tx::add_terminal(a), String::new()));
+            e.push(entry("files", IconName::Files, &tx::add_files(a), String::new()));
+            e.push(separator());
+        }
+        e.push(entry("other", IconName::Connect, tx::other_session(), String::new()));
+        self.menu_show(MenuTarget::NewTab { group, alias }, e, x, y);
+    }
+
+    /// 7.1.4 : bouton « liste » d'une barre : tous les onglets du groupe, dans
+    /// l'ordre (icône Terminal / Fichiers, titre, « actif ») ; une ligne rend
+    /// l'onglet actif (affiché à la place de son voisin si besoin). Plus
+    /// d'onglets que la fenêtre ne peut en montrer : ceux autour de l'actif,
+    /// puis « Tous les onglets… » (palette, qui les liste tous).
+    pub fn tab_list_menu(self: &Rc<Self>, group: usize, x: f32, y: f32) {
+        let rows: Vec<(u64, MenuEntry)> = {
+            let st = self.st.borrow();
+            let Some(g) = st.groups.get(group.min(1)) else { return };
+            g.order
+                .iter()
+                .filter_map(|id| st.tabs.iter().find(|t| t.id == *id))
+                .map(|t| {
+                    let icon = if t.is_term() { IconName::Terminal } else { IconName::Files };
+                    let mark = if g.active == Some(t.id) { tx::tab_active() } else { "" };
+                    (t.id, entry("", icon, &t.title, mark.to_owned()))
+                })
+                .collect()
+        };
+        let active = rows.iter().position(|(_, e)| !e.shortcut.is_empty()).unwrap_or(0);
+        let (start, end) = list_window(rows.len(), active, self.menu_rows_fit());
+        let truncated = end.saturating_sub(start) < rows.len();
+        let mut ids = Vec::new();
+        let mut e = Vec::new();
+        for (id, mut row) in rows.into_iter().skip(start).take(end.saturating_sub(start)) {
+            row.id = ids.len().to_string().into();
+            ids.push(id);
+            e.push(row);
+        }
+        if e.is_empty() {
+            return;
+        }
+        if truncated {
+            e.push(separator());
+            e.push(entry("all", IconName::Palette, tx::all_tabs(), String::new()));
+        }
+        self.menu_show(MenuTarget::TabList { ids }, e, x, y);
+    }
+
+    /// 7.1.4 : lignes de menu (28 px) que la fenêtre peut montrer (0 à 10 000).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    fn menu_rows_fit(&self) -> usize {
+        let w = self.ui.window();
+        let scale = w.scale_factor();
+        let h = w.size().height as f32 / if scale > 0.0 { scale } else { 1.0 };
+        if !h.is_finite() || h <= 12.0 {
+            return 0;
+        }
+        // Fini, positif et borné : conversion exacte.
+        ((h - 12.0) / 28.0).floor().min(10_000.0) as usize
     }
 
     pub fn action_menu(self: &Rc<Self>, id: i32, x: f32, y: f32) {
@@ -418,6 +518,38 @@ impl App {
                     _ => {}
                 }
             }
+            Some(MenuTarget::NewTab { group, alias }) => {
+                let kind = match id {
+                    "terminal" => NewTab::Terminal,
+                    "files" => NewTab::Files,
+                    "other" => {
+                        // La palette ouvre dans le groupe actif : celui du « + ».
+                        self.group_activated(group);
+                        self.palette_open_sessions();
+                        return;
+                    }
+                    _ => return,
+                };
+                let Some(alias) = alias else { return };
+                // Session supprimée entre-temps : rien n'est ouvert (liste
+                // complète, pas seulement les lignes filtrées affichées).
+                if !self.st.borrow().sessions.iter().any(|s| s.alias == alias) {
+                    self.status(tx::session_not_found(), true);
+                    return;
+                }
+                self.open_session(&alias, kind, false, group);
+            }
+            Some(MenuTarget::TabList { ids }) => {
+                if id == "all" {
+                    self.palette_open();
+                    return;
+                }
+                // Onglet fermé entre-temps : rien ; déplacé : choisi dans son groupe.
+                let tab = id.parse::<usize>().ok().and_then(|n| ids.get(n).copied());
+                if let Some((gr, i)) = tab.and_then(|t| self.tab_pos(t)) {
+                    self.tab_select(gr, i);
+                }
+            }
             Some(MenuTarget::Action(aid)) => {
                 let Ok(i) = i32::try_from(aid) else { return };
                 match id {
@@ -478,7 +610,35 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::next_entry;
+    use super::{list_window, next_entry};
+
+    /// 7.1.4 : liste des onglets trop longue pour la fenêtre : l'actif est
+    /// toujours dans la plage, jamais plus de `fit - 2` lignes (3 au moins),
+    /// bornes valides même pour des valeurs hostiles.
+    #[test]
+    fn v714_tab_list_window() {
+        assert_eq!(list_window(5, 2, 20), (0, 5));
+        assert_eq!(list_window(0, 0, 0), (0, 0));
+        assert_eq!(list_window(3, 9, 0), (0, 3));
+        assert_eq!(list_window(30, 0, 12), (0, 10));
+        assert_eq!(list_window(30, 29, 12), (20, 30));
+        assert_eq!(list_window(30, 15, 12), (10, 20));
+        assert_eq!(list_window(30, 99, 12), (20, 30), "actif hors bornes");
+        assert_eq!(list_window(30, 5, 0), (4, 7), "fenêtre minuscule : 3 lignes");
+        for n in 0..40 {
+            for fit in 0..45 {
+                for active in 0..n {
+                    let (a, b) = list_window(n, active, fit);
+                    assert!(a <= b && b <= n, "{n} {fit} {active}");
+                    assert!((a..b).contains(&active), "actif montré : {n} {fit} {active}");
+                    if b - a < n {
+                        assert!(b - a <= fit.saturating_sub(2).max(3), "{n} {fit} {active}");
+                    }
+                }
+            }
+        }
+        assert_eq!(list_window(usize::MAX, usize::MAX, usize::MAX), (0, usize::MAX));
+    }
 
     #[test]
     fn navigation_skips_separators_and_disabled() {

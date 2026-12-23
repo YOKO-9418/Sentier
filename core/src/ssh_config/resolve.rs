@@ -350,7 +350,7 @@ impl Walker<'_> {
                     raw.identity_files.push((String::new(), origin.clone()));
                     self.warn(tr_fmt!(
                         "Plus de {MAX_IDENTITY_FILES} IdentityFile : les suivants sont ignorés (ligne {} de {}).",
-                        "More than {MAX_IDENTITY_FILES} IdentityFile: the following ones are ignored (line {} of {}).",
+                        "More than {MAX_IDENTITY_FILES} IdentityFile entries: the following ones are ignored (line {} of {}).",
                         origin.line,
                         origin.file
                     ));

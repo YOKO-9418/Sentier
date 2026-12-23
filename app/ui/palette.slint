@@ -26,15 +26,22 @@ export component CommandPalette inherits Rectangle {
     // ~150 ms) si `Theme.animations` ; figée à la création, minuteur à UN
     // déclenchement ; carte opaque dès la première image. Fermeture « Miroir » :
     // la carte remonte de 16 px, le voile s'efface, 100 ms.
+    // 7.1.4 : départ LU à la création (Slint n'anime que depuis une valeur déjà
+    // lue : sinon, créé pendant un clic, l'élément pouvait s'ouvrir d'un coup) ;
+    // courbe d'ouverture = miroir exact de celle de fermeture.
     property <bool> opened;
+    property <length> drop-start;
+    property <float> fade-start;
     init => {
         if !Theme.animations {
             root.opened = true;
         }
+        root.drop-start = root.drop;
+        root.fade-start = root.fade;
     }
     property <length> drop: root.opened ? 0px : -16px;
     property <float> fade: root.opened ? 1 : 0;
-    animate drop, fade { duration: 150ms; easing: cubic-bezier(0.1, 0.9, 0.2, 1); }
+    animate drop, fade { duration: 150ms; easing: cubic-bezier(0, 0, 0.4, 1); }
     property <length> lift: root.closing ? -16px : 0px;
     property <float> vanish: root.closing ? 1 : 0;
     animate lift, vanish { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }

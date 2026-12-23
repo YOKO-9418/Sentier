@@ -145,10 +145,9 @@ impl Vault {
                 "invalid entry",
                 "invalid entries",
             );
-            warning = Some(crate::tr_fmt!(
-                "{n} entrée(s) invalide(s) ignorée(s) dans secrets.json.",
-                "{n} {what} ignored in secrets.json."
-            ));
+            let fr = crate::display::fr_n(n, "entrée invalide ignorée", "entrées invalides ignorées");
+            warning =
+                Some(crate::tr_fmt!("{n} {fr} dans secrets.json.", "{n} {what} ignored in secrets.json."));
         }
         (Vault { path, entries, store, replacer, home, locked: false }, warning)
     }

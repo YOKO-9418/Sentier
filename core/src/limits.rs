@@ -106,6 +106,9 @@ pub const MAX_ALGO_NAME_BYTES: usize = 64;
 /// V7 (audit) : octets du shell reçus AVANT sa confirmation (rejoués ensuite) ;
 /// au-delà, le shell est refusé (un serveur ne peut plus remplir la mémoire).
 pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;
+/// 7.1.4 (audit) : coût fixe compté par paquet reçu avant la confirmation du shell
+/// (en plus de sa taille) : 1 Mio = au plus 16 384 paquets, même vides ou d'un octet.
+pub const SHELL_EARLY_PACKET_COST: usize = 64;
 /// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
 pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 
@@ -142,6 +145,11 @@ pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub const AGENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// Délai d'ouverture d'un canal (shell ou SFTP) sur une connexion établie.
 pub const CHANNEL_OPEN_TIMEOUT: Duration = Duration::from_secs(30);
+/// 7.1.4 : délai d'envoi de la fermeture d'un canal abandonné, et attente bornée
+/// de la fermeture du serveur (jamais bloquant pour l'appelant).
+pub const CHANNEL_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+/// 7.1.4 (audit) : plafond du délai global d'une commande distante (`exec`).
+pub const EXEC_TIMEOUT_CEILING: Duration = Duration::from_secs(24 * 3600);
 /// Fréquence maximale de rafraîchissement du terminal (~60 images/s).
 pub const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 /// Nombre maximal d'échecs du mot de passe Windows.
@@ -246,6 +254,11 @@ pub const MIN_PANEL_WIDTH_PX: f32 = 320.0;
 pub const MIN_SPLIT_RATIO: f32 = 0.15;
 pub const MAX_SPLIT_RATIO: f32 = 0.85;
 pub const DEFAULT_SPLIT_RATIO: f32 = 0.5;
+/// 7.1.4 : arbre de volets (`core::panes`) : volets (feuilles) au plus, et
+/// divisions au plus au-dessus d'un volet. Les opérations refusent d'aller
+/// au-delà (erreur typée, arbre inchangé).
+pub const MAX_PANES: usize = 8;
+pub const MAX_PANE_DEPTH: usize = 4;
 
 /// Palette de commandes (V4 G) : requête tronquée à 128 caractères (le reste est
 /// ignoré, contrôles retirés), 50 résultats affichés au plus, 5 000 éléments
@@ -350,6 +363,32 @@ pub fn sanitize_ui_theme(id: &str) -> &'static str {
     UI_THEME_IDS.get(ui_theme_index(id)).copied().unwrap_or(DEFAULT_UI_THEME)
 }
 
+/// 7.1.4 : onglets qui ne tiennent plus sur la ligne d'un groupe, liste FERMÉE
+/// (ordre de la liste des Réglages) : retirés de la barre et rangés dans la liste
+/// du bouton voisin du « + » (défaut), réduits jusqu'aux icônes puis défilement,
+/// ou regroupés par session (`core::tabstrip`).
+pub const TAB_OVERFLOW_IDS: [&str; 3] = ["list", "compact", "group"];
+/// Mode par défaut : surplus dans la liste.
+pub const DEFAULT_TAB_OVERFLOW: &str = "list";
+
+/// Rang d'un mode LU (fichier non fiable) : correspondance EXACTE, sinon 0.
+#[must_use]
+pub fn tab_overflow_index(id: &str) -> usize {
+    TAB_OVERFLOW_IDS.iter().position(|x| *x == id).unwrap_or(0)
+}
+
+/// Mode de rang `index` (valeur de l'interface) ; hors bornes → défaut.
+#[must_use]
+pub fn tab_overflow_id(index: i64) -> &'static str {
+    usize::try_from(index).ok().and_then(|i| TAB_OVERFLOW_IDS.get(i)).copied().unwrap_or(DEFAULT_TAB_OVERFLOW)
+}
+
+/// Mode retenu pour un texte lu : connu, sinon [`DEFAULT_TAB_OVERFLOW`].
+#[must_use]
+pub fn sanitize_tab_overflow(id: &str) -> &'static str {
+    TAB_OVERFLOW_IDS.get(tab_overflow_index(id)).copied().unwrap_or(DEFAULT_TAB_OVERFLOW)
+}
+
 /// 2026-12-12 : couleurs clés d'un thème enregistrées (`core::uitheme`) :
 /// 6 couleurs « rrggbb » séparées par une espace = 41 octets ; au-delà : refus.
 pub const MAX_UI_COLORS_BYTES: usize = 41;
@@ -406,10 +445,12 @@ pub fn zoomed_font_px(current: u16, steps: i32) -> u16 {
     u16::try_from(v.clamp(i64::from(MIN_FONT_PX), i64::from(MAX_FONT_PX))).unwrap_or(DEFAULT_FONT_PX)
 }
 
-/// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`.
+/// Ramène un ratio dans `[min, max]` ; NaN/infini → `default`. Bornes
+/// invalides (`min > max` ou NaN, où `f32::clamp` paniquerait) → `default`
+/// (audit 7.1.4, Info A-I6).
 #[must_use]
 pub fn bounded_ratio(v: f32, min: f32, max: f32, default: f32) -> f32 {
-    if v.is_finite() {
+    if v.is_finite() && min <= max {
         v.clamp(min, max)
     } else {
         default
@@ -519,6 +560,32 @@ mod tests {
         }
     }
 
+    /// 7.1.4 : onglets en trop : liste fermée, correspondance exacte, défaut « list ».
+    #[test]
+    fn v714_tab_overflow_closed_list() {
+        assert_eq!(TAB_OVERFLOW_IDS[0], DEFAULT_TAB_OVERFLOW);
+        for (i, id) in TAB_OVERFLOW_IDS.iter().enumerate() {
+            assert_eq!(tab_overflow_index(id), i);
+            assert_eq!(tab_overflow_id(i64::try_from(i).unwrap()), *id);
+            assert_eq!(sanitize_tab_overflow(id), *id);
+        }
+        for bad in [
+            "",
+            "List",
+            "GROUP",
+            " group",
+            "group\u{0}",
+            "liste",
+            "\u{202E}compact",
+            "x".repeat(10_000).as_str(),
+        ] {
+            assert_eq!(sanitize_tab_overflow(bad), DEFAULT_TAB_OVERFLOW, "{bad:?}");
+        }
+        for bad in [-1, 3, i64::MIN, i64::MAX] {
+            assert_eq!(tab_overflow_id(bad), DEFAULT_TAB_OVERFLOW, "{bad}");
+        }
+    }
+
     /// Délai de grâce de Hello : liste fermée, défaut 0 (à chaque connexion) ;
     /// toute valeur inconnue, négative ou énorme → 0, jamais un délai plus long.
     #[test]
@@ -622,5 +689,15 @@ mod tests {
             let r = s(v);
             assert!((MIN_SPLIT_RATIO..=MAX_SPLIT_RATIO).contains(&r), "{v} → {r}");
         }
+    }
+
+    /// Audit 7.1.4 (Info A-I6) : bornes invalides (inversées ou NaN) → valeur
+    /// par défaut, sans panique (`f32::clamp` paniquait avant).
+    #[test]
+    fn v714_ratio_invalid_bounds_no_panic() {
+        assert!((bounded_ratio(0.3, 0.9, 0.1, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, f32::NAN, 0.9, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, 0.1, f32::NAN, 0.5) - 0.5).abs() < f32::EPSILON);
+        assert!((bounded_ratio(0.3, 0.2, 0.2, 0.5) - 0.2).abs() < f32::EPSILON);
     }
 }

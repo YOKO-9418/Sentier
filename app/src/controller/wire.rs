@@ -122,10 +122,18 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tab_select(|g, i| with_app(|a| a.tab_select(idx(g), idx(i))));
     ui.on_tab_close(|g, i| with_app(|a| a.tab_close(idx(g), idx(i))));
     ui.on_tab_move(|g, i| with_app(|a| a.tab_move(idx(g), idx(i))));
-    // V4 F : indices négatifs refusés (jamais ramenés à 0).
+    // V4 F : indices négatifs refusés (jamais ramenés à 0). 7.1.4 : la barre
+    // donne une PLACE de dépôt, traduite en rang (onglets rangés ou regroupés).
     ui.on_tab_reorder(|g, f, t| {
         if let (Ok(g), Ok(f), Ok(t)) = (usize::try_from(g), usize::try_from(f), usize::try_from(t)) {
-            with_app(|a| a.tab_reorder(g, f, t));
+            with_app(|a| a.tab_reorder_slot(g, f, t));
+        }
+    });
+    // 7.1.4 : places d'une barre (largeur changée, création) : traitées au tour
+    // suivant de la boucle (jamais pendant une évaluation de l'interface).
+    ui.on_tab_capacity(|g, c| {
+        if let Ok(g) = usize::try_from(g) {
+            super::post(move |a| a.tab_capacity(g, c));
         }
     });
     ui.on_tab_new_terminal(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Terminal, false)));
@@ -165,6 +173,16 @@ pub fn wire(ui: &AppWindow) {
         r
     });
     ui.on_session_menu(|i, x, y| with_app(|a| a.session_menu(i, x, y)));
+    ui.on_tab_add_menu(|g, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.tab_add_menu(g, x, y));
+        }
+    });
+    ui.on_tab_list_menu(|g, x, y| {
+        if let Ok(g) = usize::try_from(g) {
+            with_app(|a| a.tab_list_menu(g, x, y));
+        }
+    });
     ui.on_tab_menu(|g, i, x, y| {
         if let (Ok(g), Ok(i)) = (usize::try_from(g), usize::try_from(i)) {
             with_app(|a| a.tab_menu(g, i, x, y));

@@ -118,10 +118,9 @@ impl HeadTail {
         out.push_str(&self.head);
         let masked = self.total.saturating_sub(self.head_n).saturating_sub(self.tail.len());
         if masked > 0 {
-            out.push_str(&tr_fmt!(
-                " … ({masked} caractère(s) masqué(s)) … ",
-                " … ({masked} character(s) hidden) … "
-            ));
+            let fr = crate::display::fr_n(masked, "caractère masqué", "caractères masqués");
+            let en = crate::display::en_n(masked, "character", "characters");
+            out.push_str(&tr_fmt!(" … ({masked} {fr}) … ", " … ({masked} {en} hidden) … "));
         }
         out.extend(self.tail);
     }
@@ -168,7 +167,9 @@ fn preview_lines(text: &str, sep: char) -> String {
         if i >= keep_head && !in_tail {
             if i == keep_head {
                 let masked = total.saturating_sub(keep_head).saturating_sub(keep_tail);
-                out.push_str(&tr_fmt!("… {masked} ligne(s) masquée(s) …\n", "… {masked} line(s) hidden …\n"));
+                let fr = crate::display::fr_n(masked, "ligne masquée", "lignes masquées");
+                let en = crate::display::en_n(masked, "line", "lines");
+                out.push_str(&tr_fmt!("… {masked} {fr} …\n", "… {masked} {en} hidden …\n"));
             }
             continue;
         }

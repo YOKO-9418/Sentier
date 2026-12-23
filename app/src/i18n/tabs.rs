@@ -93,7 +93,7 @@ pub fn layout_reset(alias: &str) -> String {
 /// V7 F : console ↔ Fichiers sans connexion active (jamais rouverte ici).
 pub fn switch_needs_live_connection() -> &'static str {
     t(
-        "Console / Fichiers : la connexion de cette session n'est pas active (reconnecte-la d'abord).",
+        "Console / Fichiers : la connexion de cette session n'est pas active (reconnectez-la d'abord).",
         "Console / Files: this session's connection is not active (reconnect it first).",
     )
 }

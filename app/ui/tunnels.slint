@@ -1,7 +1,7 @@
-import { Button, LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
+import { LineEdit, ComboBox, SpinBox, ListView, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PanelFrame, FieldLabel, FieldError } from "frame.slint";
-import { Icon, IconName, ToolButton } from "icons.slint";
+import { Icon, IconName, ToolButton, ThemeButton } from "icons.slint";
 
 export struct TunnelRow {
     name: string,
@@ -108,8 +108,8 @@ export component TunnelsPanel inherits PanelFrame {
             }
             HorizontalLayout {
                 spacing: 6px;
-                Button { text: @tr("Nouveau"); clicked => { root.new-tunnel(); } }
-                Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
+                ThemeButton { text: @tr("Nouveau"); clicked => { root.new-tunnel(); } }
+                ThemeButton { text: @tr("Actualiser"); clicked => { root.refresh(); } }
             }
         }
         VerticalLayout {

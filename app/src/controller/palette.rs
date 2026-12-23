@@ -221,14 +221,45 @@ impl App {
         out
     }
 
+    /// 7.1.4 : bouton « + » > « Autre session… » : sessions seulement
+    /// (terminal, fichiers), dans l'ordre de la liste, bornées.
+    fn palette_session_items(&self) -> Vec<PItem> {
+        let st = self.st.borrow();
+        let mut out = Vec::new();
+        for s in st.sessions.iter().take(MAX_PALETTE_ITEMS / 2) {
+            out.push(PItem {
+                label: tx::connect(&s.alias),
+                icon: IconName::Terminal,
+                shortcut: String::new(),
+                cmd: PCmd::Connect(s.alias.clone()),
+            });
+            out.push(PItem {
+                label: tx::files(&s.alias),
+                icon: IconName::Files,
+                shortcut: String::new(),
+                cmd: PCmd::Files(s.alias.clone()),
+            });
+        }
+        out
+    }
+
     /// Ctrl+Maj+P, menu Affichage : ouvre la palette (jamais verrouillée ni
     /// par-dessus une fenêtre modale).
     pub fn palette_open(self: &Rc<Self>) {
+        self.palette_open_with(false);
+    }
+
+    /// 7.1.4 : palette réduite aux sessions (bouton « + » > « Autre session… »).
+    pub fn palette_open_sessions(self: &Rc<Self>) {
+        self.palette_open_with(true);
+    }
+
+    fn palette_open_with(self: &Rc<Self>, sessions_only: bool) {
         if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
             return;
         }
         self.tidy_before_open(super::closing::Tidy::Palette);
-        let items = self.palette_items();
+        let items = if sessions_only { self.palette_session_items() } else { self.palette_items() };
         self.st.borrow_mut().pal = PaletteState { items, shown: Vec::new() };
         self.ui.set_palette_query(SharedString::default());
         self.palette_query("");

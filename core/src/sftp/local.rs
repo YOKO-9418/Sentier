@@ -132,8 +132,9 @@ pub(crate) fn walk_local(
         }
         let (entries, rejected) = list_counted(&dir)?;
         if rejected > 0 {
+            let fr = crate::display::fr_n(rejected, "nom non Unicode ignoré", "noms non Unicode ignorés");
             warnings.push(tr_fmt!(
-                "{} : {rejected} nom(s) non Unicode ignoré(s)",
+                "{} : {rejected} {fr}",
                 "{}: non-Unicode names ignored: {rejected}",
                 dir.display()
             ));

@@ -686,7 +686,8 @@ async fn hostile_names_never_escape() {
     for n in ["CON", "nul.txt", "aux .log", "a<b", "C:\\x", "C:evil", "..\\evil", "trail.", "evil:stream"] {
         assert!(j.warnings.iter().any(|w| w.contains(&format!("/h/{n} :"))), "{n} : {:?}", j.warnings);
     }
-    assert!(j.warnings.iter().any(|w| w.contains("7 nom(s) invalide(s)")), "{:?}", j.warnings);
+    // 7.1.4 : accord exact (avant : « 7 nom(s) invalide(s) »).
+    assert!(j.warnings.iter().any(|w| w.contains("7 noms invalides ignorés")), "{:?}", j.warnings);
 
     // Fichier unique au nom hostile : refus explicite ; nom de remplacement accepté.
     let (ids, s, _) = run(&q, vec![down("/h/CON", &dest)]).await;

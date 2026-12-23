@@ -269,10 +269,11 @@ pub(crate) async fn walk_remote(
         let mut entries = Vec::new();
         let sum = list_remote(sftp, &dir, |b| entries.extend(b), cancel).await?;
         if sum.rejected > 0 {
+            let fr = crate::display::fr_n(sum.rejected, "nom invalide ignoré", "noms invalides ignorés");
             super::transfer::push_bounded(
                 warnings,
                 tr_fmt!(
-                    "{} : {} nom(s) invalide(s) ignoré(s)",
+                    "{} : {} {fr}",
                     "{}: invalid names ignored: {}",
                     names::display_name(&dir),
                     sum.rejected

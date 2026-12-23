@@ -1,7 +1,7 @@
-import { Button, LineEdit, CheckBox, ListView, ComboBox } from "std-widgets.slint";
+import { LineEdit, CheckBox, ListView, ComboBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, PanelFrame, FieldLabel, FieldError } from "frame.slint";
-import { IconName } from "icons.slint";
+import { IconName, ThemeButton } from "icons.slint";
 
 // Génération d'une clé ed25519 (format OpenSSH).
 export component KeygenDialog inherits DialogFrame {
@@ -108,7 +108,7 @@ export component KnownHostsPanel inherits PanelFrame {
             text <=> root.filter;
             edited(t) => { root.filter-edited(t); }
         }
-        Button { text: @tr("Actualiser"); clicked => { root.refresh(); } }
+        ThemeButton { text: @tr("Actualiser"); clicked => { root.refresh(); } }
     }
     FieldLabel { text: root.info; font-size: 11px; }
     Rectangle {

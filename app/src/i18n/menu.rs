@@ -56,6 +56,30 @@ pub fn edit() -> &'static str {
 pub fn reset_layout() -> &'static str {
     t("Réinitialiser la disposition", "Reset layout")
 }
+/// 7.1.4 : bouton « + » de la barre d'onglets.
+pub fn add_terminal(alias: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Terminal SSH : {alias}"),
+        Lang::EnUs => format!("SSH terminal: {alias}"),
+    }
+}
+pub fn add_files(alias: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Fichiers SFTP : {alias}"),
+        Lang::EnUs => format!("SFTP files: {alias}"),
+    }
+}
+pub fn other_session() -> &'static str {
+    t("Autre session…", "Other session…")
+}
+/// 7.1.4 : liste des onglets d'un groupe (onglet actif marqué ; trop d'onglets
+/// pour la fenêtre : la palette les montre tous).
+pub fn tab_active() -> &'static str {
+    t("actif", "active")
+}
+pub fn all_tabs() -> &'static str {
+    t("Tous les onglets…", "All tabs…")
+}
 pub fn new_terminal_here() -> &'static str {
     t("Nouveau terminal sur cette connexion", "New terminal on this connection")
 }

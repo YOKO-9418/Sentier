@@ -224,8 +224,9 @@ impl Integrity {
                 .to_owned()
         } else if more > 0 {
             let others = plural(lang(), u64::try_from(more).unwrap_or(u64::MAX), "other", "others");
+            let autres = crate::display::fr_n(more, "autre", "autres");
             tr_fmt!(
-                "confirmation réactivée pour {joined} et {more} autre(s)",
+                "confirmation réactivée pour {joined} et {more} {autres}",
                 "confirmation re-enabled for {joined} and {more} {others}"
             )
         } else {
@@ -292,10 +293,13 @@ impl Actions {
                 "invalid or excess action",
                 "invalid or excess actions",
             );
-            warning = Some(tr_fmt!(
-                "actions.json : {rejected} action(s) invalide(s) ou en surnombre ignorée(s).",
-                "actions.json: {rejected} {what} ignored."
-            ));
+            let fr = crate::display::fr_n(
+                rejected,
+                "action invalide ou en surnombre ignorée",
+                "actions invalides ou en surnombre ignorées",
+            );
+            warning =
+                Some(tr_fmt!("actions.json : {rejected} {fr}.", "actions.json: {rejected} {what} ignored."));
         }
         // V5 : conservées (fichier et empreinte intacts), refusées à l'exécution.
         let blocked: Vec<String> = list
@@ -306,8 +310,8 @@ impl Actions {
             .collect();
         if !blocked.is_empty() {
             let msg = tr_fmt!(
-                "actions.json : exécutable sur un chemin réseau refusé, action(s) conservée(s) mais non \
-                 exécutable(s) : {}.",
+                "actions.json : exécutable sur un chemin réseau refusé ; ces actions sont conservées mais non \
+                 exécutables : {}.",
                 "actions.json: executable on a network path rejected; these actions are kept but not \
                  runnable: {}.",
                 blocked.join(", ")

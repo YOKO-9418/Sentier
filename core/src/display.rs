@@ -289,6 +289,17 @@ pub fn plural<'a>(lang: Lang, n: u64, one: &'a str, many: &'a str) -> &'a str {
     }
 }
 
+/// 7.1.4 : forme française accordée (0 et 1 au singulier) d'un nombre :
+/// « 1 tunnel ignoré », « 3 tunnels ignorés » (avant : « tunnel(s) ignoré(s) »).
+pub fn fr_n<'a>(n: impl TryInto<u64>, one: &'a str, many: &'a str) -> &'a str {
+    plural(Lang::Fr, n.try_into().unwrap_or(u64::MAX), one, many)
+}
+
+/// 7.1.4 : forme anglaise accordée (1 seulement au singulier).
+pub fn en_n<'a>(n: impl TryInto<u64>, one: &'a str, many: &'a str) -> &'a str {
+    plural(Lang::EnUs, n.try_into().unwrap_or(u64::MAX), one, many)
+}
+
 fn sep_char(r: &Resolved) -> char {
     match r.sep {
         DecimalSep::Point => '.',
@@ -392,8 +403,60 @@ pub fn date_time(secs: Option<u64>, r: &Resolved) -> String {
         .unwrap_or_default()
 }
 
+/// 7.1.4 : texte d'erreur réseau (minuscule initiale, sans point, fait pour la
+/// barre d'état) présenté en phrase dans un dialogue : majuscule au premier mot
+/// s'il n'est fait que de lettres (jamais `known_hosts`, un chemin ni un nom
+/// d'hôte), point final s'il manque.
+pub fn sentence(s: &str) -> String {
+    let s = s.trim();
+    let first_word = s.split(|c: char| c.is_whitespace() || c == ':').next().unwrap_or("");
+    let mut out = String::with_capacity(s.len() + 1);
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(c) if c.is_lowercase() && first_word.chars().all(char::is_alphabetic) => {
+            out.extend(c.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+        _ => out.push_str(s),
+    }
+    if out.chars().last().is_some_and(|c| c.is_alphanumeric() || c == ')' || c == '»') {
+        out.push('.');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+
+    /// 7.1.4 : dialogue « Connexion impossible » : phrase propre, jamais un nom
+    /// technique ou un chemin modifié (retour de test du 2026-12-22).
+    #[test]
+    fn v714_counted_forms() {
+        // Français : 0 et 1 au singulier ; anglais : 1 seulement.
+        assert_eq!(fr_n(0u32, "tunnel actif", "tunnels actifs"), "tunnel actif");
+        assert_eq!(fr_n(1usize, "tunnel actif", "tunnels actifs"), "tunnel actif");
+        assert_eq!(fr_n(2u64, "tunnel actif", "tunnels actifs"), "tunnels actifs");
+        assert_eq!(en_n(0u32, "tunnel", "tunnels"), "tunnels");
+        assert_eq!(en_n(1usize, "tunnel", "tunnels"), "tunnel");
+        assert_eq!(en_n(2u64, "tunnel", "tunnels"), "tunnels");
+        // Négatif ou hors bornes : jamais de panique, forme plurielle.
+        assert_eq!(fr_n(-1i64, "clé", "clés"), "clés");
+        assert_eq!(en_n(i64::MIN, "key", "keys"), "keys");
+    }
+
+    #[test]
+    fn v714_sentence_for_dialogs() {
+        assert_eq!(sentence("connexion annulée"), "Connexion annulée.");
+        assert_eq!(sentence("Connexion annulée."), "Connexion annulée.");
+        assert_eq!(sentence("délai dépassé : ouverture"), "Délai dépassé : ouverture.");
+        assert_eq!(sentence("authentification refusée (clé)"), "Authentification refusée (clé).");
+        assert_eq!(sentence("known_hosts : ligne 3"), "known_hosts : ligne 3.");
+        assert_eq!(sentence("host.example.com refused"), "host.example.com refused.");
+        assert_eq!(sentence("C:/x introuvable"), "C:/x introuvable.");
+        assert_eq!(sentence("éclair"), "Éclair.");
+        assert_eq!(sentence("  "), "");
+        assert_eq!(sentence("fin ?"), "Fin ?");
+    }
     use super::*;
     use crate::testutil::Rng;
 

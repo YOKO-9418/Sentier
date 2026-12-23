@@ -636,7 +636,7 @@ fn v4_frames(bench: &Bench, app: &Rc<App>, ui: &AppWindow) {
         app.form_cancel();
         app.dialog(
             sshclient_app::controller::dialogs::DialogSpec {
-                title: "Supprimer 3 élément(s) ?".into(),
+                title: "Supprimer 3 éléments ?".into(),
                 text: "Les éléments seront supprimés définitivement du serveur.".into(),
                 detail: "/srv/a\n/srv/b\n/srv/c".into(),
                 danger: true,

@@ -1,4 +1,4 @@
-import { Button, LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
+import { LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
 import { Theme, UiLook, SessionRow, TabRow } from "theme.slint";
 import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
@@ -15,7 +15,7 @@ import { ShortcutsDialog, ShortcutRow } from "shortcuts.slint";
 import { TunnelsPanel, TunnelRow } from "tunnels.slint";
 import { KeygenDialog, KnownHostsPanel, KnownHostRow } from "keys.slint";
 import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
-import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
+import { Icon, IconName, IconButton, ToolButton, ThemeButton } from "icons.slint";
 import { Brand } from "logo.slint";
 
 export { Brand, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
@@ -94,6 +94,14 @@ component TabGroup inherits Rectangle {
     callback drag-ended();
     // V4 I : menus contextuels.
     callback tab-menu(int, length, length);
+    // 7.1.4 : bouton « + » de la barre d'onglets.
+    callback tab-add-menu(length, length);
+    // 7.1.4 : liste des onglets, places de la barre (voir `TabBar`).
+    callback tab-list-menu(length, length);
+    callback tab-capacity(int);
+    in property <int> tabs-shown;
+    in property <int> tabs-hidden;
+    in property <int> tab-mode;
     callback files-menu(int, int, bool, length, length);
     callback files-view-menu(length, length);
     callback term-menu(bool, length, length) -> bool;
@@ -129,6 +137,12 @@ component TabGroup inherits Rectangle {
             drop-other(f) => { root.move-other(f); }
             drag-ended => { root.drag-ended(); }
             menu(i, x, y) => { root.tab-menu(i, x, y); }
+            add-menu(x, y) => { root.tab-add-menu(x, y); }
+            list-menu(x, y) => { root.tab-list-menu(x, y); }
+            capacity-changed(c) => { root.tab-capacity(c); }
+            shown: root.tabs-shown;
+            hidden: root.tabs-hidden;
+            mode: root.tab-mode;
         }
         Rectangle {
             vertical-stretch: 1;
@@ -166,11 +180,16 @@ component TabGroup inherits Rectangle {
                 reconnect => { root.reconnect(); }
                 activated => { root.activated(); }
             }
+            // 7.1.4 : groupe vide : un clic le rend actif (un double-clic sur une
+            // session ouvre alors son onglet ICI).
+            if !root.is-term && !root.is-files: TouchArea {
+                clicked => { root.activated(); }
+            }
             // 7.1.1 : renvoi à la ligne (zone étroite : panneau ouvert, côte à côte).
             if !root.is-term && !root.is-files: Text {
                 x: 12px;
                 width: max(0px, parent.width - 24px);
-                text: @tr("Double-cliquez sur une session pour ouvrir un terminal.");
+                text: @tr("Cliquez sur + pour ouvrir un onglet dans ce groupe, ou double-cliquez sur une session.");
                 color: Theme.muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -324,6 +343,11 @@ export component AppWindow inherits Window {
     callback ctx-menu-step(int, int) -> int;
     callback session-menu(int, length, length);
     callback tab-menu(int, int, length, length);
+    // 7.1.4 : (groupe, position) du bouton « + ».
+    callback tab-add-menu(int, length, length);
+    // 7.1.4 : liste des onglets d'un groupe ; places d'une barre (groupe, places).
+    callback tab-list-menu(int, length, length);
+    callback tab-capacity(int, int);
     callback action-menu(int, length, length);
     callback files-menu(int, int, int, bool, length, length);
     // 7.1.1 : menu « Affichage » de la vue Fichiers (groupe, position).
@@ -368,10 +392,23 @@ export component AppWindow inherits Window {
     in-out property <int> layout;
     in-out property <float> ratio: 0.5;
     in property <int> active-group;
+    // 7.1.4 : groupe où s'ouvre un onglet par les boutons de la liste et le
+    // double-clic (le groupe actif, encadré), écrit sous les boutons ; vide avec
+    // un seul groupe. Lisible par les tests.
+    out property <string> open-side: root.layout == 0 ? ""
+        : root.layout == 1 ? (root.active-group == 0 ? @tr("Ouverture dans le groupe de gauche") : @tr("Ouverture dans le groupe de droite"))
+        : (root.active-group == 0 ? @tr("Ouverture dans le groupe du haut") : @tr("Ouverture dans le groupe du bas"));
     in property <[TabRow]> tabs-a;
     in property <[TabRow]> tabs-b;
     in property <int> active-a: -1;
     in property <int> active-b: -1;
+    // 7.1.4 : places affichées et onglets non affichés de chaque barre ; mode des
+    // onglets en trop (0 liste, 1 réduits jusqu'aux icônes, 2 regroupés).
+    in property <int> tabs-shown-a;
+    in property <int> tabs-shown-b;
+    in property <int> tabs-hidden-a;
+    in property <int> tabs-hidden-b;
+    in property <int> tab-mode;
     in property <image> term-image-a;
     in property <image> term-image-b;
     in property <string> banner-a;
@@ -497,6 +534,8 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-ui-logo: 0;
     in-out property <int> prefs-ui-theme: 0;
     in-out property <bool> prefs-ui-animations: true;
+    // 7.1.4 : onglets en trop (ordre = `limits::TAB_OVERFLOW_IDS`).
+    in-out property <int> prefs-ui-tab-overflow: 0;
     in-out property <int> prefs-theme-edit: 0;
     in property <[ThemeColorRow]> prefs-theme-rows;
     in property <string> prefs-theme-error;
@@ -807,15 +846,22 @@ export component AppWindow inherits Window {
                             text <=> root.search;
                             edited(t) => { root.search-edited(t); }
                         }
+                        // 7.1.4 : boutons de même largeur (sauf si un libellé l'empêche :
+                        // jamais abrégé), alignés sur les bords du champ de recherche
+                        // (aucun ne dépasse du panneau).
                         HorizontalLayout {
                             spacing: 4px;
-                            Button { text: @tr("Nouvelle"); clicked => { root.session-new(); } }
-                            Button {
+                            ThemeButton { text: @tr("Nouvelle"); preferred-width: 0px; horizontal-stretch: 1; clicked => { root.session-new(); } }
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Modifier");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-edit(root.selected-session); }
                             }
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Supprimer");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-delete(root.selected-session); }
@@ -848,16 +894,27 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 4px;
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Terminal");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-terminal(root.selected-session); }
                             }
-                            Button {
+                            ThemeButton {
+                                preferred-width: 0px;
+                                horizontal-stretch: 1;
                                 text: @tr("Fichiers (SFTP)");
                                 enabled: root.selected-session >= 0;
                                 clicked => { root.session-files(root.selected-session); }
                             }
+                        }
+                        // 7.1.4 : deux groupes : la cible des boutons est écrite
+                        // (ligne à part : libellés des boutons jamais rognés).
+                        if root.open-side != "": Text {
+                            text: root.open-side;
+                            color: Theme.muted;
+                            overflow: elide;
                         }
                     }
                     Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
@@ -890,6 +947,12 @@ export component AppWindow inherits Window {
                         reorder(f, t) => { root.tab-reorder(0, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(0, i, x, y); }
+                        tab-add-menu(x, y) => { root.tab-add-menu(0, x, y); }
+                        tab-list-menu(x, y) => { root.tab-list-menu(0, x, y); }
+                        tab-capacity(c) => { root.tab-capacity(0, c); }
+                        tabs-shown: root.tabs-shown-a;
+                        tabs-hidden: root.tabs-hidden-a;
+                        tab-mode: root.tab-mode;
                         files-menu(s, r, sel, x, y) => { root.files-menu(0, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(0, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(0, sh, x, y); }
@@ -959,6 +1022,12 @@ export component AppWindow inherits Window {
                         reorder(f, t) => { root.tab-reorder(1, f, t); }
                         drag-ended => { root.refocus-tick += 1; }
                         tab-menu(i, x, y) => { root.tab-menu(1, i, x, y); }
+                        tab-add-menu(x, y) => { root.tab-add-menu(1, x, y); }
+                        tab-list-menu(x, y) => { root.tab-list-menu(1, x, y); }
+                        tab-capacity(c) => { root.tab-capacity(1, c); }
+                        tabs-shown: root.tabs-shown-b;
+                        tabs-hidden: root.tabs-hidden-b;
+                        tab-mode: root.tab-mode;
                         files-menu(s, r, sel, x, y) => { root.files-menu(1, s, r, sel, x, y); }
                         files-view-menu(x, y) => { root.files-view-menu(1, x, y); }
                         term-menu(sh, x, y) => { return root.term-menu(1, sh, x, y); }
@@ -1303,6 +1372,7 @@ export component AppWindow inherits Window {
             ui-logo <=> root.prefs-ui-logo;
             ui-theme <=> root.prefs-ui-theme;
             ui-animations <=> root.prefs-ui-animations;
+            ui-tab-overflow <=> root.prefs-ui-tab-overflow;
             theme-edit <=> root.prefs-theme-edit;
             theme-rows: root.prefs-theme-rows;
             theme-error: root.prefs-theme-error;

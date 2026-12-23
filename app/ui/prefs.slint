@@ -1,7 +1,7 @@
-import { Button, SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
+import { SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
-import { IconName } from "icons.slint";
+import { IconName, ThemeButton } from "icons.slint";
 import { Logo } from "logo.slint";
 
 // V6.1 : un constat du bilan de sécurité (textes mis en forme par Rust).
@@ -25,15 +25,26 @@ export struct ThemeColorRow {
 }
 
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
-// V7 : 5 onglets (regroupement validé par l'utilisateur) : Interface (GUI) ·
-// Général, Interface (GUI) · Apparence, Console (CLI) · Apparence, Console
-// (CLI) · Comportement, Sécurité (table : `app/src/prefs_tabs.rs`). Une seule
+// V7 : 5 onglets ; 7.1.3 : 6 onglets (regroupement validé par l'utilisateur) :
+// Interface (GUI) · Général, Interface (GUI) · Apparence, Console (CLI) ·
+// Apparence, Console (CLI) · Comportement, Sécurité · Protection locale,
+// Sécurité · Connexion SSH (table : `app/src/prefs_tabs.rs`). Une seule
 // page construite à la fois ; toutes les valeurs vivent dans la fenêtre
 // principale (`prefs-*`), donc rien n'est perdu en changeant d'onglet.
 // « Annuler » et « Appliquer » valent pour TOUS les onglets. Le choix de
 // l'onglet garde sa valeur pendant la session (jamais enregistré).
 // 7.1.3 : une ligne de l'onglet « Connexion SSH » : libellé atténué, valeur sélectionnable à l'œil
 // (coupée au caractère : un nom d'algorithme n'a pas d'espace).
+// 7.1.4 : libellé d'un réglage, toujours sur UNE ligne (retour de test du
+// 2026-12-22 : « Effets d'animation », « Opacité du fond… » coupés en deux ou
+// trois lignes) ; largeur minimale commune pour aligner les champs d'une page.
+component PrefLabel inherits Text {
+    color: Theme.muted;
+    wrap: no-wrap;
+    vertical-alignment: center;
+    min-width: max(160px, self.preferred-width);
+}
+
 component ConnItem inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
@@ -94,6 +105,7 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <int> ui-theme: 0;
     // 7.1.1 : animation à l'ouverture (menus, panneaux, palette, fenêtres).
     in-out property <bool> ui-animations: true;
+    in-out property <int> ui-tab-overflow: 0;
     in-out property <int> theme-edit: 0;
     in property <[ThemeColorRow]> theme-rows;
     in property <string> theme-error;
@@ -176,35 +188,35 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Langue"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Langue"); }
                 ComboBox {
                     model: [@tr("Automatique (langue de Windows)"), "Français", "English (United States)"];
                     current-index <=> root.lang;
                 }
             }
             Row {
-                FieldLabel { text: @tr("Format de date"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Format de date"); }
                 ComboBox {
                     model: [@tr("Automatique"), @tr("JJ/MM/AAAA"), @tr("MM/JJ/AAAA"), @tr("AAAA-MM-JJ (ISO)")];
                     current-index <=> root.date-fmt;
                 }
             }
             Row {
-                FieldLabel { text: @tr("Format d'heure"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Format d'heure"); }
                 ComboBox {
                     model: [@tr("Automatique"), @tr("24 h"), @tr("12 h (AM/PM)")];
                     current-index <=> root.time-fmt;
                 }
             }
             Row {
-                FieldLabel { text: @tr("Unités de taille"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Unités de taille"); }
                 ComboBox {
                     model: [@tr("Automatique"), @tr("Binaires (Kio, Mio, Gio)"), @tr("Décimales (Ko, Mo, Go)")];
                     current-index <=> root.units;
                 }
             }
             Row {
-                FieldLabel { text: @tr("Séparateur décimal"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Séparateur décimal"); }
                 ComboBox {
                     model: [@tr("Automatique"), @tr("Virgule (1,5)"), @tr("Point (1.5)")];
                     current-index <=> root.sep;
@@ -219,11 +231,11 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Actualisation automatique des statuts (minutes, 0 = jamais)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Actualisation des statuts (minutes, 0 = jamais)"); }
                 SpinBox { minimum: 0; maximum: 1440; value <=> root.refresh; }
             }
             Row {
-                FieldLabel { text: @tr("Transferts simultanés (1 à 4)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Transferts simultanés (1 à 4)"); }
                 SpinBox { minimum: 1; maximum: 4; value <=> root.parallel; }
             }
         }
@@ -242,7 +254,7 @@ export component PrefsDialog inherits DialogFrame {
             spacing: 8px;
             // 7.1.1 : thème de l'interface (ordre = `limits::UI_THEME_IDS`).
             Row {
-                FieldLabel { text: @tr("Thème de l'interface"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Thème de l'interface"); }
                 ComboBox {
                     model: [@tr("Système (suit Windows)"), @tr("Clair"), @tr("Sombre"), @tr("Bleu")];
                     current-index <=> root.ui-theme;
@@ -250,7 +262,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Logo de Sentier"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Logo de Sentier"); }
                 HorizontalLayout {
                     spacing: 8px;
                     ComboBox {
@@ -264,7 +276,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Opacité du fond de la vue Fichiers"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Opacité du fond de la vue Fichiers"); }
                 HorizontalLayout {
                     spacing: 8px;
                     Slider {
@@ -284,7 +296,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Flou (matériau acrylique)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Flou (matériau acrylique)"); }
                 CheckBox {
                     text: @tr("Activer le flou");
                     enabled: root.acrylic-ok;
@@ -293,11 +305,21 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Effets d'animation"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Effets d'animation"); }
                 CheckBox {
-                    text: @tr("Animer l'ouverture et la fermeture des menus, panneaux et fenêtres");
+                    text: @tr("Animer les menus, panneaux et fenêtres");
                     checked <=> root.ui-animations;
                     toggled => { root.appearance-changed(); }
+                }
+            }
+            // 7.1.4 : onglets qui ne tiennent plus sur la ligne d'un groupe
+            // (ordre = `limits::TAB_OVERFLOW_IDS`).
+            Row {
+                PrefLabel { text: @tr("Regroupement des onglets"); }
+                ComboBox {
+                    model: [@tr("Dans la liste des onglets"), @tr("Réduits en icônes"), @tr("Par session")];
+                    current-index <=> root.ui-tab-overflow;
+                    selected => { root.appearance-changed(); }
                 }
             }
         }
@@ -331,7 +353,7 @@ export component PrefsDialog inherits DialogFrame {
         }
         HorizontalLayout {
             spacing: 8px;
-            FieldLabel { text: @tr("Thème à modifier"); vertical-alignment: center; }
+            PrefLabel { text: @tr("Thème à modifier"); }
             ComboBox {
                 horizontal-stretch: 1;
                 model: [@tr("Clair"), @tr("Sombre"), @tr("Bleu")];
@@ -353,7 +375,7 @@ export component PrefsDialog inherits DialogFrame {
         }
         for row[i] in root.theme-rows: HorizontalLayout {
             spacing: 8px;
-            FieldLabel { text: row.label; vertical-alignment: center; min-width: 150px; }
+            PrefLabel { text: row.label; }
             VerticalLayout {
                 alignment: center;
                 Rectangle {
@@ -378,14 +400,14 @@ export component PrefsDialog inherits DialogFrame {
             spacing: 8px;
             HorizontalLayout {
                 alignment: start;
-                Button {
+                ThemeButton {
                     text: @tr("Couleurs d'origine de ce thème");
                     clicked => { root.theme-colors-reset(); }
                 }
             }
             HorizontalLayout {
                 alignment: start;
-                Button {
+                ThemeButton {
                     text: @tr("Réinitialiser l'apparence de l'interface");
                     clicked => { root.ui-reset(); }
                 }
@@ -407,7 +429,7 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Jeu de couleurs"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Jeu de couleurs"); }
                 ComboBox {
                     model: root.scheme-names;
                     current-index <=> root.scheme;
@@ -415,7 +437,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Fond de la console"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Fond de la console"); }
                 ComboBox {
                     model: [@tr("Celui du jeu de couleurs"), @tr("Celui de Sentier (clair ou sombre selon Windows)"), @tr("Celui du logo Sentier (bleu nuit)")];
                     current-index <=> root.term-bg;
@@ -423,7 +445,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
             }
             Row {
-                FieldLabel { text: @tr("Police"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Police"); }
                 HorizontalLayout {
                     spacing: 8px;
                     ComboBox {
@@ -432,18 +454,18 @@ export component PrefsDialog inherits DialogFrame {
                         current-index <=> root.font-family;
                         selected => { root.appearance-changed(); }
                     }
-                    Button {
-                        text: @tr("Rechercher les polices installées");
+                    ThemeButton {
+                        text: @tr("Chercher les polices");
                         clicked => { root.font-scan(); }
                     }
                 }
             }
             Row {
-                FieldLabel { text: @tr("Taille de police (8 à 48)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Taille de police (8 à 48)"); }
                 SpinBox { minimum: 8; maximum: 48; value <=> root.font; }
             }
             Row {
-                FieldLabel { text: @tr("Opacité du fond de la console"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Opacité du fond de la console"); }
                 HorizontalLayout {
                     spacing: 8px;
                     Slider {
@@ -495,7 +517,7 @@ export component PrefsDialog inherits DialogFrame {
         }
         HorizontalLayout {
             alignment: start;
-            Button {
+            ThemeButton {
                 text: @tr("Réinitialiser l'apparence de la console");
                 clicked => { root.appearance-reset(); }
             }
@@ -516,7 +538,7 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Lignes d'historique (scrollback, 100 à 100 000)"); }
                 SpinBox { minimum: 100; maximum: 100000; step-size: 100; value <=> root.scrollback; }
             }
         }
@@ -567,19 +589,19 @@ export component PrefsDialog inherits DialogFrame {
         GridLayout {
             spacing: 8px;
             Row {
-                FieldLabel { text: @tr("Verrouillage automatique après inactivité (minutes, 0 = jamais)"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Verrouillage après inactivité (min, 0 = jamais)"); }
                 autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
             }
             // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
             Row {
-                FieldLabel { text: @tr("Windows Hello à la connexion"); vertical-alignment: center; }
+                PrefLabel { text: @tr("Windows Hello à la connexion"); }
                 CheckBox {
                     text: @tr("Redemander à chaque connexion");
                     checked <=> root.hello-each;
                 }
             }
             Row {
-                FieldLabel { text: @tr("Délai sans nouvelle demande");  vertical-alignment: center; }
+                PrefLabel { text: @tr("Délai sans nouvelle demande"); }
                 ComboBox {
                     enabled: root.hello-each;
                     model: [@tr("Aucun (toujours demander)"), @tr("Pendant 5 minutes"), @tr("Pendant 15 minutes"), @tr("Pendant 60 minutes")];
@@ -654,7 +676,7 @@ export component PrefsDialog inherits DialogFrame {
             // Hauteur naturelle, centré (le résumé peut tenir sur plusieurs lignes).
             VerticalLayout {
                 alignment: center;
-                Button {
+                ThemeButton {
                     text: @tr("Recalculer");
                     enabled: !root.sec-busy;
                     clicked => { root.sec-recompute(); }
@@ -706,7 +728,7 @@ export component PrefsDialog inherits DialogFrame {
                 }
                 if f.fix == "autolock": VerticalLayout {
                     alignment: center;
-                    Button {
+                    ThemeButton {
                         text: @tr("Régler");
                         clicked => { autolock-spin.focus(); }
                     }

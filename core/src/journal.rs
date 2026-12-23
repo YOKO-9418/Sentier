@@ -150,7 +150,16 @@ impl Journal {
                         &now_local(),
                         "journal",
                         "-",
-                        &format!("{} événement(s) perdu(s) (file pleine)", lost.saturating_sub(reported)),
+                        // 7.1.4 : accord exact (texte du journal, jamais traduit).
+                        &format!(
+                            "{} {} (file pleine)",
+                            lost.saturating_sub(reported),
+                            crate::display::fr_n(
+                                lost.saturating_sub(reported),
+                                "événement perdu",
+                                "événements perdus"
+                            )
+                        ),
                     );
                     reported = lost;
                     let _ = append_with_rotation(&path, &note).await;
@@ -268,7 +277,11 @@ mod tests {
         j.log("verrouillage", "-", "ok");
         wait_written(&j, 2001 - lost).await;
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(text.contains("perdu(s) (file pleine)"), "{text}");
+        assert!(
+            text.contains("événements perdus (file pleine)")
+                || text.contains(" 1 événement perdu (file pleine)"),
+            "{text}"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

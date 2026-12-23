@@ -1,8 +1,8 @@
-import { Button, LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } from "std-widgets.slint";
+import { LineEdit, TextEdit, ComboBox, CheckBox, SpinBox, ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PanelFrame, FieldLabel, FieldError } from "frame.slint";
 import { CaptureField } from "shortcuts.slint";
-import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
+import { Icon, IconName, IconButton, ToolButton, ThemeButton } from "icons.slint";
 
 // Bouton de la barre d'actions rapides.
 export struct ActionButton {
@@ -141,7 +141,7 @@ export component ActionsPanel inherits PanelFrame {
                     }
                 }
             }
-            Button { text: @tr("Nouvelle action"); clicked => { root.new-action(); } }
+            ThemeButton { text: @tr("Nouvelle action"); clicked => { root.new-action(); } }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -180,8 +180,8 @@ export component ActionsPanel inherits PanelFrame {
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
-                Button { text: @tr("Effacer"); enabled: root.f-shortcut != "" || root.f-capturing; clicked => { root.clear-shortcut(); } }
-                Button { text: @tr("Annuler la capture"); enabled: root.f-capturing; clicked => { root.cancel-capture(); } }
+                ThemeButton { text: @tr("Effacer"); enabled: root.f-shortcut != "" || root.f-capturing; clicked => { root.clear-shortcut(); } }
+                ThemeButton { text: @tr("Annuler la capture"); enabled: root.f-capturing; clicked => { root.cancel-capture(); } }
             }
             if root.f-error != "": FieldError { text: root.f-error; }
         }

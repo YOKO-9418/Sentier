@@ -1,6 +1,6 @@
-import { Button, LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
+import { LineEdit, CheckBox, VerticalBox, HorizontalBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Icon, IconName } from "icons.slint";
+import { Icon, IconName, ThemeButton } from "icons.slint";
 import { DialogFrame, FrameButton, FieldLabel, FieldError } from "frame.slint";
 import { Logo } from "logo.slint";
 
@@ -177,7 +177,7 @@ export component SessionForm inherits DialogFrame {
     HorizontalLayout {
         spacing: 8px;
         LineEdit { text <=> root.identity; }
-        Button { text: @tr("Parcourir…"); clicked => { root.browse(); } }
+        ThemeButton { text: @tr("Parcourir…"); clicked => { root.browse(); } }
     }
     if root.errors.identity != "": Text { text: root.errors.identity; color: Theme.danger; wrap: word-wrap; }
     HorizontalLayout {
@@ -275,19 +275,19 @@ export component LockScreen inherits Rectangle {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                if root.mode == 1: Button {
+                if root.mode == 1: ThemeButton {
                     text: root.relock ? @tr("Déverrouiller avec Windows Hello") : @tr("Réessayer Windows Hello");
                     primary: true;
                     enabled: !root.busy;
                     clicked => { root.retry-hello(); }
                 }
-                if root.mode != 0 && root.blank: Button {
+                if root.mode != 0 && root.blank: ThemeButton {
                     text: @tr("Déverrouiller");
                     primary: true;
                     enabled: !root.busy;
                     clicked => { root.unlock-blank(); }
                 }
-                if root.mode != 0 && !root.blank: Button {
+                if root.mode != 0 && !root.blank: ThemeButton {
                     text: @tr("Mot de passe Windows");
                     primary: root.mode == 2;
                     enabled: !root.busy && root.password-allowed;
@@ -295,12 +295,12 @@ export component LockScreen inherits Rectangle {
                 }
                 // 7.1.1 (audit R2-1) : jamais au reverrouillage (refusé aussi par le cœur).
                 // 7.1.2 : au démarrage, toujours proposé (Hello refusé compris).
-                if root.mode != 0 && !root.relock: Button {
+                if root.mode != 0 && !root.relock: ThemeButton {
                     text: @tr("Ouvrir en mode verrouillé");
                     enabled: !root.busy;
                     clicked => { root.open-locked(); }
                 }
-                if root.mode != 0: Button {
+                if root.mode != 0: ThemeButton {
                     text: @tr("Quitter");
                     enabled: !root.busy;
                     clicked => { root.quit(); }

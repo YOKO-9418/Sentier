@@ -9,13 +9,17 @@ use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
 use slint::{ComponentHandle, ModelRc, VecModel};
+use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
+use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
-use sshclient_core::ssh::Connection;
+use sshclient_core::ssh::{ConnError, Connection};
+use sshclient_core::tabstrip::{self, Overflow, Strip};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::dialogs::DialogSpec;
 use super::files::FilesTab;
+use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
 use crate::term::emu::{Emulator, GridSize};
@@ -41,6 +45,9 @@ pub struct TermTab {
     pub view: Option<TermView>,
     pub tx: Option<mpsc::Sender<TermCmd>>,
     pub task: Option<JoinHandle<()>>,
+    /// 7.1.4 (audit) : côté écriture du shell, pour fermer le canal si la tâche
+    /// doit être interrompue (file de commandes pleine).
+    writer: Option<sshclient_core::ssh::shell::ShellWriter>,
     pub on_frame: FrameCallback,
     mouse_down: Option<MouseButton>,
     last_click: Option<(Instant, usize, usize, u8)>,
@@ -49,7 +56,7 @@ pub struct TermTab {
     px: f32,
     rt: tokio::runtime::Handle,
     /// 7.1.3 : la dernière saisie RÉELLEMENT transmise arme une insertion littérale
-    /// du shell (^V, ^Q, Échap, ^X) : le collage suivant ne part pas encadré
+    /// du shell (^V, ^Q, Échap, ^X, ^]) : le collage suivant ne part pas encadré
     /// (`sanitize::paste_plan`). Public pour les tests (lecture).
     pub literal_armed: bool,
 }
@@ -60,12 +67,18 @@ impl Drop for TermTab {
             let _ = tx.try_send(TermCmd::Close);
         }
         // La tâche se termine sur `Close` (ou quand l'émetteur disparaît) ;
-        // filet de sécurité si l'envoi reste bloqué (contrôle de flux).
+        // filet de sécurité si l'envoi reste bloqué (contrôle de flux) : tâche
+        // interrompue, puis canal fermé (7.1.4 : sinon la session restait
+        // ouverte sur le serveur ; une seconde fermeture est sans effet).
         if let Some(t) = self.task.take() {
             let h = t.abort_handle();
+            let w = self.writer.take();
             self.rt.spawn(async move {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 h.abort();
+                if let Some(w) = w {
+                    let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+                }
             });
         }
     }
@@ -88,6 +101,15 @@ pub struct Tab {
 }
 
 impl Tab {
+    /// 7.1.4 (audit) : la vue tient une session sur le serveur (terminal relié
+    /// à son shell, ou session SFTP ouverte).
+    pub fn has_session(&self) -> bool {
+        match &self.kind {
+            TabKind::Term(t) => t.tx.is_some(),
+            TabKind::Files(f) => f.sftp.is_some(),
+        }
+    }
+
     pub fn is_term(&self) -> bool {
         matches!(self.kind, TabKind::Term(_))
     }
@@ -102,6 +124,44 @@ pub struct Group {
 }
 
 const DOUBLE_CLICK: Duration = Duration::from_millis(450);
+
+/// 7.1.4 : état des groupes A/B tel que l'adaptateur le lit (identifiant,
+/// session = connexion, type de chaque onglet ; onglet et groupe actifs ;
+/// disposition et partage de l'interface). Lecture seule, rien de conservé.
+pub fn tabs_state(st: &super::State, layout: i32, ratio: f32) -> paneadapter::TabsState {
+    let group = |g: &Group| paneadapter::GroupState {
+        tabs: g
+            .order
+            .iter()
+            .filter_map(|id| st.tabs.iter().find(|t| t.id == *id))
+            .map(|t| TabRef {
+                id: TabId::new(t.id),
+                session: SessionId::new(t.conn_id),
+                kind: if t.is_term() { ViewKind::Terminal } else { ViewKind::Files },
+            })
+            .collect(),
+        active: g.active.map(TabId::new),
+    };
+    let [a, b] = &st.groups;
+    paneadapter::TabsState {
+        groups: [group(a), group(b)],
+        active_group: st.active_group,
+        layout: paneadapter::Layout::from_ui(layout, ratio),
+    }
+}
+
+/// 7.1.4 : places d'une barre d'onglets (`core::tabstrip`) : regroupement par
+/// session (alias), places rapportées par l'interface (inconnues : aucune
+/// limite), mode du réglage.
+fn strip_of(st: &super::State, group: usize, tabs: &[&Tab], active: Option<usize>) -> Strip {
+    let keys: Vec<&str> = tabs.iter().map(|t| t.alias.as_str()).collect();
+    let cap = st.tab_capacity.get(group).copied().flatten().unwrap_or(usize::MAX);
+    tabstrip::strip(&keys, active, cap, Overflow::from_id(&st.settings.ui_tab_overflow))
+}
+
+fn to_i32(v: usize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
 
 impl App {
     /// V6 : palette du jeu de couleurs choisi, selon le thème de Windows.
@@ -128,6 +188,7 @@ impl App {
                     view: None,
                     tx: None,
                     task: None,
+                    writer: None,
                     on_frame,
                     mouse_down: None,
                     last_click: None,
@@ -180,7 +241,12 @@ impl App {
             let r = conn.open_shell(size.cols, size.rows).await;
             post(move |app| match r {
                 Ok(shell) => app.attach_shell(tab_id, shell),
-                Err(e) => app.set_tab_banner(tab_id, &tr::terminal_failed(&e.to_string())),
+                // 7.1.4 : refus faute de place : vue rouverte sur une autre connexion.
+                Err(e) => {
+                    if !(matches!(e, ConnError::SessionRefused(_)) && app.reopen_elsewhere(tab_id)) {
+                        app.set_tab_banner(tab_id, &tr::terminal_failed(&e.to_string()));
+                    }
+                }
             });
         });
     }
@@ -189,13 +255,21 @@ impl App {
         let Some((shared, on_frame)) =
             self.with_term(tab_id, |t| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
         else {
-            return; // onglet fermé entre-temps : le canal est détruit ici
+            // Onglet fermé entre-temps : canal FERMÉ (7.1.4 : simplement détruit, il
+            // restait ouvert sur le serveur, jusqu'à `MaxSessions`).
+            let w = shell.writer.clone();
+            self.ctx.rt.spawn(async move {
+                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+            });
+            return;
         };
         let events: session::EventSink = Arc::new(move |ev| post(move |app| app.term_event(tab_id, ev)));
+        let writer = shell.writer.clone();
         let (tx, task) = session::spawn(&self.ctx.rt, shell, shared, on_frame, events);
         let size = self.with_term(tab_id, |t| {
             t.tx = Some(tx.clone());
             t.task = Some(task);
+            t.writer = Some(writer);
             t.shared.lock().size()
         });
         if let Some(s) = size {
@@ -226,12 +300,23 @@ impl App {
                     None => tr::session_ended().to_owned(),
                 };
                 self.with_term(tab_id, |t| t.tx = None);
+                self.session_released(tab_id);
                 self.set_tab_banner(tab_id, &m);
             }
             TermEvent::Error(e) => {
                 self.with_term(tab_id, |t| t.tx = None);
+                self.session_released(tab_id);
                 self.set_tab_banner(tab_id, &tr::disconnected(&e.to_string()));
             }
+        }
+    }
+
+    /// 7.1.4 (ré-audit) : le shell de l'onglet est terminé (canal fermé) : sa
+    /// connexion a de nouveau de la place pour une vue.
+    fn session_released(&self, tab_id: u64) {
+        let mut st = self.st.borrow_mut();
+        if let Some(c) = st.tabs.iter().find(|t| t.id == tab_id).map(|t| t.conn_id) {
+            st.full_conns.remove(&c);
         }
     }
 
@@ -277,16 +362,31 @@ impl App {
         // V4 I : segments de la barre d'état (onglet fermé, déverrouillage…).
         self.status_segments_refresh();
         let layout = self.ui.get_layout();
-        let (rows, actives, banners, visible_terms, active_group, infos) = {
+        let ratio = self.ui.get_ratio();
+        let (rows, actives, banners, visible_terms, active_group, infos, places) = {
             let st = self.st.borrow();
             let mut rows: [Vec<TabRow>; 2] = [Vec::new(), Vec::new()];
+            // 7.1.4 : (places affichées, onglets non affichés) de chaque barre.
+            let mut places = [(0i32, 0i32); 2];
             let mut actives = [-1i32; 2];
             let mut banners = [String::new(), String::new()];
             let mut infos = [false; 2];
             let mut visible = Vec::new();
-            for (gi, g) in st.groups.iter().enumerate() {
-                for (i, id) in g.order.iter().enumerate() {
-                    let Some(t) = st.tabs.iter().find(|t| t.id == *id) else { continue };
+            // 7.1.4 : affichage dérivé de l'arbre de volets (adaptateur, pur) :
+            // volet A, puis volet B présent seulement avec deux groupes (B masqué
+            // en disposition « un », comme avant). Rendu A/B identique.
+            let tree = paneadapter::to_tree(&tabs_state(&st, layout, ratio));
+            for pane in tree.panes() {
+                let gi = usize::from(pane.id() == paneadapter::PANE_B);
+                let here: Vec<&Tab> =
+                    pane.tabs().iter().filter_map(|r| st.tabs.iter().find(|t| t.id == r.id.get())).collect();
+                let active = pane.active().and_then(|a| here.iter().position(|t| t.id == a.get()));
+                // 7.1.4 : places de la barre (onglets en trop rangés ou regroupés).
+                let strip = strip_of(&st, gi, &here, active);
+                if let Some(p) = places.get_mut(gi) {
+                    *p = (to_i32(strip.shown), to_i32(strip.hidden()));
+                }
+                for (i, t) in here.iter().enumerate() {
                     let live = st.conns.iter().any(|c| c.id == t.conn_id && c.is_live());
                     if let Some(r) = rows.get_mut(gi) {
                         r.push(TabRow {
@@ -303,9 +403,11 @@ impl App {
                             } else {
                                 2
                             },
+                            slot: strip.slots.get(i).copied().flatten().map_or(-1, to_i32),
+                            members: strip.members.get(i).copied().map_or(1, to_i32),
                         });
                     }
-                    if g.active == Some(*id) {
+                    if active == Some(i) {
                         if let Some(a) = actives.get_mut(gi) {
                             *a = i32::try_from(i).unwrap_or(-1);
                         }
@@ -315,15 +417,23 @@ impl App {
                         if let Some(f) = infos.get_mut(gi) {
                             *f = t.banner_info;
                         }
-                        if t.is_term() && (gi == 0 || layout != 0) {
+                        // Volet de l'arbre = groupe affiché.
+                        if t.is_term() {
                             visible.push(t.id);
                         }
                     }
                 }
             }
-            (rows, actives, banners, visible, st.active_group, infos)
+            (rows, actives, banners, visible, usize::from(tree.focus() == paneadapter::PANE_B), infos, places)
         };
         let [ra, rb] = rows;
+        let [(shown_a, hidden_a), (shown_b, hidden_b)] = places;
+        self.ui.set_tabs_shown_a(shown_a);
+        self.ui.set_tabs_shown_b(shown_b);
+        self.ui.set_tabs_hidden_a(hidden_a);
+        self.ui.set_tabs_hidden_b(hidden_b);
+        let mode = tab_overflow_index(&self.st.borrow().settings.ui_tab_overflow);
+        self.ui.set_tab_mode(to_i32(mode));
         self.ui.set_banner_info_a(infos[0]);
         self.ui.set_banner_info_b(infos[1]);
         self.ui.set_tabs_a(ModelRc::new(VecModel::from(ra)));
@@ -530,6 +640,11 @@ impl App {
                     }
                 }
             }
+            // 7.1.4 : une session se libère sur cette connexion : de nouveau
+            // proposée (audit : seulement si la vue en tenait réellement une).
+            if tab.has_session() {
+                st.full_conns.remove(&tab.conn_id);
+            }
             // Groupe B vide : retour à un seul groupe.
             if st.groups[1].order.is_empty() {
                 st.active_group = 0;
@@ -547,6 +662,36 @@ impl App {
     pub fn tab_move(self: &Rc<Self>, group: usize, index: usize) {
         let Some(id) = self.tab_id_at(group, index) else { return };
         self.move_to_group_at(id, 1 - group.min(1), None);
+    }
+
+    /// 7.1.4 : places de la barre du groupe `group` rapportées par l'interface
+    /// (largeur changée) ; réaffichage seulement si elles changent.
+    pub fn tab_capacity(self: &Rc<Self>, group: usize, capacity: i32) {
+        let cap = usize::try_from(capacity).unwrap_or(1).max(1);
+        let changed = {
+            let mut st = self.st.borrow_mut();
+            let Some(c) = st.tab_capacity.get_mut(group) else { return };
+            let changed = *c != Some(cap);
+            *c = Some(cap);
+            changed
+        };
+        if changed {
+            self.refresh_tabs();
+        }
+    }
+
+    /// 7.1.4 : glisser dans la barre : la place de dépôt (`0..=places
+    /// affichées`) devient un rang du groupe (onglets rangés ou regroupés sautés).
+    pub fn tab_reorder_slot(self: &Rc<Self>, group: usize, from: usize, slot: usize) {
+        let to = {
+            let st = self.st.borrow();
+            let Some(g) = st.groups.get(group) else { return };
+            let here: Vec<&Tab> =
+                g.order.iter().filter_map(|id| st.tabs.iter().find(|t| t.id == *id)).collect();
+            let active = g.active.and_then(|a| here.iter().position(|t| t.id == a));
+            strip_of(&st, group, &here, active).insert_index(slot)
+        };
+        self.tab_reorder(group, from, to);
     }
 
     /// V4 F : glisser-déposer dans la barre d'un groupe : l'onglet `from` passe
@@ -653,6 +798,10 @@ impl App {
             for id in b {
                 self.move_to_group(id, 0);
             }
+            // 7.1.4 (audit) : un seul groupe : A est le groupe actif, même si B
+            // (vide) l'était ; sinon la vue suivante s'ouvrait dans B et
+            // rebasculait en deux groupes.
+            self.st.borrow_mut().active_group = 0;
         }
         self.ui.set_layout(layout);
         self.refresh_tabs();
@@ -667,7 +816,11 @@ impl App {
             let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
             (t.alias.clone(), t.conn_id)
         };
-        let conn = if force_new {
+        // 7.1.4 : connexion pleine (le serveur a refusé une session faute de
+        // place) : la vue va sur une autre connexion de la session qui a de la
+        // place, sinon sur une nouvelle.
+        let full = self.st.borrow().full_conns.contains(&conn_id);
+        let conn = if force_new || full {
             None
         } else {
             self.st
@@ -682,7 +835,7 @@ impl App {
                 let t = self.create_tab(conn_id, &alias, kind, group);
                 self.start_tab(t, c);
             }
-            None => self.open_session(&alias, kind, true, group),
+            None => self.open_session(&alias, kind, force_new || !full, group),
         }
     }
 
@@ -765,7 +918,8 @@ impl App {
     }
 
     /// Collage nettoyé ; confirmation si plusieurs lignes hors bracketed paste.
-    /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré après un ^V ou ^Q).
+    /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré quand une
+    /// insertion littérale est armée : ^V, ^Q, Échap, ^X ou ^], voir `literal_armed`).
     fn paste(self: &Rc<Self>, tab_id: u64) {
         let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
         let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))
@@ -946,7 +1100,10 @@ impl App {
         alt: bool,
         shift: bool,
     ) {
-        self.group_activated(group);
+        // 7.1.4 : seul un appui rend le groupe actif (survol et relâchement : rien).
+        if kind == 0 {
+            self.group_activated(group);
+        }
         let Some(id) = self.active_tab(group) else { return };
         let Some((col, line)) = self.cell_at(id, x, y) else { return };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return };

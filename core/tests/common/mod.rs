@@ -63,6 +63,19 @@ pub struct ServerOpts {
     pub none_auth: bool,
     /// 7.1.2 : compte sans mot de passe : mot de passe VIDE accepté.
     pub empty_password: bool,
+    /// 7.1.4 : sessions ouvertes au plus par connexion (0 = sans limite), comme
+    /// `MaxSessions` d'OpenSSH : au-delà, ouverture refusée (`ConnectFailed`).
+    /// Une session compte jusqu'à la réception de la fermeture du CLIENT (une
+    /// fermeture venue du serveur n'est pas décomptée : les tests n'en dépendent pas).
+    pub max_sessions: usize,
+    /// 7.1.4 (audit) : délai avant d'accepter l'ouverture d'une session (réponse
+    /// tardive du serveur).
+    pub open_delay: Duration,
+    /// 7.1.4 (audit) : `n` paquets d'UN octet envoyés avant la confirmation du shell.
+    pub early_tiny: usize,
+    /// 7.1.4 : toute session refusée avec ce motif (ex. « interdit par
+    /// l'administrateur », qui n'est PAS un manque de place).
+    pub refuse_sessions: Option<russh::ChannelOpenFailure>,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -154,6 +167,7 @@ impl TestServer {
                     kbd_round: 0,
                     sftp_channels: HashSet::new(),
                     tcpip_channels: HashSet::new(),
+                    open_sessions: HashSet::new(),
                 };
                 let cfg = Arc::clone(&config);
                 let t = tokio::spawn(async move {
@@ -188,6 +202,8 @@ struct TestHandler {
     sftp_channels: HashSet<ChannelId>,
     /// Canaux `direct-tcpip` : relayés, jamais renvoyés en écho.
     tcpip_channels: HashSet<ChannelId>,
+    /// 7.1.4 : sessions ouvertes, non encore fermées par le client.
+    open_sessions: HashSet<ChannelId>,
 }
 
 impl server::Handler for TestHandler {
@@ -250,8 +266,31 @@ impl server::Handler for TestHandler {
         reply: server::ChannelOpenHandle,
         _session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if !self.opts.open_delay.is_zero() {
+            tokio::time::sleep(self.opts.open_delay).await;
+        }
+        if let Some(reason) = self.opts.refuse_sessions.clone() {
+            reply.reject(reason).await;
+            return Ok(());
+        }
+        if self.opts.max_sessions > 0 && self.open_sessions.len() >= self.opts.max_sessions {
+            self.events.push("session refusée");
+            reply.reject(russh::ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        }
+        self.open_sessions.insert(channel.id());
         self.channels.insert(channel.id(), channel);
         reply.accept().await;
+        Ok(())
+    }
+
+    /// 7.1.4 : fermeture ENVOYÉE PAR LE CLIENT : la session ne compte plus (russh
+    /// n'appelle pas ce crochet quand le client répond à une fermeture du serveur).
+    async fn channel_close(&mut self, channel: ChannelId, _session: &mut Session) -> Result<(), Self::Error> {
+        if self.open_sessions.remove(&channel) {
+            self.events.push("session fermée");
+        }
+        self.channels.remove(&channel);
         Ok(())
     }
 
@@ -338,6 +377,9 @@ impl server::Handler for TestHandler {
                 let r = handle.channel_open_x11("127.0.0.1", 3).await;
                 ev.push(format!("ouverture x11 {}", if r.is_ok() { "acceptée" } else { "refusée" }));
             });
+        }
+        for _ in 0..self.opts.early_tiny {
+            session.data(channel, vec![b'x'])?;
         }
         self.events.push("shell");
         session.channel_success(channel)?;

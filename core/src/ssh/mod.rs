@@ -123,9 +123,19 @@ pub enum ConnError {
     ProxyUnsupported,
     Tcp(String, String),
     Timeout(&'static str),
-    HostKeyChanged { host: String, received: String, expected: String },
-    HostKeyRevoked { host: String, fingerprint: String },
-    HostKeyStrict { host: String, fingerprint: String },
+    HostKeyChanged {
+        host: String,
+        received: String,
+        expected: String,
+    },
+    HostKeyRevoked {
+        host: String,
+        fingerprint: String,
+    },
+    HostKeyStrict {
+        host: String,
+        fingerprint: String,
+    },
     HostKeyNotAccepted,
     HostCertificate,
     KnownHosts(String),
@@ -133,6 +143,10 @@ pub enum ConnError {
     Cancelled,
     Other(String),
     Channel(String),
+    /// 7.1.4 : ouverture d'une session refusée faute de place sur la connexion
+    /// (OpenSSH : `ConnectFailed` quand `MaxSessions` est atteint) ; l'appli ouvre
+    /// alors la vue sur une autre connexion. Texte du refus conservé.
+    SessionRefused(String),
 }
 
 /// V5.2 : messages en paire FR/EN (langue effective au moment de l'affichage).
@@ -178,6 +192,10 @@ impl std::fmt::Display for ConnError {
             Self::Cancelled => tr("connexion annulée", "connection canceled").to_owned(),
             Self::Other(e) => e.clone(),
             Self::Channel(e) => tr_fmt!("canal : {e}", "channel: {e}"),
+            Self::SessionRefused(e) => tr_fmt!(
+                "canal : {e} — le serveur refuse une session de plus sur cette connexion (limite MaxSessions)",
+                "channel: {e} — the server refuses one more session on this connection (MaxSessions limit)"
+            ),
         };
         f.write_str(&s)
     }

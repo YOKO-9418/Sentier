@@ -50,7 +50,9 @@ pub fn kex(post_quantum: bool) -> (&'static str, &'static str) {
 /// Partie droite : nombre de connexions actives.
 pub fn connections(n: usize) -> String {
     match lang() {
-        Lang::Fr => format!("{n} connexion(s)"),
+        Lang::Fr => {
+            format!("{n} {}", super::fr(u64::try_from(n).unwrap_or(u64::MAX), "connexion", "connexions"))
+        }
         Lang::EnUs => format!("{n} {}", en(n, "connection", "connections")),
     }
 }
@@ -58,7 +60,10 @@ pub fn connections(n: usize) -> String {
 /// Partie droite : transferts actifs et débit global (déjà mis en forme).
 pub fn transfers_summary(n: usize, speed: &str) -> String {
     match lang() {
-        Lang::Fr => format!("{n} transfert(s) {speed}"),
+        Lang::Fr => format!(
+            "{n} {} {speed}",
+            super::fr(u64::try_from(n).unwrap_or(u64::MAX), "transfert", "transferts")
+        ),
         Lang::EnUs => format!("{n} {} {speed}", en(n, "transfer", "transfers")),
     }
 }

@@ -20,6 +20,7 @@ pub mod list;
 pub mod lock;
 pub mod menu;
 pub mod palette;
+pub mod paneadapter;
 pub mod panel;
 pub mod prefs;
 pub mod security;
@@ -216,9 +217,17 @@ pub struct State {
     pub dialog_current: Option<dialogs::Pending>,
     pub form: Option<sessions::FormCtx>,
     pub conns: Vec<conns::ConnEntry>,
+    /// 7.1.4 : connexions dont le serveur a refusé une session faute de place
+    /// (`MaxSessions`) : plus proposées pour une nouvelle vue tant qu'aucun de
+    /// leurs onglets ne s'est fermé. Bornée par les connexions existantes.
+    pub full_conns: std::collections::HashSet<u64>,
     pub tabs: Vec<tabs::Tab>,
     pub groups: [tabs::Group; 2],
     pub active_group: usize,
+    /// 7.1.4 : places de chaque barre d'onglets pour des onglets de largeur
+    /// ordinaire (rapportées par l'interface ; `None` : pas encore connues,
+    /// aucun onglet rangé).
+    pub tab_capacity: [Option<usize>; 2],
     pub next_id: u64,
     pub status: String,
     pub status_error: bool,
