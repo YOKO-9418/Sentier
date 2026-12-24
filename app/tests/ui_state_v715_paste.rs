@@ -18,6 +18,7 @@ mod frozen;
 use harness::Harness;
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::settings::Settings;
+use sshclient_app::slint_keys::key_press;
 use sshclient_app::term::input::Shortcut;
 use sshclient_app::term::session::TermCmd;
 use sshclient_core::shortcuts::{ctrl_v_pastes, Command, Owner};
@@ -74,7 +75,7 @@ fn every_key_sends_the_same_bytes(h: &Harness, id: u64, rx: &mut mpsc::Receiver<
         for t in &texts {
             for m in 0..8_u8 {
                 let (ctrl, alt, shift) = (m & 1 != 0, m & 2 != 0, m & 4 != 0);
-                if ctrl_v_pastes(t, ctrl, alt, shift, false) {
+                if ctrl_v_pastes(&key_press(t, ctrl, alt, shift, false), false) {
                     continue; // collage : plus bas
                 }
                 let (used, want) = match frozen::map_key(t, frozen::Mods { ctrl, alt, shift }, app_cursor) {

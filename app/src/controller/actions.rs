@@ -16,7 +16,7 @@ use sshclient_core::actions::{
     clean_output, run_local, split_arguments, summary, Action, ActionKind, Actions,
 };
 use sshclient_core::limits::MAX_ACTION_OUTPUT_BYTES;
-use sshclient_core::shortcuts::{classify, recheck, Bindings, Combo, Command, Conflict, Owner};
+use sshclient_core::shortcuts::{classify, recheck, Bindings, Combo, Command, Conflict, KeyPress, Owner};
 use sshclient_core::ssh::Connection;
 use tokio_util::sync::CancellationToken;
 
@@ -25,6 +25,7 @@ use super::{post, App};
 use crate::i18n::actions as tx;
 use crate::i18n::actions::{combo_label, stored_combo_label};
 use crate::i18n::common;
+use crate::slint_keys::key_press;
 use crate::ui::{ActionButton, ActionItem, ShortcutRow};
 
 /// État des actions et raccourcis (thread UI).
@@ -465,7 +466,7 @@ impl App {
         if !self.st.borrow().act.form_capturing {
             return;
         }
-        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return };
+        let Some(combo) = Combo::from_press(&key_press(text, ctrl, alt, shift, win)) else { return };
         self.action_form_cancel_capture();
         let probe = sshclient_platform::hotkey::probe(&combo);
         let conflicts = self.st.borrow().act.form_conflicts(&combo, probe);
@@ -756,7 +757,7 @@ impl App {
     pub fn shortcuts_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) {
         let Some(row) = self.st.borrow().act.capturing else { return };
         // Modificateur seul : on attend la touche.
-        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return };
+        let Some(combo) = Combo::from_press(&key_press(text, ctrl, alt, shift, win)) else { return };
         self.shortcuts_cancel_capture();
         let Some(owner) = self.st.borrow().act.rows.get(row).copied() else { return };
         let probe = sshclient_platform::hotkey::probe(&combo);
@@ -857,19 +858,11 @@ impl App {
 
     /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de
     /// déclenchement). Appelé APRÈS les raccourcis fixes. Renvoie vrai si traité.
-    pub fn user_shortcut(
-        self: &Rc<Self>,
-        text: &str,
-        ctrl: bool,
-        alt: bool,
-        shift: bool,
-        win: bool,
-        in_text: bool,
-    ) -> bool {
+    pub fn user_shortcut(self: &Rc<Self>, press: &KeyPress<'_>, in_text: bool) -> bool {
         if !self.can_run_background() || self.modal_open() {
             return false;
         }
-        let Some(combo) = Combo::from_slint(text, ctrl, alt, shift, win) else { return false };
+        let Some(combo) = Combo::from_press(press) else { return false };
         if !combo.should_trigger(in_text) {
             return false;
         }

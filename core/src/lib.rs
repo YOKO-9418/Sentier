@@ -3,6 +3,10 @@
 //! Tout ce qui touche au système passe par les traits de [`ports`].
 #![forbid(unsafe_code)]
 
+// Les tests incluent `app/src/slint_keys.rs`, qui nomme cette caisse.
+#[cfg(test)]
+extern crate self as sshclient_core;
+
 pub mod access;
 pub mod actions;
 pub mod appfile;

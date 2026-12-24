@@ -2,9 +2,11 @@
 //!
 //! Tout est envoyé au distant SAUF les raccourcis Ctrl+Maj+… de
 //! l'application. AltGr (= Ctrl+Alt sous Windows) et les touches mortes :
-//! le texte produit par Slint est envoyé tel quel.
+//! le texte produit par le clavier est envoyé tel quel. 7.1.5 : les frappes
+//! arrivent sous forme neutre (`KeyPress`), sans le codage de l'interface.
 
 use alacritty_terminal::term::TermMode;
+use sshclient_core::shortcuts::{Key, KeyPress, Pressed};
 
 /// Modificateurs actifs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -45,47 +47,15 @@ pub enum KeyAction {
     Ignore,
 }
 
-// Codes des touches spéciales de Slint (`slint::platform::Key`).
-const K_BACKSPACE: char = '\u{0008}';
-const K_TAB: char = '\u{0009}';
-const K_RETURN: char = '\u{000a}';
-const K_ESCAPE: char = '\u{001b}';
-const K_BACKTAB: char = '\u{0019}';
-const K_DELETE: char = '\u{007f}';
-const K_UP: char = '\u{F700}';
-const K_DOWN: char = '\u{F701}';
-const K_LEFT: char = '\u{F702}';
-const K_RIGHT: char = '\u{F703}';
-const K_F1: u32 = 0xF704;
-const K_F12: u32 = 0xF70F;
-const K_INSERT: char = '\u{F727}';
-const K_HOME: char = '\u{F729}';
-const K_END: char = '\u{F72B}';
-const K_PAGE_UP: char = '\u{F72C}';
-const K_PAGE_DOWN: char = '\u{F72D}';
-
-fn is_modifier_key(c: char) -> bool {
-    matches!(c, '\u{0010}'..='\u{0018}')
-}
-
-/// Traduit une frappe. `text` est le texte de l'événement Slint.
-pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
-    let mut chars = text.chars();
-    let Some(c) = chars.next() else { return KeyAction::Ignore };
-    let single = chars.next().is_none();
-
-    // V7 : une touche de modificateur SEULE (codes Slint U+0010 à U+0018 :
-    // Maj, Ctrl, Alt, AltGr, Verr. Maj, Maj/Ctrl droits, Win) n'est JAMAIS un
-    // raccourci : vérifié AVANT les raccourcis (avant : Ctrl tenu puis Maj =
-    // U+0010 = « Ctrl+Maj+P » ouvrait la palette ; Ctrl+Maj puis Ctrl droit =
-    // U+0016 = « coller » dans le terminal ; Ctrl+Maj puis Win = U+0017 =
-    // fermeture de l'onglet). Les Ctrl+lettre arrivent sous forme de lettre.
-    if single && is_modifier_key(c) {
-        return KeyAction::Ignore;
-    }
-    // Raccourcis de l'application.
-    if single {
-        if m.ctrl && m.shift && !m.alt {
+/// Traduit une frappe en octets xterm, en raccourci fixe, ou en rien.
+pub fn map_key(p: &KeyPress<'_>, mode: TermMode) -> KeyAction {
+    let m = Mods { ctrl: p.ctrl, alt: p.alt, shift: p.shift };
+    // Raccourcis de l'application. V7 : une touche de modificateur SEULE
+    // (`Pressed::Modifier`) n'en est JAMAIS un (avant : Ctrl tenu puis Maj ouvrait
+    // la palette, Ctrl+Maj puis Ctrl droit collait, Ctrl+Maj puis Win fermait
+    // l'onglet).
+    if m.ctrl && m.shift && !m.alt {
+        if let Pressed::Char(c) = p.key {
             match c.to_ascii_lowercase() {
                 'c' | '\u{3}' => return KeyAction::Shortcut(Shortcut::Copy),
                 'v' => return KeyAction::Shortcut(Shortcut::Paste),
@@ -96,32 +66,49 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
                 _ => {}
             }
         }
-        // V7 F : Ctrl+Tab et Ctrl+Maj+Tab (avant : onglet suivant/précédent
-        // FIXES) sont des commandes assignables (session suivante/précédente,
-        // traitées par l'appelant) ; le terminal n'a aucun encodage pour elles :
-        // jamais envoyées au distant, même désassignées.
-        if m.ctrl && !m.alt && (c == K_TAB || c == K_BACKTAB) {
-            return KeyAction::Ignore;
-        }
-        if m.shift && !m.ctrl && !m.alt && c == K_INSERT {
-            return KeyAction::Shortcut(Shortcut::Paste);
-        }
     }
-    if !single {
+    // V7 F : Ctrl+Tab et Ctrl+Maj+Tab (avant : onglet suivant/précédent FIXES)
+    // sont des commandes assignables (session suivante/précédente, traitées par
+    // l'appelant) ; le terminal n'a aucun encodage pour elles : jamais envoyées
+    // au distant, même désassignées.
+    if m.ctrl && !m.alt && matches!(p.key, Pressed::Named(Key::Tab) | Pressed::BackTab) {
+        return KeyAction::Ignore;
+    }
+    if m.shift && !m.ctrl && !m.alt && p.key == Pressed::Named(Key::Insert) {
+        return KeyAction::Shortcut(Shortcut::Paste);
+    }
+    match p.key {
+        Pressed::Named(k) => named_key(k, m, mode.contains(TermMode::APP_CURSOR)),
+        Pressed::BackTab => csi("Z"),
+        Pressed::Modifier | Pressed::Unknown => KeyAction::Ignore,
         // Texte composé (touches mortes, IME basique) : envoyé tel quel.
-        return KeyAction::Send(text.as_bytes().to_vec());
+        Pressed::Text(t) => KeyAction::Send(t.as_bytes().to_vec()),
+        Pressed::Char(c) => char_key(c, m),
     }
-    let app_cursor = mode.contains(TermMode::APP_CURSOR);
-    let csi = |s: &str| KeyAction::Send(format!("\x1b[{s}").into_bytes());
+}
 
-    // Touches de navigation.
-    let cursor_key = |letter: char| -> KeyAction {
+fn csi(s: &str) -> KeyAction {
+    KeyAction::Send(format!("\x1b[{s}").into_bytes())
+}
+
+/// Octets précédés d'ÉCHAP si Alt est tenu.
+fn esc(mut v: Vec<u8>, m: Mods) -> KeyAction {
+    if m.alt {
+        v.insert(0, 0x1b);
+    }
+    KeyAction::Send(v)
+}
+
+/// Touches sans caractère propre.
+fn named_key(k: Key, m: Mods, app_cursor: bool) -> KeyAction {
+    // ESC O x (`ss3`) ou ESC [ x ; avec modificateurs : ESC [ 1 ; m x.
+    let letter = |l: char, ss3: bool| -> KeyAction {
         if m.any() {
-            csi(&format!("1;{}{letter}", m.param()))
-        } else if app_cursor {
-            KeyAction::Send(format!("\x1bO{letter}").into_bytes())
+            csi(&format!("1;{}{l}", m.param()))
+        } else if ss3 {
+            KeyAction::Send(format!("\x1bO{l}").into_bytes())
         } else {
-            csi(&letter.to_string())
+            csi(&l.to_string())
         }
     };
     let tilde = |n: u8| -> KeyAction {
@@ -131,72 +118,46 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
             csi(&format!("{n}~"))
         }
     };
-    match c {
-        K_UP => return cursor_key('A'),
-        K_DOWN => return cursor_key('B'),
-        K_RIGHT => return cursor_key('C'),
-        K_LEFT => return cursor_key('D'),
-        K_HOME => return cursor_key('H'),
-        K_END => return cursor_key('F'),
-        K_INSERT => return tilde(2),
-        K_PAGE_UP => return tilde(5),
-        K_PAGE_DOWN => return tilde(6),
-        _ => {}
+    match k {
+        Key::Up => letter('A', app_cursor),
+        Key::Down => letter('B', app_cursor),
+        Key::Right => letter('C', app_cursor),
+        Key::Left => letter('D', app_cursor),
+        Key::Home => letter('H', app_cursor),
+        Key::End => letter('F', app_cursor),
+        Key::Insert => tilde(2),
+        Key::Delete => tilde(3),
+        Key::PageUp => tilde(5),
+        Key::PageDown => tilde(6),
+        Key::F(1) => letter('P', true),
+        Key::F(2) => letter('Q', true),
+        Key::F(3) => letter('R', true),
+        Key::F(4) => letter('S', true),
+        Key::F(5) => tilde(15),
+        Key::F(n @ 6..=10) => tilde(n.saturating_add(11)),
+        Key::F(n @ 11..=12) => tilde(n.saturating_add(12)),
+        // F13 et au-delà : non gérées.
+        Key::F(_) => KeyAction::Ignore,
+        Key::Enter => esc(vec![b'\r'], m),
+        Key::Backspace => esc(vec![if m.ctrl { 0x08 } else { 0x7f }], m),
+        Key::Escape => esc(vec![0x1b], m),
+        Key::Tab if m.shift => csi("Z"),
+        Key::Tab => esc(vec![b'\t'], m),
+        Key::Space => char_key(' ', m),
+        Key::Char(c) => char_key(c, m),
     }
-    let code = u32::from(c);
-    if (K_F1..=K_F12).contains(&code) {
-        let n = code - K_F1 + 1;
-        return match n {
-            1..=4 => {
-                let letter =
-                    char::from(b"PQRS".get(usize::try_from(n - 1).unwrap_or(0)).copied().unwrap_or(b'P'));
-                if m.any() {
-                    csi(&format!("1;{}{letter}", m.param()))
-                } else {
-                    KeyAction::Send(format!("\x1bO{letter}").into_bytes())
-                }
-            }
-            _ => {
-                let t: u8 = match n {
-                    5 => 15,
-                    6 => 17,
-                    7 => 18,
-                    8 => 19,
-                    9 => 20,
-                    10 => 21,
-                    11 => 23,
-                    _ => 24,
-                };
-                tilde(t)
-            }
-        };
-    }
-    if (0xF700..=0xF8FF).contains(&code) {
-        // Autre touche spéciale non gérée (F13+, etc.).
-        return KeyAction::Ignore;
-    }
+}
 
-    let esc = |mut v: Vec<u8>| {
-        if m.alt {
-            v.insert(0, 0x1b);
-        }
-        KeyAction::Send(v)
-    };
-    match c {
-        K_RETURN | '\r' => return esc(vec![b'\r']),
-        K_BACKSPACE => return esc(vec![if m.ctrl { 0x08 } else { 0x7f }]),
-        K_DELETE => return tilde(3),
-        K_ESCAPE => return esc(vec![0x1b]),
-        K_BACKTAB => return csi("Z"),
-        K_TAB if m.shift => return csi("Z"),
-        K_TAB => return esc(vec![b'\t']),
-        _ => {}
+/// Un caractère : tel quel, Ctrl+caractère (contrôle), Alt+caractère (ÉCHAP).
+fn char_key(c: char, m: Mods) -> KeyAction {
+    let text = || c.to_string().into_bytes();
+    // Une fin de ligne livrée comme caractère : la touche Entrée.
+    if c == '\r' {
+        return esc(vec![b'\r'], m);
     }
-
     // AltGr (Ctrl+Alt) produisant un caractère : texte tel quel.
-    let altgr = m.ctrl && m.alt;
-    if altgr && !c.is_ascii_alphabetic() && !c.is_control() {
-        return KeyAction::Send(text.as_bytes().to_vec());
+    if m.ctrl && m.alt && !c.is_ascii_alphabetic() && !c.is_control() {
+        return KeyAction::Send(text());
     }
     if m.ctrl {
         let ctl = match c {
@@ -213,13 +174,10 @@ pub fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
             _ => None,
         };
         if let Some(b) = ctl {
-            return esc(vec![b]);
+            return esc(vec![b], m);
         }
     }
-    if c.is_control() {
-        return esc(text.as_bytes().to_vec());
-    }
-    esc(text.as_bytes().to_vec())
+    esc(text(), m)
 }
 
 /// Bouton de souris.
@@ -298,6 +256,12 @@ pub fn encode_mouse(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::slint_keys::key_press;
+
+    /// Frappe telle que Slint la livre → octets, raccourci ou rien.
+    fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
+        super::map_key(&key_press(text, m.ctrl, m.alt, m.shift, false), mode)
+    }
 
     const N: Mods = Mods { ctrl: false, alt: false, shift: false };
     const C: Mods = Mods { ctrl: true, alt: false, shift: false };

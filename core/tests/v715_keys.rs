@@ -7,16 +7,21 @@
 #[path = "frozen_714/combo.rs"]
 mod frozen;
 
+/// Traduction des touches de Slint (frontière, côté `app`).
+#[path = "../../app/src/slint_keys.rs"]
+mod slint_keys;
+
+use slint_keys::key_press;
 use sshclient_core::shortcuts::{ctrl_v_pastes, Combo, Key};
 
 /// Frappe Slint → combinaison (seul point à adapter si l'API change).
 fn combo(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
-    Combo::from_slint(text, ctrl, alt, shift, win)
+    Combo::from_press(&key_press(text, ctrl, alt, shift, win))
 }
 
 /// Frappe Slint → « Ctrl+V colle » (idem).
 fn pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
-    ctrl_v_pastes(text, ctrl, alt, shift, to_remote)
+    ctrl_v_pastes(&key_press(text, ctrl, alt, shift, false), to_remote)
 }
 
 fn mods(m: u8) -> (bool, bool, bool, bool) {

@@ -12,6 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
+use sshclient_core::shortcuts::{ctrl_v_pastes, Key, KeyPress, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use sshclient_core::tabstrip::{self, Overflow, Strip};
 use tokio::sync::mpsc;
@@ -22,6 +23,7 @@ use super::files::FilesTab;
 use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
+use crate::slint_keys::key_press;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
@@ -996,14 +998,15 @@ impl App {
             let s = &self.st.borrow().settings;
             (s.wheel_zoom, s.wheel_zoom_plain)
         };
-        if zoom_enabled && ctrl && !alt && !shift && text == "0" {
+        let press = key_press(text, ctrl, alt, shift, false);
+        if zoom_enabled && ctrl && !alt && !shift && press.key == Pressed::Char('0') {
             self.zoom_reset();
             return true;
         }
         if zoom_enabled && plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
-            let page = match text {
-                "\u{F72C}" => 1,
-                "\u{F72D}" => -1,
+            let page = match press.key {
+                Pressed::Named(Key::PageUp) => 1,
+                Pressed::Named(Key::PageDown) => -1,
                 _ => 0,
             };
             if page != 0 {
@@ -1021,11 +1024,11 @@ impl App {
         // 7.1.3 : Ctrl+V seul colle (raccourci fixe du terminal), sauf réglage
         // « Ctrl+V envoyé au distant ».
         let ctrl_v_remote = self.st.borrow().settings.ctrl_v_remote;
-        if sshclient_core::shortcuts::ctrl_v_pastes(text, ctrl, alt, shift, ctrl_v_remote) {
+        if ctrl_v_pastes(&press, ctrl_v_remote) {
             self.shortcut(Shortcut::Paste);
             return true;
         }
-        match map_key(text, Mods { ctrl, alt, shift }, mode) {
+        match map_key(&press, mode) {
             // Raccourcis fixes : prioritaires.
             KeyAction::Shortcut(s) => {
                 self.shortcut(s);
@@ -1033,7 +1036,7 @@ impl App {
             }
             // Raccourci assigné (Ctrl ou touche F seulement dans un terminal),
             // sinon la touche part au distant.
-            _ if self.user_shortcut(text, ctrl, alt, shift, false, true) => true,
+            _ if self.user_shortcut(&press, true) => true,
             KeyAction::Send(b) => {
                 self.send_input(id, b);
                 true
@@ -1047,13 +1050,13 @@ impl App {
         if self.keys_blocked() {
             return true;
         }
-        self.fixed_global_key(text, ctrl, alt, shift)
-            || self.user_shortcut(text, ctrl, alt, shift, win, false)
+        let press = key_press(text, ctrl, alt, shift, win);
+        self.fixed_global_key(&press) || self.user_shortcut(&press, false)
     }
 
     /// Raccourcis fixes globaux de la V1 (onglets, disposition).
-    pub fn fixed_global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
-        match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
+    pub fn fixed_global_key(self: &Rc<Self>, press: &KeyPress<'_>) -> bool {
+        match map_key(press, TermMode::empty()) {
             KeyAction::Shortcut(
                 s @ (Shortcut::NewTerminal | Shortcut::CloseTab | Shortcut::SideBySide | Shortcut::Palette),
             ) => {

@@ -44,6 +44,37 @@ pub enum Key {
     Right,
 }
 
+/// 7.1.5 : ce qu'une frappe désigne, sans rien du codage de l'interface qui la
+/// livre (traduction à la frontière : `app/src/slint_keys.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed<'a> {
+    /// Touche sans caractère propre : navigation, F1 à F24, Tab, Échap, Entrée,
+    /// Retour arrière, Suppr, Inser.
+    Named(Key),
+    /// Maj+Tab, livrée comme une touche à part.
+    BackTab,
+    /// Touche de modificateur SEULE (Ctrl droit compris) : ne déclenche ni
+    /// n'envoie jamais rien.
+    Modifier,
+    /// Touche sans signification pour l'application : ignorée.
+    Unknown,
+    /// Un caractère, tel que livré (casse gardée ; Ctrl+lettre parfois déjà sous
+    /// forme de caractère de contrôle).
+    Char(char),
+    /// Texte composé (touches mortes, IME).
+    Text(&'a str),
+}
+
+/// 7.1.5 : une frappe et les modificateurs tenus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyPress<'a> {
+    pub key: Pressed<'a>,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
+}
+
 const NAMED: [(Key, &str); 16] = [
     (Key::Tab, "Tab"),
     (Key::Escape, "Échap"),
@@ -182,50 +213,26 @@ impl Combo {
         Ok(c)
     }
 
-    /// Combinaison à partir d'un évènement clavier Slint (`None` : modificateur seul ou touche ignorée).
-    pub fn from_slint(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
-        let mut it = text.chars();
-        let ch = it.next()?;
-        if it.next().is_some() {
-            return None;
-        }
-        let (key, shift) = match ch {
-            '\t' => (Key::Tab, shift),
-            '\u{19}' => (Key::Tab, true), // Maj+Tab (« backtab »)
-            '\u{1b}' => (Key::Escape, shift),
-            '\n' | '\r' => (Key::Enter, shift),
-            ' ' => (Key::Space, shift),
-            '\u{8}' => (Key::Backspace, shift),
-            '\u{7f}' => (Key::Delete, shift),
-            '\u{F700}' => (Key::Up, shift),
-            '\u{F701}' => (Key::Down, shift),
-            '\u{F702}' => (Key::Left, shift),
-            '\u{F703}' => (Key::Right, shift),
-            '\u{F727}' => (Key::Insert, shift),
-            '\u{F729}' => (Key::Home, shift),
-            '\u{F72B}' => (Key::End, shift),
-            '\u{F72C}' => (Key::PageUp, shift),
-            '\u{F72D}' => (Key::PageDown, shift),
-            c if ('\u{F704}'..='\u{F71B}').contains(&c) => {
-                let n = u32::from(c).saturating_sub(0xF704).saturating_add(1);
-                (Key::F(u8::try_from(n).ok()?), shift)
-            }
-            // Autres touches spéciales (modificateurs seuls, etc.) : ignorées.
-            c if ('\u{F700}'..='\u{F8FF}').contains(&c) => return None,
-            // V7 : codes Slint des touches de modificateur SEULES (Maj, Ctrl,
-            // Alt, AltGr, Verr. Maj, Maj/Ctrl droits, Win) : jamais une
-            // combinaison (avant : Ctrl tenu puis Maj était lu « Ctrl+Maj+P »,
-            // déclenchait un raccourci assigné ou était capturé tel quel).
-            '\u{10}'..='\u{18}' => return None,
+    /// Combinaison d'une frappe (`None` : modificateur seul, texte composé ou
+    /// touche ignorée).
+    pub fn from_press(p: &KeyPress<'_>) -> Option<Combo> {
+        let (key, shift) = match p.key {
+            Pressed::Named(k) => (k, p.shift),
+            Pressed::BackTab => (Key::Tab, true),
+            // V7 : modificateur seul : jamais une combinaison (avant : Ctrl tenu
+            // puis Maj était lu « Ctrl+Maj+P »).
+            Pressed::Modifier | Pressed::Unknown | Pressed::Text(_) => return None,
+            Pressed::Char('\r') => (Key::Enter, p.shift),
+            Pressed::Char(' ') => (Key::Space, p.shift),
             // Ctrl+lettre peut arriver comme caractère de contrôle 1..26.
-            c if (c as u32) >= 1 && (c as u32) <= 26 && ctrl => (
-                Key::Char(char::from(b'A'.saturating_add(u8::try_from(c as u32).ok()?.saturating_sub(1)))),
-                shift,
-            ),
-            c if c.is_control() => return None,
-            c => (Key::Char(c.to_uppercase().next().unwrap_or(c)), shift),
+            Pressed::Char(c @ '\u{1}'..='\u{1a}') if p.ctrl => {
+                let n = u8::try_from(u32::from(c)).ok()?;
+                (Key::Char(char::from(b'A'.saturating_add(n.saturating_sub(1)))), p.shift)
+            }
+            Pressed::Char(c) if c.is_control() => return None,
+            Pressed::Char(c) => (Key::Char(c.to_uppercase().next().unwrap_or(c)), p.shift),
         };
-        Some(Combo { ctrl, alt, shift, win, key })
+        Some(Combo { ctrl: p.ctrl, alt: p.alt, shift, win: p.win, key })
     }
 }
 
@@ -570,13 +577,13 @@ pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
     ]
 }
 
-/// 7.1.3 : Ctrl+V SEUL (ni Alt ni Maj ; Slint livre la lettre) colle dans un
-/// terminal, comme Ctrl+Maj+V. `to_remote` (réglage `ctrl_v_remote`, désactivé
-/// par défaut) le rend au distant (^V, 0x16). Audit Ra-1 : JAMAIS U+0016, qui
-/// est pour Slint la touche Ctrl droit seule.
+/// 7.1.3 : Ctrl+V SEUL (la lettre, ni Alt ni Maj) colle dans un terminal, comme
+/// Ctrl+Maj+V. `to_remote` (réglage `ctrl_v_remote`, désactivé par défaut) le
+/// rend au distant (^V, 0x16). Audit Ra-1 : JAMAIS la touche Ctrl droit seule
+/// (`Pressed::Modifier`, livrée par Slint comme U+0016).
 #[must_use]
-pub fn ctrl_v_pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
-    ctrl && !alt && !shift && !to_remote && matches!(text, "v" | "V")
+pub fn ctrl_v_pastes(p: &KeyPress<'_>, to_remote: bool) -> bool {
+    p.ctrl && !p.alt && !p.shift && !to_remote && matches!(p.key, Pressed::Char('v' | 'V'))
 }
 
 /// Conflit détecté pour une assignation.
@@ -799,19 +806,35 @@ pub fn recheck(assigned: &mut Vec<(Owner, Combo)>) -> Vec<(Owner, String)> {
     cleared
 }
 
+/// Traduction des touches de Slint, incluse pour les tests seulement (`core` ne
+/// connaît pas ce codage).
+#[cfg(test)]
+#[path = "../../app/src/slint_keys.rs"]
+mod slint_keys;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
 
+    /// Frappe telle que Slint la livre → combinaison.
+    fn from_slint(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
+        Combo::from_press(&slint_keys::key_press(text, ctrl, alt, shift, win))
+    }
+
+    /// Frappe telle que Slint la livre → « Ctrl+V colle ».
+    fn ctrl_v(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
+        ctrl_v_pastes(&slint_keys::key_press(text, ctrl, alt, shift, false), to_remote)
+    }
+
     #[test]
     fn v713_ctrl_v_pastes_never_sends_ctrl_v() {
         // Avant 7.1.3 : Ctrl+V seul partait au distant (^V, 0x16).
         for t in ["v", "V"] {
-            assert!(ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+            assert!(ctrl_v(t, true, false, false, false), "{t:?}");
             // Réglage « Ctrl+V au distant » : la touche n'est plus un collage.
-            assert!(!ctrl_v_pastes(t, true, false, false, true), "{t:?}");
+            assert!(!ctrl_v(t, true, false, false, true), "{t:?}");
         }
         // Ctrl+Maj+V (collage fixe), AltGr, Alt, touche seule, autre lettre : pas ce raccourci.
         for (t, c, a, s) in [
@@ -820,15 +843,15 @@ mod tests {
             ("v", false, true, false),
             ("v", false, false, false),
         ] {
-            assert!(!ctrl_v_pastes(t, c, a, s, false), "{t:?} {c} {a} {s}");
+            assert!(!ctrl_v(t, c, a, s, false), "{t:?} {c} {a} {s}");
         }
         for t in ["c", "\u{3}", "vv", "", "\u{11}"] {
-            assert!(!ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+            assert!(!ctrl_v(t, true, false, false, false), "{t:?}");
         }
         // Audit 7.1.3 Ra-1 : U+0016 est, pour Slint, la touche Ctrl DROIT
         // (`Key::ControlR`), livrée avec ctrl = vrai : l'appuyer seule (avant Ctrl+C)
         // ne doit jamais coller. Ctrl+V arrive toujours comme la lettre « v ».
-        assert!(!ctrl_v_pastes("\u{16}", true, false, false, false), "Ctrl droit seul");
+        assert!(!ctrl_v("\u{16}", true, false, false, false), "Ctrl droit seul");
         // Ctrl+V est un raccourci fixe du terminal : jamais assigné à une commande en silence.
         let combo = Combo::new(true, false, false, Key::Char('V'));
         assert!(fixed_in_context(&combo, true, false));
@@ -880,20 +903,20 @@ mod tests {
 
     #[test]
     fn from_slint_events() {
-        let c = Combo::from_slint("\u{F708}", false, false, false, false).unwrap();
+        let c = from_slint("\u{F708}", false, false, false, false).unwrap();
         assert_eq!(c.to_string(), "F5");
-        assert_eq!(Combo::from_slint("\u{F71B}", false, false, false, false).unwrap().to_string(), "F24");
-        assert_eq!(Combo::from_slint("a", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+A");
-        assert_eq!(Combo::from_slint("\u{1}", true, false, false, false).unwrap().to_string(), "Ctrl+A");
-        assert_eq!(Combo::from_slint("\t", false, false, false, false).unwrap().to_string(), "Tab");
-        assert_eq!(Combo::from_slint("\u{19}", false, false, true, false).unwrap().to_string(), "Maj+Tab");
-        assert_eq!(Combo::from_slint("\u{1b}", false, false, false, false).unwrap().to_string(), "Échap");
-        assert_eq!(Combo::from_slint("\n", false, false, false, false).unwrap().to_string(), "Entrée");
-        assert_eq!(Combo::from_slint("e", false, false, false, true).unwrap().to_string(), "Win+E");
+        assert_eq!(from_slint("\u{F71B}", false, false, false, false).unwrap().to_string(), "F24");
+        assert_eq!(from_slint("a", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+A");
+        assert_eq!(from_slint("\u{1}", true, false, false, false).unwrap().to_string(), "Ctrl+A");
+        assert_eq!(from_slint("\t", false, false, false, false).unwrap().to_string(), "Tab");
+        assert_eq!(from_slint("\u{19}", false, false, true, false).unwrap().to_string(), "Maj+Tab");
+        assert_eq!(from_slint("\u{1b}", false, false, false, false).unwrap().to_string(), "Échap");
+        assert_eq!(from_slint("\n", false, false, false, false).unwrap().to_string(), "Entrée");
+        assert_eq!(from_slint("e", false, false, false, true).unwrap().to_string(), "Win+E");
         // AltGr+é (AZERTY) : Ctrl+Alt+É.
-        assert_eq!(Combo::from_slint("é", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+É");
+        assert_eq!(from_slint("é", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+É");
         // Modificateur seul / touches spéciales ignorées.
-        assert!(Combo::from_slint("\u{F8FF}", true, false, false, false).is_none());
+        assert!(from_slint("\u{F8FF}", true, false, false, false).is_none());
         // V7 : codes Slint des touches de modificateur seules (U+0010 à U+0018),
         // sous toute combinaison : jamais une combinaison (ni capturée, ni
         // déclenchée) ; les Ctrl+lettre hors de cette plage restent lues.
@@ -901,16 +924,13 @@ mod tests {
             let k = char::from_u32(code).unwrap().to_string();
             for m in 0..16_u8 {
                 let (c, a, s, w) = (m & 1 != 0, m & 2 != 0, m & 4 != 0, m & 8 != 0);
-                assert!(Combo::from_slint(&k, c, a, s, w).is_none(), "{code:#x} {m}");
+                assert!(from_slint(&k, c, a, s, w).is_none(), "{code:#x} {m}");
             }
         }
-        assert_eq!(Combo::from_slint("\u{f}", true, false, false, false).unwrap().to_string(), "Ctrl+O");
-        assert_eq!(
-            Combo::from_slint("\u{19}", true, false, true, false).unwrap().to_string(),
-            "Ctrl+Maj+Tab"
-        );
-        assert!(Combo::from_slint("", true, false, false, false).is_none());
-        assert!(Combo::from_slint("ab", false, false, false, false).is_none());
+        assert_eq!(from_slint("\u{f}", true, false, false, false).unwrap().to_string(), "Ctrl+O");
+        assert_eq!(from_slint("\u{19}", true, false, true, false).unwrap().to_string(), "Ctrl+Maj+Tab");
+        assert!(from_slint("", true, false, false, false).is_none());
+        assert!(from_slint("ab", false, false, false, false).is_none());
     }
 
     #[test]
@@ -1036,11 +1056,11 @@ mod tests {
         assert_eq!(d(Command::GoSession1), "Ctrl+F1");
         assert_eq!(d(Command::GoSession9), "Ctrl+F9");
         assert_eq!(d(Command::ToggleConsoleFiles), "Ctrl+Maj+F");
-        let ctab = Combo::from_slint("\t", true, false, false, false).unwrap();
+        let ctab = from_slint("\t", true, false, false, false).unwrap();
         assert_eq!(Some(ctab), Command::NextSession.default_combo());
-        let cstab = Combo::from_slint("\u{19}", true, false, true, false).unwrap();
+        let cstab = from_slint("\u{19}", true, false, true, false).unwrap();
         assert_eq!(Some(cstab), Command::PrevSession.default_combo());
-        assert_eq!(Combo::from_slint("\t", true, false, true, false), Command::PrevSession.default_combo());
+        assert_eq!(from_slint("\t", true, false, true, false), Command::PrevSession.default_combo());
         // Plus de conflit « fixe » : seulement « déjà assigné » s'il l'est.
         let me = Owner::Action(7);
         assert!(classify(&ctab, &[], me, None).is_empty());

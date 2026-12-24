@@ -10,6 +10,7 @@ pub mod notices;
 pub mod png;
 pub mod prefs_tabs;
 pub mod settings;
+pub mod slint_keys;
 #[cfg(test)]
 mod stored_formats;
 pub mod term;

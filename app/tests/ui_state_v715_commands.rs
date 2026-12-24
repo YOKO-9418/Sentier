@@ -21,6 +21,7 @@ use sshclient_app::controller::palette::{AppCmd, PCmd, PItem, PaletteState};
 use sshclient_app::controller::panel::Panel;
 use sshclient_app::controller::tabs::{NewTab, TabKind};
 use sshclient_app::settings::Settings;
+use sshclient_app::slint_keys::key_press;
 use sshclient_app::term::input::Shortcut;
 use sshclient_app::ui::IconName;
 use sshclient_core::ports::fake::ScriptedAuthenticator;
@@ -597,7 +598,7 @@ fn refused_under_dialog_and_locked(h: &Harness, act: u64) {
             check(&format!("{c:?} (terminal)"));
             assert!(h.app.files_key(0, F12, true, false, false), "touche consommée");
             check(&format!("{c:?} (fichiers)"));
-            assert!(!h.app.user_shortcut(F12, true, false, false, false, true));
+            assert!(!h.app.user_shortcut(&key_press(F12, true, false, false, false), true));
             check(&format!("{c:?} (assigné)"));
             bind(h, c, c.default_combo());
         }

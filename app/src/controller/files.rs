@@ -20,6 +20,7 @@ use sshclient_core::sftp::{
     ConflictRequest, Count, Direction, Entry, EntryKind, JobId, JobState, QueueSnapshot, Sftp, SftpError,
     TransferItem, TransferOptions, TransferQueue,
 };
+use sshclient_core::shortcuts::{Key, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -30,6 +31,7 @@ use super::{post, App};
 use crate::i18n::common;
 use crate::i18n::files as tr;
 use crate::settings::Settings;
+use crate::slint_keys::key_press;
 use crate::ui::{FileRow, FilesState, IconName, TransferRow};
 
 const LOCAL: usize = 0;
@@ -1154,37 +1156,36 @@ impl App {
         if self.keys_blocked() {
             return true;
         }
-        if self.fixed_global_key(text, ctrl, alt, shift) {
+        let press = key_press(text, ctrl, alt, shift, false);
+        if self.fixed_global_key(&press) {
             return true;
         }
         let Some(tab) = self.files_tab_of(group) else { return false };
         let Some(side) = self.with_files(tab, |f| f.active) else { return false };
-        let mut chars = text.chars();
-        let c = chars.next().unwrap_or('\0');
-        if chars.next().is_some() {
-            return false;
-        }
-        match (c, ctrl, alt) {
-            ('\u{F705}', false, false) => self.rename_dialog(tab), // F2
-            ('\u{F708}', false, false) => self.copy_selection(tab, false), // F5
-            ('\u{F709}', false, false) => self.copy_selection(tab, true), // F6
-            ('\u{F70A}', false, false) => self.mkdir_dialog(tab),  // F7
-            ('\u{F70B}' | '\u{7f}', false, false) => self.delete_dialog(tab), // F8 / Suppr
-            ('\n', false, true) => self.props_dialog(tab),         // Alt+Entrée
-            ('\n', false, false) => {
+        use Pressed::{BackTab, Char, Named, Text};
+        match (press.key, ctrl, alt) {
+            // Texte composé : rien.
+            (Text(_), ..) => return false,
+            (Named(Key::F(2)), false, false) => self.rename_dialog(tab), // F2
+            (Named(Key::F(5)), false, false) => self.copy_selection(tab, false), // F5
+            (Named(Key::F(6)), false, false) => self.copy_selection(tab, true), // F6
+            (Named(Key::F(7)), false, false) => self.mkdir_dialog(tab),  // F7
+            (Named(Key::F(8) | Key::Delete), false, false) => self.delete_dialog(tab), // F8 / Suppr
+            (Named(Key::Enter), false, true) => self.props_dialog(tab),  // Alt+Entrée
+            (Named(Key::Enter), false, false) => {
                 let row = self.with_files(tab, |f| f.side(side).cursor).unwrap_or(0);
                 self.open_row(tab, side, row);
             }
-            ('\u{8}', false, false) => self.go_up(tab, side),
-            ('\t' | '\u{19}', false, false) => {
+            (Named(Key::Backspace), false, false) => self.go_up(tab, side),
+            (Named(Key::Tab) | BackTab, false, false) => {
                 self.with_files(tab, |f| f.active = if f.hide_local { REMOTE } else { 1 - f.active });
                 self.refresh_files_views();
             }
-            ('h' | 'H' | '\u{8}', true, true) => {
+            (Char('h' | 'H') | Named(Key::Backspace), true, true) => {
                 let v = self.with_files(tab, |f| !f.show_hidden).unwrap_or(false);
                 self.files_action(group, "show-hidden", 0, if v { "1" } else { "0" });
             }
-            ('a' | 'A' | '\u{1}', true, false) => {
+            (Char('a' | 'A' | '\u{1}'), true, false) => {
                 self.with_files(tab, |f| {
                     let s = f.side_mut(side);
                     let last = s.rows.len().saturating_sub(1);
@@ -1193,15 +1194,15 @@ impl App {
                 self.refresh_selection(tab, side);
             }
             // V7 : U+0012 retiré (code Slint de la touche Alt seule, pas Ctrl+R).
-            ('r' | 'R', true, false) => self.list_side(tab, side),
-            ('\u{F700}', false, false) => self.move_cursor(tab, side, -1, None, shift),
-            ('\u{F701}', false, false) => self.move_cursor(tab, side, 1, None, shift),
-            ('\u{F72C}', false, false) => self.move_cursor(tab, side, -20, None, shift),
-            ('\u{F72D}', false, false) => self.move_cursor(tab, side, 20, None, shift),
-            ('\u{F729}', false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
-            ('\u{F72B}', false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
+            (Char('r' | 'R'), true, false) => self.list_side(tab, side),
+            (Named(Key::Up), false, false) => self.move_cursor(tab, side, -1, None, shift),
+            (Named(Key::Down), false, false) => self.move_cursor(tab, side, 1, None, shift),
+            (Named(Key::PageUp), false, false) => self.move_cursor(tab, side, -20, None, shift),
+            (Named(Key::PageDown), false, false) => self.move_cursor(tab, side, 20, None, shift),
+            (Named(Key::Home), false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
+            (Named(Key::End), false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
             // Raccourcis assignés (après les raccourcis fixes de la vue Fichiers).
-            _ => return self.user_shortcut(text, ctrl, alt, shift, false, false),
+            _ => return self.user_shortcut(&press, false),
         }
         true
     }
