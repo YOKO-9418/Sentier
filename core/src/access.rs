@@ -12,11 +12,15 @@ use crate::secret::SecretString;
 use crate::tr_fmt;
 use crate::vault::{Vault, VaultError};
 
-/// « Mot de passe incorrect (2 essais restants). », accordé (7.1.4).
+/// « Nom ou mot de passe Windows incorrect (2 essais restants). », accordé (7.1.4).
 fn incorrect_message(left: u32) -> String {
     let tries = crate::display::en_n(left, "try", "tries");
     let essais = crate::display::fr_n(left, "essai restant", "essais restants");
-    tr_fmt!("Mot de passe incorrect ({left} {essais}).", "Incorrect password ({left} {tries} left).")
+    // 7.1.5 : Windows ne dit pas lequel des deux est refusé.
+    tr_fmt!(
+        "Nom ou mot de passe Windows incorrect ({left} {essais}).",
+        "Incorrect Windows name or password ({left} {tries} left)."
+    )
 }
 
 fn hello_refused() -> String {
@@ -826,7 +830,7 @@ mod tests {
         s.on_hello(VerifyOutcome::Unavailable);
         s.on_password(PasswordOutcome::Incorrect);
         let LockState::Unavailable { message, .. } = &s.state else { panic!("{:?}", s.state) };
-        assert_eq!(message, "Incorrect password (2 tries left).");
+        assert_eq!(message, "Incorrect Windows name or password (2 tries left).");
         assert_eq!(
             ConfigError::UnknownSession("web".into()).to_string(),
             "session “web” not found or not editable from the application"

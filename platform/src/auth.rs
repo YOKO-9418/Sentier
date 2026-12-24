@@ -236,8 +236,7 @@ fn is_marshaled(user: &SecretBuf) -> bool {
 
 /// Tampon d'entrée de CredUI : nom du compte courant, sans mot de passe. `None` :
 /// champ vide (préremplissage facultatif).
-fn prefill() -> Option<Vec<u8>> {
-    let (user, domain) = current_account()?;
+fn prefill(user: &str, domain: &str) -> Option<Vec<u8>> {
     let name = wide(&format!("{domain}\\{user}"));
     let empty = [0u16; 1];
     let (name, empty) = (PCWSTR(name.as_ptr()), PCWSTR(empty.as_ptr()));
@@ -260,11 +259,20 @@ fn prefill() -> Option<Vec<u8>> {
 /// visage et l'empreinte, dont la réponse ne contient aucun mot de passe : la
 /// vérification échouait à chaque essai.
 pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
+    let Some((user, domain)) = current_account() else { return account_not_found() };
+    let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
     let caption = wide(CREDUI_CAPTION);
-    let prompt = wide(&tr_fmt!(
-        "Saisissez votre mot de passe Windows, pas le code PIN : {message}\nCompte Microsoft, professionnel ou scolaire : si le nom proposé est refusé, remplacez-le par l'adresse e-mail.",
-        "Enter your Windows password, not the PIN: {message}\nMicrosoft, work or school account: if the suggested name is refused, replace it with the email address."
-    ));
+    let mut prompt = tr_fmt!(
+        "Saisissez votre mot de passe Windows, pas le code PIN : {message}",
+        "Enter your Windows password, not the PIN: {message}"
+    );
+    if current.may_use_email() {
+        prompt.push_str(tr(
+            "\nCompte Microsoft, professionnel ou scolaire : si le nom proposé est refusé, remplacez-le par l'adresse e-mail.",
+            "\nMicrosoft, work or school account: if the suggested name is refused, replace it with the email address.",
+        ));
+    }
+    let prompt = wide(&prompt);
     let info = CREDUI_INFOW {
         cbSize: u32::try_from(std::mem::size_of::<CREDUI_INFOW>()).unwrap_or(0),
         hwndParent: hwnd(window).unwrap_or_default(),
@@ -272,7 +280,7 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
         pszCaptionText: PCWSTR(caption.as_ptr()),
         hbmBanner: Default::default(),
     };
-    let input = prefill();
+    let input = prefill(&user, &domain);
     let mut package = 0u32;
     let mut out = AuthBlob { ptr: std::ptr::null_mut(), len: 0 };
     // SAFETY: structures, chaînes et tampon d'entrée locaux vivants pendant l'appel ;
@@ -314,13 +322,11 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
         // pas de mot de passe (le nom saisi dans la boîte est ignoré).
         return blank_account();
     }
-    let Some((user, domain)) = current_account() else { return account_not_found() };
-    let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
     let Some((user, domain)) = logon_name(&name, &current) else {
         return PasswordOutcome::Failed(
             tr(
-                "ce nom n'est pas celui du compte Windows ouvert ; gardez le nom proposé ou saisissez l'adresse e-mail du compte.",
-                "this name is not the current Windows account; keep the suggested name or enter the account's email address.",
+                "ce nom n'est pas celui du compte Windows ouvert ; gardez le nom proposé.",
+                "this name is not the current Windows account; keep the suggested name.",
             )
             .into(),
         );
@@ -330,8 +336,8 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
         // jamais la preuve d'un compte sans mot de passe.
         PasswordOutcome::NoPassword => PasswordOutcome::Failed(
             tr(
-                "connexion restreinte pour ce compte (code 1327)",
-                "sign-in restricted for this account (code 1327)",
+                "ouverture de session Windows restreinte pour ce compte (code 1327)",
+                "Windows sign-in restricted for this account (code 1327)",
             )
             .into(),
         ),
@@ -626,7 +632,7 @@ mod tests {
     fn v715_prefill_is_the_current_account() {
         use super::*;
         let (user, domain) = current_account().unwrap();
-        let bytes = prefill().unwrap();
+        let bytes = prefill(&user, &domain).unwrap();
         // SAFETY: allocation CoTaskMem de la même taille, copiée puis donnée à `AuthBlob`.
         let blob = unsafe {
             let ptr = windows::Win32::System::Com::CoTaskMemAlloc(bytes.len());
