@@ -591,8 +591,9 @@ where
     config.preferred = preferred(&known_algs);
     config.nodelay = true;
     // Audit 7.1.5 (C-2) : les données sont bornées en octets par la fenêtre, ce nombre ne
-    // borne que les messages de contrôle (tous petits : voir `exit_signal`). À 100, un canal qui envoie beaucoup sans lire
-    // (programme derrière un tunnel) remplissait sa file et figeait toute la connexion.
+    // borne que les messages de contrôle, tous petits (voir `exit_signal`). À 100, un
+    // canal qui envoie beaucoup sans lire (programme derrière un tunnel) remplissait sa
+    // file et figeait toute la connexion.
     config.channel_buffer_size = MAX_CHANNEL_QUEUE_MESSAGES;
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);

@@ -262,6 +262,7 @@ impl App {
             // 7.1.5 (audit) : détruit dans la tâche, jamais sur le fil de l'interface
             // (la file de réception est vidée à la destruction).
             self.ctx.rt.spawn(async move {
+                let shell = shell; // capture entière : sinon seul `writer` part dans la tâche
                 let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, shell.writer.close()).await;
             });
             return;

@@ -392,7 +392,7 @@ async fn v715_oversized_exit_signal_cuts_the_connection() {
         });
         ok.await.expect("réponse attendue");
         assert_eq!(*c.state().borrow(), ConnState::Connected);
-        sh.writer.send(format!("signal {which} 5000").as_bytes()).await.unwrap();
+        sh.writer.send(format!("signal {which} 1100").as_bytes()).await.unwrap();
         let m = wait_disconnected(&c, Duration::from_secs(10)).await;
         assert!(m.starts_with("Déconnecté : "), "{which} : {m}");
     }
