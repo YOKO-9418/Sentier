@@ -11,7 +11,10 @@ workspace = true
 
 [dependencies]
 tokio = { version = "1.54", default-features = false, features = ["rt", "sync", "time", "net", "fs", "io-util", "macros", "process"] }
-russh = { version = "0.65", default-features = false, features = ["ring"] }
+# 7.1.5 : 0.67.1 au moins (avis GitHub, `tests/deps_floor.rs`). Depuis la 0.66, chaque algorithme
+# est une option : exactement ceux de la 7.1.4 (jamais `key-rsa`, `hash-sha1` ni `cipher-aes-cbc`) ;
+# `key-encryption` : clés privées protégées par passphrase.
+russh = { version = "0.67.1", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-mlkem", "key-ecdsa", "key-encryption"] }
 russh-sftp = { version = "3.0", default-features = false }
 zeroize = { version = "1.9", features = ["zeroize_derive"] }
 serde = { version = "1", features = ["derive"] }
@@ -40,7 +43,7 @@ sha2 = { version = "0.11", default-features = false }
 # Sauvegarde chiffrée (V2-F6) : AEAD RustCrypto (même famille que chacha20/poly1305 déjà présents).
 chacha20poly1305 = { version = "0.11.0-rc.3", default-features = false, features = ["alloc"] }
 argon2 = { version = "0.6", default-features = false, features = ["alloc", "zeroize"] }
-ssh-key = { version = "=0.7.0-rc.12", default-features = false, features = ["std", "ed25519", "encryption", "rand_core"] }
+ssh-key = { version = "0.7.1", default-features = false, features = ["std", "ed25519", "encryption", "rand_core"] }
 
 # 7.1.2 : O_NOFOLLOW à l'ouverture d'un `.part` (reprise de téléchargement) sous Unix ;
 # déjà dans Cargo.lock (tiré par tokio, getrandom…), même version.

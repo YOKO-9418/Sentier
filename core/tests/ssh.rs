@@ -257,6 +257,11 @@ async fn shell_pty_echo_resize_and_flood() {
     loop {
         match sh.next().await {
             ShellEvent::Data(d) => {
+                assert!(
+                    d.len() <= sshclient_core::limits::MAX_SHELL_CHUNK_BYTES,
+                    "bloc de {} octets",
+                    d.len()
+                );
                 for b in d {
                     if n < FLOOD_BYTES {
                         assert_eq!(b, pattern_byte(n), "octet {n} corrompu");
@@ -282,6 +287,45 @@ async fn shell_pty_echo_resize_and_flood() {
             break;
         }
     }
+}
+
+/// 7.1.5 (russh 0.67 revérifie la clé d'hôte à chaque rééchange) : même clé, donc
+/// la session continue, sans perte, et les algorithmes affichés restent les mêmes.
+/// Rééchanges prouvés par mutation : un `check_server_key_rekey` qui refuse coupe ce test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_session_survives_rekeys_with_the_same_host_key() {
+    let d = TempDir::new("ssh-rekey");
+    let (key, public) = write_key(d.path(), "id", None);
+    let opts = ServerOpts { authorized: vec![public], rekey_bytes: 4 * 1024 * 1024, ..Default::default() };
+    let srv = TestServer::start(opts).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let before = c.negotiated();
+    assert!(before.is_some());
+    let mut sh = c.open_shell(80, 24).await.unwrap();
+    sh.writer.send(b"flood").await.unwrap();
+    let mut n = 0usize;
+    let mut tail = Vec::new();
+    let all = tokio::time::timeout(Duration::from_secs(60), async {
+        while !tail.ends_with(b"FIN\r\n") {
+            match sh.next().await {
+                ShellEvent::Data(d) => {
+                    n += d.len();
+                    tail.extend_from_slice(&d);
+                    let cut = tail.len().saturating_sub(64);
+                    tail.drain(..cut);
+                }
+                ShellEvent::Closed(_) => panic!("fermé après {n} octets : {:?}", c.state().borrow().clone()),
+            }
+        }
+    });
+    all.await.expect("flux bloqué pendant un rééchange");
+    assert!(n > FLOOD_BYTES, "{n}");
+    assert_eq!(c.negotiated(), before);
+    assert_eq!(*c.state().borrow(), ConnState::Connected);
 }
 
 async fn wait_disconnected(c: &sshclient_core::ssh::Connection, max: Duration) -> String {

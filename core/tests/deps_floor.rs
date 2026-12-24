@@ -13,6 +13,8 @@
 //!   `ecdsa` ≥ 0.17.1 : 0.17.0 retirée de crates.io.
 //! - 7.1.2 (audit, avis GitHub absents de la base RustSec) : `russh` ≥ 0.65.4 :
 //!   GHSA-ppq4-8rhp-9xrq, GHSA-66vf-xq4p-pg7q (0.65.3), GHSA-7qgr-cjxw-6vjf (0.65.4).
+//! - 7.1.5 (même raison) : `russh` ≥ 0.67.1 : GHSA-hh72-x7wx-rm77, GHSA-2g9f-8rqf-xc75
+//!   (0.67.0, elle-même retirée de crates.io).
 
 const LOCK: &str = include_str!("../../Cargo.lock");
 
@@ -77,6 +79,15 @@ fn v712_rustsec_fixed_versions_floor() {
 fn v712_github_advisories_russh_floor() {
     for id in ["GHSA-ppq4-8rhp-9xrq", "GHSA-66vf-xq4p-pg7q", "GHSA-7qgr-cjxw-6vjf"] {
         assert_floor("russh", (0, 65, 4), id);
+    }
+}
+
+/// 7.1.5 (audit, avis GitHub du 2026-12-22) : avant la mise à jour, `russh` 0.65.4
+/// faisait échouer ce test ; ces avis n'étaient pas dans la base RustSec.
+#[test]
+fn v715_github_advisories_russh_floor() {
+    for id in ["GHSA-hh72-x7wx-rm77", "GHSA-2g9f-8rqf-xc75"] {
+        assert_floor("russh", (0, 67, 1), id);
     }
 }
 

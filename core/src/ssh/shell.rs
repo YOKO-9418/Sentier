@@ -47,6 +47,32 @@ pub struct ShellChannel {
     exit: Option<u32>,
     /// Octets reçus avant la confirmation du shell (rejoués ensuite, en un bloc).
     early: Vec<u8>,
+    /// Données reçues, remises par morceaux (`MAX_SHELL_CHUNK_BYTES`).
+    pending: Pending,
+}
+
+/// Bloc de données en cours de remise et position du prochain morceau (sans copie du
+/// bloc : seul chaque morceau est copié).
+#[derive(Default)]
+struct Pending(Option<(ChannelMsg, usize)>);
+
+impl Pending {
+    /// Prochain morceau, jamais vide ; `None` (et bloc libéré) quand tout est remis.
+    fn next(&mut self) -> Option<Vec<u8>> {
+        let (msg, pos) = self.0.as_mut()?;
+        // stderr d'un PTY : affiché comme la sortie standard.
+        let (ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. }) = msg else {
+            self.0 = None;
+            return None;
+        };
+        let end = pos.saturating_add(crate::limits::MAX_SHELL_CHUNK_BYTES).min(data.len());
+        let chunk = data.get(*pos..end).unwrap_or_default().to_vec();
+        *pos = end;
+        if end >= data.len() {
+            self.0 = None;
+        }
+        (!chunk.is_empty()).then_some(chunk)
+    }
 }
 
 impl ShellChannel {
@@ -92,7 +118,7 @@ impl ShellChannel {
     /// Shell confirmé : sépare le canal (lecture / écriture partageable).
     pub(crate) fn from_confirmed(ch: Channel<Msg>, early: Vec<u8>) -> Self {
         let (reader, writer) = ch.split();
-        Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early }
+        Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early, pending: Pending::default() }
     }
 
     /// Prochain événement (annulable : sûr dans un `select!`).
@@ -101,14 +127,49 @@ impl ShellChannel {
             return ShellEvent::Data(std::mem::take(&mut self.early));
         }
         loop {
+            if let Some(chunk) = self.pending.next() {
+                return ShellEvent::Data(chunk);
+            }
             match self.reader.wait().await {
-                Some(ChannelMsg::Data { data }) => return ShellEvent::Data(data.to_vec()),
-                // stderr d'un PTY : affiché comme la sortie standard.
-                Some(ChannelMsg::ExtendedData { data, .. }) => return ShellEvent::Data(data.to_vec()),
+                Some(msg @ (ChannelMsg::Data { .. } | ChannelMsg::ExtendedData { .. })) => {
+                    self.pending = Pending(Some((msg, 0)));
+                }
                 Some(ChannelMsg::ExitStatus { exit_status }) => self.exit = Some(exit_status),
                 Some(ChannelMsg::Close) | None => return ShellEvent::Closed(self.exit),
                 Some(_) => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::MAX_SHELL_CHUNK_BYTES as MAX;
+
+    fn chunks(msg: ChannelMsg) -> Vec<Vec<u8>> {
+        let mut p = Pending(Some((msg, 0)));
+        let out = std::iter::from_fn(|| p.next()).collect();
+        assert!(p.0.is_none(), "bloc libéré");
+        out
+    }
+
+    /// Un gros bloc est remis entier, dans l'ordre, par morceaux d'un paquet au plus.
+    #[test]
+    fn v715_large_blocks_are_split_without_loss() {
+        for len in [1, MAX - 1, MAX, MAX + 1, 2 * MAX, 2 * 1024 * 1024 + 7] {
+            let sent: Vec<u8> = (0u8..251).cycle().take(len).collect();
+            for msg in [
+                ChannelMsg::Data { data: sent.clone().into() },
+                ChannelMsg::ExtendedData { data: sent.clone().into(), ext: 1 },
+            ] {
+                let got = chunks(msg);
+                assert!(got.iter().all(|c| !c.is_empty() && c.len() <= MAX), "{len}");
+                assert_eq!(got.len(), len.div_ceil(MAX));
+                assert_eq!(got.concat(), sent);
+            }
+        }
+        assert!(chunks(ChannelMsg::Data { data: Vec::new().into() }).is_empty(), "bloc vide : rien");
+        assert!(chunks(ChannelMsg::Eof).is_empty());
     }
 }

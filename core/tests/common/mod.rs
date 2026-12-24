@@ -76,6 +76,8 @@ pub struct ServerOpts {
     /// 7.1.4 : toute session refusée avec ce motif (ex. « interdit par
     /// l'administrateur », qui n'est PAS un manque de place).
     pub refuse_sessions: Option<russh::ChannelOpenFailure>,
+    /// 7.1.5 : rééchange de clés demandé par le serveur tous les `n` octets (0 = défaut).
+    pub rekey_bytes: usize,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -136,22 +138,24 @@ impl TestServer {
         if opts.kbd {
             methods.push(MethodKind::KeyboardInteractive);
         }
-        let config = Arc::new(server::Config {
-            keys: vec![host_key.clone()],
-            methods: MethodSet::from(&methods[..]),
-            auth_rejection_time: Duration::from_millis(10),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            inactivity_timeout: None,
-            preferred: if opts.classic_kex {
-                russh::Preferred {
-                    kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
-                    ..russh::Preferred::DEFAULT
-                }
-            } else {
-                russh::Preferred::DEFAULT
-            },
-            ..server::Config::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![host_key.clone()];
+        config.methods = MethodSet::from(&methods[..]);
+        config.auth_rejection_time = Duration::from_millis(10);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        config.inactivity_timeout = None;
+        config.preferred = if opts.classic_kex {
+            russh::Preferred {
+                kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
+                ..russh::Preferred::DEFAULT
+            }
+        } else {
+            russh::Preferred::DEFAULT
+        };
+        if opts.rekey_bytes > 0 {
+            config.limits.rekey_write_limit = opts.rekey_bytes;
+        }
+        let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let events = Events::default();
@@ -353,6 +357,9 @@ impl server::Handler for TestHandler {
     }
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
+        // russh 0.67 : un canal accepté doit être lu ou lâché (sinon sa file pleine
+        // fige la session du serveur) ; le shell de test répond par `data`.
+        self.channels.remove(&channel);
         if self.opts.early_flood > 0 {
             let mut left = self.opts.early_flood;
             while left > 0 {
@@ -378,8 +385,11 @@ impl server::Handler for TestHandler {
                 ev.push(format!("ouverture x11 {}", if r.is_ok() { "acceptée" } else { "refusée" }));
             });
         }
+        // russh 0.67 regroupe les paquets voisins de même nature : un octet d'erreur
+        // standard (ignoré avant la confirmation) les sépare, c'est le pire cas.
         for _ in 0..self.opts.early_tiny {
             session.data(channel, vec![b'x'])?;
+            session.extended_data(channel, 1, vec![b'e'])?;
         }
         self.events.push("shell");
         session.channel_success(channel)?;

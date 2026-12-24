@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
+use russh::{kex, ChannelMsg, MethodKind, MethodSet, Preferred};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -113,7 +113,7 @@ fn record_kex(state: &watch::Sender<Option<bool>>, kex: &str) -> bool {
 /// autre algorithme est « classique ».
 #[must_use]
 pub fn is_post_quantum_kex(kex: &str) -> bool {
-    kex == russh::kex::MLKEM768X25519_SHA256.as_ref()
+    kex == kex::MLKEM768X25519_SHA256.as_ref()
 }
 
 impl ClientHandler {
@@ -212,10 +212,13 @@ impl client::Handler for ClientHandler {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         record_kex(&self.kex_pq, names.kex.as_ref());
+        // russh 0.66 : un chiffrement par sens (les deux noms s'ils diffèrent).
+        let (up, down) = (names.client_cipher.as_ref(), names.server_cipher.as_ref());
+        let cipher = if up == down { up.to_owned() } else { format!("{up} / {down}") };
         let n = KexNames::new(
             names.kex.as_ref(),
             names.key.as_str(),
-            names.cipher.as_ref(),
+            &cipher,
             names.client_mac.as_ref(),
             names.server_mac.as_ref(),
         );
@@ -230,6 +233,9 @@ impl client::Handler for ClientHandler {
             _ => self.fail(ConnError::HostCertificate),
         }
     }
+
+    // Rééchange de clés : `check_server_key_rekey` (russh 0.67) garde son comportement
+    // par défaut, seule la clé DÉJÀ acceptée est admise, sinon la connexion est coupée.
 
     // V7 (audit) : AUCUN canal ouvert à l'initiative du serveur n'est accepté
     // (russh 0.65 les accepte par défaut : chaque canal accepté restait dans la
@@ -367,6 +373,34 @@ pub struct Connection {
 impl std::fmt::Debug for Connection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Connection").field("alias", &self.target.alias).finish()
+    }
+}
+
+/// Échanges de clés proposés : ceux de la 7.1.4, dans le même ordre (post-quantique
+/// d'abord). Liste explicite : russh 0.67 retire de sa liste par défaut les groupes 15
+/// à 18, encore seuls proposés par quelques serveurs anciens ou très restreints.
+const KEX_ORDER: &[kex::Name] = &[
+    kex::MLKEM768X25519_SHA256,
+    kex::CURVE25519,
+    kex::CURVE25519_PRE_RFC_8731,
+    kex::DH_GEX_SHA256,
+    kex::DH_G18_SHA512,
+    kex::DH_G17_SHA512,
+    kex::DH_G16_SHA512,
+    kex::DH_G15_SHA512,
+    kex::DH_G14_SHA256,
+    kex::EXTENSION_SUPPORT_AS_CLIENT,
+    kex::EXTENSION_SUPPORT_AS_SERVER,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+];
+
+/// Algorithmes proposés au serveur (`known` : types de clé déjà connus pour l'hôte).
+fn preferred(known: &[String]) -> Preferred {
+    Preferred {
+        kex: Cow::Borrowed(KEX_ORDER),
+        key: Cow::Owned(host_key_preference(known)),
+        ..Preferred::DEFAULT
     }
 }
 
@@ -508,14 +542,13 @@ where
     .await
     .unwrap_or_default();
 
-    let config = client::Config {
-        inactivity_timeout: None,
-        keepalive_interval: target.keepalive.map(|(d, _)| d),
-        keepalive_max: target.keepalive.map(|(_, n)| usize::try_from(n).unwrap_or(3)).unwrap_or(3),
-        preferred: Preferred { key: Cow::Owned(host_key_preference(&known_algs)), ..Preferred::DEFAULT },
-        nodelay: true,
-        ..client::Config::default()
-    };
+    // Structure `non_exhaustive` depuis russh 0.66 : champ par champ.
+    let mut config = client::Config::default();
+    config.inactivity_timeout = None;
+    config.keepalive_interval = target.keepalive.map(|(d, _)| d);
+    config.keepalive_max = target.keepalive.map(|(_, n)| usize::try_from(n).unwrap_or(3)).unwrap_or(3);
+    config.preferred = preferred(&known_algs);
+    config.nodelay = true;
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);
     let interactor = Interactor::new(requests, Arc::clone(&budget));
@@ -1171,6 +1204,60 @@ mod tests {
         }
         let prefs = host_key_preference(&["ecdsa-sha2-nistp256".to_owned()]);
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
+    }
+
+    /// 7.1.5 : mêmes algorithmes proposés qu'en 7.1.4 malgré les options et la nouvelle
+    /// liste par défaut de russh 0.67 (post-quantique compris) ; aucun RSA, SHA-1 ni CBC.
+    #[test]
+    fn v715_offered_algorithms_are_those_of_714() {
+        fn names<T: AsRef<str>>(l: &[T]) -> Vec<&str> {
+            l.iter().map(AsRef::as_ref).collect()
+        }
+        let p = preferred(&[]);
+        assert_eq!(
+            names(&p.kex),
+            [
+                "mlkem768x25519-sha256",
+                "curve25519-sha256",
+                "curve25519-sha256@libssh.org",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group18-sha512",
+                "diffie-hellman-group17-sha512",
+                "diffie-hellman-group16-sha512",
+                "diffie-hellman-group15-sha512",
+                "diffie-hellman-group14-sha256",
+                "ext-info-c",
+                "ext-info-s",
+                "kex-strict-c-v00@openssh.com",
+                "kex-strict-s-v00@openssh.com",
+            ]
+        );
+        let keys: Vec<&str> = p.key.iter().map(Algorithm::as_str).collect();
+        assert_eq!(
+            keys,
+            ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"]
+        );
+        assert!(p.host_key_certificates.is_empty());
+        assert_eq!(
+            names(&p.cipher),
+            [
+                "chacha20-poly1305@openssh.com",
+                "aes256-gcm@openssh.com",
+                "aes256-ctr",
+                "aes192-ctr",
+                "aes128-ctr",
+            ]
+        );
+        assert_eq!(
+            names(&p.mac),
+            [
+                "hmac-sha2-512-etm@openssh.com",
+                "hmac-sha2-256-etm@openssh.com",
+                "hmac-sha2-512",
+                "hmac-sha2-256",
+            ]
+        );
+        assert_eq!(names(&p.compression), ["none"]);
     }
 
     /// 7.1.2 (audit Rb-4) : seuls le compte courant, LocalSystem et

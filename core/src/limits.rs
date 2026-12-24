@@ -109,6 +109,10 @@ pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;
 /// 7.1.4 (audit) : coût fixe compté par paquet reçu avant la confirmation du shell
 /// (en plus de sa taille) : 1 Mio = au plus 16 384 paquets, même vides ou d'un octet.
 pub const SHELL_EARLY_PACKET_COST: usize = 64;
+/// 7.1.5 : octets remis au terminal en une fois (un paquet SSH). russh 0.67 regroupe
+/// les données en attente (jusqu'à 2 Mio) : sans découpe, l'affichage et les touches
+/// (Ctrl+C) attendraient l'analyse du bloc entier.
+pub const MAX_SHELL_CHUNK_BYTES: usize = 32 * 1024;
 /// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
 pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 
