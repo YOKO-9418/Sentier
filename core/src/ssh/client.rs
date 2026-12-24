@@ -25,8 +25,8 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CANCEL_GRACE, CHANNEL_CLOSE_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT,
-    MAX_BANNER_BYTES, MAX_CHANNEL_QUEUE_MESSAGES, MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS,
-    MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    MAX_BANNER_BYTES, MAX_CHANNEL_QUEUE_MESSAGES, MAX_EXIT_SIGNAL_BYTES, MAX_KBD_INTERACTIVE_PROMPTS,
+    MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -210,6 +210,27 @@ impl ClientHandler {
     }
 }
 
+/// Texte du bandeau d'une connexion établie puis perdue.
+fn disconnect_message(reason: DisconnectReason<russh::Error>) -> String {
+    match reason {
+        DisconnectReason::ReceivedDisconnect(info) => {
+            let m: String = info.message.chars().filter(|c| !c.is_control()).take(200).collect();
+            if m.is_empty() {
+                tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
+            } else {
+                tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
+            }
+        }
+        // Session établie : ne vient que d'un rééchange avec une AUTRE clé d'hôte.
+        DisconnectReason::Error(russh::Error::UnknownKey) => tr(
+            "Connexion coupée : la clé du serveur a changé en cours de session (attaque possible)",
+            "Connection dropped: the server key changed during the session (possible attack)",
+        )
+        .to_owned(),
+        DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
+    }
+}
+
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
 
@@ -333,6 +354,26 @@ impl client::Handler for ClientHandler {
         Ok(())
     }
 
+    /// 7.1.5 (audit, C-8) : seul message de contrôle portant des textes choisis par le
+    /// serveur (jusqu'à 256 Kio), non comptés dans la fenêtre ; Sentier ne s'en sert pas.
+    /// Trop longs : connexion coupée (la file en attente reste bornée).
+    async fn exit_signal(
+        &mut self,
+        _channel: russh::ChannelId,
+        signal_name: russh::Sig,
+        _core_dumped: bool,
+        error_message: &str,
+        lang_tag: &str,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let name = if let russh::Sig::Custom(n) = &signal_name { n.len() } else { 0 };
+        let total = name.saturating_add(error_message.len()).saturating_add(lang_tag.len());
+        if total > MAX_EXIT_SIGNAL_BYTES {
+            return Err(russh::Error::Inconsistent);
+        }
+        Ok(())
+    }
+
     async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
         // V3 B6 : borne en octets sur une frontière de caractère (l'ancien
         // `truncate` paniquait au milieu d'un caractère multioctet).
@@ -344,23 +385,7 @@ impl client::Handler for ClientHandler {
     }
 
     async fn disconnected(&mut self, reason: DisconnectReason<Self::Error>) -> Result<(), Self::Error> {
-        let msg = match reason {
-            DisconnectReason::ReceivedDisconnect(info) => {
-                let m: String = info.message.chars().filter(|c| !c.is_control()).take(200).collect();
-                if m.is_empty() {
-                    tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
-                } else {
-                    tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
-                }
-            }
-            // Session établie : ne vient que d'un rééchange avec une AUTRE clé d'hôte.
-            DisconnectReason::Error(russh::Error::UnknownKey) => tr(
-                "Connexion coupée : la clé du serveur a changé en cours de session (attaque possible)",
-                "Connection dropped: the server key changed during the session (possible attack)",
-            )
-            .to_owned(),
-            DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
-        };
+        let msg = disconnect_message(reason);
         let _ = self.state.send(ConnState::Disconnected(msg));
         Ok(())
     }
@@ -566,7 +591,7 @@ where
     config.preferred = preferred(&known_algs);
     config.nodelay = true;
     // Audit 7.1.5 (C-2) : les données sont bornées en octets par la fenêtre, ce nombre ne
-    // borne que les messages de contrôle. À 100, un canal qui envoie beaucoup sans lire
+    // borne que les messages de contrôle (tous petits : voir `exit_signal`). À 100, un canal qui envoie beaucoup sans lire
     // (programme derrière un tunnel) remplissait sa file et figeait toute la connexion.
     config.channel_buffer_size = MAX_CHANNEL_QUEUE_MESSAGES;
 
@@ -1311,6 +1336,14 @@ mod tests {
         assert_eq!(*rx.borrow_and_update(), Some(false));
         assert!(!record_kex(&tx, "mlkem768x25519-sha256"), "jamais redevenu post-quantique");
         assert_eq!(*tx.borrow(), Some(false));
+    }
+
+    #[test]
+    fn v715_changed_host_key_has_its_own_message() {
+        let m = disconnect_message(DisconnectReason::Error(russh::Error::UnknownKey));
+        assert!(m.contains("clé du serveur a changé"), "{m}");
+        let m = disconnect_message(DisconnectReason::Error(russh::Error::HUP));
+        assert!(m.starts_with("Déconnecté : "), "{m}");
     }
 
     /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.

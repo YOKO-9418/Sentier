@@ -112,6 +112,9 @@ pub const SHELL_EARLY_PACKET_COST: usize = 64;
 /// 7.1.5 (audit) : messages en attente au plus par canal SSH (données voisines
 /// regroupées, bornées à part par la fenêtre de réception).
 pub const MAX_CHANNEL_QUEUE_MESSAGES: usize = 4096;
+/// 7.1.5 (audit) : textes d'un message `exit-signal` (nom, message, langue), au total :
+/// au plus 16 Mio en attente par canal avec la borne ci-dessus.
+pub const MAX_EXIT_SIGNAL_BYTES: usize = 4 * 1024;
 /// 7.1.5 : octets remis au terminal en une fois (un paquet SSH). russh 0.67 regroupe
 /// les données en attente (jusqu'à 2 Mio) : sans découpe, l'affichage et les touches
 /// (Ctrl+C) attendraient l'analyse du bloc entier.

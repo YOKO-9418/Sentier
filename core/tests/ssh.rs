@@ -365,6 +365,39 @@ async fn v715_channel_sending_without_reading_does_not_freeze_the_others() {
     other.await.expect("second canal figé par un canal qui ne lit pas");
 }
 
+/// 7.1.5 (audit, C-8) : les textes d'un `exit-signal` ne comptent pas dans la fenêtre ;
+/// trop longs, la connexion est coupée (sinon ~1 Gio en attente possible par canal).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_oversized_exit_signal_cuts_the_connection() {
+    let d = TempDir::new("ssh-signal");
+    let (key, public) = write_key(d.path(), "id", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    for which in ["nom", "message", "langue"] {
+        let (tx, _) = auto_user(Answers::default());
+        let c = connect(t.clone(), tx, replacer()).await.unwrap();
+        let mut sh = c.open_shell(80, 24).await.unwrap();
+        // Longueur ordinaire : la session continue.
+        sh.writer.send(format!("signal {which} 1000").as_bytes()).await.unwrap();
+        let ok = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut seen = Vec::new();
+            while !seen.ends_with(b"apres") {
+                match sh.next().await {
+                    ShellEvent::Data(d) => seen.extend_from_slice(&d),
+                    ShellEvent::Closed(_) => panic!("{which} : fermé"),
+                }
+            }
+        });
+        ok.await.expect("réponse attendue");
+        assert_eq!(*c.state().borrow(), ConnState::Connected);
+        sh.writer.send(format!("signal {which} 5000").as_bytes()).await.unwrap();
+        let m = wait_disconnected(&c, Duration::from_secs(10)).await;
+        assert!(m.starts_with("Déconnecté : "), "{which} : {m}");
+    }
+}
+
 async fn wait_disconnected(c: &sshclient_core::ssh::Connection, max: Duration) -> String {
     let mut rx = c.state();
     let r = tokio::time::timeout(max, async {

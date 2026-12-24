@@ -439,6 +439,13 @@ impl server::Handler for TestHandler {
                 }
                 let _ = handle.data(channel, b"\r\nFIN\r\n".to_vec()).await;
             });
+        } else if let Some(n) = std::str::from_utf8(data).ok().and_then(|s| s.strip_prefix("signal ")) {
+            // 7.1.5 : `signal nom|message|langue longueur` : un des textes à cette longueur.
+            let (which, len) = n.split_once(' ').unwrap();
+            let text = |w: &str| if w == which { "S".repeat(len.parse().unwrap()) } else { "x".into() };
+            let name = russh::Sig::Custom(text("nom"));
+            session.exit_signal_request(channel, name, false, &text("message"), &text("langue"))?;
+            session.data(channel, b"apres".to_vec())?;
         } else if data.windows(4).any(|w| w == b"exit") {
             session.exit_status_request(channel, 3)?;
             session.close(channel)?;

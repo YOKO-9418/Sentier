@@ -259,9 +259,10 @@ impl App {
         else {
             // Onglet fermé entre-temps : canal FERMÉ (7.1.4 : simplement détruit, il
             // restait ouvert sur le serveur, jusqu'à `MaxSessions`).
-            let w = shell.writer.clone();
+            // 7.1.5 (audit) : détruit dans la tâche, jamais sur le fil de l'interface
+            // (la file de réception est vidée à la destruction).
             self.ctx.rt.spawn(async move {
-                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, shell.writer.close()).await;
             });
             return;
         };
