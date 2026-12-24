@@ -11,24 +11,7 @@ use sshclient_core::limits::{bounded_ratio, DEFAULT_PANEL_RATIO, MAX_PANEL_RATIO
 
 use super::App;
 
-/// Panneaux latéraux (ordre de la bande d'icônes ; valeur = code de l'UI).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Panel {
-    Journal = 1,
-    Tunnels = 2,
-    Actions = 3,
-    KnownHosts = 4,
-}
-
-impl Panel {
-    pub const ALL: [Panel; 4] = [Panel::Journal, Panel::Tunnels, Panel::Actions, Panel::KnownHosts];
-
-    /// Code de l'interface → panneau (inconnu : `None`).
-    #[must_use]
-    pub fn from_code(code: i32) -> Option<Panel> {
-        Panel::ALL.into_iter().find(|p| *p as i32 == code)
-    }
-}
+pub use sshclient_core::usercmd::Panel;
 
 impl App {
     /// Panneau ouvert (au plus un).

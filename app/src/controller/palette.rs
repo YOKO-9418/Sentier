@@ -22,34 +22,9 @@ use super::App;
 use crate::i18n::actions::combo_label;
 use crate::i18n::menu::{kbd_close_tab, kbd_new_terminal, kbd_side_by_side};
 use crate::i18n::palette as tx;
-use crate::term::input::Shortcut;
 use crate::ui::{IconName, PaletteRow};
 
-/// Commande de l'application exécutable depuis la palette.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AppCmd {
-    NewSession,
-    Lock,
-    Prefs,
-    Panel(Panel),
-    SideBySide,
-    NewTerminal,
-    CloseTab,
-    RefreshStatuses,
-    Keygen,
-    BackupExport,
-    BackupImport,
-    Shortcuts,
-    CancelActions,
-    /// V7 : plein écran (bascule).
-    Fullscreen,
-    /// V7 : mode épuré (bascule).
-    CleanView,
-    /// V7 F : sessions.
-    NextSession,
-    PrevSession,
-    ToggleConsoleFiles,
-}
+pub use sshclient_core::usercmd::AppCmd;
 
 /// Ce que fait un élément de la palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,26 +324,7 @@ impl App {
                     self.tab_select(gi, i);
                 }
             }
-            PCmd::App(c) => match c {
-                AppCmd::NewSession => self.session_new(),
-                AppCmd::Lock => self.lock_now(),
-                AppCmd::Prefs => self.prefs_open(),
-                AppCmd::Panel(p) => self.panel_open(p),
-                AppCmd::SideBySide => self.shortcut(Shortcut::SideBySide),
-                AppCmd::NewTerminal => self.shortcut(Shortcut::NewTerminal),
-                AppCmd::CloseTab => self.shortcut(Shortcut::CloseTab),
-                AppCmd::RefreshStatuses => self.refresh_statuses(),
-                AppCmd::Keygen => self.keygen_open(),
-                AppCmd::BackupExport => self.backup_export_open(),
-                AppCmd::BackupImport => self.backup_import_open(),
-                AppCmd::Shortcuts => self.shortcuts_open(),
-                AppCmd::CancelActions => self.actions_cancel_all(),
-                AppCmd::Fullscreen => self.fullscreen_toggle(),
-                AppCmd::CleanView => self.clean_view_toggle(),
-                AppCmd::NextSession => self.session_step(true),
-                AppCmd::PrevSession => self.session_step(false),
-                AppCmd::ToggleConsoleFiles => self.session_toggle_view(),
-            },
+            PCmd::App(c) => self.run_command(c.into()),
         }
     }
 }

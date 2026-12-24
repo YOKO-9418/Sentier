@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use slint::ComponentHandle;
 use sshclient_core::display::{DateFmt, DecimalSep, LangPref, Prefs as DisplayPrefs, SizeUnits, TimeFmt};
 use sshclient_core::limits::SETTINGS_SAVE_DELAY;
+use sshclient_core::usercmd::{MenuKind, UserCommand};
 
 use super::tabs::TabKind;
 use super::{f32_to_u32, App};
@@ -218,41 +219,12 @@ impl App {
         self.ui.set_clean_view(enter);
     }
 
-    /// Commande du menu principal.
-    pub fn menu(self: &Rc<Self>, cmd: &str) {
-        if cmd == "quit" {
-            if self.confirm_close() {
-                let _ = slint::quit_event_loop();
-            }
-            return;
-        }
-        // Toutes les autres commandes exigent l'application déverrouillée.
-        if !self.can_run_background() {
-            return;
-        }
-        match cmd {
-            "session-new" => self.session_new(),
-            "prefs" => self.prefs_open(),
-            "journal" => self.panel_toggle(super::panel::Panel::Journal),
-            "actions" => self.panel_toggle(super::panel::Panel::Actions),
-            "shortcuts" => self.shortcuts_open(),
-            "tunnels" => self.panel_toggle(super::panel::Panel::Tunnels),
-            "keygen" => self.keygen_open(),
-            "known-hosts" => self.panel_toggle(super::panel::Panel::KnownHosts),
-            "backup-export" => self.backup_export_open(),
-            "backup-import" => self.backup_import_open(),
-            "actions-cancel" => self.actions_cancel_all(),
-            "export-csv" => self.export_list(true),
-            "export-json" => self.export_list(false),
-            "refresh-statuses" => self.refresh_statuses(),
-            "palette" => self.palette_open(),
-            "fullscreen" => self.fullscreen_toggle(),
-            "clean-view" => self.clean_view_toggle(),
-            "session-next" => self.session_step(true),
-            "session-prev" => self.session_step(false),
-            "console-files" => self.session_toggle_view(),
-            "about" => self.about_open(),
-            _ => {}
+    /// Commande de la barre de menus, par son identifiant (inconnu : rien).
+    /// « lock » ne passe que par la ligne du menu ouvert (`menu_activated`).
+    pub fn menu(self: &Rc<Self>, id: &str) {
+        match UserCommand::from_menu(MenuKind::Main, id) {
+            Some(UserCommand::Lock) | None => {}
+            Some(cmd) => self.run_command(cmd),
         }
     }
 

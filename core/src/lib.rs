@@ -42,6 +42,7 @@ pub mod ssh_config;
 pub mod tabstrip;
 pub mod tunnel;
 pub mod uitheme;
+pub mod usercmd;
 pub mod vault;
 
 // Outils de test (bac à sable, générateur déterministe) : compilés seulement

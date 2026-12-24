@@ -875,54 +875,10 @@ impl App {
         }
     }
 
-    pub fn shortcut(self: &Rc<Self>, s: Shortcut) {
-        let g = self.st.borrow().active_group;
-        match s {
-            Shortcut::SideBySide => {
-                self.side_by_side();
-                self.layout_remember();
-            }
-            Shortcut::Palette => self.palette_open(),
-            Shortcut::NewTerminal => {
-                if let Some(id) = self.active_tab(g) {
-                    let idx =
-                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
-                    if let Some(i) = idx {
-                        self.tab_new_view(g, i, NewTab::Terminal, false);
-                    }
-                }
-            }
-            Shortcut::CloseTab => {
-                if let Some(id) = self.active_tab(g) {
-                    let idx =
-                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
-                    if let Some(i) = idx {
-                        self.tab_close(g, i);
-                    }
-                }
-            }
-            Shortcut::Copy => {
-                if let Some(id) = self.active_tab(g) {
-                    let text = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
-                    if let Some(text) = text {
-                        if !sshclient_platform::clipboard::set_text(&text) {
-                            self.status(tr::clipboard_unavailable(), true);
-                        }
-                    }
-                }
-            }
-            Shortcut::Paste => {
-                if let Some(id) = self.active_tab(g) {
-                    self.paste(id);
-                }
-            }
-        }
-    }
-
     /// Collage nettoyé ; confirmation si plusieurs lignes hors bracketed paste.
     /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré quand une
     /// insertion littérale est armée : ^V, ^Q, Échap, ^X ou ^], voir `literal_armed`).
-    fn paste(self: &Rc<Self>, tab_id: u64) {
+    pub(crate) fn paste(self: &Rc<Self>, tab_id: u64) {
         let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
         let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))
         else {

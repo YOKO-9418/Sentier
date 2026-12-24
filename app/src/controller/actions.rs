@@ -869,34 +869,7 @@ impl App {
         let owner = self.st.borrow().act.assigned().into_iter().find(|(_, c)| *c == combo).map(|(o, _)| o);
         let Some(owner) = owner else { return false };
         match owner {
-            Owner::Command(Command::LockNow) => self.lock_now(),
-            Owner::Command(Command::RefreshStatuses) => self.refresh_statuses(),
-            Owner::Command(Command::NewSession) => self.session_new(),
-            Owner::Command(Command::ToggleFullscreen) => self.fullscreen_toggle(),
-            Owner::Command(Command::ToggleCleanView) => self.clean_view_toggle(),
-            Owner::Command(Command::NextSession) => self.session_step(true),
-            Owner::Command(Command::PrevSession) => self.session_step(false),
-            Owner::Command(Command::ToggleConsoleFiles) => self.session_toggle_view(),
-            Owner::Command(Command::Connect) => {
-                let i = self.ui.get_selected_session();
-                if let Some(s) = self.session_at(i) {
-                    let g = self.st.borrow().active_group;
-                    self.open_session(&s.alias, super::tabs::NewTab::Terminal, false, g);
-                }
-            }
-            Owner::Command(Command::OpenSftp) => {
-                let i = self.ui.get_selected_session();
-                if let Some(s) = self.session_at(i) {
-                    let g = self.st.borrow().active_group;
-                    self.open_session(&s.alias, super::tabs::NewTab::Files, false, g);
-                }
-            }
-            // V7 F : aller à la session N (seules commandes restantes).
-            Owner::Command(c) => {
-                if let Some(n) = c.session_number() {
-                    self.session_go(n);
-                }
-            }
+            Owner::Command(c) => self.run_command(c.into()),
             Owner::Action(id) => {
                 if let Ok(i) = i32::try_from(id) {
                     self.action_run(i);

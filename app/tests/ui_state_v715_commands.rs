@@ -191,7 +191,19 @@ fn reset(h: &Harness) {
     ui.set_selected_session(demo_row(h));
     app.status("", false);
     h.pump(10);
-    assert!(!app.keys_blocked(), "état de départ : aucun dialogue");
+    // Connexion lancée par la commande précédente et abandonnée ci-dessus : son
+    // échec (port local fermé) était peut-être déjà en file ; aucun autre ne suit.
+    while ui.get_dialog_visible()
+        && ui.get_dialog_title() == sshclient_app::i18n::conns::connect_failed_title("")
+    {
+        app.dialog_button(-1);
+    }
+    assert!(
+        !app.keys_blocked(),
+        "état de départ : déverrouillé {}, dialogue « {} »",
+        ui.get_unlocked(),
+        ui.get_dialog_title()
+    );
     assert_eq!(app.st.borrow().tabs.len(), 4);
 }
 

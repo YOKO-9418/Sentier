@@ -13,13 +13,15 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::shortcuts::{Command, Owner};
+use sshclient_core::usercmd::{
+    ActionCmd, FilesViewCmd, MenuKind, NewTabCmd, SessionCmd, TabCmd, UserCommand,
+};
 
 use super::tabs::NewTab;
 use super::App;
 use crate::i18n::actions::combo_label;
 use crate::i18n::common;
 use crate::i18n::menu as tx;
-use crate::term::input::Shortcut;
 use crate::ui::{IconName, MenuEntry};
 
 /// Cible du menu ouvert.
@@ -56,6 +58,24 @@ pub enum MenuTarget {
     TabList {
         ids: Vec<u64>,
     },
+}
+
+impl MenuTarget {
+    /// Menu d'où viennent les identifiants de ses lignes.
+    fn kind(&self) -> MenuKind {
+        match self {
+            MenuTarget::Session(_) => MenuKind::Session,
+            MenuTarget::Tab(_) => MenuKind::Tab,
+            MenuTarget::Action(_) => MenuKind::Action,
+            MenuTarget::Files { .. } => MenuKind::Files,
+            MenuTarget::Term { .. } => MenuKind::Term,
+            MenuTarget::RunningActions => MenuKind::RunningActions,
+            MenuTarget::Main => MenuKind::Main,
+            MenuTarget::FilesView { .. } => MenuKind::FilesView,
+            MenuTarget::NewTab { .. } => MenuKind::NewTab,
+            MenuTarget::TabList { .. } => MenuKind::TabList,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -486,49 +506,54 @@ impl App {
         if !self.ui.get_unlocked() || self.st.borrow().locked_now || self.modal_open() {
             return;
         }
+        let Some(target) = target else { return };
+        let Some(cmd) = UserCommand::from_menu(target.kind(), id) else { return };
+        self.menu_run(target, cmd);
+    }
+
+    /// Exécute `cmd` sur la cible du menu, relue maintenant : disparue ou
+    /// changée entre-temps, rien n'est fait.
+    fn menu_run(self: &Rc<Self>, target: MenuTarget, cmd: UserCommand) {
         let g = self.st.borrow().active_group;
-        match target {
-            Some(MenuTarget::Session(alias)) => {
+        match (target, cmd) {
+            (MenuTarget::Session(alias), UserCommand::Session(c)) => {
                 let Some(row) = self.row_of_alias(&alias) else {
                     self.status(tx::session_not_found(), true);
                     return;
                 };
-                match id {
-                    "terminal" => self.open_session(&alias, NewTab::Terminal, false, g),
-                    "files" => self.open_session(&alias, NewTab::Files, false, g),
-                    "new-conn" => self.open_session(&alias, NewTab::Terminal, true, g),
-                    "wt" => self.session_wt(row),
-                    "fav" => self.session_toggle_favorite(row),
-                    "install-key" => self.session_install_key(row),
-                    "details" => self.session_details(row),
-                    "edit" => self.session_edit(row),
-                    "reset-layout" => self.layout_reset(&alias),
-                    "delete" => self.session_delete(row),
-                    _ => {}
+                match c {
+                    SessionCmd::Terminal => self.open_session(&alias, NewTab::Terminal, false, g),
+                    SessionCmd::Files => self.open_session(&alias, NewTab::Files, false, g),
+                    SessionCmd::NewConnection => self.open_session(&alias, NewTab::Terminal, true, g),
+                    SessionCmd::WindowsTerminal => self.session_wt(row),
+                    SessionCmd::ToggleFavorite => self.session_toggle_favorite(row),
+                    SessionCmd::InstallKey => self.session_install_key(row),
+                    SessionCmd::Details => self.session_details(row),
+                    SessionCmd::Edit => self.session_edit(row),
+                    SessionCmd::ResetLayout => self.layout_reset(&alias),
+                    SessionCmd::Delete => self.session_delete(row),
                 }
             }
-            Some(MenuTarget::Tab(tab)) => {
+            (MenuTarget::Tab(tab), UserCommand::Tab(c)) => {
                 let Some((gr, i)) = self.tab_pos(tab) else { return };
-                match id {
-                    "new-term" => self.tab_new_view(gr, i, NewTab::Terminal, false),
-                    "files" => self.tab_new_view(gr, i, NewTab::Files, false),
-                    "new-conn" => self.tab_new_view(gr, i, NewTab::Terminal, true),
-                    "move" => self.tab_move(gr, i),
-                    "close" => self.tab_close(gr, i),
-                    _ => {}
+                match c {
+                    TabCmd::NewTerminal => self.tab_new_view(gr, i, NewTab::Terminal, false),
+                    TabCmd::Files => self.tab_new_view(gr, i, NewTab::Files, false),
+                    TabCmd::NewConnection => self.tab_new_view(gr, i, NewTab::Terminal, true),
+                    TabCmd::Move => self.tab_move(gr, i),
+                    TabCmd::Close => self.tab_close(gr, i),
                 }
             }
-            Some(MenuTarget::NewTab { group, alias }) => {
-                let kind = match id {
-                    "terminal" => NewTab::Terminal,
-                    "files" => NewTab::Files,
-                    "other" => {
+            (MenuTarget::NewTab { group, alias }, UserCommand::NewTab(c)) => {
+                let kind = match c {
+                    NewTabCmd::Terminal => NewTab::Terminal,
+                    NewTabCmd::Files => NewTab::Files,
+                    NewTabCmd::OtherSession => {
                         // La palette ouvre dans le groupe actif : celui du « + ».
                         self.group_activated(group);
                         self.palette_open_sessions();
                         return;
                     }
-                    _ => return,
                 };
                 let Some(alias) = alias else { return };
                 // Session supprimée entre-temps : rien n'est ouvert (liste
@@ -539,37 +564,28 @@ impl App {
                 }
                 self.open_session(&alias, kind, false, group);
             }
-            Some(MenuTarget::TabList { ids }) => {
-                if id == "all" {
-                    self.palette_open();
-                    return;
-                }
-                // Onglet fermé entre-temps : rien ; déplacé : choisi dans son groupe.
-                let tab = id.parse::<usize>().ok().and_then(|n| ids.get(n).copied());
-                if let Some((gr, i)) = tab.and_then(|t| self.tab_pos(t)) {
+            // Onglet fermé entre-temps : rien ; déplacé : choisi dans son groupe.
+            (MenuTarget::TabList { ids }, UserCommand::SelectTab(n)) => {
+                if let Some((gr, i)) = ids.get(n).and_then(|t| self.tab_pos(*t)) {
                     self.tab_select(gr, i);
                 }
             }
-            Some(MenuTarget::Action(aid)) => {
+            (MenuTarget::Action(aid), UserCommand::Action(c)) => {
                 let Ok(i) = i32::try_from(aid) else { return };
-                match id {
-                    "run" => self.action_run(i),
-                    "edit" => self.actions_open(Some(aid)),
-                    "duplicate" => self.action_duplicate(i),
-                    "delete" => self.action_remove(i),
-                    _ => {}
+                match c {
+                    ActionCmd::Run => self.action_run(i),
+                    ActionCmd::Edit => self.actions_open(Some(aid)),
+                    ActionCmd::Duplicate => self.action_duplicate(i),
+                    ActionCmd::Delete => self.action_remove(i),
                 }
             }
-            Some(MenuTarget::Files { group, tab, side }) => {
-                // L'onglet visé doit toujours être la vue Fichiers de ce groupe.
-                if self.files_tab_of(group) != Some(tab) {
-                    return;
-                }
-                if matches!(id, "copy" | "move" | "rename" | "mkdir" | "props" | "refresh" | "delete") {
-                    self.files_action(group, id, side, "");
+            // L'onglet visé doit toujours être la vue Fichiers de ce groupe.
+            (MenuTarget::Files { group, tab, side }, UserCommand::Files(c)) => {
+                if self.files_tab_of(group) == Some(tab) {
+                    self.files_action(group, c.action(), side, "");
                 }
             }
-            Some(MenuTarget::FilesView { group, tab }) => {
+            (MenuTarget::FilesView { group, tab }, UserCommand::FilesView(c)) => {
                 // Mêmes actions que les cases de la barre d'outils (bascule de
                 // l'état COURANT, relu à l'activation).
                 if self.files_tab_of(group) != Some(tab) {
@@ -579,31 +595,20 @@ impl App {
                     return;
                 };
                 let flag = |on: bool| if on { "0" } else { "1" };
-                match id {
-                    "hide-local" => self.files_action(group, "hide-local", 1, flag(hide)),
-                    "show-hidden" => self.files_action(group, "show-hidden", 0, flag(hidden)),
-                    _ => {}
+                match c {
+                    FilesViewCmd::ToggleLocal => self.files_action(group, "hide-local", 1, flag(hide)),
+                    FilesViewCmd::ToggleHidden => self.files_action(group, "show-hidden", 0, flag(hidden)),
                 }
             }
-            Some(MenuTarget::Term { group, tab }) => {
-                // L'onglet visé doit toujours être l'onglet actif de ce groupe.
-                if self.active_tab(group) != Some(tab) {
-                    return;
-                }
-                self.group_activated(group);
-                match id {
-                    "copy" => self.shortcut(Shortcut::Copy),
-                    "paste" => self.shortcut(Shortcut::Paste),
-                    _ => {}
+            // L'onglet visé doit toujours être l'onglet actif de ce groupe.
+            (MenuTarget::Term { group, tab }, c) => {
+                if self.active_tab(group) == Some(tab) {
+                    self.group_activated(group);
+                    self.run_command(c);
                 }
             }
-            Some(MenuTarget::Main) => match id {
-                "lock" => self.lock_now(),
-                // Mêmes commandes que l'ancien menu natif (confirmations comprises).
-                _ => self.menu(id),
-            },
-            Some(MenuTarget::RunningActions) if id == "cancel" => self.actions_cancel_all(),
-            Some(MenuTarget::RunningActions) | None => {}
+            // Commandes sans cible (barre de menus, « Tous les onglets », actions en cours).
+            (_, c) => self.run_command(c),
         }
     }
 }

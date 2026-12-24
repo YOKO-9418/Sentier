@@ -7,6 +7,7 @@
 
 use alacritty_terminal::term::TermMode;
 use sshclient_core::shortcuts::{Key, KeyPress, Pressed};
+pub use sshclient_core::usercmd::Shortcut;
 
 /// Modificateurs actifs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,18 +25,6 @@ impl Mods {
     fn any(self) -> bool {
         self.ctrl || self.alt || self.shift
     }
-}
-
-/// Raccourcis de l'application (jamais envoyés au distant).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shortcut {
-    Copy,
-    Paste,
-    NewTerminal,
-    CloseTab,
-    SideBySide,
-    /// V4 G : palette de commandes (Ctrl+Maj+P ; Ctrl+K reste au shell).
-    Palette,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
