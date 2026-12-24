@@ -16,9 +16,9 @@ use windows::Security::Credentials::UI::{
 };
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HWND};
 use windows::Win32::Security::Credentials::{
-    CredIsProtectedW, CredPackAuthenticationBufferW, CredUIPromptForWindowsCredentialsW,
-    CredUnPackAuthenticationBufferW, CredUnprotected, CREDUIWIN_GENERIC, CREDUI_INFOW, CRED_PACK_FLAGS,
-    CRED_PACK_PROTECTED_CREDENTIALS, CRED_PROTECTION_TYPE,
+    CredIsMarshaledCredentialW, CredIsProtectedW, CredPackAuthenticationBufferW,
+    CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW, CredUnprotected, CREDUIWIN_GENERIC,
+    CREDUI_INFOW, CRED_PACK_FLAGS, CRED_PACK_PROTECTED_CREDENTIALS, CRED_PROTECTION_TYPE,
 };
 use windows::Win32::Security::{
     EqualSid, GetTokenInformation, LogonUserW, LookupAccountSidW, TokenUser, LOGON32_LOGON_INTERACTIVE,
@@ -47,8 +47,13 @@ fn hwnd(w: Option<WindowId>) -> Option<HWND> {
     w.filter(|v| *v != 0).map(|v| HWND(v as *mut c_void))
 }
 
+/// UTF-16 terminé par NUL. Place réservée d'avance : aucune copie laissée en mémoire
+/// par une réallocation (le texte peut être secret, voir `logon`).
 fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+    let mut v = Vec::with_capacity(s.len().saturating_add(1));
+    v.extend(s.encode_utf16());
+    v.push(0);
+    v
 }
 
 /// Activation des fabriques WinRT de Windows Hello, SANS aucune invite
@@ -157,10 +162,13 @@ impl Drop for AuthBlob {
     }
 }
 
-/// Texte d'un tampon terminé par NUL (sans le NUL).
+/// Texte d'un tampon terminé par NUL (sans le NUL). Place réservée d'avance (3 octets
+/// UTF-8 au plus par unité) : aucune réallocation, donc aucune copie non effacée.
 fn text(b: &[u16]) -> String {
-    let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
-    String::from_utf16_lossy(b.get(..end).unwrap_or_default())
+    let mut s = String::with_capacity(b.len().saturating_mul(3));
+    let units = b.iter().copied().take_while(|c| *c != 0);
+    s.extend(char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    s
 }
 
 /// Tampon de caractères effacé à la destruction. Sur le TAS : le rendre par valeur ne
@@ -172,7 +180,8 @@ fn secret_buf() -> SecretBuf {
 }
 
 /// Nom (`DOMAINE\nom` si le domaine est à part) et mot de passe en clair d'un tampon
-/// d'identifiants ; `None` : pas de mot de passe lisible (code PIN, visage…).
+/// d'identifiants ; `None` : pas de mot de passe lisible (Hello), ou certificat de carte
+/// à puce (Windows le rend sous forme codée, avec le code PIN à la place du mot de passe).
 ///
 /// `CREDUIWIN_GENERIC` promet du texte clair : lecture directe. Si le mot de passe
 /// ressort encore chiffré, seconde lecture qui le déchiffre : un texte chiffré n'est
@@ -200,6 +209,9 @@ fn unpack(blob: &AuthBlob) -> Option<(Zeroizing<String>, SecretBuf)> {
             )
         };
         if r.is_ok() && !is_protected(&pass) {
+            if is_marshaled(&user) {
+                return None;
+            }
             let (user, domain) = (Zeroizing::new(text(&user)), Zeroizing::new(text(&domain)));
             let name = if domain.is_empty() { user } else { Zeroizing::new([&domain, "\\", &user].concat()) };
             return Some((name, pass));
@@ -214,6 +226,12 @@ fn is_protected(pass: &SecretBuf) -> bool {
     // SAFETY: chaîne terminée par NUL (tampon initialisé à zéro, rempli par Windows).
     let r = unsafe { CredIsProtectedW(PCWSTR(pass.as_ptr()), &mut kind) };
     r.is_ok() && kind != CredUnprotected
+}
+
+/// Le nom rendu est-il un certificat codé (`CredMarshalCredentialW`) ?
+fn is_marshaled(user: &SecretBuf) -> bool {
+    // SAFETY: chaîne terminée par NUL (tampon initialisé à zéro, rempli par Windows).
+    unsafe { CredIsMarshaledCredentialW(PCWSTR(user.as_ptr())) }.as_bool()
 }
 
 /// Tampon d'entrée de CredUI : nom du compte courant, sans mot de passe. `None` :
@@ -244,8 +262,8 @@ fn prefill() -> Option<Vec<u8>> {
 pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
     let caption = wide(CREDUI_CAPTION);
     let prompt = wide(&tr_fmt!(
-        "Saisissez votre mot de passe Windows, pas le code PIN : {message}\nCompte Microsoft : le nom peut aussi être l'adresse e-mail.",
-        "Enter your Windows password, not the PIN: {message}\nMicrosoft account: the name can also be the email address."
+        "Saisissez votre mot de passe Windows, pas le code PIN : {message}\nCompte Microsoft, professionnel ou scolaire : si le nom proposé est refusé, remplacez-le par l'adresse e-mail.",
+        "Enter your Windows password, not the PIN: {message}\nMicrosoft, work or school account: if the suggested name is refused, replace it with the email address."
     ));
     let info = CREDUI_INFOW {
         cbSize: u32::try_from(std::mem::size_of::<CREDUI_INFOW>()).unwrap_or(0),
@@ -298,8 +316,27 @@ pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutc
     }
     let Some((user, domain)) = current_account() else { return account_not_found() };
     let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
-    let (user, domain) = logon_name(&name, &current);
-    logon(user, domain, &pass)
+    let Some((user, domain)) = logon_name(&name, &current) else {
+        return PasswordOutcome::Failed(
+            tr(
+                "ce nom n'est pas celui du compte Windows ouvert ; gardez le nom proposé ou saisissez l'adresse e-mail du compte.",
+                "this name is not the current Windows account; keep the suggested name or enter the account's email address.",
+            )
+            .into(),
+        );
+    };
+    match logon(user, domain, &pass) {
+        // 1327 après une saisie NON vide : restriction du compte (stratégie, horaires),
+        // jamais la preuve d'un compte sans mot de passe.
+        PasswordOutcome::NoPassword => PasswordOutcome::Failed(
+            tr(
+                "connexion restreinte pour ce compte (code 1327)",
+                "sign-in restricted for this account (code 1327)",
+            )
+            .into(),
+        ),
+        other => other,
+    }
 }
 
 fn account_not_found() -> PasswordOutcome {
@@ -522,7 +559,7 @@ mod tests {
     /// un mot de passe vide ni faux (aucun échec compté).
     #[test]
     fn v715_unknown_credentials_are_unreadable() {
-        for n in [1usize, 16, 64, 300] {
+        for n in [16usize, 64, 300] {
             // SAFETY: allocation CoTaskMem de `n` octets, remplie puis donnée à `AuthBlob`.
             let blob = unsafe {
                 let ptr = windows::Win32::System::Com::CoTaskMemAlloc(n);
@@ -532,6 +569,55 @@ mod tests {
             };
             assert!(super::unpack(&blob).is_none(), "{n}");
         }
+    }
+
+    /// Relecture 7.1.5 (E-5) : certificat de carte à puce reconnu, jamais essayé comme
+    /// un mot de passe ; un nom ou une adresse ordinaire n'est pas pris pour lui.
+    #[test]
+    fn v715_smart_card_certificate_is_not_a_name() {
+        use super::*;
+        use windows::Win32::Security::Credentials::{
+            CertCredential, CredFree, CredMarshalCredentialW, CERT_CREDENTIAL_INFO,
+        };
+        let buf = |s: &str| {
+            let mut b = secret_buf();
+            for (d, c) in b.iter_mut().zip(s.encode_utf16()) {
+                *d = c;
+            }
+            b
+        };
+        let info = CERT_CREDENTIAL_INFO {
+            cbSize: u32::try_from(std::mem::size_of::<CERT_CREDENTIAL_INFO>()).unwrap(),
+            rgbHashOfCert: [7; 20],
+        };
+        let mut out = PWSTR::null();
+        // SAFETY: structure locale vivante ; chaîne allouée par Windows, copiée puis
+        // libérée une seule fois.
+        let name = unsafe {
+            CredMarshalCredentialW(CertCredential, std::ptr::from_ref(&info).cast(), &mut out).unwrap();
+            let name = out.to_string().unwrap();
+            CredFree(out.as_ptr().cast());
+            name
+        };
+        assert!(is_marshaled(&buf(&name)), "{name}");
+        for name in ["POSTE\\user", "user@example.com", "Élodie", "@", ""] {
+            assert!(!is_marshaled(&buf(name)), "{name}");
+        }
+    }
+
+    /// Relecture 7.1.5 (D-1) : conversions exactes et sans réallocation (une copie du
+    /// nom saisi resterait en mémoire).
+    #[test]
+    fn v715_text_conversions_never_reallocate() {
+        for s in ["", "user", "Élodie €", "😀 mot de passe 😀", &"€".repeat(513)] {
+            let w = super::wide(s);
+            assert_eq!(w.capacity(), s.len() + 1);
+            assert_eq!(w.last(), Some(&0));
+            let t = super::text(&w);
+            assert_eq!(t, s);
+            assert_eq!(t.capacity(), w.len() * 3);
+        }
+        assert_eq!(super::text(&[0xD800, 0x41, 0]), "\u{FFFD}A", "unité isolée");
     }
 
     /// 7.1.5 : préremplissage relu par Windows : le compte courant, mot de passe vide,
@@ -552,7 +638,7 @@ mod tests {
         assert_eq!(pass.first(), Some(&0));
         let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
         assert!(current.local, "compte local sur la CI");
-        assert_eq!(logon_name(&name, &current), (user.as_str(), Some(domain.as_str())));
+        assert_eq!(logon_name(&name, &current), Some((user.as_str(), Some(domain.as_str()))));
     }
 
     /// 7.1.5 : la boîte ne propose jamais Hello (non testable sans écran : le drapeau

@@ -49,19 +49,22 @@ pub struct ImportItem {
 }
 
 /// Vérification Windows Hello puis mot de passe Windows (3 essais), bloquante.
-pub fn verify_identity(ctx: &Ctx, why: &str) -> bool {
+/// Erreur : le message à afficher.
+pub fn verify_identity(ctx: &Ctx, why: &str) -> Result<(), String> {
     if ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified {
-        return true;
+        return Ok(());
     }
     for _ in 0..sshclient_core::limits::MAX_WINDOWS_PASSWORD_FAILURES {
         match ctx.auth.verify_windows_password(ctx.window(), why) {
             // 7.1.2 : compte sans mot de passe confirmé par Windows.
-            PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return true,
+            PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return Ok(()),
             PasswordOutcome::Incorrect => {}
-            _ => return false,
+            // 7.1.5 : dire quoi faire (mot de passe non rendu, autre compte…).
+            PasswordOutcome::Failed(m) => return Err(tx::identity_failed(&m)),
+            PasswordOutcome::Cancelled | PasswordOutcome::NoPassword => break,
         }
     }
-    false
+    Err(tx::identity_refused().into())
 }
 
 fn read_json(path: &std::path::Path) -> serde_json::Value {
@@ -500,9 +503,7 @@ impl App {
                     )
                     .map_err(|e| tx::read_failed(&e.to_string()))?;
                     backup::read_params(&bytes)?;
-                    if !verify_identity(&ctx, tx::why_import()) {
-                        return Err(tx::identity_refused().into());
-                    }
+                    verify_identity(&ctx, tx::why_import())?;
                     let plain = backup::open(&p1, &bytes)?;
                     let data = backup::from_json(&plain)?;
                     let items = plan(&ctx, &data)?;
@@ -530,9 +531,7 @@ impl App {
         } else {
             self.blocking(
                 move || -> Result<String, String> {
-                    if !verify_identity(&ctx, tx::why_export()) {
-                        return Err(tx::identity_refused().into());
-                    }
+                    verify_identity(&ctx, tx::why_export())?;
                     let data = gather(&ctx)?;
                     let json = backup::to_json(&data)?;
                     drop(data);
@@ -679,6 +678,25 @@ mod tests {
         )
     }
 
+    /// Relecture 7.1.5 (E-4) : la raison donnée par Windows est affichée ; annulation et
+    /// 3 erreurs : refus.
+    #[test]
+    fn v715_identity_failure_says_why() {
+        let d = TempDir::new("backup-identity");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut a = ctx(&d, &rt, "a");
+        for (answers, expected) in [
+            (vec![PasswordOutcome::Failed("quoi faire".into())], Err(tx::identity_failed("quoi faire"))),
+            (vec![PasswordOutcome::Cancelled], Err(tx::identity_refused().into())),
+            (vec![PasswordOutcome::Incorrect; 3], Err(tx::identity_refused().into())),
+            (vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid], Ok(())),
+        ] {
+            a.auth = Arc::new(ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], answers));
+            assert_eq!(verify_identity(&a, "test"), expected);
+        }
+        assert!(tx::identity_failed("quoi faire").ends_with("quoi faire"));
+    }
+
     /// 7.1.1 (audit R2-3) : coffre verrouillé ou blob illisible : `gather` refuse
     /// (avant : passphrase omise en silence, sauvegarde « exportée » sans elle).
     #[test]
@@ -730,7 +748,7 @@ mod tests {
             r#"{"version":1,"sessions":{"web":{"disposition":"cote","ratio":0.3},"db":{"favori":true,"disposition":"diagonale\u0000","ratio":7}}}"#,
         )
         .unwrap();
-        assert!(verify_identity(&a, "test"));
+        assert_eq!(verify_identity(&a, "test"), Ok(()));
         let data = gather(&a).unwrap();
         assert_eq!(data.sessions.len(), 2);
         assert_eq!(data.sessions[0].identityfile, "~/.ssh/id", "chemin relatif au profil");

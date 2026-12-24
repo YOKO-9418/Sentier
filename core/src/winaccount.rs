@@ -15,31 +15,44 @@ const MICROSOFT_ACCOUNT: &str = "MicrosoftAccount";
 /// Autorité des comptes Entra ID (professionnels ou scolaires).
 const ENTRA_ID: &str = "AzureAD";
 
-/// (nom, domaine) à vérifier ; domaine `None` = nom UPN (`nom@domaine`). Ne décide
-/// jamais de l'accès : l'appelant compare ensuite le SID obtenu au compte courant.
+/// (nom, domaine) à vérifier ; domaine `None` = nom UPN (`nom@domaine`). Résultat
+/// `None` : ce nom ne peut pas être le compte courant, rien n'est essayé (Windows
+/// répondrait « mot de passe incorrect », compté à tort, ici et sur l'autre compte).
+/// Ne décide jamais de l'accès : l'appelant compare ensuite le SID obtenu.
 #[must_use]
-pub fn logon_name<'a>(typed: &'a str, cur: &Current<'a>) -> (&'a str, Option<&'a str>) {
+pub fn logon_name<'a>(typed: &'a str, cur: &Current<'a>) -> Option<(&'a str, Option<&'a str>)> {
     let (domain, user) = match typed.trim().split_once('\\') {
         Some((d, u)) => (d.trim(), u.trim()),
         None => ("", typed.trim()),
     };
-    if !domain.is_empty() {
-        return (user, Some(domain));
+    // Domaine absent, ou celui du compte courant (adresse tapée après le préfixe
+    // prérempli comprise).
+    let own = domain.is_empty() || same_name(domain, cur.domain) || (cur.local && domain == ".");
+    if user.contains('@') {
+        return Some(match (own, cur.local) {
+            (false, _) => (user, Some(domain)),
+            (true, true) => (user, Some(MICROSOFT_ACCOUNT)),
+            (true, false) if same_name(cur.domain, ENTRA_ID) => (user, Some(ENTRA_ID)),
+            (true, false) => (user, None),
+        });
     }
-    // Nom effacé, ou nom du compte courant sans son domaine.
-    if user.is_empty() || user.to_lowercase() == cur.user.to_lowercase() {
-        return (cur.user, Some(cur.domain));
+    if !user.is_empty() && !same_name(user, cur.user) {
+        return None;
     }
-    if !user.contains('@') {
-        return (user, Some("."));
-    }
-    if cur.local {
-        (user, Some(MICROSOFT_ACCOUNT))
-    } else if cur.domain.eq_ignore_ascii_case(ENTRA_ID) {
-        (user, Some(ENTRA_ID))
+    if own {
+        Some((cur.user, Some(cur.domain)))
+    } else if cur.local || domain == "." {
+        None
     } else {
-        (user, None)
+        // Autre écriture du domaine (nom DNS) : Windows tranche.
+        Some((cur.user, Some(domain)))
     }
+}
+
+/// Égalité sans casse, SANS copie : le texte saisi peut être un mot de passe tapé
+/// dans le mauvais champ.
+fn same_name(a: &str, b: &str) -> bool {
+    a.chars().flat_map(char::to_lowercase).eq(b.chars().flat_map(char::to_lowercase))
 }
 
 #[cfg(test)]
@@ -49,35 +62,50 @@ mod tests {
     const LOCAL: Current = Current { user: "Élodie", domain: "POSTE", local: true };
     const CORP: Current = Current { user: "user", domain: "CORP", local: false };
     const ENTRA: Current = Current { user: "User", domain: "AzureAD", local: false };
+    const MAIL: &str = "user@example.com";
 
     #[test]
     fn v715_logon_name_by_account_kind() {
-        // Nom prérempli laissé tel quel.
-        assert_eq!(logon_name("POSTE\\Élodie", &LOCAL), ("Élodie", Some("POSTE")));
-        assert_eq!(logon_name("CORP\\user", &CORP), ("user", Some("CORP")));
-        assert_eq!(logon_name(".\\user", &CORP), ("user", Some(".")));
-        // Nom seul : compte courant (jamais « . » pour un compte de domaine).
-        assert_eq!(logon_name("USER", &CORP), ("user", Some("CORP")));
-        assert_eq!(logon_name(" éLODIE ", &LOCAL), ("Élodie", Some("POSTE")));
-        assert_eq!(logon_name("autre", &CORP), ("autre", Some(".")));
-        // Adresse e-mail : compte Microsoft, Entra ID ou UPN d'un domaine.
-        let mail = "user@example.com";
-        assert_eq!(logon_name(mail, &LOCAL), (mail, Some("MicrosoftAccount")));
-        assert_eq!(logon_name(mail, &ENTRA), (mail, Some("AzureAD")));
-        assert_eq!(logon_name(mail, &CORP), (mail, None));
-        assert_eq!(
-            logon_name("MicrosoftAccount\\user@example.com", &LOCAL),
-            (mail, Some("MicrosoftAccount"))
-        );
+        // Nom prérempli laissé tel quel, effacé, ou sans son domaine.
+        for (typed, cur) in [
+            ("POSTE\\Élodie", &LOCAL),
+            (".\\élodie", &LOCAL),
+            (" éLODIE ", &LOCAL),
+            ("", &LOCAL),
+            ("   ", &LOCAL),
+            ("\\", &LOCAL),
+            ("POSTE\\", &LOCAL),
+            ("corp\\USER", &CORP),
+            ("USER", &CORP),
+            ("AzureAD\\User", &ENTRA),
+        ] {
+            assert_eq!(logon_name(typed, cur), Some((cur.user, Some(cur.domain))), "{typed:?}");
+        }
+        assert_eq!(logon_name("corp.example.com\\user", &CORP), Some(("user", Some("corp.example.com"))));
+        // Adresse e-mail : compte Microsoft, Entra ID ou UPN d'un domaine, y compris
+        // tapée après le préfixe prérempli.
+        for (prefix, cur, domain) in [
+            ("", &LOCAL, Some("MicrosoftAccount")),
+            ("POSTE\\", &LOCAL, Some("MicrosoftAccount")),
+            (".\\", &LOCAL, Some("MicrosoftAccount")),
+            ("MicrosoftAccount\\", &LOCAL, Some("MicrosoftAccount")),
+            ("", &ENTRA, Some("AzureAD")),
+            ("AzureAD\\", &ENTRA, Some("AzureAD")),
+            ("", &CORP, None),
+            ("CORP\\", &CORP, None),
+        ] {
+            assert_eq!(logon_name(&format!("{prefix}{MAIL}"), cur), Some((MAIL, domain)), "{prefix}");
+        }
     }
 
+    /// Relecture 7.1.5 (D-2) : un autre compte n'est jamais essayé (échec compté à tort).
     #[test]
-    fn v715_logon_name_degenerate_input() {
-        for t in ["", "   ", "\\", " \\ "] {
-            assert_eq!(logon_name(t, &LOCAL), ("Élodie", Some("POSTE")), "{t:?}");
+    fn v715_other_account_is_never_tried() {
+        for typed in ["Prénom Nom", "autre", "POSTE\\autre", "CORP\\autre", "a\\b\\c", "AUTRE\\Élodie"] {
+            assert_eq!(logon_name(typed, &LOCAL), None, "{typed:?}");
         }
-        assert_eq!(logon_name("a\\b\\c", &CORP), ("b\\c", Some("a")));
-        assert_eq!(logon_name("CORP\\", &CORP), ("", Some("CORP")), "refusé par Windows");
-        assert_eq!(logon_name("\\user@example.com", &CORP), ("user@example.com", None));
+        for typed in ["autre", "CORP\\autre", ".\\user", "corp.example.com\\autre"] {
+            assert_eq!(logon_name(typed, &CORP), None, "{typed:?}");
+        }
     }
 }

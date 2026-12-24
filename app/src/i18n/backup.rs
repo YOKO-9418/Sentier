@@ -130,6 +130,12 @@ pub fn why_export() -> &'static str {
 pub fn identity_refused() -> &'static str {
     t("Vérification de l'identité Windows refusée.", "Windows identity verification refused.")
 }
+pub fn identity_failed(m: &str) -> String {
+    match lang() {
+        Lang::Fr => format!("Vérification impossible : {m}"),
+        Lang::EnUs => format!("Verification failed: {m}"),
+    }
+}
 pub fn save_title() -> &'static str {
     t("Enregistrer la sauvegarde chiffrée", "Save the encrypted backup")
 }
