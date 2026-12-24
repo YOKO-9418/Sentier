@@ -1,5 +1,5 @@
 //! V5.2 D — garde-fou : aucun texte visible en dur. Échoue sur un littéral de
-//! chaîne contenant une lettre accentuée française (ou « ») dans `app/src`
+//! chaîne contenant une lettre accentuée française (ou « ») dans `app/src` ou `engine/src`
 //! hors des tables de traduction (`app/src/i18n/`), ou dans `app/ui` hors de
 //! `@tr(…)`. Commentaires et modules de test exclus ; liste blanche justifiée.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -121,8 +121,17 @@ fn v52_no_french_literal_outside_tables() {
     let mut errors = Vec::new();
     let mut rs = Vec::new();
     files(&root.join("src"), "rs", &mut rs);
+    // 7.1.5 : `engine` (modules sortis de l'application) : même règle.
+    let engine = root.join("../engine");
+    let before = rs.len();
+    files(&engine.join("src"), "rs", &mut rs);
+    assert!(rs.len() > before, "sources d'engine lues");
     for p in rs {
-        let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = match p.strip_prefix(&engine) {
+            Ok(r) => format!("engine/{}", r.to_string_lossy()),
+            Err(_) => p.strip_prefix(root).unwrap().to_string_lossy().into_owned(),
+        };
+        let rel = rel.replace('\\', "/");
         // Tables de traduction ; code généré ; fichier de tests seulement.
         if rel.starts_with("src/i18n/") || rel == "src/ui.rs" || rel == "src/stored_formats.rs" {
             continue;

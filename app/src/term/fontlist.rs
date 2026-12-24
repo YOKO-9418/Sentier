@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 
 use sshclient_core::limits::{
     FONT_FIXED_PITCH_TOLERANCE, FONT_MAX_ADVANCE_EM, FONT_MAX_GLYPH_EM, FONT_MAX_LINE_EM,
-    FONT_MIN_ADVANCE_EM, FONT_MIN_LINE_EM, MAX_FONT_CHOICES, MAX_FONT_FAMILY_BYTES, MAX_FONT_FILE_BYTES,
+    FONT_MIN_ADVANCE_EM, FONT_MIN_LINE_EM, MAX_FONT_CHOICES, MAX_FONT_FILE_BYTES,
 };
 
 /// Police proposée : famille, fichier, rang de la face dans une collection.
@@ -80,13 +80,7 @@ fn is_style_variant(f: &str) -> bool {
     f.split_whitespace().skip(1).any(|w| STYLE_WORDS.iter().any(|s| w.eq_ignore_ascii_case(s)))
 }
 
-/// Nom de famille acceptable (réglage ou liste) : non vide, borné, sans
-/// caractère de contrôle ni de mise en forme invisible.
-pub fn valid_family(f: &str) -> bool {
-    !f.is_empty()
-        && f.len() <= MAX_FONT_FAMILY_BYTES
-        && f.chars().all(|c| !c.is_control() && !sshclient_core::sanitize::is_format_char(c))
-}
+pub use sshclient_engine::fontname::valid_family;
 
 fn allowed_extension(p: &Path) -> bool {
     p.extension()
@@ -306,6 +300,7 @@ pub fn load_family(family: &str) -> Result<(String, fontdue::Font), FontError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sshclient_core::limits::MAX_FONT_FAMILY_BYTES;
     use sshclient_core::testutil::TempDir;
 
     #[test]

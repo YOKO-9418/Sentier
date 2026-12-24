@@ -147,7 +147,7 @@ mod tests {
     /// son onglet (`if root.current-tab == N`), et le titre de l'onglet existe.
     #[test]
     fn v7_slint_pages_match_the_table() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("prefs.slint");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/ui/prefs.slint");
         let text = std::fs::read_to_string(path).unwrap();
         let marker = |n: i32| format!("if root.current-tab == {n}:");
         let mut pages = Vec::new();

@@ -1,0 +1,20 @@
+# 7.1.5 : logique de l'application sans interface graphique (réglages, terminal).
+# Dépend de `core` ; JAMAIS de Slint, de `platform` ni de `app` (vérifié par la CI, `cargo tree`).
+[package]
+name = "sshclient-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sshclient-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+sshclient-core = { path = "../core", features = ["testutil"] }

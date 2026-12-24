@@ -171,5 +171,22 @@ jobs:
       - name: cargo test (core)
         run: cargo test -p sshclient-core --locked --no-fail-fast
 
+      # 7.1.5 : engine (logique sans interface) : mêmes vérifications que core.
+      - name: cargo clippy (engine)
+        run: cargo clippy -p sshclient-engine --all-targets --locked -- -D warnings
+
+      - name: cargo test (engine)
+        run: cargo test -p sshclient-engine --locked --no-fail-fast
+
+      # engine ne dépend jamais de l'interface, sur aucune cible, tests compris.
+      - name: engine sans Slint (cargo tree)
+        run: |
+          tree=$(cargo tree -p sshclient-engine --locked --target all --all-features -e all --prefix none)
+          echo "$tree" | grep -q "^sshclient-core "
+          if echo "$tree" | grep -E "^(i-)?slint|^sshclient (v|\()"; then
+            echo "::error::engine dépend de l'interface"
+            exit 1
+          fi
+
       - name: cargo check (platform)
         run: cargo check -p sshclient-platform --locked

@@ -367,7 +367,7 @@ fn lenient_hello_grace<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D:
 /// invisible), sinon police intégrée.
 fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match scalar_in(d)? {
-        Scalar::Str(s) if crate::term::fontlist::valid_family(&s) => s,
+        Scalar::Str(s) if crate::fontname::valid_family(&s) => s,
         _ => String::new(),
     })
 }
@@ -612,7 +612,7 @@ impl Settings {
         }
         self.term_scheme = sshclient_core::schemes::sanitize_id(&self.term_scheme).to_owned();
         self.term_bg = sshclient_core::schemes::sanitize_bg(&self.term_bg).to_owned();
-        if !crate::term::fontlist::valid_family(&self.term_font) {
+        if !crate::fontname::valid_family(&self.term_font) {
             self.term_font.clear();
         }
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));

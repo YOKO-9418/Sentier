@@ -5056,6 +5056,7 @@ dependencies = [
  "slint",
  "slint-build",
  "sshclient-core",
+ "sshclient-engine",
  "sshclient-platform",
  "thiserror 2.0.21",
  "tokio",
@@ -5091,6 +5092,15 @@ dependencies = [
  "tokio-util",
  "unicode-width",
  "zeroize",
+]
+
+[[package]]
+name = "sshclient-engine"
+version = "7.1.4"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sshclient-core",
 ]
 
 [[package]]

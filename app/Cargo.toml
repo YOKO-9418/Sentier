@@ -23,6 +23,7 @@ dev-fake-auth = ["sshclient-platform/dev-fake-auth"]
 
 [dependencies]
 sshclient-core = { path = "../core" }
+sshclient-engine = { path = "../engine" }
 sshclient-platform = { path = "../platform" }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "raw-window-handle-06", "unstable-winit-030"] }
