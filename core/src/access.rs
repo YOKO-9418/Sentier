@@ -528,6 +528,48 @@ mod tests {
         assert_eq!(spy.0.load(Ordering::SeqCst), 1, "aucun nouveau déchiffrement");
     }
 
+    /// 7.1.5 : réponse illisible (Hello) : message affiché, AUCUN échec compté, le mot
+    /// de passe reste proposé, sur l'écran de verrouillage comme à la connexion ; les
+    /// 3 essais restent entiers ensuite.
+    #[test]
+    fn v715_unreadable_answer_is_never_a_failure() {
+        let unreadable = || PasswordOutcome::Failed("saisissez le mot de passe".into());
+        for hello in [VerifyOutcome::Refused, VerifyOutcome::Unavailable] {
+            let mut l = LockScreen::relock();
+            l.on_hello(hello);
+            for _ in 0..10 {
+                l.on_password(unreadable());
+                let (LockState::Refused { password_allowed, message }
+                | LockState::Unavailable { password_allowed, message }) = &l.state
+                else {
+                    panic!("{:?}", l.state)
+                };
+                assert!(*password_allowed);
+                assert!(message.ends_with("saisissez le mot de passe"), "{message}");
+            }
+            l.on_password(PasswordOutcome::Incorrect);
+            l.on_password(PasswordOutcome::Incorrect);
+            assert_ne!(l.state, LockState::Exit);
+            l.on_password(PasswordOutcome::Valid);
+            assert_eq!(l.state, LockState::Unlocked);
+        }
+        let d = TempDir::new("acc-unreadable");
+        let (v, spy) = setup(&d);
+        let mut answers = vec![unreadable(); 5];
+        answers.extend([PasswordOutcome::Incorrect, PasswordOutcome::Incorrect, PasswordOutcome::Valid]);
+        let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], answers);
+        let mut messages = Vec::new();
+        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
+            assert!(p.password_allowed);
+            messages.push(p.message.clone());
+            FallbackChoice::WindowsPassword
+        });
+        assert!(matches!(r, StoredDecision::Use(_)), "{r:?}");
+        assert_eq!(messages.len(), 8);
+        assert!(messages[1..6].iter().all(|m| m.ends_with("saisissez le mot de passe")));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1);
+    }
+
     /// Audit 7.1.3 Rb-1 : à la connexion, [Déverrouiller] refusé par Windows (le
     /// compte a désormais un mot de passe, état retenu périmé) : le dialogue suivant
     /// le sait (`blank_refused`) et peut proposer [Mot de passe Windows] ; avant,

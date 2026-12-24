@@ -9,14 +9,16 @@ use std::ffi::c_void;
 use sshclient_core::display::tr;
 use sshclient_core::ports::{Authenticator, PasswordOutcome, VerifyOutcome, WindowId};
 use sshclient_core::tr_fmt;
+use sshclient_core::winaccount::{logon_name, Current};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Security::Credentials::UI::{
     UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
 };
 use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, HWND};
 use windows::Win32::Security::Credentials::{
-    CredUIPromptForWindowsCredentialsW, CredUnPackAuthenticationBufferW, CREDUIWIN_ENUMERATE_CURRENT_USER,
-    CREDUI_INFOW, CRED_PACK_PROTECTED_CREDENTIALS,
+    CredIsProtectedW, CredPackAuthenticationBufferW, CredUIPromptForWindowsCredentialsW,
+    CredUnPackAuthenticationBufferW, CredUnprotected, CREDUIWIN_GENERIC, CREDUI_INFOW, CRED_PACK_FLAGS,
+    CRED_PACK_PROTECTED_CREDENTIALS, CRED_PROTECTION_TYPE,
 };
 use windows::Win32::Security::{
     EqualSid, GetTokenInformation, LogonUserW, LookupAccountSidW, TokenUser, LOGON32_LOGON_INTERACTIVE,
@@ -27,7 +29,7 @@ use windows::Win32::System::SystemInformation::{ComputerNameNetBIOS, GetComputer
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::WinRT::{IUserConsentVerifierInterop, RoInitialize, RO_INIT_MULTITHREADED};
 use windows_future::IAsyncOperation;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Taille des tampons de CredUnPackAuthenticationBuffer (caractères).
 const CRED_BUF: usize = 514;
@@ -134,91 +136,176 @@ fn same_user(token: HANDLE) -> bool {
 /// interne « SshClient », incohérent avec le titre de la fenêtre et Hello).
 pub const CREDUI_CAPTION: &str = "Sentier";
 
-/// Saisie (CredUI, compte courant) et validation du mot de passe Windows.
+/// Tampon rendu par CredUI (identifiants en clair) : effacé puis libéré à la
+/// destruction, donc sur TOUS les chemins.
+struct AuthBlob {
+    ptr: *mut c_void,
+    len: u32,
+}
+
+impl Drop for AuthBlob {
+    fn drop(&mut self) {
+        if self.ptr.is_null() {
+            return;
+        }
+        if let Ok(n) = usize::try_from(self.len) {
+            // SAFETY: zone de `len` octets allouée par CredUI, exclusive ici.
+            unsafe { std::slice::from_raw_parts_mut(self.ptr.cast::<u8>(), n) }.zeroize();
+        }
+        // SAFETY: allocation CoTaskMem de CredUI, libérée une seule fois.
+        unsafe { CoTaskMemFree(Some(self.ptr.cast_const())) };
+    }
+}
+
+/// Texte d'un tampon terminé par NUL (sans le NUL).
+fn text(b: &[u16]) -> String {
+    let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
+    String::from_utf16_lossy(b.get(..end).unwrap_or_default())
+}
+
+/// Tampon de caractères effacé à la destruction. Sur le TAS : le rendre par valeur ne
+/// déplace que le pointeur (un tableau laisserait une copie non effacée sur la pile).
+type SecretBuf = Zeroizing<Vec<u16>>;
+
+fn secret_buf() -> SecretBuf {
+    Zeroizing::new(vec![0u16; CRED_BUF])
+}
+
+/// Nom (`DOMAINE\nom` si le domaine est à part) et mot de passe en clair d'un tampon
+/// d'identifiants ; `None` : pas de mot de passe lisible (code PIN, visage…).
+///
+/// `CREDUIWIN_GENERIC` promet du texte clair : lecture directe. Si le mot de passe
+/// ressort encore chiffré, seconde lecture qui le déchiffre : un texte chiffré n'est
+/// jamais essayé (il compterait comme une erreur de mot de passe).
+fn unpack(blob: &AuthBlob) -> Option<(Zeroizing<String>, SecretBuf)> {
+    let cap = u32::try_from(CRED_BUF).unwrap_or(0);
+    for flags in [CRED_PACK_FLAGS(0), CRED_PACK_PROTECTED_CREDENTIALS] {
+        let mut user = secret_buf();
+        let mut domain = secret_buf();
+        let mut pass = secret_buf();
+        let (mut ul, mut dl, mut pl) = (cap, cap, cap);
+        // SAFETY: tampon d'entrée de `len` octets vivant pendant l'appel ; tampons
+        // locaux de `CRED_BUF` caractères annoncés via les longueurs.
+        let r = unsafe {
+            CredUnPackAuthenticationBufferW(
+                flags,
+                blob.ptr,
+                blob.len,
+                Some(PWSTR(user.as_mut_ptr())),
+                &mut ul,
+                Some(PWSTR(domain.as_mut_ptr())),
+                Some(&mut dl),
+                Some(PWSTR(pass.as_mut_ptr())),
+                &mut pl,
+            )
+        };
+        if r.is_ok() && !is_protected(&pass) {
+            let (user, domain) = (Zeroizing::new(text(&user)), Zeroizing::new(text(&domain)));
+            let name = if domain.is_empty() { user } else { Zeroizing::new([&domain, "\\", &user].concat()) };
+            return Some((name, pass));
+        }
+    }
+    None
+}
+
+/// Le mot de passe rendu est-il encore chiffré (`CredProtect`) ?
+fn is_protected(pass: &SecretBuf) -> bool {
+    let mut kind = CRED_PROTECTION_TYPE::default();
+    // SAFETY: chaîne terminée par NUL (tampon initialisé à zéro, rempli par Windows).
+    let r = unsafe { CredIsProtectedW(PCWSTR(pass.as_ptr()), &mut kind) };
+    r.is_ok() && kind != CredUnprotected
+}
+
+/// Tampon d'entrée de CredUI : nom du compte courant, sans mot de passe. `None` :
+/// champ vide (préremplissage facultatif).
+fn prefill() -> Option<Vec<u8>> {
+    let (user, domain) = current_account()?;
+    let name = wide(&format!("{domain}\\{user}"));
+    let empty = [0u16; 1];
+    let (name, empty) = (PCWSTR(name.as_ptr()), PCWSTR(empty.as_ptr()));
+    let mut len = 0u32;
+    // SAFETY: premier appel sans tampon, pour connaître la taille (échec attendu).
+    let _ = unsafe { CredPackAuthenticationBufferW(CRED_PACK_FLAGS(0), name, empty, None, &mut len) };
+    let mut buf = vec![0u8; usize::try_from(len).ok().filter(|n| *n > 0 && *n < 64 * 1024)?];
+    // SAFETY: chaînes terminées par NUL ; tampon de `len` octets.
+    unsafe {
+        CredPackAuthenticationBufferW(CRED_PACK_FLAGS(0), name, empty, Some(buf.as_mut_ptr()), &mut len)
+    }
+    .ok()?;
+    Some(buf)
+}
+
+/// Saisie (CredUI) et validation du mot de passe Windows.
+///
+/// 7.1.5 : `CREDUIWIN_GENERIC`, un nom et un mot de passe seulement. Avant
+/// (`CREDUIWIN_ENUMERATE_CURRENT_USER`), Windows proposait aussi le code PIN, le
+/// visage et l'empreinte, dont la réponse ne contient aucun mot de passe : la
+/// vérification échouait à chaque essai.
 pub fn windows_password(window: Option<WindowId>, message: &str) -> PasswordOutcome {
     let caption = wide(CREDUI_CAPTION);
-    let text = wide(&tr_fmt!(
-        "Saisissez votre mot de passe Windows : {message}",
-        "Enter your Windows password: {message}"
+    let prompt = wide(&tr_fmt!(
+        "Saisissez votre mot de passe Windows, pas le code PIN : {message}\nCompte Microsoft : le nom peut aussi être l'adresse e-mail.",
+        "Enter your Windows password, not the PIN: {message}\nMicrosoft account: the name can also be the email address."
     ));
     let info = CREDUI_INFOW {
         cbSize: u32::try_from(std::mem::size_of::<CREDUI_INFOW>()).unwrap_or(0),
         hwndParent: hwnd(window).unwrap_or_default(),
-        pszMessageText: PCWSTR(text.as_ptr()),
+        pszMessageText: PCWSTR(prompt.as_ptr()),
         pszCaptionText: PCWSTR(caption.as_ptr()),
         hbmBanner: Default::default(),
     };
+    let input = prefill();
     let mut package = 0u32;
-    let mut out: *mut c_void = std::ptr::null_mut();
-    let mut out_len = 0u32;
-    // SAFETY: structures et chaînes locales vivantes pendant l'appel ; le
-    // tampon de sortie est effacé puis libéré par CoTaskMemFree ci-dessous.
+    let mut out = AuthBlob { ptr: std::ptr::null_mut(), len: 0 };
+    // SAFETY: structures, chaînes et tampon d'entrée locaux vivants pendant l'appel ;
+    // le tampon de sortie appartient ensuite à `out`, qui l'efface et le libère.
     let r = unsafe {
         CredUIPromptForWindowsCredentialsW(
             Some(&info),
             0,
             &mut package,
+            input.as_ref().map(|b| b.as_ptr().cast()),
+            input.as_ref().and_then(|b| u32::try_from(b.len()).ok()).unwrap_or(0),
+            &mut out.ptr,
+            &mut out.len,
             None,
-            0,
-            &mut out,
-            &mut out_len,
-            None,
-            CREDUIWIN_ENUMERATE_CURRENT_USER,
+            CREDUIWIN_GENERIC,
         )
     };
     if r == ERROR_CANCELLED.0 {
         return PasswordOutcome::Cancelled;
     }
-    if r != 0 || out.is_null() {
+    if r != 0 || out.ptr.is_null() {
         return PasswordOutcome::Failed(tr_fmt!(
             "boîte de saisie indisponible (code {r})",
             "password dialog unavailable (code {r})"
         ));
     }
-    let mut user = [0u16; CRED_BUF];
-    let mut domain = [0u16; CRED_BUF];
-    let mut pass = [0u16; CRED_BUF];
-    let cap = u32::try_from(CRED_BUF).unwrap_or(0);
-    let (mut ul, mut dl, mut pl) = (cap, cap, cap);
-    // SAFETY: tampon de sortie de CredUI de `out_len` octets ; tampons locaux
-    // de `CRED_BUF` caractères annoncés via les longueurs.
-    let unpacked = unsafe {
-        CredUnPackAuthenticationBufferW(
-            CRED_PACK_PROTECTED_CREDENTIALS,
-            out,
-            out_len,
-            Some(PWSTR(user.as_mut_ptr())),
-            &mut ul,
-            Some(PWSTR(domain.as_mut_ptr())),
-            Some(&mut dl),
-            Some(PWSTR(pass.as_mut_ptr())),
-            &mut pl,
-        )
+    let Some((name, pass)) = unpack(&out) else {
+        return PasswordOutcome::Failed(
+            tr(
+                "Windows n'a pas renvoyé de mot de passe. Réessayez et saisissez le mot de passe du compte, pas le code PIN, le visage ni l'empreinte.",
+                "Windows did not return a password. Try again and enter the account password, not the PIN, face or fingerprint.",
+            )
+            .into(),
+        );
     };
-    // Effacement et libération du tampon de CredUI dans tous les cas.
-    if let Ok(n) = usize::try_from(out_len) {
-        // SAFETY: zone de `out_len` octets allouée par CredUI, exclusive ici.
-        let s = unsafe { std::slice::from_raw_parts_mut(out.cast::<u8>(), n) };
-        s.zeroize();
-    }
-    // SAFETY: allocation CoTaskMem de CredUI, libérée une seule fois.
-    unsafe { CoTaskMemFree(Some(out.cast_const())) };
-
-    let outcome = if unpacked.is_err() {
-        PasswordOutcome::Failed(
-            tr("lecture des identifiants impossible", "could not read the credentials").into(),
-        )
-    } else if pass.first().copied().unwrap_or(0) == 0 {
+    drop(out);
+    if pass.first().copied().unwrap_or(0) == 0 {
         // 7.1.2 : champ vide : Windows dit si le compte COURANT n'a vraiment
         // pas de mot de passe (le nom saisi dans la boîte est ignoré).
-        blank_account()
-    } else {
-        logon(&mut user, &mut domain, &pass)
-    };
-    user.zeroize();
-    domain.zeroize();
-    pass.zeroize();
-    outcome
+        return blank_account();
+    }
+    let Some((user, domain)) = current_account() else { return account_not_found() };
+    let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
+    let (user, domain) = logon_name(&name, &current);
+    logon(user, domain, &pass)
+}
+
+fn account_not_found() -> PasswordOutcome {
+    PasswordOutcome::Failed(
+        tr("compte Windows courant introuvable", "current Windows account not found").into(),
+    )
 }
 
 /// 7.1.2 : Windows Hello configurable sur cet appareil (conseil seulement :
@@ -234,7 +321,7 @@ fn hello_possible() -> bool {
 }
 
 /// Nom et domaine du compte du jeton du processus (jamais un nom saisi).
-fn current_account() -> Option<([u16; CRED_BUF], [u16; CRED_BUF])> {
+fn current_account() -> Option<(String, String)> {
     let mut token = HANDLE::default();
     // SAFETY: pseudo-handle du processus courant ; `token` fermé ci-dessous.
     unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
@@ -262,26 +349,20 @@ fn current_account() -> Option<([u16; CRED_BUF], [u16; CRED_BUF])> {
             &mut kind,
         )
     };
-    if r.is_err() || user.first().copied().unwrap_or(0) == 0 {
-        return None;
-    }
-    Some((user, domain))
+    let user = text(&user);
+    (r.is_ok() && !user.is_empty()).then(|| (user, text(&domain)))
 }
 
 /// Le domaine est-il CE poste (compte local) ?
-fn local_domain(domain: &[u16; CRED_BUF]) -> bool {
+fn local_domain(domain: &str) -> bool {
     let mut name = [0u16; 64];
     let mut n = 63u32;
     // SAFETY: tampon local de 64 caractères, taille annoncée sans le NUL.
     if unsafe { GetComputerNameExW(ComputerNameNetBIOS, Some(PWSTR(name.as_mut_ptr())), &mut n) }.is_err() {
         return false;
     }
-    let text = |b: &[u16]| {
-        let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
-        String::from_utf16_lossy(b.get(..end).unwrap_or_default())
-    };
     let host = text(&name);
-    !host.is_empty() && host.eq_ignore_ascii_case(&text(domain))
+    !host.is_empty() && host.eq_ignore_ascii_case(domain)
 }
 
 /// 7.1.2 : le compte Windows COURANT a-t-il un mot de passe VIDE ? Seul
@@ -293,51 +374,28 @@ fn local_domain(domain: &[u16; CRED_BUF]) -> bool {
 /// Un compte local qui a un mot de passe → `Incorrect` (Windows compte cet
 /// essai comme une erreur de mot de passe).
 fn blank_account() -> PasswordOutcome {
-    let Some((mut user, mut domain)) = current_account() else {
+    let Some((user, domain)) = current_account() else { return account_not_found() };
+    if !local_domain(&domain) {
         return PasswordOutcome::Failed(
-            tr("compte Windows courant introuvable", "current Windows account not found").into(),
-        );
-    };
-    let r = if local_domain(&domain) {
-        let empty = [0u16; CRED_BUF];
-        match logon(&mut user, &mut domain, &empty) {
-            PasswordOutcome::Valid | PasswordOutcome::NoPassword => {
-                PasswordOutcome::BlankAccount { hello_possible: hello_possible() }
-            }
-            other => other,
-        }
-    } else {
-        PasswordOutcome::Failed(
             tr("compte de domaine : saisissez votre mot de passe", "domain account: enter your password")
                 .into(),
-        )
-    };
-    user.zeroize();
-    domain.zeroize();
-    r
+        );
+    }
+    match logon(&user, Some(&domain), &secret_buf()) {
+        PasswordOutcome::Valid | PasswordOutcome::NoPassword => {
+            PasswordOutcome::BlankAccount { hello_possible: hello_possible() }
+        }
+        other => other,
+    }
 }
 
-fn logon(
-    user: &mut [u16; CRED_BUF],
-    domain: &mut [u16; CRED_BUF],
-    pass: &[u16; CRED_BUF],
-) -> PasswordOutcome {
-    // Domaine vide : « DOMAINE\nom », UPN « nom@domaine » (domaine nul) ou local « . ».
-    let ulen = user.iter().position(|c| *c == 0).unwrap_or(CRED_BUF);
-    let dot = wide(".");
-    let (user_ptr, domain_ptr): (PCWSTR, PCWSTR) = if domain.first().copied().unwrap_or(0) != 0 {
-        (PCWSTR(user.as_ptr()), PCWSTR(domain.as_ptr()))
-    } else if let Some(i) = user.iter().take(ulen).position(|c| *c == u16::from(b'\\')) {
-        if let Some(sep) = user.get_mut(i) {
-            *sep = 0;
-        }
-        let rest = user.get(i + 1..).map(<[u16]>::as_ptr).unwrap_or(std::ptr::null());
-        (PCWSTR(rest), PCWSTR(user.as_ptr()))
-    } else if user.iter().take(ulen).any(|c| *c == u16::from(b'@')) {
-        (PCWSTR(user.as_ptr()), PCWSTR::null())
-    } else {
-        (PCWSTR(user.as_ptr()), PCWSTR(dot.as_ptr()))
-    };
+/// Un seul essai `LogonUserW` ; le jeton doit être celui de l'utilisateur courant.
+fn logon(user: &str, domain: Option<&str>, pass: &SecretBuf) -> PasswordOutcome {
+    // Le nom saisi peut être un mot de passe tapé au mauvais endroit : effacé aussi.
+    let user = Zeroizing::new(wide(user));
+    let domain = domain.map(|d| Zeroizing::new(wide(d)));
+    let (user_ptr, domain_ptr) =
+        (PCWSTR(user.as_ptr()), domain.as_ref().map_or(PCWSTR::null(), |d| PCWSTR(d.as_ptr())));
     let mut token = HANDLE::default();
     // SAFETY: chaînes terminées par NUL dans des tampons locaux vivants ; le
     // jeton éventuel est fermé immédiatement.
@@ -420,6 +478,92 @@ mod tests {
         let src = include_str!("auth.rs");
         let needle = ["wide(\"", "SshClient", "\")"].concat();
         assert!(!src.contains(&needle), "légende interne encore utilisée");
+    }
+
+    /// Tampon d'identifiants fabriqué par Windows, comme celui que rend CredUI (la
+    /// boîte elle-même ne peut pas s'ouvrir dans un test).
+    fn pack(flags: u32, user: &str, pass: &str) -> super::AuthBlob {
+        use super::*;
+        let (u, p) = (wide(user), wide(pass));
+        let (u, p) = (PCWSTR(u.as_ptr()), PCWSTR(p.as_ptr()));
+        let mut len = 0u32;
+        // SAFETY: chaînes vivantes ; demande de taille, puis tampon CoTaskMem de cette
+        // taille (libéré par `AuthBlob`).
+        unsafe {
+            let _ = CredPackAuthenticationBufferW(CRED_PACK_FLAGS(flags), u, p, None, &mut len);
+            assert!(len > 0, "taille");
+            let ptr = windows::Win32::System::Com::CoTaskMemAlloc(len as usize);
+            assert!(!ptr.is_null());
+            CredPackAuthenticationBufferW(CRED_PACK_FLAGS(flags), u, p, Some(ptr.cast()), &mut len).unwrap();
+            AuthBlob { ptr, len }
+        }
+    }
+
+    /// 7.1.5 : le mot de passe ressort EXACT, que Windows l'ait laissé en clair
+    /// (GENERIC = 4, ou format interactif = 0) ou chiffré (PROTECTED = 1).
+    #[test]
+    fn v715_credentials_read_in_every_packing() {
+        let long = "é".repeat(256);
+        for flags in [0, 1, 4, 5] {
+            for user in ["POSTE\\user", "user@example.com", "Élodie"] {
+                for pass in ["p@ss\\wörd €", " ", "", &long] {
+                    let blob = pack(flags, user, pass);
+                    let Some((name, got)) = super::unpack(&blob) else {
+                        panic!("illisible : drapeaux {flags}, {user}, {} caractères", pass.chars().count())
+                    };
+                    assert_eq!(super::text(&got), pass, "drapeaux {flags}, {user}");
+                    assert_eq!(*name, user, "drapeaux {flags}");
+                }
+            }
+        }
+    }
+
+    /// 7.1.5 : réponse sans mot de passe (Hello, tampon inconnu) : illisible, jamais
+    /// un mot de passe vide ni faux (aucun échec compté).
+    #[test]
+    fn v715_unknown_credentials_are_unreadable() {
+        for n in [1usize, 16, 64, 300] {
+            // SAFETY: allocation CoTaskMem de `n` octets, remplie puis donnée à `AuthBlob`.
+            let blob = unsafe {
+                let ptr = windows::Win32::System::Com::CoTaskMemAlloc(n);
+                assert!(!ptr.is_null());
+                ptr.cast::<u8>().write_bytes(0xA5, n);
+                super::AuthBlob { ptr, len: u32::try_from(n).unwrap() }
+            };
+            assert!(super::unpack(&blob).is_none(), "{n}");
+        }
+    }
+
+    /// 7.1.5 : préremplissage relu par Windows : le compte courant, mot de passe vide,
+    /// et ce nom désigne bien le compte courant.
+    #[test]
+    fn v715_prefill_is_the_current_account() {
+        use super::*;
+        let (user, domain) = current_account().unwrap();
+        let bytes = prefill().unwrap();
+        // SAFETY: allocation CoTaskMem de la même taille, copiée puis donnée à `AuthBlob`.
+        let blob = unsafe {
+            let ptr = windows::Win32::System::Com::CoTaskMemAlloc(bytes.len());
+            assert!(!ptr.is_null());
+            ptr.cast::<u8>().copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            AuthBlob { ptr, len: u32::try_from(bytes.len()).unwrap() }
+        };
+        let (name, pass) = unpack(&blob).unwrap();
+        assert_eq!(pass.first(), Some(&0));
+        let current = Current { user: &user, domain: &domain, local: local_domain(&domain) };
+        assert!(current.local, "compte local sur la CI");
+        assert_eq!(logon_name(&name, &current), (user.as_str(), Some(domain.as_str())));
+    }
+
+    /// 7.1.5 : la boîte ne propose jamais Hello (non testable sans écran : le drapeau
+    /// documenté est figé ici).
+    #[test]
+    fn v715_password_dialog_asks_for_name_and_password_only() {
+        let src = include_str!("auth.rs");
+        let code: String = src.lines().filter(|l| !l.trim_start().starts_with("//")).collect();
+        let old = ["CREDUIWIN_ENUMERATE", "_CURRENT_USER"].concat();
+        assert!(!code.contains(&old));
+        assert!(code.contains(&["            CREDUIWIN", "_GENERIC,"].concat()));
     }
 
     /// 7.1.2 (demande de l'utilisateur : « si compte avec mot de passe,

@@ -44,6 +44,7 @@ pub mod tunnel;
 pub mod uitheme;
 pub mod usercmd;
 pub mod vault;
+pub mod winaccount;
 
 // Outils de test (bac à sable, générateur déterministe) : compilés seulement
 // pour les tests du crate ou avec la feature `testutil` (activée par les
