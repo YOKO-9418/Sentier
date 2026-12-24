@@ -7,3 +7,10 @@
 pub mod fontname;
 pub mod prefs_tabs;
 pub mod settings;
+pub mod term;
+
+/// Traduction des touches de Slint, incluse pour les tests seulement : les octets
+/// envoyés au distant sont vérifiés depuis les frappes telles que livrées.
+#[cfg(test)]
+#[path = "../../app/src/slint_keys.rs"]
+mod slint_keys;

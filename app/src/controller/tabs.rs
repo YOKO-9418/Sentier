@@ -32,7 +32,7 @@ use crate::term::input::{
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
 use crate::term::session::{self, TermCmd, TermEvent};
-use crate::term::view::{FrameCallback, TermShared, TermView};
+use crate::term::view::{frame_scheduler, FrameCallback, TermShared, TermView};
 use crate::ui::TabRow;
 
 /// Type de vue à ouvrir.
@@ -184,7 +184,7 @@ impl App {
                 };
                 let emu = Emulator::new(GridSize { cols: 80, rows: 24 }, scrollback, self.palette());
                 let shared = TermShared::new(emu);
-                let on_frame: FrameCallback = Arc::new(move || with_app(|app| app.render_tab(id)));
+                let on_frame = frame_scheduler(&shared, move || with_app(|app| app.render_tab(id)));
                 TabKind::Term(Box::new(TermTab {
                     shared,
                     view: None,

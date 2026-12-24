@@ -1,12 +1,11 @@
-//! Terminal : émulation (`alacritty_terminal`), police (`fontdue`), rendu
-//! logiciel et colle avec l'UI.
+//! Terminal : police (`fontdue`), rendu logiciel et colle avec l'UI. L'émulation,
+//! le clavier, les couleurs et la tâche réseau sont dans `engine` (7.1.5), réexportés
+//! ici sous leurs anciens chemins.
 
-pub mod emu;
 pub mod font;
 pub mod fontlist;
-pub mod input;
-pub mod palette;
 pub mod render;
-pub mod session;
 pub mod view;
 pub mod zoom;
+
+pub use sshclient_engine::term::{emu, input, palette, session};

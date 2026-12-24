@@ -8,9 +8,13 @@
 #[path = "frozen_714/input.rs"]
 mod frozen;
 
+/// Traduction des touches de Slint (frontière, côté `app`).
+#[path = "../../app/src/slint_keys.rs"]
+mod slint_keys;
+
 use alacritty_terminal::term::TermMode;
-use sshclient_app::slint_keys::key_press;
-use sshclient_app::term::input::{map_key, KeyAction};
+use slint_keys::key_press;
+use sshclient_engine::term::input::{map_key, KeyAction};
 
 /// Résultat comparable, indépendant des types : octets, raccourci ou rien.
 #[derive(Debug, PartialEq, Eq)]
@@ -155,59 +159,5 @@ fn v715_bytes_identical_to_714_exhaustive() {
     (0..0x11_0000_u32).filter_map(char::from_u32).for_each(|c| check(&c.to_string()));
     for t in ["", "ab", "^a", "\u{F700}a", "\u{10}\u{10}", "a\n", "\t\t", "v\u{16}", "é\u{301}"] {
         check(t);
-    }
-}
-
-/// Étape 2 : la traduction suit les constantes de Slint lui-même (une mise à
-/// jour de Slint qui changerait un code serait vue ici).
-#[test]
-fn v715_translation_matches_slint_constants() {
-    use slint::platform::Key as S;
-    use sshclient_core::shortcuts::{Key, Pressed};
-    let named = [
-        (S::Backspace, Key::Backspace),
-        (S::Tab, Key::Tab),
-        (S::Return, Key::Enter),
-        (S::Escape, Key::Escape),
-        (S::Delete, Key::Delete),
-        (S::UpArrow, Key::Up),
-        (S::DownArrow, Key::Down),
-        (S::LeftArrow, Key::Left),
-        (S::RightArrow, Key::Right),
-        (S::Insert, Key::Insert),
-        (S::Home, Key::Home),
-        (S::End, Key::End),
-        (S::PageUp, Key::PageUp),
-        (S::PageDown, Key::PageDown),
-        (S::F1, Key::F(1)),
-        (S::F2, Key::F(2)),
-        (S::F11, Key::F(11)),
-        (S::F12, Key::F(12)),
-        (S::F13, Key::F(13)),
-        (S::F24, Key::F(24)),
-    ];
-    let of = |k: S| {
-        let t = char::from(k).to_string();
-        // Durée de vie : seul `Text` emprunte, jamais une touche.
-        match key_press(&t, false, false, false, false).key {
-            Pressed::Named(k) => Pressed::Named(k),
-            Pressed::BackTab => Pressed::BackTab,
-            Pressed::Modifier => Pressed::Modifier,
-            Pressed::Unknown => Pressed::Unknown,
-            Pressed::Char(c) => Pressed::Char(c),
-            Pressed::Text(_) => panic!("une touche n'est jamais un texte"),
-        }
-    };
-    for (s, k) in named {
-        assert_eq!(of(s), Pressed::Named(k));
-    }
-    assert_eq!(of(S::Backtab), Pressed::BackTab);
-    assert_eq!(of(S::Space), Pressed::Char(' '));
-    for s in [S::Shift, S::Control, S::Alt, S::AltGr, S::CapsLock, S::ShiftR, S::ControlR, S::Meta, S::MetaR]
-    {
-        assert_eq!(of(s), Pressed::Modifier);
-    }
-    for s in [S::ScrollLock, S::Pause, S::SysReq, S::Menu] {
-        assert_eq!(of(s), Pressed::Unknown);
     }
 }

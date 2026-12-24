@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use super::emu::GridSize;
-use super::view::{FrameCallback, TermShared};
+use super::shared::{FrameCallback, TermShared};
 
 /// Commandes de l'UI vers la tâche.
 #[derive(Debug)]

@@ -12,7 +12,7 @@
 #[path = "harness/mod.rs"]
 mod harness;
 
-#[path = "frozen_714/input.rs"]
+#[path = "../../engine/tests/frozen_714/input.rs"]
 mod frozen;
 
 use harness::Harness;

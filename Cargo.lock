@@ -5098,9 +5098,11 @@ dependencies = [
 name = "sshclient-engine"
 version = "7.1.4"
 dependencies = [
+ "alacritty_terminal",
  "serde",
  "serde_json",
  "sshclient-core",
+ "tokio",
 ]
 
 [[package]]
