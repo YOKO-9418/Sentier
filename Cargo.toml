@@ -3,7 +3,7 @@ resolver = "2"
 members = ["core", "engine", "platform", "app"]
 
 [workspace.package]
-version = "7.1.4"
+version = "7.1.5"
 edition = "2021"
 license = "GPL-3.0-only"
 # Minimum exigé par les dépendances (Slint 1.18 : rust-version 1.92). Compilation

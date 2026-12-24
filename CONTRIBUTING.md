@@ -51,7 +51,7 @@ cargo test --locked
 
 Une **intégration continue** (GitHub Actions, `.github/workflows/ci.yml`) relance ces
 trois vérifications sur `windows-latest` (x64) et `windows-11-arm` (ARM64), et vérifie le
-cœur sur Linux (`ubuntu-22.04` et `ubuntu-22.04-arm` : `fmt`, `clippy` et tests de `core`,
+cœur sur Linux (`ubuntu-22.04` et `ubuntu-22.04-arm` : `fmt`, `clippy` et tests de `core` et `engine`,
 compilation de `platform`) ; `.github/workflows/security.yml` contrôle les dépendances
 avec `cargo deny check advisories licenses sources` (aussi chaque semaine). Les deux
 tournent pour chaque pull request et chaque push sur `main` (jeton en lecture seule,
@@ -63,7 +63,8 @@ pas vos propres tests, ni les tests à la main.
 
 ## Règles de code
 
-- `unsafe` uniquement dans la crate `platform` ; `core` l'interdit. Pas de `unwrap`,
+- `unsafe` uniquement dans la crate `platform` ; `core` et `engine` l'interdisent, et ne
+  contiennent aucun type Slint. Pas de `unwrap`,
   `expect`, `panic!` ni d'indexation directe hors tests (lints en `deny`).
 - Toute **nouvelle entrée non fiable** (fichier, import, réseau) passe par
   `core/src/limits.rs` avec des **tests négatifs**. Un correctif de sécurité doit

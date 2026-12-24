@@ -43,7 +43,7 @@ instead of a proprietary format. It is built with strict priorities, in this ord
 **1. robustness and security, 2. minimal memory and CPU use, 3. features, 4. executable
 size**.
 
-> **Current version: 7.1.4** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
+> **Current version: 7.1.5** · Windows 10/11 x64 (ARM64 experimental) · GPL-3.0-only license
 
 ## ⚠️ Transparency: a fully "vibe-coded" project
 
@@ -155,7 +155,7 @@ These project documents are written in French.
 - **Minimal log**: only the type, alias and result are recorded, never a secret.
 - **Hardened executable**: Control Flow Guard and CET compatibility (shadow stack;
   x64 only, see [Windows ARM64](#windows-arm64-experimental)).
-- **`unsafe` code confined** to a single crate (`platform`); the `core` crate forbids
+- **`unsafe` code confined** to a single crate (`platform`); the `core` and `engine` crates forbid
   it (`#![forbid(unsafe_code)]`), as well as `unwrap`, `expect`, `panic!` and direct
   indexing.
 - **Rejected by design**: PuTTY, Pageant, `.ppk`, `ProxyCommand`, agent forwarding.
@@ -171,19 +171,20 @@ Measured with one open, idle session and a local test server (details and method
 - **Private memory: about 19 MiB**, not counting the server.
 - Software rendering (no GPU required), single executable, no installation.
 
-These figures come from the development machine (measured on 7.0; 7.1.0 to 7.1.4 have not been
+These figures come from the development machine (measured on 7.0; 7.1.0 to 7.1.5 have not been
 measured again); they may vary with your configuration.
 
 ## Architecture
 
-A Cargo workspace of three crates (≈ 56,000 lines of Rust, ≈ 6,000 lines of Slint user
+A Cargo workspace of four crates (≈ 65,000 lines of Rust, ≈ 6,600 lines of Slint user
 interface):
 
 | Crate | Role |
 |---|---|
 | `core` | Pure, testable logic: SSH/SFTP (`russh`), `ssh_config`, `known_hosts`, tunnels, backup, limits, security score. No `unsafe`. |
+| `engine` | Application logic without a graphical interface: settings, terminal emulation, keyboard and mouse to bytes. Never depends on Slint. No `unsafe`. |
 | `platform` | Everything that touches Windows: DPAPI, Windows Hello, DWM (transparency), clipboard, icon. The only place where `unsafe` is allowed. |
-| `app` | User interface (Slint, software rendering), controllers, terminal, translations. Builds `sentier.exe`. |
+| `app` | User interface (Slint, software rendering), controllers, terminal drawing, translations. Builds `sentier.exe`. |
 
 Main libraries: `tokio`, `russh`, `russh-sftp`, `alacritty_terminal`, `fontdue`,
 `slint`, `zeroize`, `argon2`, `chacha20poly1305`. Every dependency is justified
@@ -222,7 +223,7 @@ From 7.1.0 on, each archive can be verified in two ways.
 **1. SHA-256 hash** (Windows, PowerShell):
 
 ```powershell
-Get-FileHash .\sentier-v7.1.4-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.5-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the result with the matching line of `SHA256SUMS.txt`. On its own, this check
@@ -233,13 +234,13 @@ below covers that file too.
 [GitHub CLI](https://cli.github.com) (`gh`):
 
 ```powershell
-gh attestation verify sentier-v7.1.4-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.5-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Stricter variant, which requires the release workflow run on `main`:
 
 ```powershell
-gh attestation verify sentier-v7.1.4-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.5-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
@@ -291,7 +292,7 @@ on-screen rendering actually behave on an ARM device has not been checked.
 - Menu bar drawn by the application: no Alt+letter accelerators and no F10.
 - Continuous integration (GitHub Actions) on every push to `main` and every pull
   request: `cargo fmt`, `clippy` and `cargo test` on `windows-latest` and
-  `windows-11-arm`; the core (`core`) also on Linux x64 and ARM64; dependency check
+  `windows-11-arm`; the core (`core`) and the engine (`engine`) also on Linux x64 and ARM64; dependency check
   with `cargo deny` (security advisories, licenses, sources), also weekly and before
   every release. Hand tests (user interface, Windows Hello, measurements) remain manual.
 - Full details: `REPRISE.md`, section 8.
@@ -310,8 +311,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 Checks: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
 
-The core (`core`, no user interface) also builds and tests on Linux:
-`cargo test -p sshclient-core --locked`. The application itself runs on Windows only.
+The core (`core`) and the engine (`engine`), which have no user interface, also build and
+test on Linux: `cargo test -p sshclient-core -p sshclient-engine --locked`. The application itself runs on Windows only.
 
 ARM64: on a Windows ARM64 PC, use the `stable-aarch64-pc-windows-msvc` toolchain, the
 Visual Studio ARM64 C++ tools and `clang` (LLVM) on the `PATH` (required by `ring`),
