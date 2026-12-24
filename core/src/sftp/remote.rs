@@ -26,24 +26,6 @@ fn charge_listing(total: &mut usize, add: usize, path: &str) -> Result<(), SftpE
     Ok(())
 }
 
-#[cfg(test)]
-mod budget_tests {
-    use super::*;
-
-    #[test]
-    fn listing_budget_is_enforced() {
-        let mut t = 0usize;
-        assert!(charge_listing(&mut t, MAX_LISTING_BYTES, "/d").is_ok());
-        assert!(matches!(charge_listing(&mut t, 1, "/d"), Err(SftpError::Limit(_))));
-        let mut t = usize::MAX - 1;
-        assert!(charge_listing(&mut t, 10, "/d").is_err(), "saturation sans débordement");
-        // 70 000 noms de 1 Kio (serveur hostile) : refusés avant la fin.
-        let mut t = 0usize;
-        let n = (0..70_000).take_while(|_| charge_listing(&mut t, 1024, "/d").is_ok()).count();
-        assert_eq!(n, MAX_LISTING_BYTES / 1024);
-    }
-}
-
 /// Liste un dossier distant paquet par paquet : chaque réponse READDIR
 /// donne un lot transmis à `batch` (affichage progressif). `.`/`..` sont
 /// ignorés, les noms invalides comptés dans `rejected`. Les liens
@@ -409,4 +391,22 @@ pub async fn remote_chmod(
         done.add(kind);
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn listing_budget_is_enforced() {
+        let mut t = 0usize;
+        assert!(charge_listing(&mut t, MAX_LISTING_BYTES, "/d").is_ok());
+        assert!(matches!(charge_listing(&mut t, 1, "/d"), Err(SftpError::Limit(_))));
+        let mut t = usize::MAX - 1;
+        assert!(charge_listing(&mut t, 10, "/d").is_err(), "saturation sans débordement");
+        // 70 000 noms de 1 Kio (serveur hostile) : refusés avant la fin.
+        let mut t = 0usize;
+        let n = (0..70_000).take_while(|_| charge_listing(&mut t, 1024, "/d").is_ok()).count();
+        assert_eq!(n, MAX_LISTING_BYTES / 1024);
+    }
 }
