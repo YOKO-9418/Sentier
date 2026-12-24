@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use russh::client::Msg;
-use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf};
+use russh::{Channel, ChannelMsg, ChannelWriteHalf};
 
+use super::drain::Reader;
 use super::ConnError;
 
 /// Événement reçu sur le canal shell.
@@ -42,7 +43,7 @@ impl ShellWriter {
 }
 
 pub struct ShellChannel {
-    reader: ChannelReadHalf,
+    reader: Reader,
     pub writer: ShellWriter,
     exit: Option<u32>,
     /// Octets reçus avant la confirmation du shell (rejoués ensuite, en un bloc).
@@ -118,7 +119,13 @@ impl ShellChannel {
     /// Shell confirmé : sépare le canal (lecture / écriture partageable).
     pub(crate) fn from_confirmed(ch: Channel<Msg>, early: Vec<u8>) -> Self {
         let (reader, writer) = ch.split();
-        Self { reader, writer: ShellWriter(Arc::new(writer)), exit: None, early, pending: Pending::default() }
+        Self {
+            reader: Reader(reader),
+            writer: ShellWriter(Arc::new(writer)),
+            exit: None,
+            early,
+            pending: Pending::default(),
+        }
     }
 
     /// Prochain événement (annulable : sûr dans un `select!`).

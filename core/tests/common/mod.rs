@@ -78,6 +78,8 @@ pub struct ServerOpts {
     pub refuse_sessions: Option<russh::ChannelOpenFailure>,
     /// 7.1.5 : rééchange de clés demandé par le serveur tous les `n` octets (0 = défaut).
     pub rekey_bytes: usize,
+    /// 7.1.5 : fenêtre de réception du serveur, en octets (0 = défaut).
+    pub window: u32,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -154,6 +156,9 @@ impl TestServer {
         };
         if opts.rekey_bytes > 0 {
             config.limits.rekey_write_limit = opts.rekey_bytes;
+        }
+        if opts.window > 0 {
+            config.window_size = opts.window;
         }
         let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

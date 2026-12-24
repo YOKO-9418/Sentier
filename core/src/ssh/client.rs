@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::budget::TimeBudget;
+use super::drain::{Reader, Stream};
 use super::shell::ShellChannel;
 use super::{
     ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
@@ -24,8 +25,8 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CANCEL_GRACE, CHANNEL_CLOSE_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT,
-    MAX_BANNER_BYTES, MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS,
-    PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    MAX_BANNER_BYTES, MAX_CHANNEL_QUEUE_MESSAGES, MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS,
+    MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -75,6 +76,16 @@ impl KexNames {
             mac_client: c(mac_client),
             mac_server: c(mac_server),
         }
+    }
+
+    /// russh 0.66 négocie un chiffrement par sens : les deux noms s'ils diffèrent.
+    #[must_use]
+    fn with_server_cipher(mut self, cipher: &str) -> Self {
+        let server = crate::sanitize::clean_algo_name(cipher);
+        if server != self.cipher {
+            self.cipher = format!("{} / {server}", self.cipher);
+        }
+        self
     }
 
     /// Intégrité affichée : `None` si elle est assurée par le chiffrement (AEAD :
@@ -212,16 +223,15 @@ impl client::Handler for ClientHandler {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         record_kex(&self.kex_pq, names.kex.as_ref());
-        // russh 0.66 : un chiffrement par sens (les deux noms s'ils diffèrent).
         let (up, down) = (names.client_cipher.as_ref(), names.server_cipher.as_ref());
-        let cipher = if up == down { up.to_owned() } else { format!("{up} / {down}") };
         let n = KexNames::new(
             names.kex.as_ref(),
             names.key.as_str(),
-            &cipher,
+            up,
             names.client_mac.as_ref(),
             names.server_mac.as_ref(),
-        );
+        )
+        .with_server_cipher(down);
         *self.names.lock().unwrap_or_else(PoisonError::into_inner) = Some(n);
         Ok(())
     }
@@ -343,6 +353,12 @@ impl client::Handler for ClientHandler {
                     tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
                 }
             }
+            // Session établie : ne vient que d'un rééchange avec une AUTRE clé d'hôte.
+            DisconnectReason::Error(russh::Error::UnknownKey) => tr(
+                "Connexion coupée : la clé du serveur a changé en cours de session (attaque possible)",
+                "Connection dropped: the server key changed during the session (possible attack)",
+            )
+            .to_owned(),
             DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
         };
         let _ = self.state.send(ConnState::Disconnected(msg));
@@ -549,6 +565,10 @@ where
     config.keepalive_max = target.keepalive.map(|(_, n)| usize::try_from(n).unwrap_or(3)).unwrap_or(3);
     config.preferred = preferred(&known_algs);
     config.nodelay = true;
+    // Audit 7.1.5 (C-2) : les données sont bornées en octets par la fenêtre, ce nombre ne
+    // borne que les messages de contrôle. À 100, un canal qui envoie beaucoup sans lire
+    // (programme derrière un tunnel) remplissait sa file et figeait toute la connexion.
+    config.channel_buffer_size = MAX_CHANNEL_QUEUE_MESSAGES;
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);
     let interactor = Interactor::new(requests, Arc::clone(&budget));
@@ -905,11 +925,12 @@ fn open_error(e: russh::Error) -> ConnError {
 /// Tâche détachée (l'appelant n'attend pas) : EOF, puis fermeture du serveur
 /// attendue au plus `CHANNEL_CLOSE_TIMEOUT` (russh y répond et libère tout ; le
 /// canal est LU pendant ce temps, rien ne s'accumule), sinon CHANNEL_CLOSE.
-/// Fermer avant le serveur laisse ~1 Kio dans russh 0.65 jusqu'à la fin de la
+/// Fermer avant le serveur laisse ~1 Kio dans russh (0.65 à 0.67) jusqu'à la fin de la
 /// connexion (voir `pipe.rs`) : seulement si le serveur ne ferme pas à l'EOF.
 pub(crate) fn close_abandoned(ch: russh::Channel<russh::client::Msg>) {
     tokio::spawn(async move {
-        let (mut reader, writer) = ch.split();
+        let (reader, writer) = ch.split();
+        let mut reader = Reader(reader);
         let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.eof()).await;
         let by_server = async {
             while let Some(m) = reader.wait().await {
@@ -1057,7 +1078,7 @@ impl Connection {
         }
         // Au-delà, le flux ferme le canal quand il est abandonné (échec ou délai
         // de l'initialisation SFTP compris : `RawSftpSession` se ferme en Drop).
-        tokio::time::timeout_at(deadline, Sftp::new(ch.into_stream(), opts))
+        tokio::time::timeout_at(deadline, Sftp::new(Stream(ch.into_stream()), opts))
             .await
             .map_err(|_| timed_out())?
             .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
@@ -1295,6 +1316,10 @@ mod tests {
     /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.
     #[test]
     fn v713_kex_names_integrity_and_cleaning() {
+        // 7.1.5 (audit) : chiffrement différent par sens, séparateur conservé.
+        let two = |a, b| KexNames::new("k", "h", a, "none", "none").with_server_cipher(b).cipher;
+        assert_eq!(two("aes256-ctr", "aes256-ctr"), "aes256-ctr");
+        assert_eq!(two("aes256-ctr", "x\u{1b}y z"), "aes256-ctr / xyz");
         let n = KexNames::new(
             "mlkem768x25519-sha256",
             "ssh-ed25519",

@@ -328,6 +328,43 @@ async fn v715_session_survives_rekeys_with_the_same_host_key() {
     assert_eq!(*c.state().borrow(), ConnState::Connected);
 }
 
+/// 7.1.5 (audit, C-2) : un canal qui envoie beaucoup sans jamais lire (programme
+/// derrière un tunnel, par exemple) ne fige pas les autres canaux de la connexion.
+/// Petite fenêtre côté serveur : un message de contrôle tous les 4 Kio environ.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_channel_sending_without_reading_does_not_freeze_the_others() {
+    let d = TempDir::new("ssh-noread");
+    let (key, public) = write_key(d.path(), "id", None);
+    let opts = ServerOpts { authorized: vec![public], window: 8 * 1024, ..Default::default() };
+    let srv = TestServer::start(opts).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let busy = c.open_shell(80, 24).await.unwrap();
+    // Le serveur renvoie tout en écho ; `busy` n'est jamais lu.
+    let chunk = [b'z'; 4 * 1024];
+    let sent = tokio::time::timeout(Duration::from_secs(30), async {
+        for _ in 0..256 {
+            busy.writer.send(&chunk).await.unwrap();
+        }
+    });
+    sent.await.expect("envoi figé");
+    let other = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut sh = c.open_shell(80, 24).await.unwrap();
+        sh.writer.send(b"coucou").await.unwrap();
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"coucou") {
+            match sh.next().await {
+                ShellEvent::Data(d) => seen.extend_from_slice(&d),
+                ShellEvent::Closed(_) => panic!("fermé"),
+            }
+        }
+    });
+    other.await.expect("second canal figé par un canal qui ne lit pas");
+}
+
 async fn wait_disconnected(c: &sshclient_core::ssh::Connection, max: Duration) -> String {
     let mut rx = c.state();
     let r = tokio::time::timeout(max, async {

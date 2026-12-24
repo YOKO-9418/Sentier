@@ -1,6 +1,6 @@
 //! Flux d'octets sur un canal `direct-tcpip` (tunnels, ProxyJump).
 //!
-//! Pourquoi pas `Channel::into_stream()` : avec russh 0.65, le flux ferme le
+//! Pourquoi pas `Channel::into_stream()` : avec russh (0.65 à 0.67), le flux ferme le
 //! canal à sa destruction ; si cette fermeture locale part AVANT le
 //! `CHANNEL_CLOSE` du serveur, russh ignore ensuite ce dernier (canal déjà
 //! retiré de sa table chiffrée) et ne retire jamais l'entrée du canal de sa
@@ -8,7 +8,8 @@
 //!
 //! Ici le relais attend le `CHANNEL_CLOSE` du serveur (au plus
 //! `CLOSE_WAIT`) avant de fermer : russh nettoie alors tout. Tampon de relais
-//! FIXE (`tokio::io::duplex`), jamais croissant.
+//! FIXE (`tokio::io::duplex`), jamais croissant ; si le programme local ne lit pas, les
+//! données déjà reçues attendent dans la file de russh, bornée par la fenêtre (2 Mio).
 
 use std::time::Duration;
 
@@ -25,7 +26,8 @@ const CLOSE_WAIT: Duration = Duration::from_secs(5);
 pub fn channel_duplex(ch: Channel<Msg>) -> DuplexStream {
     let (ours, theirs) = tokio::io::duplex(PIPE_BUFFER);
     tokio::spawn(async move {
-        let (mut rd, wr) = ch.split();
+        let (rd, wr) = ch.split();
+        let mut rd = super::drain::Reader(rd);
         let (mut dr, mut dw) = tokio::io::split(theirs);
         let up = async {
             let mut buf = vec![0u8; PIPE_BUFFER];
