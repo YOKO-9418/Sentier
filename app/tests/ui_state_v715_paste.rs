@@ -15,6 +15,8 @@ mod harness;
 #[path = "../../engine/tests/frozen_714/input.rs"]
 mod frozen;
 
+use alacritty_terminal::index::Side;
+use alacritty_terminal::selection::SelectionType;
 use harness::Harness;
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::settings::Settings;
@@ -188,5 +190,13 @@ fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
     clip(h, "témoin");
     h.app.shortcut(Shortcut::Copy);
     assert_eq!(sshclient_platform::clipboard::get_text().as_deref(), Some("témoin"));
+    h.app.with_term(id, |t| {
+        let mut e = t.shared.lock();
+        e.feed(b"\x1b[2J\x1b[Habc def");
+        e.start_selection(SelectionType::Simple, 0, 0, Side::Left);
+        e.update_selection(2, 0, Side::Right);
+    });
+    h.app.shortcut(Shortcut::Copy);
+    assert_eq!(sshclient_platform::clipboard::get_text().as_deref(), Some("abc"));
     assert!(sent(rx).is_empty());
 }

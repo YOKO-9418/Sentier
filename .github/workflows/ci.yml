@@ -182,9 +182,10 @@ jobs:
       - name: engine sans Slint (cargo tree)
         run: |
           tree=$(cargo tree -p sshclient-engine --locked --target all --all-features -e all --prefix none)
-          echo "$tree" | grep -q "^sshclient-core "
-          if echo "$tree" | grep -E "^(i-)?slint|^sshclient (v|\()"; then
-            echo "::error::engine dépend de l'interface"
+          # Sans tube : `grep -q` s'arrête tôt, `echo` échouerait (pipefail, échec au hasard).
+          grep -q "^sshclient-core " <<< "$tree"
+          if grep -E "^(i-)?slint|^sshclient(-platform)? (v|\()" <<< "$tree"; then
+            echo "::error::engine dépend de l'interface ou de platform"
             exit 1
           fi
 

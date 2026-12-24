@@ -9,6 +9,7 @@ mod harness;
 
 use harness::Harness;
 use slint::{Model, ModelRc, SharedString, VecModel};
+use sshclient_app::controller::backup::{ImportItem, ItemKind};
 use sshclient_app::controller::dialogs::DialogSpec;
 use sshclient_app::controller::panel::Panel;
 use sshclient_app::controller::tabs::NewTab;
@@ -142,7 +143,14 @@ fn fill(h: &Harness, panel: Panel) {
         st.menu.flags = vec![(true, false)];
         st.clean_set_fullscreen = true;
         st.hello_verified_at = Some(std::time::Instant::now());
-        st.backup.items = vec![];
+        st.backup.items = vec![ImportItem {
+            kind: ItemKind::Session(0),
+            name: "demo".into(),
+            conflict: false,
+            valid: Ok(()),
+            include: true,
+        }];
+        st.tun.revealed = Some(1);
         st.backup.data = Some(Default::default());
     }
     for (name, _, get) in emptied_texts() {
