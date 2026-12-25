@@ -593,8 +593,8 @@ impl App {
         });
     }
 
-    /// 7.1.5 : vérification demandée d'abord à la connexion ; une frappe en cours dans un
-    /// terminal n'est jamais captée par la boîte du mot de passe (`TYPING_GRACE`).
+    /// 7.1.5 : vérification demandée d'abord à la connexion ; frappe toute récente dans un
+    /// terminal (`TYPING_GRACE`) : le dialogue d'abord, la boîte ne la capte pas.
     #[must_use]
     pub fn first_check(&self) -> FirstCheck {
         let st = self.st.borrow();

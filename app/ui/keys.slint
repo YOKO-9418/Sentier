@@ -44,7 +44,7 @@ export component KeygenDialog inherits DialogFrame {
         checked <=> root.set-identity;
     }
     if root.session != "": CheckBox {
-        text: @tr("Enregistrer la passphrase dans le coffre Windows (après vérification de votre identité Windows)");
+        text: @tr("Enregistrer la passphrase dans le coffre Windows (après vérification)");
         checked <=> root.store-pass;
         enabled: root.set-identity && root.pass1 != "";
     }

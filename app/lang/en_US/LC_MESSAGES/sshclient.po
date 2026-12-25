@@ -497,8 +497,8 @@ msgstr "Confirm passphrase"
 msgid "Utiliser cette clé pour la session « {} » (IdentityFile)"
 msgstr "Use this key for session “{}” (IdentityFile)"
 
-msgid "Enregistrer la passphrase dans le coffre Windows (après vérification de votre identité Windows)"
-msgstr "Save the passphrase in the Windows vault (after verifying your Windows identity)"
+msgid "Enregistrer la passphrase dans le coffre Windows (après vérification)"
+msgstr "Save the passphrase in the Windows vault (after verification)"
 
 msgid "La clé privée est créée avec des droits limités à votre compte Windows ; le fichier .pub est écrit à côté."
 msgstr "The private key is created with permissions limited to your Windows account; the .pub file is written next to it."
@@ -890,8 +890,8 @@ msgstr "From the Sentier logo (midnight blue)"
 msgid "Vérification préférée"
 msgstr "Preferred verification"
 
-msgid "Demandée en premier à l'ouverture de Sentier, à la connexion, pour une sauvegarde et pour une clé créée ; l'autre reste possible si vous l'annulez. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton."
-msgstr "Asked first when Sentier opens, when connecting, for a backup and for a created key; the other one is still possible if you cancel it. After a lock, nothing opens by itself: choose the button."
+msgid "Demandée en premier à l'ouverture de Sentier, à la connexion et pour une sauvegarde ; l'autre reste possible si vous l'annulez. Elle sert aussi à enregistrer la passphrase d'une clé créée. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton."
+msgstr "Asked first when Sentier opens, when connecting and for a backup; the other one is still possible if you cancel it. It is also used to save the passphrase of a created key. After a lock, nothing opens by itself: choose the button."
 
 msgid "Vérification à la connexion"
 msgstr "Verification when connecting"
