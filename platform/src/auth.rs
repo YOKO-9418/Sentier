@@ -351,6 +351,15 @@ fn account_not_found() -> PasswordOutcome {
     )
 }
 
+/// 7.1.5 : Hello utilisable (ou occupé), sans invite ; mêmes états que `hello`.
+fn hello_available() -> bool {
+    init_winrt();
+    matches!(
+        UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()),
+        Ok(UserConsentVerifierAvailability::Available | UserConsentVerifierAvailability::DeviceBusy)
+    )
+}
+
 /// 7.1.2 : Windows Hello configurable sur cet appareil (conseil seulement :
 /// présent mais pas encore configuré pour ce compte, ou déjà disponible).
 fn hello_possible() -> bool {
@@ -500,6 +509,10 @@ fn logon(user: &str, domain: Option<&str>, pass: &SecretBuf) -> PasswordOutcome 
 impl Authenticator for WindowsAuthenticator {
     fn verify(&self, window: Option<WindowId>, message: &str) -> VerifyOutcome {
         hello(window, message)
+    }
+
+    fn hello_available(&self) -> bool {
+        hello_available()
     }
 
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome {

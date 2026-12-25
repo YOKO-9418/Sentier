@@ -612,9 +612,10 @@ impl App {
         }
         // 2026-12-12 : Hello facultatif (Réglages > Sécurité) ; aucune
         // vérification depuis le dernier verrouillage → toujours exigée.
-        let must_verify = {
+        let (must_verify, password_first) = {
             let st = self.st.borrow();
-            st.settings.hello_policy().must_verify(st.hello_verified_at.map(|t| t.elapsed()))
+            let since = st.hello_verified_at.map(|t| t.elapsed());
+            (st.settings.hello_policy().must_verify(since), st.settings.password_first())
         };
         let ctx = self.ctx.clone();
         if !must_verify {
@@ -641,6 +642,7 @@ impl App {
                     &key_s,
                     ctx.window(),
                     &alias,
+                    password_first,
                     &mut choose,
                 )
             },
@@ -659,7 +661,8 @@ impl App {
         );
     }
 
-    fn fallback_dialog(
+    /// Dialogue de repli à la connexion (public : banc `ui_state_v715_password_first`).
+    pub fn fallback_dialog(
         self: &Rc<Self>,
         conn_id: u64,
         p: FallbackPrompt,
@@ -678,8 +681,13 @@ impl App {
             buttons.push(common::unlock().to_owned());
             choices.push(FallbackChoice::BlankAccount);
         } else if p.password_allowed {
-            buttons.push(common::windows_password().to_owned());
+            let label = if p.hello_offered { common::password() } else { common::windows_password() };
+            buttons.push(label.to_owned());
             choices.push(FallbackChoice::WindowsPassword);
+        }
+        if p.hello_offered {
+            buttons.push(common::windows_hello().to_owned());
+            choices.push(FallbackChoice::WindowsHello);
         }
         buttons.push(tx::without_stored().into());
         choices.push(FallbackChoice::WithoutStored);

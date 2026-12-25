@@ -47,6 +47,10 @@ impl Authenticator for EnvAuthenticator {
         }
     }
 
+    fn hello_available(&self) -> bool {
+        self.mode != Mode::Unavailable
+    }
+
     fn verify_windows_password(&self, _: Option<WindowId>, _: &str) -> PasswordOutcome {
         match self.mode {
             Mode::Ok => PasswordOutcome::Valid,
@@ -74,5 +78,6 @@ mod tests {
         assert_eq!(deny.verify_windows_password(None, ""), PasswordOutcome::Incorrect);
         let un = EnvAuthenticator::with_mode(Mode::Unavailable);
         assert_eq!(un.verify(None, ""), VerifyOutcome::Unavailable);
+        assert!(ok.hello_available() && deny.hello_available() && !un.hello_available());
     }
 }

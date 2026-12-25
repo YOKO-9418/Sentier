@@ -25,12 +25,19 @@ impl App {
         self.ui.set_clean_view(false);
         self.st.borrow_mut().clean_set_fullscreen = false;
         self.ui.set_lock_mode(0);
+        let password_first = self.st.borrow().settings.password_first();
+        self.ui.set_lock_password_first(password_first);
         // Hello a besoin de la fenêtre affichée (HWND) : léger différé.
         let weak = Rc::downgrade(self);
         slint::Timer::single_shot(Duration::from_millis(250), move || {
             if let Some(app) = weak.upgrade() {
                 app.capture_hwnd();
-                app.lock_hello();
+                // 7.1.5 : vérification préférée ; l'autre reste proposée ensuite.
+                if password_first {
+                    app.lock_password();
+                } else {
+                    app.lock_hello();
+                }
             }
         });
     }
@@ -62,10 +69,26 @@ impl App {
         }
         self.ui.set_lock_busy(true);
         let ctx = self.ctx.clone();
+        // 7.1.5 : au démarrage, mot de passe d'abord : Hello pas encore interrogé ; savoir
+        // s'il existe (sans invite) pour ne jamais le proposer sur un appareil sans Hello.
+        let ask_hello = {
+            let st = self.st.borrow();
+            st.settings.password_first() && !st.locked_now
+        };
         self.blocking(
-            move || ctx.auth.verify_windows_password(ctx.window(), tx::why_password()),
-            |app, r| {
+            move || {
+                let r = ctx.auth.verify_windows_password(ctx.window(), tx::why_password());
+                (r, ask_hello.then(|| !ctx.auth.hello_available()))
+            },
+            |app, (r, hello_absent)| {
                 app.ui.set_lock_busy(false);
+                if let Some(absent) = hello_absent {
+                    let mut st = app.st.borrow_mut();
+                    st.hello_absent = absent;
+                    if absent {
+                        st.lock.set_hello_absent();
+                    }
+                }
                 if r == PasswordOutcome::Incorrect {
                     app.journal("deverrouillage", "-", "échec (mot de passe Windows incorrect)");
                 }
@@ -295,10 +318,12 @@ impl App {
         self.tidy_flush();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
-        let (hello_absent, blank) = {
+        let (hello_absent, blank, password_first) = {
             let st = self.st.borrow();
-            (st.hello_absent, st.settings.windows_account_blank == Some(true))
+            let blank = st.settings.windows_account_blank == Some(true);
+            (st.hello_absent, blank, st.settings.password_first())
         };
+        self.ui.set_lock_password_first(password_first);
         self.ui.set_lock_mode(if hello_absent { 2 } else { 1 });
         self.ui.set_lock_message(tx::locked_message().into());
         self.ui.set_lock_password_allowed(true);

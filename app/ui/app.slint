@@ -241,6 +241,7 @@ export component AppWindow inherits Window {
     in property <bool> lock-relock;
     // 7.1.2 : compte Windows connu SANS mot de passe : [Déverrouiller].
     in property <bool> lock-blank;
+    in property <bool> lock-password-first;
 
     // V4 D : une fenêtre modale est ouverte ; à sa fermeture, le focus revient à la
     // vue active (terminal ou Fichiers) du groupe actif.
@@ -510,6 +511,7 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-autolock: 10;
     in-out property <bool> prefs-hello-each: true;
     in-out property <int> prefs-hello-grace: 0;
+    in-out property <int> prefs-verify-first: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> prefs-lang: 0;
     in-out property <int> prefs-date: 0;
@@ -752,6 +754,7 @@ export component AppWindow inherits Window {
         busy: root.lock-busy;
         relock: root.lock-relock;
         blank: root.lock-blank;
+        password-first: root.lock-password-first;
         retry-hello => { root.lock-retry-hello(); }
         use-password => { root.lock-use-password(); }
         unlock-blank => { root.lock-unlock-blank(); }
@@ -1350,6 +1353,7 @@ export component AppWindow inherits Window {
             autolock <=> root.prefs-autolock;
             hello-each <=> root.prefs-hello-each;
             hello-grace <=> root.prefs-hello-grace;
+            verify-first <=> root.prefs-verify-first;
             lang <=> root.prefs-lang;
             date-fmt <=> root.prefs-date;
             time-fmt <=> root.prefs-time;

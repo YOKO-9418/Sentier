@@ -254,6 +254,7 @@ impl App {
         self.ui.set_prefs_refresh(i32::try_from(s.status_refresh_min).unwrap_or(0));
         self.ui.set_prefs_autolock(i32::try_from(s.autolock_min).unwrap_or(10));
         self.ui.set_prefs_hello_each(s.hello_each_connection);
+        self.ui.set_prefs_verify_first(i32::from(s.verify_password_first));
         self.ui.set_prefs_ctrl_v_remote(s.ctrl_v_remote);
         self.ui.set_prefs_hello_grace(
             i32::try_from(sshclient_core::limits::hello_grace_index(i64::from(s.hello_grace_min)))
@@ -293,6 +294,7 @@ impl App {
             sep: DecimalSep::from_index(self.ui.get_prefs_sep()),
         };
         let hello_each = self.ui.get_prefs_hello_each();
+        let verify_password_first = self.ui.get_prefs_verify_first() == 1;
         let ctrl_v_remote = self.ui.get_prefs_ctrl_v_remote();
         let hello_grace = sshclient_core::limits::hello_grace_min(i64::from(self.ui.get_prefs_hello_grace()));
         self.ui.set_prefs_visible(false);
@@ -304,6 +306,7 @@ impl App {
             st.settings.hello_each_connection = hello_each;
             st.settings.hello_grace_min = hello_grace;
             st.settings.ctrl_v_remote = ctrl_v_remote;
+            st.settings.verify_password_first = verify_password_first;
         }
         self.apply_display_prefs(d);
         self.settings_changed();

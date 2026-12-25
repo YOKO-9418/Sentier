@@ -69,6 +69,8 @@ export component PrefsDialog inherits DialogFrame {
     // 2026-12-12 : Windows Hello à la connexion (interrupteur, rang du délai de grâce).
     in-out property <bool> hello-each: true;
     in-out property <int> hello-grace: 0;
+    // 7.1.5 : vérification demandée d'abord (0 Windows Hello, 1 mot de passe Windows).
+    in-out property <int> verify-first: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> lang: 0;
     in-out property <int> date-fmt: 0;
@@ -592,6 +594,13 @@ export component PrefsDialog inherits DialogFrame {
                 PrefLabel { text: @tr("Verrouillage après inactivité (min, 0 = jamais)"); }
                 autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
             }
+            Row {
+                PrefLabel { text: @tr("Vérification préférée"); }
+                ComboBox {
+                    model: ["Windows Hello", @tr("Mot de passe Windows")];
+                    current-index <=> root.verify-first;
+                }
+            }
             // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
             Row {
                 PrefLabel { text: @tr("Windows Hello à la connexion"); }
@@ -608,6 +617,12 @@ export component PrefsDialog inherits DialogFrame {
                     current-index <=> root.hello-grace;
                 }
             }
+        }
+        Text {
+            text: @tr("À l'ouverture de Sentier, à la connexion et pour une sauvegarde, cette vérification est demandée en premier ; l'autre reste proposée si vous l'annulez.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
         }
         Text {
             text: root.hello-each

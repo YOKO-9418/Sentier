@@ -181,6 +181,11 @@ pub struct Settings {
     /// sauvegarde chiffrée (réglage d'apparence de ce poste).
     #[serde(deserialize_with = "lenient_tab_overflow")]
     pub ui_tab_overflow: String,
+    /// 7.1.5 : mot de passe Windows demandé AVANT Windows Hello (défaut : Hello ;
+    /// seul `true` compte). Change l'ordre, jamais l'exigence de vérification. Propre
+    /// au poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_false")]
+    pub verify_password_first: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -208,12 +213,14 @@ pub const APPEARANCE_KEYS: [&str; 15] = [
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
 /// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
 /// 7.1.3 : + `ctrl_v_remote` (une sauvegarde ne rend jamais Ctrl+V au distant).
-pub const LOCAL_SECURITY_KEYS: [&str; 5] = [
+/// 7.1.5 : + `verify_password_first` (compte de CE poste).
+pub const LOCAL_SECURITY_KEYS: [&str; 6] = [
     "hello_each_connection",
     "hello_grace_min",
     "blank_account_warned",
     "windows_account_blank",
     "ctrl_v_remote",
+    "verify_password_first",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -435,6 +442,7 @@ impl Default for Settings {
             windows_account_blank: None,
             ctrl_v_remote: false,
             ui_tab_overflow: sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
+            verify_password_first: false,
         }
     }
 }
@@ -542,6 +550,14 @@ impl Settings {
         self.blank_account_warned = local.blank_account_warned;
         self.windows_account_blank = local.windows_account_blank;
         self.ctrl_v_remote = local.ctrl_v_remote;
+        self.verify_password_first = local.verify_password_first;
+    }
+
+    /// 7.1.5 : mot de passe Windows d'abord ? Sans objet pour un compte connu sans mot
+    /// de passe ([Déverrouiller], aucune saisie).
+    #[must_use]
+    pub fn password_first(&self) -> bool {
+        self.verify_password_first && self.windows_account_blank != Some(true)
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -1256,5 +1272,40 @@ mod tests {
         let s = Settings { ui_tab_overflow: "compact".into(), ..Settings::default() };
         s.save(&p, &RenameReplacer).unwrap();
         assert_eq!(Settings::load(&p).0, s);
+    }
+
+    /// 7.1.5 : `verify_password_first` : seul `true` compte ; absente ou hostile →
+    /// Hello d'abord, sans quarantaine ; jamais importée d'une sauvegarde.
+    #[test]
+    fn v715_verify_password_first_lenient_and_never_imported() {
+        let d = TempDir::new("v715-password-first");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}true{}", "[".repeat(5000), "]".repeat(5000));
+        for (value, want) in [
+            ("true", true),
+            ("false", false),
+            ("null", false),
+            ("1", false),
+            ("\"true\"", false),
+            ("[true]", false),
+            (deep.as_str(), false),
+        ] {
+            std::fs::write(&p, format!("{{\"verify_password_first\": {value}, \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            let what = value.get(..10).unwrap_or(value);
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!((s.font_px, s.verify_password_first, s.password_first()), (20, want, want), "{what}");
+        }
+        std::fs::write(&p, "{\"font_px\": 20}").unwrap();
+        assert!(!Settings::load(&p).0.password_first(), "fichier antérieur : comme avant");
+        assert!(LOCAL_SECURITY_KEYS.contains(&"verify_password_first"), "exclue de la sauvegarde");
+        let on = Settings { verify_password_first: true, ..Settings::default() };
+        let mut imported = on.clone();
+        imported.keep_local_security_of(&Settings::default());
+        assert!(!imported.verify_password_first, "réglage du poste gardé à l'import");
+        on.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0, on);
+        let blank = Settings { windows_account_blank: Some(true), ..on };
+        assert!(!blank.password_first(), "compte sans mot de passe : [Déverrouiller]");
     }
 }

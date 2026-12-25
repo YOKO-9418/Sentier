@@ -51,6 +51,8 @@ pub enum PasswordOutcome {
 pub trait Authenticator: Send + Sync {
     /// Windows Hello (ou équivalent), rattaché à la fenêtre `window`.
     fn verify(&self, window: Option<WindowId>, message: &str) -> VerifyOutcome;
+    /// 7.1.5 : Hello utilisable maintenant, SANS aucune invite (faux si inconnu).
+    fn hello_available(&self) -> bool;
     /// Saisie et validation du mot de passe Windows (jamais stocké).
     fn verify_windows_password(&self, window: Option<WindowId>, message: &str) -> PasswordOutcome;
     /// 7.1.2 : le compte Windows COURANT n'a-t-il pas de mot de passe ? Aucune
@@ -159,6 +161,10 @@ pub mod fake {
         fn verify(&self, _w: Option<WindowId>, _m: &str) -> VerifyOutcome {
             self.record("verify");
             next_or_last(&self.verify, VerifyOutcome::Unavailable)
+        }
+        /// Vrai sauf si la prochaine vérification scriptée est « indisponible ».
+        fn hello_available(&self) -> bool {
+            self.verify.lock().is_ok_and(|q| q.front().is_some_and(|v| *v != VerifyOutcome::Unavailable))
         }
         fn verify_windows_password(&self, _w: Option<WindowId>, _m: &str) -> PasswordOutcome {
             self.record("password");

@@ -145,7 +145,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
   utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
   grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
-  règlent dans Réglages > Sécurité. Compte Windows **sans mot de passe** (confirmé par
+  règlent dans Réglages > Sécurité, comme la vérification demandée d'abord (Hello ou
+  mot de passe Windows). Compte Windows **sans mot de passe** (confirmé par
   Windows) : un bouton « Déverrouiller » ouvre Sentier sans saisie ; le verrouillage
   n'arrête alors personne devant le PC (voir [SECURITY.md](SECURITY.md)) et Réglages >
   Sécurité conseille d'ajouter un mot de passe. Un compte qui a un mot de passe ne

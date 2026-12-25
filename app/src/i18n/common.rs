@@ -35,6 +35,14 @@ pub fn continue_() -> &'static str {
 pub fn windows_password() -> &'static str {
     t("Mot de passe Windows", "Windows password")
 }
+/// 7.1.5 : à côté de [Windows Hello] : libellé court, quatre boutons tiennent.
+pub fn password() -> &'static str {
+    t("Mot de passe", "Password")
+}
+/// 7.1.5 : secours quand le mot de passe Windows est demandé d'abord.
+pub fn windows_hello() -> &'static str {
+    "Windows Hello"
+}
 /// 7.1.2 : compte Windows sans mot de passe (aucune saisie).
 pub fn unlock() -> &'static str {
     t("Déverrouiller", "Unlock")

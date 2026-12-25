@@ -48,21 +48,25 @@ pub struct ImportItem {
     pub include: bool,
 }
 
-/// Vérification Windows Hello puis mot de passe Windows (3 essais), bloquante.
-/// Erreur : le message à afficher.
-pub fn verify_identity(ctx: &Ctx, why: &str) -> Result<(), String> {
-    if ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified {
+/// Vérification Windows Hello puis mot de passe Windows (3 essais), bloquante ;
+/// 7.1.5 `password_first` : ordre inverse, Hello seulement si la saisie est annulée ou
+/// impossible (jamais après 3 erreurs). Erreur : le message à afficher.
+pub fn verify_identity(ctx: &Ctx, why: &str, password_first: bool) -> Result<(), String> {
+    let hello = || ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified;
+    if !password_first && hello() {
         return Ok(());
     }
     for _ in 0..sshclient_core::limits::MAX_WINDOWS_PASSWORD_FAILURES {
-        match ctx.auth.verify_windows_password(ctx.window(), why) {
+        let refused = match ctx.auth.verify_windows_password(ctx.window(), why) {
             // 7.1.2 : compte sans mot de passe confirmé par Windows.
             PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. } => return Ok(()),
-            PasswordOutcome::Incorrect => {}
+            PasswordOutcome::Incorrect => continue,
             // 7.1.5 : dire quoi faire (mot de passe non rendu, autre compte…).
-            PasswordOutcome::Failed(m) => return Err(tx::identity_failed(&m)),
-            PasswordOutcome::Cancelled | PasswordOutcome::NoPassword => break,
-        }
+            PasswordOutcome::Failed(m) => tx::identity_failed(&m),
+            PasswordOutcome::Cancelled | PasswordOutcome::NoPassword => tx::identity_refused().into(),
+        };
+        let rescued = password_first && ctx.auth.hello_available() && hello();
+        return if rescued { Ok(()) } else { Err(refused) };
     }
     Err(tx::identity_refused().into())
 }
@@ -488,6 +492,7 @@ impl App {
         drop(p2);
         self.ui.set_bk_busy(true);
         let ctx = self.ctx.clone();
+        let password_first = self.st.borrow().settings.password_first();
         if import {
             self.blocking(
                 move || -> Result<(BackupData, Vec<ImportItem>), String> {
@@ -503,7 +508,7 @@ impl App {
                     )
                     .map_err(|e| tx::read_failed(&e.to_string()))?;
                     backup::read_params(&bytes)?;
-                    verify_identity(&ctx, tx::why_import())?;
+                    verify_identity(&ctx, tx::why_import(), password_first)?;
                     let plain = backup::open(&p1, &bytes)?;
                     let data = backup::from_json(&plain)?;
                     let items = plan(&ctx, &data)?;
@@ -531,7 +536,7 @@ impl App {
         } else {
             self.blocking(
                 move || -> Result<String, String> {
-                    verify_identity(&ctx, tx::why_export())?;
+                    verify_identity(&ctx, tx::why_export(), password_first)?;
                     let data = gather(&ctx)?;
                     let json = backup::to_json(&data)?;
                     drop(data);
@@ -692,9 +697,25 @@ mod tests {
             (vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid], Ok(())),
         ] {
             a.auth = Arc::new(ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], answers));
-            assert_eq!(verify_identity(&a, "test"), expected);
+            assert_eq!(verify_identity(&a, "test", false), expected);
         }
         assert!(tx::identity_failed("quoi faire").ends_with("quoi faire"));
+        // 7.1.5 : mot de passe d'abord : Hello en secours après une annulation ou une
+        // réponse illisible, jamais après 3 erreurs ni s'il est absent.
+        use PasswordOutcome::{Cancelled, Failed, Incorrect, Valid};
+        use VerifyOutcome::{Refused, Unavailable, Verified};
+        for (hello, answers, ok) in [
+            (Refused, vec![Valid], true),
+            (Verified, vec![Cancelled], true),
+            (Verified, vec![Failed("illisible".into())], true),
+            (Refused, vec![Cancelled], false),
+            (Unavailable, vec![Cancelled], false),
+            (Verified, vec![Incorrect; 3], false),
+        ] {
+            let what = format!("{hello:?} {answers:?}");
+            a.auth = Arc::new(ScriptedAuthenticator::new(vec![hello], answers));
+            assert_eq!(verify_identity(&a, "test", true).is_ok(), ok, "{what}");
+        }
     }
 
     /// 7.1.1 (audit R2-3) : coffre verrouillé ou blob illisible : `gather` refuse
@@ -748,7 +769,7 @@ mod tests {
             r#"{"version":1,"sessions":{"web":{"disposition":"cote","ratio":0.3},"db":{"favori":true,"disposition":"diagonale\u0000","ratio":7}}}"#,
         )
         .unwrap();
-        assert_eq!(verify_identity(&a, "test"), Ok(()));
+        assert_eq!(verify_identity(&a, "test", false), Ok(()));
         let data = gather(&a).unwrap();
         assert_eq!(data.sessions.len(), 2);
         assert_eq!(data.sessions[0].identityfile, "~/.ssh/id", "chemin relatif au profil");

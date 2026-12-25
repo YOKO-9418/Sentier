@@ -887,6 +887,12 @@ msgstr "Monochrome white"
 msgid "Celui du logo Sentier (bleu nuit)"
 msgstr "From the Sentier logo (midnight blue)"
 
+msgid "Vérification préférée"
+msgstr "Preferred verification"
+
+msgid "À l'ouverture de Sentier, à la connexion et pour une sauvegarde, cette vérification est demandée en premier ; l'autre reste proposée si vous l'annulez."
+msgstr "When Sentier opens, when connecting and for a backup, this verification is asked first; the other one is still offered if you cancel it."
+
 msgid "Windows Hello à la connexion"
 msgstr "Windows Hello when connecting"
 

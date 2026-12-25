@@ -90,6 +90,7 @@ impl App {
             session.as_ref().and_then(|a| self.ctx.meta.lock().ok().map(|m| m.get(a))).unwrap_or_default();
         ui.set_kg_busy(true);
         let ctx = self.ctx.clone();
+        let password_first = self.st.borrow().settings.password_first();
         self.blocking(
             move || -> Result<String, String> {
                 let g = generate(&comment, Some(&p1))?;
@@ -107,12 +108,18 @@ impl App {
                     };
                     // Passphrase enregistrée seulement après vérification Windows Hello.
                     let pass = if store && !locked {
-                        match ctx.auth.verify(ctx.window(), tx::why_store_passphrase()) {
-                            VerifyOutcome::Verified => p1,
-                            _ => {
-                                note.push_str(tx::passphrase_not_saved());
-                                SecretString::new(String::new())
-                            }
+                        let why = tx::why_store_passphrase();
+                        // 7.1.5 : ou mot de passe Windows, s'il est demandé d'abord.
+                        let verified = if password_first {
+                            super::backup::verify_identity(&ctx, why, true).is_ok()
+                        } else {
+                            ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified
+                        };
+                        if verified {
+                            p1
+                        } else {
+                            note.push_str(tx::passphrase_not_saved());
+                            SecretString::new(String::new())
                         }
                     } else {
                         SecretString::new(String::new())
