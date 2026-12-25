@@ -497,8 +497,8 @@ msgstr "Confirm passphrase"
 msgid "Utiliser cette clé pour la session « {} » (IdentityFile)"
 msgstr "Use this key for session “{}” (IdentityFile)"
 
-msgid "Enregistrer la passphrase dans le coffre Windows (vérification Windows Hello)"
-msgstr "Save the passphrase in the Windows vault (Windows Hello verification)"
+msgid "Enregistrer la passphrase dans le coffre Windows (après vérification de votre identité Windows)"
+msgstr "Save the passphrase in the Windows vault (after verifying your Windows identity)"
 
 msgid "La clé privée est créée avec des droits limités à votre compte Windows ; le fichier .pub est écrit à côté."
 msgstr "The private key is created with permissions limited to your Windows account; the .pub file is written next to it."
@@ -890,11 +890,11 @@ msgstr "From the Sentier logo (midnight blue)"
 msgid "Vérification préférée"
 msgstr "Preferred verification"
 
-msgid "À l'ouverture de Sentier, à la connexion et pour une sauvegarde, cette vérification est demandée en premier ; l'autre reste proposée si vous l'annulez."
-msgstr "When Sentier opens, when connecting and for a backup, this verification is asked first; the other one is still offered if you cancel it."
+msgid "Demandée en premier à l'ouverture de Sentier, à la connexion, pour une sauvegarde et pour une clé créée ; l'autre reste possible si vous l'annulez. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton."
+msgstr "Asked first when Sentier opens, when connecting, for a backup and for a created key; the other one is still possible if you cancel it. After a lock, nothing opens by itself: choose the button."
 
-msgid "Windows Hello à la connexion"
-msgstr "Windows Hello when connecting"
+msgid "Vérification à la connexion"
+msgstr "Verification when connecting"
 
 msgid "Redemander à chaque connexion"
 msgstr "Ask again on every connection"
@@ -914,11 +914,11 @@ msgstr "For 15 minutes"
 msgid "Pendant 60 minutes"
 msgstr "For 60 minutes"
 
-msgid "Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
-msgstr "Windows Hello is required before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
+msgid "Votre identité est vérifiée avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
+msgstr "Your identity is verified before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
 
-msgid "Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
-msgstr "Less secure: Windows Hello is only required when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
+msgid "Moins sûr : votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
+msgstr "Less secure: your identity is only verified when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
 
 msgid "Thème de l'interface"
 msgstr "Interface theme"

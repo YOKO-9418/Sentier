@@ -143,7 +143,7 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   effacées de la mémoire après usage. Limite : un programme lancé sous votre compte
   Windows peut les déchiffrer ; détail dans [SECURITY.md](SECURITY.md).
 - **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
-  utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
+  utilisant une passphrase enregistrée, la vérification est redemandée par défaut ; un délai de
   grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
   règlent dans Réglages > Sécurité, comme la vérification demandée d'abord (Hello ou
   mot de passe Windows). Compte Windows **sans mot de passe** (confirmé par

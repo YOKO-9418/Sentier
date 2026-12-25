@@ -603,7 +603,7 @@ export component PrefsDialog inherits DialogFrame {
             }
             // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
             Row {
-                PrefLabel { text: @tr("Windows Hello à la connexion"); }
+                PrefLabel { text: @tr("Vérification à la connexion"); }
                 CheckBox {
                     text: @tr("Redemander à chaque connexion");
                     checked <=> root.hello-each;
@@ -619,15 +619,15 @@ export component PrefsDialog inherits DialogFrame {
             }
         }
         Text {
-            text: @tr("À l'ouverture de Sentier, à la connexion et pour une sauvegarde, cette vérification est demandée en premier ; l'autre reste proposée si vous l'annulez.");
+            text: @tr("Demandée en premier à l'ouverture de Sentier, à la connexion, pour une sauvegarde et pour une clé créée ; l'autre reste possible si vous l'annulez. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton.");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
         }
         Text {
             text: root.hello-each
-                ? @tr("Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
-                : @tr("Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
+                ? @tr("Votre identité est vérifiée avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
+                : @tr("Moins sûr : votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
             color: root.hello-each ? Theme.muted : Theme.danger;
             font-size: 11px;
             wrap: word-wrap;

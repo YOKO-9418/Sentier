@@ -242,18 +242,18 @@ pub fn detail(f: &Finding, names: &str) -> String {
             (false, true, _) => "Windows Hello or the Windows password is required at startup and before each \
                                  use of a saved passphrase."
                 .to_owned(),
-            (true, false, 0) => "Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage : cocher « \
+            (true, false, 0) => "Votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage : cocher « \
                                  Redemander à chaque connexion » ci-dessus."
                 .to_owned(),
-            (false, false, 0) => "Windows Hello is only required at startup and unlock: check “Ask again on \
+            (false, false, 0) => "Your identity is only verified at startup and unlock: check “Ask again on \
                                   every connection” above."
                 .to_owned(),
             (true, false, m) => format!(
-                "Windows Hello n'est pas redemandé pendant {m} minutes après une vérification : choisir « Aucun \
+                "Votre identité n'est pas revérifiée pendant {m} minutes après une vérification : choisir « Aucun \
                  (toujours demander) » pour tous les points."
             ),
             (false, false, m) => format!(
-                "Windows Hello is not asked again for {m} minutes after a verification: choose “None (always \
+                "Your identity is not verified again for {m} minutes after a verification: choose “None (always \
                  ask)” for all the points."
             ),
         },

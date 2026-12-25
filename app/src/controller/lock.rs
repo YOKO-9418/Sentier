@@ -71,6 +71,7 @@ impl App {
         let ctx = self.ctx.clone();
         // 7.1.5 : au démarrage, mot de passe d'abord : Hello pas encore interrogé ; savoir
         // s'il existe (sans invite) pour ne jamais le proposer sur un appareil sans Hello.
+        // Bonne réponse : Sentier s'ouvre d'abord, la question vient ensuite.
         let ask_hello = {
             let st = self.st.borrow();
             st.settings.password_first() && !st.locked_now
@@ -78,9 +79,10 @@ impl App {
         self.blocking(
             move || {
                 let r = ctx.auth.verify_windows_password(ctx.window(), tx::why_password());
-                (r, ask_hello.then(|| !ctx.auth.hello_available()))
+                let opens = matches!(r, PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. });
+                (r, (ask_hello && !opens).then(|| !ctx.auth.hello_available()))
             },
-            |app, (r, hello_absent)| {
+            move |app, (r, hello_absent)| {
                 app.ui.set_lock_busy(false);
                 if let Some(absent) = hello_absent {
                     let mut st = app.st.borrow_mut();
@@ -95,6 +97,13 @@ impl App {
                 app.blank_known(blank_state_after(&r, false));
                 app.st.borrow_mut().lock.on_password(r);
                 app.lock_apply();
+                if ask_hello && hello_absent.is_none() {
+                    let ctx = app.ctx.clone();
+                    app.blocking(
+                        move || !ctx.auth.hello_available(),
+                        |app, absent| app.st.borrow_mut().hello_absent = absent,
+                    );
+                }
             },
         );
     }

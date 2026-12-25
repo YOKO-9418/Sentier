@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use sshclient_core::access::{
-    obtain_stored_passphrase, stored_passphrase_unverified, FallbackChoice, FallbackPrompt, StoredDecision,
+    obtain_stored_passphrase, stored_passphrase_unverified, FallbackChoice, FallbackPrompt, FirstCheck,
+    StoredDecision,
 };
 use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
@@ -592,6 +593,20 @@ impl App {
         });
     }
 
+    /// 7.1.5 : vérification demandée d'abord à la connexion ; une frappe en cours dans un
+    /// terminal n'est jamais captée par la boîte du mot de passe (`TYPING_GRACE`).
+    #[must_use]
+    pub fn first_check(&self) -> FirstCheck {
+        let st = self.st.borrow();
+        if !st.settings.password_first() {
+            FirstCheck::Hello
+        } else if st.last_term_key.is_some_and(|t| t.elapsed() < super::dialogs::TYPING_GRACE) {
+            FirstCheck::AskThenPassword
+        } else {
+            FirstCheck::Password
+        }
+    }
+
     /// F3 à chaque nouvelle connexion utilisant une passphrase stockée :
     /// vérification d'identité (thread bloquant) AVANT tout déchiffrement.
     fn stored_passphrase(
@@ -612,10 +627,10 @@ impl App {
         }
         // 2026-12-12 : Hello facultatif (Réglages > Sécurité) ; aucune
         // vérification depuis le dernier verrouillage → toujours exigée.
-        let (must_verify, password_first) = {
+        let (must_verify, first) = {
             let st = self.st.borrow();
             let since = st.hello_verified_at.map(|t| t.elapsed());
-            (st.settings.hello_policy().must_verify(since), st.settings.password_first())
+            (st.settings.hello_policy().must_verify(since), self.first_check())
         };
         let ctx = self.ctx.clone();
         if !must_verify {
@@ -642,7 +657,7 @@ impl App {
                     &key_s,
                     ctx.window(),
                     &alias,
-                    password_first,
+                    first,
                     &mut choose,
                 )
             },

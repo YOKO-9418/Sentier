@@ -143,7 +143,7 @@ These project documents are written in French.
   wiped from memory after use. Limit: a program running under your Windows account
   can decrypt them; details (in French) in [SECURITY.md](SECURITY.md).
 - **Lock** with Windows Hello or your Windows password. Before each connection that
-  uses a saved passphrase, Hello is asked again by default; a grace period (5 to
+  uses a saved passphrase, the verification is asked again by default; a grace period (5 to
   60 min, reset on lock) or turning this off is set in Settings > Security, as is
   which verification comes first (Hello or your Windows password). Windows
   account **without a password** (confirmed by Windows): an “Unlock” button opens

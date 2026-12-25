@@ -7,7 +7,7 @@ mod harness;
 
 use harness::Harness;
 use sshclient_app::settings::Settings;
-use sshclient_core::access::{FallbackChoice, FallbackPrompt};
+use sshclient_core::access::{FallbackChoice, FallbackPrompt, FirstCheck};
 use sshclient_core::ports::fake::ScriptedAuthenticator;
 use sshclient_core::ports::{PasswordOutcome, VerifyOutcome};
 
@@ -43,6 +43,13 @@ fn v715_ui_state_password_first() {
 
     connection_dialog(&h);
 
+    // Connexion : boîte directe, sauf pendant une frappe dans un terminal (le mot de
+    // passe ne doit pas recevoir la suite d'une commande).
+    assert_eq!(h.app.first_check(), FirstCheck::Password);
+    h.app.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
+    assert_eq!(h.app.first_check(), FirstCheck::AskThenPassword);
+    h.app.st.borrow_mut().last_term_key = None;
+
     // Réglages : relu, annulé, appliqué ; rang hostile → Hello d'abord.
     h.app.prefs_open();
     h.pump(30);
@@ -59,6 +66,7 @@ fn v715_ui_state_password_first() {
         h.pump(30);
         assert_eq!(h.app.settings_snapshot().verify_password_first, want, "{index}");
     }
+    assert_eq!(h.app.first_check(), FirstCheck::Hello);
     h.app.lock_now();
     assert!(!h.ui.get_lock_password_first(), "réglage suivi au verrouillage suivant");
 }

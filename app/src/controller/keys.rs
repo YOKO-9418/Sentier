@@ -106,20 +106,26 @@ impl App {
                         user: s.user.clone(),
                         identity_file: Some(ident),
                     };
-                    // Passphrase enregistrée seulement après vérification Windows Hello.
+                    // Passphrase enregistrée seulement après vérification : Windows Hello,
+                    // ou (7.1.5) mot de passe Windows s'il est demandé d'abord.
                     let pass = if store && !locked {
                         let why = tx::why_store_passphrase();
-                        // 7.1.5 : ou mot de passe Windows, s'il est demandé d'abord.
                         let verified = if password_first {
-                            super::backup::verify_identity(&ctx, why, true).is_ok()
+                            super::backup::verify_identity(&ctx, why, true)
+                        } else if ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified {
+                            Ok(())
                         } else {
-                            ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified
+                            Err(String::new())
                         };
-                        if verified {
-                            p1
-                        } else {
-                            note.push_str(tx::passphrase_not_saved());
-                            SecretString::new(String::new())
+                        match verified {
+                            Ok(()) => p1,
+                            Err(reason) => {
+                                note.push_str(tx::passphrase_not_saved());
+                                if !reason.is_empty() {
+                                    note.push_str(&format!(" {reason}"));
+                                }
+                                SecretString::new(String::new())
+                            }
                         }
                     } else {
                         SecretString::new(String::new())
