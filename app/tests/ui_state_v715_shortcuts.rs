@@ -9,7 +9,8 @@
 mod harness;
 
 use harness::Harness;
-use slint::{ComponentHandle, Model};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, Model};
 use sshclient_app::controller::backup::{ImportItem, ItemKind};
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::i18n::actions as tx;
@@ -184,6 +185,15 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     h.app.with_term(id, |t| t.shared.lock().clear_selection()).unwrap();
 }
 
+fn click(h: &Harness, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    let w = h.ui.window();
+    w.dispatch_event(WindowEvent::PointerMoved { position });
+    w.dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+    w.dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+    h.pump(30);
+}
+
 /// Ligne de la commande `c` choisie, puis combinaison tapée en capture.
 fn capture(h: &Harness, c: Command, key: (&str, bool, bool, bool)) {
     pick(h, c);
@@ -223,6 +233,25 @@ fn settings_page(h: &Harness, id: u64, rx: &mut Rx) {
         assert_eq!(row(h, Command::LockNow), want);
         assert!(ui.get_prefs_visible());
     }
+    // Les mêmes, vraies frappes : clic dans le champ (sous la liste), puis la touche.
+    for (key, want) in [(Key::Escape, "Échap"), (Key::Tab, "Tab"), (Key::Return, "Entrée")] {
+        let field = (380..480).step_by(6).any(|y| {
+            click(h, 545.0, y as f32);
+            ui.get_shortcuts_capturing()
+        });
+        assert!(field, "champ de capture atteint à la souris");
+        let i = usize::try_from(ui.get_shortcuts_selected()).unwrap();
+        h.key(key);
+        assert!(!ui.get_shortcuts_capturing() && ui.get_prefs_visible(), "{want}");
+        assert_eq!(ui.get_prefs_tab(), TAB_SHORTCUTS, "{want}");
+        while ui.get_dialog_visible() {
+            h.app.dialog_button(0);
+        }
+        assert_eq!(ui.get_shortcuts_rows().row_data(i).unwrap().combo, want);
+        h.app.shortcuts_clear();
+    }
+    h.app.shortcuts_reset_all();
+    h.app.dialog_button(0);
     pick(h, Command::LockNow);
     h.app.shortcuts_clear();
     assert_eq!(of(h, Command::LockNow), None);
@@ -264,9 +293,19 @@ fn settings_page(h: &Harness, id: u64, rx: &mut Rx) {
     assert!(!ui.get_dialog_visible());
     assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+Maj+P")));
     assert_eq!(of(h, Command::CloseTab), Some(combo("Ctrl+Maj+W")));
-    // Deux propriétaires (console et Fichiers) : deux questions.
+    // Deux propriétaires (console et Fichiers) : deux questions. Relecture E-27 :
+    // oui puis annuler ne retire rien à personne (avant : le premier perdait la sienne).
     pick(h, Command::TermSelectAll);
     h.app.shortcuts_default();
+    let palette = of(h, Command::Palette);
+    capture(h, Command::Palette, ("a", true, false, false));
+    h.app.dialog_button(0);
+    assert!(ui.get_dialog_visible(), "seconde question");
+    h.app.dialog_button(1);
+    assert_eq!(
+        (of(h, Command::Palette), of(h, Command::TermSelectAll), of(h, Command::FilesSelectAll)),
+        (palette, Some(combo("Ctrl+A")), Some(combo("Ctrl+A")))
+    );
     capture(h, Command::Palette, ("a", true, false, false));
     h.app.dialog_button(0);
     assert!(ui.get_dialog_visible(), "seconde question");

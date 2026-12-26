@@ -590,8 +590,8 @@ msgstr "(none) — click to capture"
 msgid "Raccourcis clavier"
 msgstr "Keyboard shortcuts"
 
-msgid "Choisissez une ligne, cliquez dans le champ, puis tapez la combinaison : elle est enregistrée aussitôt. Dans une console, il faut Ctrl ou une touche F. Raccourcis de la fenêtre seulement, jamais globaux."
-msgstr "Choose a row, click in the field, then press the combination: it is saved immediately. In a console, Ctrl or an F key is required. Window shortcuts only, never global."
+msgid "Choisissez une ligne, cliquez dans le champ, puis tapez la combinaison. Chaque changement est enregistré aussitôt, même si vous annulez ensuite. Dans une console, il faut Ctrl ou une touche F. Jamais de raccourci global."
+msgstr "Choose a row, click in the field, then press the combination. Every change is saved immediately, even if you cancel afterwards. In a console, Ctrl or an F key is required. Never a global shortcut."
 
 msgid "Par défaut"
 msgstr "Default"

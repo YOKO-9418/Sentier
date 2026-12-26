@@ -160,6 +160,14 @@ impl ActionsState {
         self.assigned().into_iter().find(|(x, _)| *x == o).map(|(_, c)| c)
     }
 
+    /// `combo` à `owner`, reprise d'un coup à tous les propriétaires `taken`.
+    fn reassign(&mut self, owner: Owner, combo: Combo, taken: Vec<Owner>) {
+        for o in taken {
+            self.set_combo(o, None);
+        }
+        self.set_combo(owner, Some(combo));
+    }
+
     /// V3 D : propriétaire du formulaire (action éditée, ou nouvelle : id 0,
     /// jamais attribué).
     pub fn form_owner(&self) -> Owner {
@@ -173,6 +181,16 @@ impl ActionsState {
         let assigned: Vec<(Owner, Combo)> =
             self.assigned().into_iter().filter(|(o, _)| !self.form_reassign.contains(o)).collect();
         classify(combo, &assigned, self.form_owner(), os_free)
+    }
+
+    /// Combinaison acceptée dans le formulaire ; `taken` : propriétaires à qui la
+    /// reprendre. Ceux d'une combinaison précédente, abandonnée, gardent la leur.
+    fn accept_form_combo(&mut self, combo: Combo, taken: Vec<Owner>) {
+        let holders: Vec<Owner> =
+            self.assigned().into_iter().filter(|(_, c)| *c == combo).map(|(o, _)| o).collect();
+        self.form_reassign.retain(|o| holders.contains(o));
+        self.form_reassign.extend(taken);
+        self.form_combo = Some(combo);
     }
 
     /// V3 D : enregistrement du formulaire : raccourci de l'action `id` et
@@ -501,7 +519,11 @@ impl App {
 
     pub fn action_form_clear_shortcut(self: &Rc<Self>) {
         self.action_form_cancel_capture();
-        self.st.borrow_mut().act.form_combo = None;
+        {
+            let act = &mut self.st.borrow_mut().act;
+            act.form_combo = None;
+            act.form_reassign.clear();
+        }
         self.show_form_combo();
         self.ui.set_af_error(tx::form_shortcut_cleared().into());
     }
@@ -515,10 +537,16 @@ impl App {
         self.action_form_cancel_capture();
         let probe = sshclient_platform::hotkey::probe(&combo);
         let conflicts = self.st.borrow().act.form_conflicts(&combo, probe);
-        self.form_assign_with_conflicts(combo, conflicts);
+        self.form_assign_with_conflicts(combo, conflicts, Vec::new());
     }
 
-    fn form_assign_with_conflicts(self: &Rc<Self>, combo: Combo, conflicts: Vec<Conflict>) {
+    /// `taken` : réaffectations déjà acceptées ; sans effet avant la dernière réponse.
+    fn form_assign_with_conflicts(
+        self: &Rc<Self>,
+        combo: Combo,
+        conflicts: Vec<Conflict>,
+        mut taken: Vec<Owner>,
+    ) {
         let explain = |c: &Conflict| {
             let st = self.st.borrow();
             c.explain(|o| st.act.owner_name(o))
@@ -542,8 +570,8 @@ impl App {
             };
             self.dialog(spec, move |app, r| {
                 if r.button == 0 {
-                    app.st.borrow_mut().act.form_reassign.push(other);
-                    app.form_assign_with_conflicts(combo, rest);
+                    taken.push(other);
+                    app.form_assign_with_conflicts(combo, rest, taken);
                 }
             });
             return;
@@ -558,13 +586,13 @@ impl App {
             };
             self.dialog(spec, move |app, r| {
                 if r.button == 0 {
-                    app.st.borrow_mut().act.form_combo = Some(combo);
+                    app.st.borrow_mut().act.accept_form_combo(combo, taken);
                     app.show_form_combo();
                 }
             });
             return;
         }
-        self.st.borrow_mut().act.form_combo = Some(combo);
+        self.st.borrow_mut().act.accept_form_combo(combo, taken);
         self.show_form_combo();
         self.ui.set_af_error(SharedString::default());
     }
@@ -851,12 +879,13 @@ impl App {
         };
         match (o, default) {
             (None, _) => self.ui.set_shortcuts_message(tx::choose_row().into()),
+            (Some(Owner::Action(_)), _) => self.ui.set_shortcuts_message(tx::no_default().into()),
             (Some(_), None) => self.shortcuts_clear(),
             (Some(o), Some(combo)) => {
                 let mut conflicts = classify(&combo, &self.st.borrow().act.assigned(), o, None);
                 // Les partages d'origine avec la vue Fichiers (F5) : pas d'avertissement.
                 conflicts.retain(Conflict::is_blocking);
-                self.assign_with_conflicts(o, combo, conflicts);
+                self.assign_with_conflicts(o, combo, conflicts, Vec::new());
             }
         }
     }
@@ -911,10 +940,18 @@ impl App {
         };
         drop(assigned);
         self.ui.set_shortcuts_combo(combo_label(&combo).into());
-        self.assign_with_conflicts(owner, combo, conflicts);
+        self.assign_with_conflicts(owner, combo, conflicts, Vec::new());
     }
 
-    fn assign_with_conflicts(self: &Rc<Self>, owner: Owner, combo: Combo, conflicts: Vec<Conflict>) {
+    /// `taken` : réaffectations déjà acceptées ; sans effet avant la dernière réponse
+    /// (annuler une question suivante ne retire rien à personne).
+    fn assign_with_conflicts(
+        self: &Rc<Self>,
+        owner: Owner,
+        combo: Combo,
+        conflicts: Vec<Conflict>,
+        mut taken: Vec<Owner>,
+    ) {
         let explain = |c: &Conflict| {
             let st = self.st.borrow();
             c.explain(|o| st.act.owner_name(o))
@@ -942,8 +979,8 @@ impl App {
             };
             self.dialog(spec, move |app, r| {
                 if r.button == 0 {
-                    app.st.borrow_mut().act.set_combo(other, None);
-                    app.assign_with_conflicts(owner, combo, rest);
+                    taken.push(other);
+                    app.assign_with_conflicts(owner, combo, rest, taken);
                 } else {
                     app.update_capture_combo(app.ui.get_shortcuts_selected());
                 }
@@ -961,7 +998,7 @@ impl App {
             };
             self.dialog(spec, move |app, r| {
                 if r.button == 0 {
-                    app.st.borrow_mut().act.set_combo(owner, Some(combo));
+                    app.st.borrow_mut().act.reassign(owner, combo, taken);
                     app.shortcuts_changed(&tx::assigned_with_warning(&combo_label(&combo)));
                 } else {
                     app.update_capture_combo(app.ui.get_shortcuts_selected());
@@ -969,7 +1006,7 @@ impl App {
             });
             return;
         }
-        self.st.borrow_mut().act.set_combo(owner, Some(combo));
+        self.st.borrow_mut().act.reassign(owner, combo, taken);
         self.shortcuts_changed(&tx::assigned(&label));
     }
 
@@ -1108,6 +1145,33 @@ mod tests {
         let d = s.actions.duplicate(b).unwrap();
         assert_eq!(s.actions.get(d).unwrap().raccourci, "");
         assert!(s.actions.get(d).unwrap().confirmer);
+    }
+
+    /// 7.1.5 (E-27) : combinaison remplacée ou effacée dans le formulaire : l'action
+    /// qui devait perdre la première la garde.
+    #[test]
+    fn v715_form_abandoned_reassignment_is_forgotten() {
+        let mut s = ActionsState::default();
+        let act = |nom: &str| Action {
+            nom: nom.into(),
+            session: "web".into(),
+            commande: "uptime".into(),
+            ..Action::default()
+        };
+        let (a, b) = (s.actions.upsert(&act("a")).unwrap(), s.actions.upsert(&act("b")).unwrap());
+        let (f8, f9) = (Combo::parse("Ctrl+Alt+F8").unwrap(), Combo::parse("Ctrl+Alt+F9").unwrap());
+        s.set_combo(Owner::Action(a), Some(f9));
+        s.editing = Some(b);
+        s.accept_form_combo(f9, vec![Owner::Action(a)]);
+        s.accept_form_combo(f8, Vec::new());
+        s.apply_form_shortcut(b);
+        assert_eq!(s.combo_of(Owner::Action(a)), Some(f9), "gardée");
+        assert_eq!(s.combo_of(Owner::Action(b)), Some(f8));
+        // Même combinaison tapée deux fois : la réaffectation acceptée reste.
+        s.accept_form_combo(f9, vec![Owner::Action(a)]);
+        s.accept_form_combo(f9, Vec::new());
+        s.apply_form_shortcut(b);
+        assert_eq!((s.combo_of(Owner::Action(a)), s.combo_of(Owner::Action(b))), (None, Some(f9)));
     }
 
     #[test]

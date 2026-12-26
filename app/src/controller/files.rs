@@ -1042,7 +1042,8 @@ impl App {
             Some(None) => self.go_up(tab, side),
             Some(Some(Ok(p))) => self.change_dir(tab, side, p),
             Some(Some(Err(()))) => {
-                self.with_files(tab, |f| f.status = tr::file_hint().into());
+                let key = self.st.borrow().act.first_label(&[Command::FilesCopy]);
+                self.with_files(tab, |f| f.status = tr::file_hint(&key));
                 self.refresh_files_views();
             }
         }

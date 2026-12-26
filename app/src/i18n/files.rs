@@ -166,8 +166,14 @@ pub fn non_utf8_skipped() -> &'static str {
         "Non-UTF-8 name: operations unavailable (item skipped).",
     )
 }
-pub fn file_hint() -> &'static str {
-    t("Fichier : F5 pour le copier vers l'autre panneau.", "File: press F5 to copy it to the other pane.")
+/// `key` : raccourci actuel de la copie (vide : aucun).
+pub fn file_hint(key: &str) -> String {
+    match (lang(), key.is_empty()) {
+        (Lang::Fr, false) => format!("Fichier : {key} pour le copier vers l'autre panneau."),
+        (Lang::Fr, true) => "Fichier : clic droit pour le copier vers l'autre panneau.".into(),
+        (Lang::EnUs, false) => format!("File: press {key} to copy it to the other pane."),
+        (Lang::EnUs, true) => "File: right-click to copy it to the other pane.".into(),
+    }
 }
 
 // --- Conflits ---

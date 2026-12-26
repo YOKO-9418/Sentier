@@ -11,7 +11,7 @@ use harness::Harness;
 use slint::Model;
 use sshclient_app::controller::tabs::{NewTab, TabKind};
 use sshclient_app::i18n::files as tr;
-use sshclient_core::shortcuts::{Command, Owner, Scope};
+use sshclient_core::shortcuts::{Combo, Command, Owner, Scope};
 use sshclient_core::testutil::TempDir;
 
 /// Ligne de départ : « .. », « dossier », puis 40 fichiers.
@@ -206,4 +206,9 @@ fn v715_files_view_keys() {
         }
     }
     assert_eq!(seen, table.len(), "table entièrement parcourue");
+    // Raccourci modifié : le nouveau agit, l'ancien non.
+    let rename = Owner::Command(Command::FilesRename);
+    h.app.st.borrow_mut().act.set_combo(rename, Some(Combo::parse("Ctrl+E").unwrap()));
+    assert_eq!(effect(&h, "e", 1), (true, "renommer".into()));
+    assert_eq!(effect(&h, "\u{F705}", 0), (false, String::new()));
 }

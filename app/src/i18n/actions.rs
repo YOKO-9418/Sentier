@@ -184,6 +184,13 @@ pub fn delete_title(name: &str) -> String {
 pub fn choose_row() -> &'static str {
     t("Choisissez d'abord une ligne.", "Choose a row first.")
 }
+/// 7.1.5 : « Par défaut » sur une action : rien à rétablir.
+pub fn no_default() -> &'static str {
+    t(
+        "Une action n'a pas de raccourci par défaut : utilisez « Effacer » pour retirer le sien.",
+        "An action has no default shortcut: use “Clear” to remove it.",
+    )
+}
 pub fn palette_keeps_one() -> &'static str {
     t(
         "La palette de commandes garde toujours un raccourci : choisissez-en un autre au lieu de l'effacer.",
