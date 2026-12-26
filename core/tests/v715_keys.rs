@@ -12,16 +12,18 @@ mod frozen;
 mod slint_keys;
 
 use slint_keys::key_press;
-use sshclient_core::shortcuts::{ctrl_v_pastes, Combo, Key};
+use sshclient_core::shortcuts::{Bindings, Combo, Command, Key};
 
 /// Frappe Slint → combinaison (seul point à adapter si l'API change).
 fn combo(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
     Combo::from_press(&key_press(text, ctrl, alt, shift, win))
 }
 
-/// Frappe Slint → « Ctrl+V colle » (idem).
-fn pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
-    ctrl_v_pastes(&key_press(text, ctrl, alt, shift, false), to_remote)
+/// Frappe Slint → « Ctrl+V colle » (idem) ; raccourcis par défaut, où
+/// `TermPaste` est Ctrl+V (Ctrl+Maj+V et Maj+Inser sont deux autres commandes).
+fn pastes(b: &Bindings, text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
+    let p = key_press(text, ctrl, alt, shift, false);
+    b.terminal_command(&p, to_remote) == Some(Command::TermPaste)
 }
 
 fn mods(m: u8) -> (bool, bool, bool, bool) {
@@ -87,16 +89,17 @@ fn v715_named_keys_table() {
 /// Seule Ctrl+V (lettre, sans autre modificateur, réglage par défaut) colle.
 #[test]
 fn v715_ctrl_v_exhaustive() {
+    let b = Bindings::default();
     for c in (0..0x11_0000_u32).filter_map(char::from_u32) {
         let t = c.to_string();
         for m in 0..16 {
             let (ctrl, alt, shift, to_remote) = mods(m);
             let want = matches!(c, 'v' | 'V') && ctrl && !alt && !shift && !to_remote;
-            assert_eq!(pastes(&t, ctrl, alt, shift, to_remote), want, "{c:?} {m}");
+            assert_eq!(pastes(&b, &t, ctrl, alt, shift, to_remote), want, "{c:?} {m}");
         }
     }
     for t in ["", "vv", "v\u{16}", "\u{16}v"] {
-        assert!(!pastes(t, true, false, false, false), "{t:?}");
+        assert!(!pastes(&b, t, true, false, false, false), "{t:?}");
     }
 }
 
@@ -105,11 +108,17 @@ fn v715_combos_identical_to_714_exhaustive() {
     let check = |t: &str| {
         for m in 0..16 {
             let (ctrl, alt, shift, win) = mods(m);
-            assert_eq!(
-                combo(t, ctrl, alt, shift, win),
-                frozen::from_slint(t, ctrl, alt, shift, win),
-                "{t:?} {m}"
-            );
+            let mut want = frozen::from_slint(t, ctrl, alt, shift, win);
+            // SEULE différence voulue : une lettre dont la majuscule compte
+            // plusieurs caractères (« ß » → « SS ») reste elle-même (7.1.4 :
+            // Ctrl+ß était lu « Ctrl+S »).
+            let mut it = t.chars();
+            if let (Some(c), None, Some(w)) = (it.next(), it.next(), want.as_mut()) {
+                if c.to_uppercase().count() > 1 {
+                    w.key = Key::Char(c);
+                }
+            }
+            assert_eq!(combo(t, ctrl, alt, shift, win), want, "{t:?} {m}");
         }
     };
     (0..0x11_0000_u32).filter_map(char::from_u32).for_each(|c| check(&c.to_string()));

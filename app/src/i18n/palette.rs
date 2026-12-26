@@ -1,5 +1,4 @@
 //! Textes de la zone « palette » (V5.2 D : une fonction par texte, français et anglais).
-//! Raccourcis fixes affichés : `super::menu::kbd_*`.
 
 #[allow(unused_imports)]
 use super::{lang, t, Lang};

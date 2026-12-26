@@ -1,13 +1,13 @@
 //! Clavier et souris → séquences xterm envoyées au distant.
 //!
-//! Tout est envoyé au distant SAUF les raccourcis Ctrl+Maj+… de
-//! l'application. AltGr (= Ctrl+Alt sous Windows) et les touches mortes :
-//! le texte produit par le clavier est envoyé tel quel. 7.1.5 : les frappes
-//! arrivent sous forme neutre (`KeyPress`), sans le codage de l'interface.
+//! Tout est envoyé au distant. AltGr (= Ctrl+Alt sous Windows) et les touches
+//! mortes : le texte produit par le clavier est envoyé tel quel. 7.1.5 : les
+//! frappes arrivent sous forme neutre (`KeyPress`), sans le codage de
+//! l'interface, et les raccourcis de l'application, tous modifiables, sont
+//! reconnus AVANT par l'appelant (`core::shortcuts::Bindings`).
 
 use alacritty_terminal::term::TermMode;
 use sshclient_core::shortcuts::{Key, KeyPress, Pressed};
-pub use sshclient_core::usercmd::Shortcut;
 
 /// Modificateurs actifs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -31,40 +31,19 @@ impl Mods {
 pub enum KeyAction {
     /// Octets à envoyer au distant.
     Send(Vec<u8>),
-    Shortcut(Shortcut),
     /// Touche ignorée (modificateur seul, touche inconnue…).
     Ignore,
 }
 
-/// Traduit une frappe en octets xterm, en raccourci fixe, ou en rien.
+/// Traduit une frappe en octets xterm, ou en rien.
 pub fn map_key(p: &KeyPress<'_>, mode: TermMode) -> KeyAction {
     let m = Mods { ctrl: p.ctrl, alt: p.alt, shift: p.shift };
-    // Raccourcis de l'application. V7 : une touche de modificateur SEULE
-    // (`Pressed::Modifier`) n'en est JAMAIS un (avant : Ctrl tenu puis Maj ouvrait
-    // la palette, Ctrl+Maj puis Ctrl droit collait, Ctrl+Maj puis Win fermait
-    // l'onglet).
-    if m.ctrl && m.shift && !m.alt {
-        if let Pressed::Char(c) = p.key {
-            match c.to_ascii_lowercase() {
-                'c' | '\u{3}' => return KeyAction::Shortcut(Shortcut::Copy),
-                'v' => return KeyAction::Shortcut(Shortcut::Paste),
-                't' => return KeyAction::Shortcut(Shortcut::NewTerminal),
-                'w' => return KeyAction::Shortcut(Shortcut::CloseTab),
-                'd' | '\u{4}' => return KeyAction::Shortcut(Shortcut::SideBySide),
-                'p' => return KeyAction::Shortcut(Shortcut::Palette),
-                _ => {}
-            }
-        }
-    }
     // V7 F : Ctrl+Tab et Ctrl+Maj+Tab (avant : onglet suivant/précédent FIXES)
     // sont des commandes assignables (session suivante/précédente, traitées par
     // l'appelant) ; le terminal n'a aucun encodage pour elles : jamais envoyées
     // au distant, même désassignées.
     if m.ctrl && !m.alt && matches!(p.key, Pressed::Named(Key::Tab) | Pressed::BackTab) {
         return KeyAction::Ignore;
-    }
-    if m.shift && !m.ctrl && !m.alt && p.key == Pressed::Named(Key::Insert) {
-        return KeyAction::Shortcut(Shortcut::Paste);
     }
     match p.key {
         Pressed::Named(k) => named_key(k, m, mode.contains(TermMode::APP_CURSOR)),
@@ -247,7 +226,7 @@ mod tests {
     use super::*;
     use crate::slint_keys::key_press;
 
-    /// Frappe telle que Slint la livre → octets, raccourci ou rien.
+    /// Frappe telle que Slint la livre → octets ou rien.
     fn map_key(text: &str, m: Mods, mode: TermMode) -> KeyAction {
         super::map_key(&key_press(text, m.ctrl, m.alt, m.shift, false), mode)
     }
@@ -329,13 +308,23 @@ mod tests {
     #[test]
     fn shortcuts_and_ignored() {
         let n = TermMode::empty();
-        assert_eq!(map_key("C", CS, n), KeyAction::Shortcut(Shortcut::Copy));
-        assert_eq!(map_key("v", CS, n), KeyAction::Shortcut(Shortcut::Paste));
-        assert_eq!(map_key("\u{F727}", S, n), KeyAction::Shortcut(Shortcut::Paste));
-        assert_eq!(map_key("T", CS, n), KeyAction::Shortcut(Shortcut::NewTerminal));
-        assert_eq!(map_key("W", CS, n), KeyAction::Shortcut(Shortcut::CloseTab));
-        assert_eq!(map_key("D", CS, n), KeyAction::Shortcut(Shortcut::SideBySide));
-        assert_eq!(map_key("P", CS, n), KeyAction::Shortcut(Shortcut::Palette));
+        // 7.1.5 : raccourcis reconnus AVANT (`Bindings`) ; un raccourci retiré par
+        // l'utilisateur rend sa touche au distant, encodée comme les autres.
+        use sshclient_core::shortcuts::{Bindings, Combo, Command, Scope};
+        let b = Bindings::default();
+        for (k, m, scope, want, freed) in [
+            ("C", CS, Scope::Terminal, Command::TermCopyOnly, vec![3]),
+            ("v", CS, Scope::Terminal, Command::TermPaste2, vec![0x16]),
+            ("\u{F727}", S, Scope::Terminal, Command::TermPaste3, b"\x1b[2;2~".to_vec()),
+            ("T", CS, Scope::Global, Command::NewTerminal, vec![0x14]),
+            ("W", CS, Scope::Global, Command::CloseTab, vec![0x17]),
+            ("D", CS, Scope::Global, Command::SideBySide, vec![4]),
+            ("P", CS, Scope::Global, Command::Palette, vec![0x10]),
+        ] {
+            let combo = Combo::from_press(&key_press(k, m.ctrl, m.alt, m.shift, false)).unwrap();
+            assert_eq!(b.command_for(&combo, scope), Some(want), "{k}");
+            assert_eq!(map_key(k, m, n), KeyAction::Send(freed), "{k}");
+        }
         // V7 : touches de modificateur SEULES (U+0010 à U+0018), sous toute
         // combinaison de modificateurs : jamais un raccourci, rien envoyé.
         for code in 0x10_u32..=0x18 {

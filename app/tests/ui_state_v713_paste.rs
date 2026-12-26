@@ -57,8 +57,9 @@ fn v713_ctrl_v_pastes_and_never_sends_ctrl_v() {
     assert!(sent(&mut rx).is_empty(), "Ctrl droit seul : rien envoyé");
 
     // Les autres Ctrl+lettre partent toujours au distant (inchangé).
-    assert!(h.app.term_key(0, "a", true, false, false));
-    assert_eq!(sent(&mut rx), vec![vec![0x01]]);
+    // (7.1.5 : sauf Ctrl+A, qui sélectionne tout : `ui_state_v715_shortcuts`).
+    assert!(h.app.term_key(0, "b", true, false, false));
+    assert_eq!(sent(&mut rx), vec![vec![0x02]]);
 
     // Audit Ra-3 : le drapeau d'insertion littérale ne suit que ce qui part
     // vraiment. File d'envoi d'une place : ^V transmis (réglage « au distant »),

@@ -11,7 +11,7 @@ use harness::Harness;
 use slint::Model;
 use sshclient_app::controller::tabs::{NewTab, TabKind};
 use sshclient_app::i18n::files as tr;
-use sshclient_core::shortcuts::{Command, Owner};
+use sshclient_core::shortcuts::{Command, Owner, Scope};
 use sshclient_core::testutil::TempDir;
 
 /// Ligne de départ : « .. », « dossier », puis 40 fichiers.
@@ -121,7 +121,8 @@ fn v715_files_view_keys() {
         std::fs::write(d.path().join(format!("f{i:02}")), b"x").unwrap();
     }
     let root = d.path().to_string_lossy().into_owned();
-    for c in Command::ALL {
+    // 7.1.5 : ceux de la vue Fichiers, modifiables, gardent ici leur défaut.
+    for c in Command::ALL.into_iter().filter(|c| c.scope() != Scope::Files) {
         h.app.st.borrow_mut().act.set_combo(Owner::Command(c), None);
     }
     h.app.create_tab(950_001, "demo", NewTab::Files, 0);
@@ -147,6 +148,9 @@ fn v715_files_view_keys() {
         ("\n", 4, "indication"),
         ("\n", 2, "propriétés"),
         ("\n", 6, "propriétés"),
+        // 7.1.5 : « \r », que Slint ne livre jamais, est lu comme Entrée.
+        ("\r", 2, "propriétés"),
+        ("\r", 6, "propriétés"),
         ("\u{8}", 0, "remonter"),
         ("\u{8}", 4, "remonter"),
         ("\u{8}", 3, "fichiers cachés"),
@@ -191,8 +195,8 @@ fn v715_files_view_keys() {
     let mut seen = 0;
     for k in &keys {
         for m in 0..8_u8 {
-            // Raccourcis fixes globaux (Ctrl+Maj+T/W/D/P) : `ui_state_v715_commands`.
-            if m == 5 && matches!(k.as_str(), "t" | "T" | "w" | "W" | "d" | "D" | "p" | "P" | "\u{4}") {
+            // Palette, jamais sans raccourci : `ui_state_v715_commands`.
+            if m == 5 && matches!(k.as_str(), "p" | "P") {
                 continue;
             }
             let want = table.iter().find(|(t, n, _)| t == k && *n == m).map_or("", |(_, _, w)| *w);

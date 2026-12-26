@@ -3,27 +3,6 @@
 #[allow(unused_imports)]
 use super::{lang, t, Lang};
 
-// --- Raccourcis FIXES affichés (aussi utilisés par la palette) ---
-
-pub fn kbd_new_terminal() -> &'static str {
-    t("Ctrl+Maj+T", "Ctrl+Shift+T")
-}
-pub fn kbd_close_tab() -> &'static str {
-    t("Ctrl+Maj+W", "Ctrl+Shift+W")
-}
-pub fn kbd_side_by_side() -> &'static str {
-    t("Ctrl+Maj+D", "Ctrl+Shift+D")
-}
-pub fn kbd_copy() -> &'static str {
-    t("Ctrl+Maj+C", "Ctrl+Shift+C")
-}
-pub fn kbd_paste() -> &'static str {
-    t("Ctrl+Maj+V", "Ctrl+Shift+V")
-}
-pub fn kbd_properties() -> &'static str {
-    t("Alt+Entrée", "Alt+Enter")
-}
-
 // --- Libellés ---
 
 pub fn terminal() -> &'static str {
@@ -138,9 +117,6 @@ pub fn session_not_found() -> &'static str {
 
 // --- V6 : barre de menus dessinée par Sentier (remplace le menu natif) ---
 
-pub fn kbd_palette() -> &'static str {
-    t("Ctrl+Maj+P", "Ctrl+Shift+P")
-}
 pub fn main_new_session() -> &'static str {
     t("Nouvelle session…", "New session…")
 }
@@ -226,8 +202,6 @@ mod tests {
     #[test]
     fn english_texts() {
         super::super::actions::tests::english(|| {
-            assert_eq!(kbd_new_terminal(), "Ctrl+Shift+T");
-            assert_eq!(kbd_properties(), "Alt+Enter");
             assert_eq!(copy_other_pane(), "Copy to the other pane");
             assert_eq!(close_tab(), "Close tab");
             assert_eq!(main_prev_session(), "Previous session");
@@ -235,7 +209,6 @@ mod tests {
             assert_eq!(main_about(), "About Sentier…");
         });
         assert_eq!(main_about(), "À propos de Sentier…");
-        assert_eq!(kbd_new_terminal(), "Ctrl+Maj+T");
         assert_eq!(close_tab(), "Fermer l'onglet");
     }
 }

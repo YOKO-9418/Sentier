@@ -14,6 +14,7 @@ mod slint_keys;
 
 use alacritty_terminal::term::TermMode;
 use slint_keys::key_press;
+use sshclient_core::shortcuts::{Bindings, Combo, Command, Scope};
 use sshclient_engine::term::input::{map_key, KeyAction};
 
 /// Résultat comparable, indépendant des types : octets, raccourci ou rien.
@@ -25,11 +26,33 @@ enum Out {
 }
 
 /// Frappe Slint → résultat actuel (seul point à adapter si l'API change).
+///
+/// Les raccourcis, modifiables, sont maintenant reconnus AVANT l'encodage : ceux
+/// de la 7.1.4 doivent l'être par les défauts, sous les mêmes touches exactement.
 fn now(text: &str, (ctrl, alt, shift): (bool, bool, bool), app_cursor: bool) -> Out {
+    thread_local!(static DEFAULTS: Bindings = Bindings::default());
+    let press = key_press(text, ctrl, alt, shift, false);
+    let command = DEFAULTS.with(|b| {
+        b.terminal_command(&press, false)
+            .or_else(|| b.command_for(&Combo::from_press(&press)?, Scope::Global))
+    });
+    let old = match command {
+        Some(Command::TermCopyOnly) => "Copy",
+        Some(Command::TermPaste2 | Command::TermPaste3) => "Paste",
+        Some(Command::NewTerminal) => "NewTerminal",
+        Some(Command::CloseTab) => "CloseTab",
+        Some(Command::SideBySide) => "SideBySide",
+        Some(Command::Palette) => "Palette",
+        // Les autres étaient déjà décidées avant l'encodage, ou sont nouvelles
+        // (Ctrl+A, C, X, Ctrl+Maj+A) : ici, ce que la touche envoie sans elles.
+        _ => "",
+    };
+    if !old.is_empty() {
+        return Out::Shortcut(old.into());
+    }
     let mode = if app_cursor { TermMode::APP_CURSOR } else { TermMode::empty() };
-    match map_key(&key_press(text, ctrl, alt, shift, false), mode) {
+    match map_key(&press, mode) {
         KeyAction::Send(b) => Out::Bytes(b),
-        KeyAction::Shortcut(s) => Out::Shortcut(format!("{s:?}")),
         KeyAction::Ignore => Out::Ignore,
     }
 }
@@ -117,13 +140,13 @@ fn v715_letters_modifiers_and_altgr_table() {
         let ctl = u8::try_from(i + 1).unwrap();
         let (low, up) = (c.to_string(), c.to_ascii_uppercase().to_string());
         // Seule, Alt, Ctrl (Ctrl+V compris : le collage est décidé AVANT, par
-        // `ctrl_v_pastes`), Ctrl+Alt+lettre.
+        // `Bindings::terminal_command`), Ctrl+Alt+lettre.
         assert_eq!(now(&low, (false, false, false), false), bytes(low.clone()));
         assert_eq!(now(&up, (false, false, true), false), bytes(up.clone()));
         assert_eq!(now(&low, (false, true, false), false), bytes(format!("\x1b{c}")));
         assert_eq!(now(&low, C, false), Out::Bytes(vec![ctl]), "Ctrl+{c}");
         assert_eq!(now(&low, CA, false), Out::Bytes(vec![0x1b, ctl]), "Ctrl+Alt+{c}");
-        // Ctrl+Maj+lettre : six raccourcis fixes, le reste comme Ctrl+lettre.
+        // Ctrl+Maj+lettre : six raccourcis par défaut, le reste comme Ctrl+lettre.
         let want = match c {
             'c' => Out::Shortcut("Copy".into()),
             'v' => Out::Shortcut("Paste".into()),
@@ -156,7 +179,18 @@ fn v715_bytes_identical_to_714_exhaustive() {
             }
         }
     };
-    (0..0x11_0000_u32).filter_map(char::from_u32).for_each(|c| check(&c.to_string()));
+    // Tout Unicode, réparti sur les cœurs.
+    let n = u32::try_from(std::thread::available_parallelism().map_or(1, |n| n.get())).unwrap();
+    std::thread::scope(|sc| {
+        for k in 0..n {
+            sc.spawn(move || {
+                (0..0x11_0000_u32)
+                    .filter(|c| c % n == k)
+                    .filter_map(char::from_u32)
+                    .for_each(|c| check(&c.to_string()));
+            });
+        }
+    });
     for t in ["", "ab", "^a", "\u{F700}a", "\u{10}\u{10}", "a\n", "\t\t", "v\u{16}", "é\u{301}"] {
         check(t);
     }

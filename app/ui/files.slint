@@ -1,5 +1,5 @@
 import { LineEdit, ListView, CheckBox, SpinBox } from "std-widgets.slint";
-import { Theme, UiLook } from "theme.slint";
+import { KeyHints, Theme, UiLook } from "theme.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
 export struct FileRow {
@@ -112,7 +112,7 @@ component Panel inherits Rectangle {
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: IconName.refresh;
-                label: @tr("Actualiser (Ctrl+R)");
+                label: KeyHints.files-refresh == "" ? @tr("Actualiser") : @tr("Actualiser") + " (" + KeyHints.files-refresh + ")";
                 clicked => { root.action("refresh", root.side, ""); }
             }
         }
@@ -409,12 +409,12 @@ export component FilesPane inherits Rectangle {
                 width: max(tbf.width, self.min-width);
                 padding: 4px;
                 spacing: 4px;
-                b-copy := ToolButton { compact: root.tb-stage >= 3; icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
-                b-move := ToolButton { compact: root.tb-stage >= 3; icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
-                b-mkdir := ToolButton { compact: root.tb-stage >= 2; icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
-                b-rename := ToolButton { compact: root.tb-stage >= 2; icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
-                b-delete := ToolButton { compact: root.tb-stage >= 3; icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
-                b-props := ToolButton { compact: root.tb-stage >= 2; icon: IconName.info; text: @tr("Propriétés"); tip: @tr("Alt+Entrée"); clicked => { root.action("props", root.state.active-side, ""); } }
+                b-copy := ToolButton { compact: root.tb-stage >= 3; icon: IconName.copy; text: @tr("Copier"); tip: KeyHints.files-copy; clicked => { root.action("copy", root.state.active-side, ""); } }
+                b-move := ToolButton { compact: root.tb-stage >= 3; icon: IconName.move-group; text: @tr("Déplacer"); tip: KeyHints.files-move; clicked => { root.action("move", root.state.active-side, ""); } }
+                b-mkdir := ToolButton { compact: root.tb-stage >= 2; icon: IconName.new-folder; text: @tr("Dossier"); tip: KeyHints.files-mkdir; clicked => { root.action("mkdir", root.state.active-side, ""); } }
+                b-rename := ToolButton { compact: root.tb-stage >= 2; icon: IconName.rename; text: @tr("Renommer"); tip: KeyHints.files-rename; clicked => { root.action("rename", root.state.active-side, ""); } }
+                b-delete := ToolButton { compact: root.tb-stage >= 3; icon: IconName.delete; text: @tr("Supprimer"); tip: KeyHints.files-delete; clicked => { root.action("delete", root.state.active-side, ""); } }
+                b-props := ToolButton { compact: root.tb-stage >= 2; icon: IconName.info; text: @tr("Propriétés"); tip: KeyHints.files-props; clicked => { root.action("props", root.state.active-side, ""); } }
                 if root.tb-stage == 0: CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
@@ -641,15 +641,16 @@ export component FilesPane inherits Rectangle {
                         padding-left: 6px;
                         spacing: 18px;
                         alignment: start;
+                        // 7.1.5 : raccourcis courants ; sans raccourci : ligne vide.
                         for k in root.k-mode == 0
-                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
-                               @tr("F8 Supprimer"), @tr("Alt+Entrée Propriétés"), @tr("Ctrl+Alt+H Cachés"),
-                               @tr("Tab Changer de panneau")]
-                            : root.k-mode == 1
-                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
-                               @tr("F8 Supprimer")]
-                            : ["F2", "F5", "F6", "F7", "F8"]: Text {
-                            text: k;
+                            ? [{ key: KeyHints.files-rename, name: @tr("Renommer") }, { key: KeyHints.files-copy, name: @tr("Copier") },
+                               { key: KeyHints.files-move, name: @tr("Déplacer") }, { key: KeyHints.files-mkdir, name: @tr("Dossier") },
+                               { key: KeyHints.files-delete, name: @tr("Supprimer") }, { key: KeyHints.files-props, name: @tr("Propriétés") },
+                               { key: KeyHints.files-hidden, name: @tr("Cachés") }, { key: "Tab", name: @tr("Changer de panneau") }]
+                            : [{ key: KeyHints.files-rename, name: @tr("Renommer") }, { key: KeyHints.files-copy, name: @tr("Copier") },
+                               { key: KeyHints.files-move, name: @tr("Déplacer") }, { key: KeyHints.files-mkdir, name: @tr("Dossier") },
+                               { key: KeyHints.files-delete, name: @tr("Supprimer") }]: Text {
+                            text: k.key == "" ? "" : root.k-mode == 2 ? k.key : k.key + " " + k.name;
                             color: Theme.muted;
                             font-size: 12px;
                             vertical-alignment: center;

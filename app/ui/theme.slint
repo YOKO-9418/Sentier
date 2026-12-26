@@ -15,6 +15,22 @@ export global UiLook {
     out property <bool> see-through: root.alpha < 1.0;
 }
 
+// 7.1.5 : raccourcis courants (tous modifiables), affichés dans les infobulles et la
+// barre de touches ; posés par `controller/actions.rs::refresh_key_hints` ; vide =
+// aucun raccourci. `repeat` : la touche en cours est une répétition (touche tenue).
+export global KeyHints {
+    in-out property <bool> repeat;
+    in-out property <string> side-by-side;
+    in-out property <string> files-rename;
+    in-out property <string> files-copy;
+    in-out property <string> files-move;
+    in-out property <string> files-mkdir;
+    in-out property <string> files-delete;
+    in-out property <string> files-props;
+    in-out property <string> files-hidden;
+    in-out property <string> files-refresh;
+}
+
 // 7.1.1 : thèmes Clair, Sombre, Bleu (choix « Système » = suit Windows) aux
 // couleurs modifiables : les 11 couleurs ci-dessous sont posées par Rust
 // (`core::uitheme`, `controller/appearance.rs::ui_theme_apply`) ; valeurs

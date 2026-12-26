@@ -1,6 +1,7 @@
 //! Onglets de la fenêtre « Réglages ». V6.1 : 4 onglets ; V7 : 5 onglets
 //! (regroupement Console (CLI) / Interface (GUI) validé par l'utilisateur le
-//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux). Table PURE
+//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux) ; 7.1.5 :
+//! 7 onglets (groupe « Clavier »). Table PURE
 //! qui sert de preuve qu'aucun réglage n'est perdu : chaque réglage de la
 //! fenêtre est dans un onglet et un seul, et `ui/prefs.slint` le place bien
 //! dans la page de cet onglet (tests ci-dessous). Les identifiants sont ceux
@@ -16,7 +17,10 @@ pub const TAB_CONSOLE_BEHAVIOUR: i32 = 3;
 /// même indice, même contenu) et « Connexion SSH » (information, aucun réglage).
 pub const TAB_SECURITY: i32 = 4;
 pub const TAB_SSH_CONNECTION: i32 = 5;
-pub const TAB_COUNT: i32 = 6;
+/// 7.1.5 : tous les raccourcis clavier, modifiables (enregistrés aussitôt, dans
+/// `raccourcis.json` : aucun réglage de `settings.json`).
+pub const TAB_SHORTCUTS: i32 = 6;
+pub const TAB_COUNT: i32 = 7;
 
 /// Réglage de la fenêtre : identifiant stocké, propriété de `PrefsDialog`,
 /// onglet.
@@ -126,7 +130,7 @@ mod tests {
             inventory.iter().copied().collect::<BTreeSet<_>>(),
             "union des onglets = inventaire"
         );
-        let mut per_tab = [0usize; 6];
+        let mut per_tab = [0usize; 7];
         for x in &WINDOW_SETTINGS {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
@@ -134,14 +138,17 @@ mod tests {
         // 7.1.3 : « Connexion SSH » n'affiche que de l'information (aucun réglage).
         // 7.1.4 : + « Regroupement des onglets » (Interface · Apparence).
         // 7.1.5 : + « Vérification préférée » (Protection locale).
-        assert_eq!(per_tab, [7, 6, 5, 4, 4, 0], "aucun onglet de réglages vide");
+        // 7.1.5 : « Raccourcis » : rien dans `settings.json` (`raccourcis.json`).
+        assert_eq!(per_tab, [7, 6, 5, 4, 4, 0, 0], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
             assert!(tab_of(id).is_some());
         }
         assert_eq!(tab_of("window_width"), None);
-        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 0), (i32::MAX, 0), (i32::MIN, 0)] {
+        for (i, want) in
+            [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 6), (7, 0), (i32::MAX, 0), (i32::MIN, 0)]
+        {
             assert_eq!(bounded_tab(i), want);
         }
     }
@@ -174,13 +181,15 @@ mod tests {
         // V7 : titres et groupes des onglets, dans l'ordre des indices ; 7.1.3 : groupe
         // « Sécurité » (« Protection locale », « Connexion SSH »).
         assert!(text.contains(
-            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\")];"
+            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\"), @tr(\"Raccourcis\")];"
         ));
         assert!(text.contains(
-            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\")];"
+            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\"), @tr(\"Clavier\")];"
         ));
         // 7.1.3 : la page « Connexion SSH » relève les noms à sa construction seulement.
         assert!(pages[usize::try_from(TAB_SSH_CONNECTION).unwrap()].contains("init => { root.conn-open(); }"));
+        // 7.1.5 : lignes de la page « Raccourcis » remplies à sa construction.
+        assert!(pages[usize::try_from(TAB_SHORTCUTS).unwrap()].contains("init => { root.shortcuts-open(); }"));
         // Deux réinitialisations distinctes, chacune dans sa page.
         assert!(pages[usize::try_from(TAB_UI_APPEARANCE).unwrap()].contains("root.ui-reset();"));
         assert!(pages[usize::try_from(TAB_CONSOLE_APPEARANCE).unwrap()].contains("root.appearance-reset();"));

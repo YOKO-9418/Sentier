@@ -20,7 +20,6 @@ use super::panel::Panel;
 use super::tabs::NewTab;
 use super::App;
 use crate::i18n::actions::combo_label;
-use crate::i18n::menu::{kbd_close_tab, kbd_new_terminal, kbd_side_by_side};
 use crate::i18n::palette as tx;
 use crate::ui::{IconName, PaletteRow};
 
@@ -88,11 +87,21 @@ impl App {
         out.push(app(
             tx::side_by_side(),
             IconName::SideBySide,
-            kbd_side_by_side().into(),
+            combo(Owner::Command(Command::SideBySide)),
             AppCmd::SideBySide,
         ));
-        out.push(app(tx::new_terminal(), IconName::Terminal, kbd_new_terminal().into(), AppCmd::NewTerminal));
-        out.push(app(tx::close_tab(), IconName::Close, kbd_close_tab().into(), AppCmd::CloseTab));
+        out.push(app(
+            tx::new_terminal(),
+            IconName::Terminal,
+            combo(Owner::Command(Command::NewTerminal)),
+            AppCmd::NewTerminal,
+        ));
+        out.push(app(
+            tx::close_tab(),
+            IconName::Close,
+            combo(Owner::Command(Command::CloseTab)),
+            AppCmd::CloseTab,
+        ));
         out.push(app(tx::settings(), IconName::Settings, String::new(), AppCmd::Prefs));
         out.push(app(tx::journal(), IconName::Journal, String::new(), AppCmd::Panel(Panel::Journal)));
         out.push(app(tx::tunnels(), IconName::Tunnel, String::new(), AppCmd::Panel(Panel::Tunnels)));

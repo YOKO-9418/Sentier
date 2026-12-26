@@ -184,6 +184,27 @@ pub fn delete_title(name: &str) -> String {
 pub fn choose_row() -> &'static str {
     t("Choisissez d'abord une ligne.", "Choose a row first.")
 }
+pub fn palette_keeps_one() -> &'static str {
+    t(
+        "La palette de commandes garde toujours un raccourci : choisissez-en un autre au lieu de l'effacer.",
+        "The command palette always keeps a shortcut: choose another one instead of clearing it.",
+    )
+}
+pub fn reset_title() -> &'static str {
+    t("Rétablir tous les raccourcis ?", "Reset all shortcuts?")
+}
+pub fn reset_text() -> &'static str {
+    t(
+        "Tous les raccourcis des commandes reprennent leur valeur par défaut. Ceux de vos actions sont gardés.",
+        "All command shortcuts return to their default values. Those of your actions are kept.",
+    )
+}
+pub fn reset_button() -> &'static str {
+    t("Rétablir", "Reset")
+}
+pub fn reset_done() -> &'static str {
+    t("Raccourcis par défaut rétablis.", "Default shortcuts restored.")
+}
 pub fn shortcut_cleared() -> &'static str {
     t("Raccourci effacé.", "Shortcut cleared.")
 }

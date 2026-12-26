@@ -12,9 +12,10 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
-use sshclient_core::shortcuts::{ctrl_v_pastes, Key, KeyPress, Pressed};
+use sshclient_core::shortcuts::{Command, Key, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use sshclient_core::tabstrip::{self, Overflow, Strip};
+use sshclient_core::usercmd::UserCommand;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -26,9 +27,7 @@ use crate::i18n::tabs as tr;
 use crate::slint_keys::key_press;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
-use crate::term::input::{
-    encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut,
-};
+use crate::term::input::{encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind};
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
 use crate::term::session::{self, TermCmd, TermEvent};
@@ -61,6 +60,8 @@ pub struct TermTab {
     /// du shell (^V, ^Q, Échap, ^X, ^]) : le collage suivant ne part pas encadré
     /// (`sanitize::paste_plan`). Public pour les tests (lecture).
     pub literal_armed: bool,
+    /// 7.1.5 : le dernier raccourci de la console était une copie (Ctrl+C tenu).
+    copied_by_key: bool,
 }
 
 impl Drop for TermTab {
@@ -198,6 +199,7 @@ impl App {
                     px: 0.0,
                     rt: self.ctx.rt.clone(),
                     literal_armed: false,
+                    copied_by_key: false,
                 }))
             }
             NewTab::Files => TabKind::Files(Box::new(FilesTab::new(&self.st.borrow().settings))),
@@ -950,18 +952,22 @@ impl App {
         self.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
-        // V6 : Ctrl+0 = taille de police par défaut (zoom à la molette actif) ;
-        // Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
-        let (zoom_enabled, plain_zoom) = {
-            let s = &self.st.borrow().settings;
-            (s.wheel_zoom, s.wheel_zoom_plain)
-        };
         let press = key_press(text, ctrl, alt, shift, false);
-        if zoom_enabled && ctrl && !alt && !shift && press.key == Pressed::Char('0') {
-            self.zoom_reset();
+        // 7.1.5 : raccourcis de la console, tous modifiables. Ceux qui n'ont rien à
+        // faire (Ctrl+C sans sélection…) laissent la touche partir au serveur.
+        let command = {
+            let st = self.st.borrow();
+            st.act.bindings.terminal_command(&press, st.settings.ctrl_v_remote)
+        };
+        if command.is_some_and(|c| self.term_command(id, c, mode)) {
             return true;
         }
-        if zoom_enabled && plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
+        // V6 : Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
+        let plain_zoom = {
+            let s = &self.st.borrow().settings;
+            s.wheel_zoom && s.wheel_zoom_plain
+        };
+        if plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
             let page = match press.key {
                 Pressed::Named(Key::PageUp) => 1,
                 Pressed::Named(Key::PageDown) => -1,
@@ -969,32 +975,16 @@ impl App {
             };
             if page != 0 {
                 let rows = i32::from(self.with_term(id, |t| t.shared.lock().size().rows).unwrap_or(24));
-                let cb = self.with_term(id, |t| {
-                    t.shared.lock().scroll_lines(page * rows.saturating_sub(1).max(1));
-                    (Arc::clone(&t.shared), Arc::clone(&t.on_frame))
-                });
-                if let Some((sh, cb)) = cb {
-                    sh.notify(&cb);
-                }
+                self.term_update(id, |e| e.scroll_lines(page * rows.saturating_sub(1).max(1)));
                 return true;
             }
         }
-        // 7.1.3 : Ctrl+V seul colle (raccourci fixe du terminal), sauf réglage
-        // « Ctrl+V envoyé au distant ».
-        let ctrl_v_remote = self.st.borrow().settings.ctrl_v_remote;
-        if ctrl_v_pastes(&press, ctrl_v_remote) {
-            self.shortcut(Shortcut::Paste);
+        // Commandes générales et actions (Ctrl ou touche F seulement dans un
+        // terminal), sinon la touche part au distant.
+        if self.user_shortcut(&press, true) {
             return true;
         }
         match map_key(&press, mode) {
-            // Raccourcis fixes : prioritaires.
-            KeyAction::Shortcut(s) => {
-                self.shortcut(s);
-                true
-            }
-            // Raccourci assigné (Ctrl ou touche F seulement dans un terminal),
-            // sinon la touche part au distant.
-            _ if self.user_shortcut(&press, true) => true,
             KeyAction::Send(b) => {
                 self.send_input(id, b);
                 true
@@ -1003,26 +993,56 @@ impl App {
         }
     }
 
-    /// Raccourcis hors terminal : fixes (prioritaires) puis assignés.
+    /// Modifie l'affichage de la console `id`, puis la redessine.
+    fn term_update(&self, id: u64, f: impl FnOnce(&mut Emulator)) {
+        let cb = self.with_term(id, |t| {
+            f(&mut t.shared.lock());
+            (Arc::clone(&t.shared), Arc::clone(&t.on_frame))
+        });
+        if let Some((sh, cb)) = cb {
+            sh.notify(&cb);
+        }
+    }
+
+    /// 7.1.5 : raccourci de la console (portée `Terminal`). Renvoie `false` quand
+    /// la touche doit suivre son cours normal, vers le serveur.
+    fn term_command(self: &Rc<Self>, id: u64, c: Command, mode: TermMode) -> bool {
+        // Touche tenue après une copie : la répétition ne doit pas interrompre le
+        // programme (la sélection, elle, vient d'être retirée).
+        let held = self.ui.global::<crate::ui::KeyHints>().get_repeat();
+        let copied = self.with_term(id, |t| std::mem::take(&mut t.copied_by_key)).unwrap_or(false);
+        match c {
+            Command::TermCopyOnly => self.run_command(UserCommand::Copy),
+            Command::TermCopy | Command::TermCut => {
+                let selected = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
+                match selected {
+                    None if !(held && copied) => return false,
+                    None => {}
+                    // Copie refusée par Windows : sélection gardée, rien d'envoyé.
+                    Some(text) if !self.clipboard_put(&text) => return true,
+                    Some(_) => self.term_update(id, Emulator::clear_selection),
+                }
+                self.with_term(id, |t| t.copied_by_key = true);
+            }
+            Command::TermPaste | Command::TermPaste2 | Command::TermPaste3 => {
+                self.run_command(UserCommand::Paste);
+            }
+            // Programme plein écran (vim, nano, tmux) : la touche est à lui.
+            Command::TermSelectAll if mode.contains(TermMode::ALT_SCREEN) => return false,
+            Command::TermSelectAll => self.term_update(id, Emulator::select_all),
+            Command::TermLineStart => self.send_input(id, vec![0x01]),
+            Command::TermTextSize if self.st.borrow().settings.wheel_zoom => self.zoom_reset(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Raccourcis hors terminal : commandes générales et actions.
     pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> bool {
         if self.keys_blocked() {
             return true;
         }
-        let press = key_press(text, ctrl, alt, shift, win);
-        self.fixed_global_key(&press) || self.user_shortcut(&press, false)
-    }
-
-    /// Raccourcis fixes globaux de la V1 (onglets, disposition).
-    pub fn fixed_global_key(self: &Rc<Self>, press: &KeyPress<'_>) -> bool {
-        match map_key(press, TermMode::empty()) {
-            KeyAction::Shortcut(
-                s @ (Shortcut::NewTerminal | Shortcut::CloseTab | Shortcut::SideBySide | Shortcut::Palette),
-            ) => {
-                self.shortcut(s);
-                true
-            }
-            _ => false,
-        }
+        self.user_shortcut(&key_press(text, ctrl, alt, shift, win), false)
     }
 
     pub fn term_resized(self: &Rc<Self>, group: usize, w: f32, h: f32) {

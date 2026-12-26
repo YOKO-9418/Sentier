@@ -118,6 +118,7 @@ impl App {
             Tidy::Prefs => {
                 self.security_clear();
                 self.appearance_close();
+                self.shortcuts_page_leave();
             }
         }
     }

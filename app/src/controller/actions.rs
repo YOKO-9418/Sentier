@@ -5,18 +5,21 @@
 //! - Distante : connexion partagée de la session si ouverte, sinon
 //!   connexion à usage unique (authentification complète) fermée ensuite.
 //! - Raccourcis : fenêtre seulement, ignorés si verrouillé ou si une fenêtre
-//!   modale est ouverte ; les raccourcis fixes de la V1 restent prioritaires.
+//!   modale est ouverte. 7.1.5 : tous modifiables (portées et conflits :
+//!   `core::shortcuts`), dans la fenêtre « Raccourcis » ou la page des Réglages.
 
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use sshclient_core::actions::{
     clean_output, run_local, split_arguments, summary, Action, ActionKind, Actions,
 };
 use sshclient_core::limits::MAX_ACTION_OUTPUT_BYTES;
-use sshclient_core::shortcuts::{classify, recheck, Bindings, Combo, Command, Conflict, KeyPress, Owner};
+use sshclient_core::shortcuts::{
+    classify, recheck, Bindings, Combo, Command, Conflict, KeyPress, Owner, Scope,
+};
 use sshclient_core::ssh::Connection;
 use tokio_util::sync::CancellationToken;
 
@@ -82,8 +85,15 @@ impl ActionsState {
         let defaulted: Vec<Command> = self.bindings.defaulted.iter().copied().collect();
         for cmd in defaulted {
             let Some(combo) = self.bindings.map.get(&cmd).copied() else { continue };
+            // 7.1.5 : seulement si les portées se gênent (F5 sert à la vue Fichiers
+            // ET aux statuts) ; la palette garde toujours le sien (`recheck`).
+            let me = Owner::Command(cmd);
+            if cmd == Command::Palette {
+                continue;
+            }
             let taken = self.assigned().into_iter().find(|(o, c)| {
                 *c == combo
+                    && me.excludes(*o)
                     && match o {
                         Owner::Command(x) => *x != cmd && !self.bindings.defaulted.contains(x),
                         Owner::Action(_) => true,
@@ -106,8 +116,10 @@ impl ActionsState {
         msgs
     }
 
+    /// 7.1.5 : la palette ne peut pas être vidée (sortie du mode épuré) : ignoré.
     pub fn set_combo(&mut self, o: Owner, c: Option<Combo>) {
         match o {
+            Owner::Command(Command::Palette) if c.is_none() => {}
             Owner::Command(cmd) => {
                 // V7 : choix explicite : ce n'est plus un défaut.
                 self.bindings.defaulted.remove(&cmd);
@@ -157,6 +169,16 @@ impl ActionsState {
             }
         }
         self.set_combo(me, self.form_combo);
+    }
+
+    /// 7.1.5 : premier raccourci assigné parmi `commands` (texte affiché).
+    pub fn first_label(&self, commands: &[Command]) -> String {
+        commands.iter().find_map(|c| self.bindings.map.get(c)).map(combo_label).unwrap_or_default()
+    }
+
+    /// Commande générale ou action assignée à `combo` (portée `Global`).
+    fn global_owner(&self, combo: &Combo) -> Option<Owner> {
+        self.assigned().into_iter().find(|(o, c)| c == combo && o.scope() == Scope::Global).map(|(o, _)| o)
     }
 }
 
@@ -248,6 +270,7 @@ impl App {
             .collect();
         drop(st);
         self.ui.set_action_buttons(ModelRc::new(VecModel::from(buttons)));
+        self.refresh_key_hints();
     }
 
     // ----- Exécution -----
@@ -479,15 +502,16 @@ impl App {
             c.explain(|o| st.act.owner_name(o))
         };
         let label = combo_label(&combo);
-        if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
+        if let Some(c) = conflicts.iter().find(|c| c.is_refusal()) {
             self.ui.set_af_error(tx::combo_refused(&label, &explain(c)).into());
             return;
         }
         if let Some(Conflict::Assigned(other)) =
             conflicts.iter().find(|c| matches!(c, Conflict::Assigned(_))).cloned()
         {
+            // 7.1.5 : une question par propriétaire (Ctrl+A : console et Fichiers).
             let rest: Vec<Conflict> =
-                conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
+                conflicts.into_iter().filter(|c| *c != Conflict::Assigned(other)).collect();
             let spec = DialogSpec {
                 title: tx::combo_in_use(&label),
                 text: tx::removed_on_save(&explain(&Conflict::Assigned(other))),
@@ -663,6 +687,22 @@ impl App {
 
     // ----- Raccourcis -----
 
+    /// 7.1.5 : raccourcis affichés par les boutons et la barre de touches.
+    fn refresh_key_hints(&self) {
+        let st = self.st.borrow();
+        let k = self.ui.global::<crate::ui::KeyHints>();
+        let label = |c: &[Command]| SharedString::from(st.act.first_label(c));
+        k.set_side_by_side(label(&[Command::SideBySide]));
+        k.set_files_rename(label(&[Command::FilesRename]));
+        k.set_files_copy(label(&[Command::FilesCopy]));
+        k.set_files_move(label(&[Command::FilesMove]));
+        k.set_files_mkdir(label(&[Command::FilesMkdir]));
+        k.set_files_delete(label(&[Command::FilesDelete, Command::FilesDelete2]));
+        k.set_files_props(label(&[Command::FilesProps]));
+        k.set_files_hidden(label(&[Command::FilesHidden]));
+        k.set_files_refresh(label(&[Command::FilesRefresh]));
+    }
+
     fn refresh_shortcuts_window(&self) {
         let (rows, owners) = {
             let st = self.st.borrow();
@@ -695,12 +735,36 @@ impl App {
     }
 
     pub fn shortcuts_open(self: &Rc<Self>) {
-        self.st.borrow_mut().act.capturing = None;
-        self.ui.set_shortcuts_capturing(false);
+        self.shortcuts_fill();
+        self.ui.set_shortcuts_visible(true);
+    }
+
+    fn shortcuts_fill(self: &Rc<Self>) {
+        self.shortcuts_cancel_capture();
         self.ui.set_shortcuts_message(SharedString::default());
         self.ui.set_shortcuts_selected(0);
         self.refresh_shortcuts_window();
-        self.ui.set_shortcuts_visible(true);
+    }
+
+    /// 7.1.5 : page « Raccourcis » des Réglages construite (même contenu et mêmes
+    /// fonctions que la fenêtre « Raccourcis »).
+    pub fn shortcuts_page_open(self: &Rc<Self>) {
+        if self.ui.get_prefs_visible() && self.can_run_background() {
+            self.shortcuts_fill();
+        }
+    }
+
+    /// Page quittée ou Réglages fermés : capture arrêtée, lignes vidées.
+    pub(super) fn shortcuts_page_leave(&self) {
+        if self.ui.get_shortcuts_visible() {
+            return;
+        }
+        self.ui.set_shortcuts_capturing(false);
+        self.ui.set_shortcuts_message(SharedString::default());
+        self.ui.set_shortcuts_rows(ModelRc::default());
+        let mut st = self.st.borrow_mut();
+        st.act.capturing = None;
+        st.act.rows.clear();
     }
 
     pub fn shortcuts_select(self: &Rc<Self>, i: i32) {
@@ -740,10 +804,67 @@ impl App {
         let o = usize::try_from(self.ui.get_shortcuts_selected())
             .ok()
             .and_then(|i| self.st.borrow().act.rows.get(i).copied());
-        if let Some(o) = o {
-            self.st.borrow_mut().act.set_combo(o, None);
-            self.shortcuts_changed(tx::shortcut_cleared());
+        match o {
+            Some(Owner::Command(Command::Palette)) => {
+                self.ui.set_shortcuts_message(tx::palette_keeps_one().into());
+            }
+            Some(o) => {
+                self.st.borrow_mut().act.set_combo(o, None);
+                self.shortcuts_changed(tx::shortcut_cleared());
+            }
+            None => {}
         }
+    }
+
+    /// 7.1.5 : raccourci par défaut de la ligne choisie (aucun par défaut : vidé) ;
+    /// pris ailleurs : « Réaffecter ? », comme pour une saisie.
+    pub fn shortcuts_default(self: &Rc<Self>) {
+        self.shortcuts_cancel_capture();
+        let o = usize::try_from(self.ui.get_shortcuts_selected())
+            .ok()
+            .and_then(|i| self.st.borrow().act.rows.get(i).copied());
+        let default = match o {
+            Some(Owner::Command(c)) => c.default_combo(),
+            _ => None,
+        };
+        match (o, default) {
+            (None, _) => self.ui.set_shortcuts_message(tx::choose_row().into()),
+            (Some(_), None) => self.shortcuts_clear(),
+            (Some(o), Some(combo)) => {
+                let mut conflicts = classify(&combo, &self.st.borrow().act.assigned(), o, None);
+                // Les partages d'origine avec la vue Fichiers (F5) : pas d'avertissement.
+                conflicts.retain(Conflict::is_blocking);
+                self.assign_with_conflicts(o, combo, conflicts);
+            }
+        }
+    }
+
+    /// 7.1.5 : tous les raccourcis des COMMANDES à leur valeur par défaut, après
+    /// confirmation. Ceux des actions sont gardés (un défaut pris par une action
+    /// n'est pas rétabli : message).
+    pub fn shortcuts_reset_all(self: &Rc<Self>) {
+        self.shortcuts_cancel_capture();
+        let spec = DialogSpec {
+            title: tx::reset_title().into(),
+            text: tx::reset_text().into(),
+            buttons: vec![tx::reset_button().into(), common::cancel().into()],
+            ..DialogSpec::default()
+        };
+        self.dialog(spec, |app, r| {
+            if r.button == 0 {
+                let msgs = {
+                    let act = &mut app.st.borrow_mut().act;
+                    act.bindings = Bindings::default();
+                    act.recheck_all()
+                };
+                let mut text = tx::reset_done().to_owned();
+                for m in msgs {
+                    text.push('\n');
+                    text.push_str(&m);
+                }
+                app.shortcuts_changed(&text);
+            }
+        });
     }
 
     fn shortcuts_changed(self: &Rc<Self>, msg: &str) {
@@ -777,8 +898,8 @@ impl App {
             c.explain(|o| st.act.owner_name(o))
         };
         let label = combo_label(&combo);
-        // (2) fixe bloquant : refus.
-        if let Some(c) = conflicts.iter().find(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()) {
+        // (2) refus sans recours.
+        if let Some(c) = conflicts.iter().find(|c| c.is_refusal()) {
             let m = tx::combo_refused(&label, &explain(c));
             self.update_capture_combo(self.ui.get_shortcuts_selected());
             self.ui.set_shortcuts_message(m.into());
@@ -788,8 +909,9 @@ impl App {
         if let Some(Conflict::Assigned(other)) =
             conflicts.iter().find(|c| matches!(c, Conflict::Assigned(_))).cloned()
         {
+            // 7.1.5 : une question par propriétaire (Ctrl+A : console et Fichiers).
             let rest: Vec<Conflict> =
-                conflicts.into_iter().filter(|c| !matches!(c, Conflict::Assigned(_))).collect();
+                conflicts.into_iter().filter(|c| *c != Conflict::Assigned(other)).collect();
             let spec = DialogSpec {
                 title: tx::combo_in_use(&label),
                 text: explain(&Conflict::Assigned(other)),
@@ -806,7 +928,7 @@ impl App {
             });
             return;
         }
-        // (3), (4), fixe de la vue Fichiers : avertissement, « Utiliser quand même ».
+        // (3), (4), (5) : avertissement, « Utiliser quand même ».
         if !conflicts.is_empty() {
             let text: Vec<String> = conflicts.iter().map(&explain).collect();
             let spec = DialogSpec {
@@ -857,7 +979,9 @@ impl App {
     }
 
     /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de
-    /// déclenchement). Appelé APRÈS les raccourcis fixes. Renvoie vrai si traité.
+    /// déclenchement). 7.1.5 : commandes générales et actions seulement (portée
+    /// `Global`) ; ceux de la console et de la vue Fichiers sont traités avant, par
+    /// leur clavier. Renvoie vrai si traité.
     pub fn user_shortcut(self: &Rc<Self>, press: &KeyPress<'_>, in_text: bool) -> bool {
         if !self.can_run_background() || self.modal_open() {
             return false;
@@ -866,7 +990,7 @@ impl App {
         if !combo.should_trigger(in_text) {
             return false;
         }
-        let owner = self.st.borrow().act.assigned().into_iter().find(|(_, c)| *c == combo).map(|(o, _)| o);
+        let owner = self.st.borrow().act.global_owner(&combo);
         let Some(owner) = owner else { return false };
         match owner {
             Owner::Command(c) => self.run_command(c.into()),
@@ -915,12 +1039,15 @@ mod tests {
         s.apply_form_shortcut(a);
         s.editing = Some(b);
         assert_eq!(s.form_conflicts(&f9, Some(true)), vec![Conflict::Assigned(Owner::Action(a))]);
-        // Conflit (2) bloquant : raccourci fixe global (Ctrl+Maj+T).
-        let fixed = Combo::parse("Ctrl+Maj+T").unwrap();
-        assert!(s
-            .form_conflicts(&fixed, Some(true))
-            .iter()
-            .any(|c| matches!(c, Conflict::Fixed { .. }) && c.is_blocking()));
+        // Conflit bloquant : Ctrl+Maj+T (nouveau terminal), « Réaffecter » proposé ;
+        // celui de la palette : refus sans recours.
+        let taken = Combo::parse("Ctrl+Maj+T").unwrap();
+        assert_eq!(
+            s.form_conflicts(&taken, Some(true)),
+            [Conflict::Assigned(Owner::Command(Command::NewTerminal))]
+        );
+        let palette = Combo::parse("Ctrl+Maj+P").unwrap();
+        assert_eq!(s.form_conflicts(&palette, Some(true)), [Conflict::Palette]);
         // (3) produit un caractère, (4) déjà pris par le système : avertissements.
         let plain = Combo::parse("A").unwrap();
         assert!(s.form_conflicts(&plain, Some(true)).contains(&Conflict::ProducesInput));
@@ -967,6 +1094,8 @@ mod tests {
         assert_eq!(msgs.len(), 1, "{msgs:?}");
         assert!(msgs[0].contains("F5"), "{msgs:?}");
         assert!(s.combo_of(Owner::Command(Command::RefreshStatuses)).is_none());
+        // 7.1.5 : la vue Fichiers partage F5 avec l'action.
+        assert_eq!(s.combo_of(Owner::Command(Command::FilesCopy)), Combo::parse("F5").ok());
         assert_eq!(s.combo_of(Owner::Action(id)), Combo::parse("F5").ok());
         assert!(!s.bindings.defaulted.contains(&Command::RefreshStatuses));
         // V7 : plein écran (défaut F11, aucun conflit) gardé.

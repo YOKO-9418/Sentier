@@ -1,6 +1,6 @@
 //! 7.1.5 : liste UNIQUE des commandes utilisateur, sans interface.
 //!
-//! Chaque entrée (raccourci assigné, raccourci fixe, palette, menus) se traduit
+//! Chaque entrée (raccourci clavier, palette, menus) se traduit
 //! ici, par une table pure, en une [`UserCommand`]. L'interface garde ce qui
 //! n'est pas pur : l'exécution, la cible (session, onglet, fichier visés) et les
 //! garde-fous (verrouillage, fenêtre modale), vérifiés AVANT toute exécution.
@@ -24,18 +24,6 @@ impl Panel {
     pub fn from_code(code: i32) -> Option<Panel> {
         Panel::ALL.into_iter().find(|p| *p as i32 == code)
     }
-}
-
-/// Raccourcis fixes de l'application (jamais envoyés au distant).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shortcut {
-    Copy,
-    Paste,
-    NewTerminal,
-    CloseTab,
-    SideBySide,
-    /// V4 G : palette de commandes (Ctrl+Maj+P ; Ctrl+K reste au shell).
-    Palette,
 }
 
 /// Commande de l'application exécutable depuis la palette.
@@ -208,6 +196,9 @@ pub enum UserCommand {
     Action(ActionCmd),
     Files(FilesCmd),
     FilesView(FilesViewCmd),
+    /// 7.1.5 : raccourci propre à la console ou à la vue Fichiers, exécuté par
+    /// leur clavier seul (`term_key`, `files_key`), qui connaît la cible.
+    InView(Command),
 }
 
 impl From<Command> for UserCommand {
@@ -232,19 +223,29 @@ impl From<Command> for UserCommand {
             Command::GoSession8 => UserCommand::GoSession(8),
             Command::GoSession9 => UserCommand::GoSession(9),
             Command::ToggleConsoleFiles => UserCommand::ToggleConsoleFiles,
-        }
-    }
-}
-
-impl From<Shortcut> for UserCommand {
-    fn from(s: Shortcut) -> Self {
-        match s {
-            Shortcut::Copy => UserCommand::Copy,
-            Shortcut::Paste => UserCommand::Paste,
-            Shortcut::NewTerminal => UserCommand::NewTerminal,
-            Shortcut::CloseTab => UserCommand::CloseTab,
-            Shortcut::SideBySide => UserCommand::SideBySide,
-            Shortcut::Palette => UserCommand::Palette,
+            Command::NewTerminal => UserCommand::NewTerminal,
+            Command::CloseTab => UserCommand::CloseTab,
+            Command::SideBySide => UserCommand::SideBySide,
+            Command::Palette => UserCommand::Palette,
+            Command::TermCopy
+            | Command::TermCopyOnly
+            | Command::TermCut
+            | Command::TermPaste
+            | Command::TermPaste2
+            | Command::TermPaste3
+            | Command::TermSelectAll
+            | Command::TermLineStart
+            | Command::TermTextSize
+            | Command::FilesRename
+            | Command::FilesCopy
+            | Command::FilesMove
+            | Command::FilesMkdir
+            | Command::FilesDelete
+            | Command::FilesDelete2
+            | Command::FilesProps
+            | Command::FilesHidden
+            | Command::FilesSelectAll
+            | Command::FilesRefresh => UserCommand::InView(c),
         }
     }
 }
@@ -372,6 +373,7 @@ impl FilesCmd {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shortcuts::Scope;
 
     #[test]
     fn v715_shortcuts_and_palette_to_user_command() {
@@ -386,6 +388,11 @@ mod tests {
             assert!(!seen.contains(&u), "{c:?}");
             seen.push(u);
         }
+        // 7.1.5 : « propre à une vue » exactement quand la portée le dit.
+        for c in Command::ALL {
+            let in_view = UserCommand::from(c) == UserCommand::InView(c);
+            assert_eq!(in_view, c.scope() != Scope::Global, "{c:?}");
+        }
         // La palette OUVRE un panneau, le menu Outils le BASCULE.
         for p in Panel::ALL {
             assert_eq!(UserCommand::from(AppCmd::Panel(p)), UserCommand::OpenPanel(p));
@@ -393,9 +400,9 @@ mod tests {
         }
         assert_eq!((Panel::from_code(0), Panel::from_code(5)), (None, None));
         let same = [
-            (UserCommand::from(AppCmd::NewTerminal), UserCommand::from(Shortcut::NewTerminal)),
-            (UserCommand::from(AppCmd::CloseTab), UserCommand::from(Shortcut::CloseTab)),
-            (UserCommand::from(AppCmd::SideBySide), UserCommand::from(Shortcut::SideBySide)),
+            (UserCommand::from(AppCmd::NewTerminal), UserCommand::from(Command::NewTerminal)),
+            (UserCommand::from(AppCmd::CloseTab), UserCommand::from(Command::CloseTab)),
+            (UserCommand::from(AppCmd::SideBySide), UserCommand::from(Command::SideBySide)),
             (UserCommand::from(AppCmd::Lock), UserCommand::from(Command::LockNow)),
             (UserCommand::from(AppCmd::NextSession), UserCommand::from(Command::NextSession)),
             (UserCommand::from(AppCmd::PrevSession), UserCommand::from(Command::PrevSession)),

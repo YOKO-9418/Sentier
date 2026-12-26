@@ -1,5 +1,5 @@
 import { LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
-import { Theme, UiLook, SessionRow, TabRow } from "theme.slint";
+import { KeyHints, Theme, UiLook, SessionRow, TabRow } from "theme.slint";
 import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
@@ -18,7 +18,7 @@ import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton, ThemeButton } from "icons.slint";
 import { Brand } from "logo.slint";
 
-export { Brand, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { Brand, KeyHints, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
 component StatusSegment inherits Rectangle {
@@ -445,7 +445,7 @@ export component AppWindow inherits Window {
     callback files-key(int, string, bool, bool, bool) -> bool;
     callback files-row(int, int, int, bool, bool, bool);
     callback files-sort(int, int, int);
-    // Raccourcis globaux (Ctrl+Maj+…, Ctrl+Tab) hors du terminal.
+    // Raccourcis des commandes générales, hors du terminal.
     callback global-key(string, bool, bool, bool, bool) -> bool;
 
     // --- Barre d'état ---
@@ -618,6 +618,9 @@ export component AppWindow inherits Window {
     callback shortcuts-start();
     callback shortcuts-key(string, bool, bool, bool, bool);
     callback shortcuts-clear();
+    callback shortcuts-default();
+    callback shortcuts-reset();
+    callback shortcuts-page-open();
     callback shortcuts-cancel-capture();
     callback shortcuts-close();
 
@@ -815,7 +818,7 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         icon: IconName.side-by-side;
                         text: @tr("Côte à côte");
-                        tip: @tr("Ctrl+Maj+D");
+                        tip: KeyHints.side-by-side;
                         clicked => { root.side-by-side(); }
                     }
                     ComboBox {
@@ -1398,6 +1401,19 @@ export component AppWindow inherits Window {
             conn-mac: root.prefs-conn-mac;
             conn-pq: root.prefs-conn-pq;
             conn-open => { root.prefs-conn-open(); }
+            shortcuts-rows: root.shortcuts-rows;
+            shortcuts-selected <=> root.shortcuts-selected;
+            shortcuts-combo: root.shortcuts-combo;
+            shortcuts-capturing: root.shortcuts-capturing;
+            shortcuts-message: root.shortcuts-message;
+            shortcuts-open => { root.shortcuts-page-open(); }
+            shortcuts-select(i) => { root.shortcuts-select(i); }
+            shortcuts-start => { root.shortcuts-start(); }
+            shortcuts-key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+            shortcuts-clear => { root.shortcuts-clear(); }
+            shortcuts-default => { root.shortcuts-default(); }
+            shortcuts-reset => { root.shortcuts-reset(); }
+            shortcuts-cancel-capture => { root.shortcuts-cancel-capture(); }
             sec-busy: root.prefs-sec-busy;
             sec-has-score: root.prefs-sec-has-score;
             sec-score: root.prefs-sec-score;
@@ -1431,6 +1447,9 @@ export component AppWindow inherits Window {
             start-capture => { root.shortcuts-start(); }
             key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
             clear => { root.shortcuts-clear(); }
+            default => { root.shortcuts-default(); }
+            reset => { root.shortcuts-reset(); }
+            covered: root.dialog-visible;
             cancel-capture => { root.shortcuts-cancel-capture(); }
             cancel => { root.shortcuts-close(); }
         }

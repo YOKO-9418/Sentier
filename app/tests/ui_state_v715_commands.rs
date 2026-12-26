@@ -1,6 +1,6 @@
 //! 7.1.5 étape 1 : « quelle commande fait quoi », figé AVANT la liste unique
 //! des commandes. Chaque source (`Command` assignée, `AppCmd` de la palette,
-//! identifiants de la barre de menus et des menus contextuels, `Shortcut`) est
+//! identifiants de la barre de menus et des menus contextuels) est
 //! EXÉCUTÉE dans l'application réelle et son effet observé, comparé à une table
 //! exhaustive ; puis rien ne doit se passer sous un dialogue ni verrouillé.
 //!
@@ -22,11 +22,11 @@ use sshclient_app::controller::panel::Panel;
 use sshclient_app::controller::tabs::{NewTab, TabKind};
 use sshclient_app::settings::Settings;
 use sshclient_app::slint_keys::key_press;
-use sshclient_app::term::input::Shortcut;
 use sshclient_app::ui::IconName;
 use sshclient_core::ports::fake::ScriptedAuthenticator;
 use sshclient_core::ports::VerifyOutcome;
-use sshclient_core::shortcuts::{Combo, Command, Key, Owner};
+use sshclient_core::shortcuts::{Combo, Command, Key, Owner, Scope};
+use sshclient_core::usercmd::UserCommand;
 
 /// Connexions fictives des onglets du banc (aucune tâche réseau).
 const CONN_A: u64 = 900_001;
@@ -237,7 +237,8 @@ fn bind(h: &Harness, c: Command, combo: Option<Combo>) {
     h.app.st.borrow_mut().act.set_combo(Owner::Command(c), combo);
 }
 
-/// Commandes assignables → effet.
+/// Commandes assignables générales → effet. Celles de la console et de la vue
+/// Fichiers : `ui_state_v715_shortcuts`, `ui_state_v715_files`.
 fn command_table() -> Vec<(Command, &'static str)> {
     vec![
         (Command::LockNow, "verrouillé"),
@@ -259,6 +260,10 @@ fn command_table() -> Vec<(Command, &'static str)> {
         (Command::GoSession8, ""),
         (Command::GoSession9, ""),
         (Command::ToggleConsoleFiles, "session 3"),
+        (Command::NewTerminal, "+terminal, nouvelle connexion"),
+        (Command::CloseTab, "onglet fermé"),
+        (Command::SideBySide, "disposition 1 ; session 3"),
+        (Command::Palette, "palette"),
     ]
 }
 
@@ -318,12 +323,12 @@ fn main_menu_table(about: &'static str) -> Vec<(i32, &'static str, Option<&'stat
     ]
 }
 
-/// Raccourcis fixes → (lettre avec Ctrl+Maj, effet) ; copier et coller ailleurs.
-const SHORTCUTS: [(Shortcut, &str, &str); 4] = [
-    (Shortcut::NewTerminal, "T", "+terminal, nouvelle connexion"),
-    (Shortcut::CloseTab, "W", "onglet fermé"),
-    (Shortcut::SideBySide, "D", "disposition 1 ; session 3"),
-    (Shortcut::Palette, "P", "palette"),
+/// Anciens raccourcis fixes → (lettre avec Ctrl+Maj, effet) ; copier et coller ailleurs.
+const SHORTCUTS: [(UserCommand, &str, &str); 4] = [
+    (UserCommand::NewTerminal, "T", "+terminal, nouvelle connexion"),
+    (UserCommand::CloseTab, "W", "onglet fermé"),
+    (UserCommand::SideBySide, "D", "disposition 1 ; session 3"),
+    (UserCommand::Palette, "P", "palette"),
 ];
 
 fn menu_ids(h: &Harness) -> Vec<String> {
@@ -365,7 +370,8 @@ fn v715_commands_do_exactly_this() {
 /// `Command` : par les trois entrées clavier (terminal, reste de l'interface).
 fn assigned_commands(h: &Harness) {
     let table = command_table();
-    assert_eq!(table.iter().map(|t| t.0).collect::<Vec<_>>(), Command::ALL, "table exhaustive");
+    let general: Vec<Command> = Command::ALL.into_iter().filter(|c| c.scope() == Scope::Global).collect();
+    assert_eq!(table.iter().map(|t| t.0).collect::<Vec<_>>(), general, "table exhaustive");
     let ctrl_f12 = Combo::new(true, false, false, Key::F(12));
     for (c, want) in table {
         bind(h, c, Some(ctrl_f12));
@@ -423,7 +429,7 @@ fn palette_commands(h: &Harness) {
 
 fn fixed_shortcuts(h: &Harness) {
     for (s, letter, want) in SHORTCUTS {
-        assert_eq!(run(h, || h.app.shortcut(s)), want, "{s:?}");
+        assert_eq!(run(h, || h.app.run_command(s)), want, "{s:?}");
         for t in [letter.to_owned(), letter.to_lowercase()] {
             let got = run(h, || assert!(h.app.global_key(&t, true, false, true, false)));
             assert_eq!(got, want, "Ctrl+Maj+{t} (interface)");

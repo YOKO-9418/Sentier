@@ -1,0 +1,288 @@
+//! 7.1.5 : raccourcis de la console (Ctrl+A, C, X, Ctrl+Maj+A) et page
+//! « Raccourcis » des Réglages, où tous sont modifiables.
+//!
+//! Copier écrit dans le presse-papiers : cette partie ne s'exécute QUE dans la CI
+//! (variable `CI`), jamais sur un poste. Un seul banc par processus.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+#[path = "harness/mod.rs"]
+mod harness;
+
+use harness::Harness;
+use slint::{ComponentHandle, Model};
+use sshclient_app::controller::tabs::NewTab;
+use sshclient_app::i18n::actions as tx;
+use sshclient_app::prefs_tabs::{TAB_SHORTCUTS, TAB_UI_GENERAL};
+use sshclient_app::settings::Settings;
+use sshclient_app::term::session::TermCmd;
+use sshclient_app::ui::KeyHints;
+use sshclient_core::shortcuts::{Bindings, Combo, Command, Owner};
+use tokio::sync::mpsc;
+
+type Rx = mpsc::Receiver<TermCmd>;
+
+fn sent(rx: &mut Rx) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Ok(c) = rx.try_recv() {
+        if let TermCmd::Input(b) = c {
+            out.extend(b);
+        }
+    }
+    out
+}
+
+/// Ctrl+touche (Maj en plus si majuscule) dans la console, comme Slint la livre.
+fn ctrl(h: &Harness, t: &str) {
+    let shift = t.chars().any(char::is_uppercase);
+    assert!(h.app.term_key(0, t, true, false, shift), "Ctrl+{t} consommé");
+}
+
+fn combo(s: &str) -> Combo {
+    Combo::parse(s).unwrap()
+}
+
+fn of(h: &Harness, c: Command) -> Option<Combo> {
+    h.app.st.borrow().act.combo_of(Owner::Command(c))
+}
+
+#[test]
+fn v715_console_shortcuts_and_settings_page() {
+    let settings = Settings { ui_animations: false, autolock_min: 0, ..Settings::default() };
+    let h = Harness::with_settings("v715-shortcuts", settings);
+    let id = h.app.create_tab(960_001, "demo", NewTab::Terminal, 0);
+    h.app.refresh_tabs();
+    h.pump(60);
+    let (tx_in, mut rx) = mpsc::channel(256);
+    h.app.with_term(id, |t| t.tx = Some(tx_in)).unwrap();
+    console(&h, id, &mut rx);
+    if std::env::var_os("CI").is_some() {
+        copy_and_cut(&h, id, &mut rx);
+    } else {
+        eprintln!("copie non exécutée hors CI (elle écrirait dans le presse-papiers du poste)");
+    }
+    settings_page(&h, id, &mut rx);
+    clean_view_always_has_an_exit(&h);
+}
+
+fn feed(h: &Harness, id: u64, b: &[u8]) {
+    h.app.with_term(id, |t| t.shared.lock().feed(b)).unwrap();
+}
+
+fn selection(h: &Harness, id: u64) -> Option<String> {
+    h.app.with_term(id, |t| t.shared.lock().selection_text()).unwrap()
+}
+
+fn console(h: &Harness, id: u64, rx: &mut Rx) {
+    // Sans sélection : Ctrl+C interrompt, Ctrl+X part (nano), comme avant.
+    ctrl(h, "c");
+    ctrl(h, "x");
+    assert_eq!(sent(rx), [0x03, 0x18]);
+    // Ctrl+Maj+C sans sélection : rien, jamais ^C.
+    ctrl(h, "C");
+    assert!(sent(rx).is_empty());
+    // Ctrl+A : tout, historique compris ; rien au serveur.
+    let mut all: Vec<String> = (0..200).map(|i| format!("ligne {i}")).collect();
+    feed(h, id, all.join("\r\n").as_bytes());
+    ctrl(h, "a");
+    assert_eq!(selection(h, id).unwrap(), all.join("\n"));
+    assert!(sent(rx).is_empty(), "Ctrl+A n'envoie rien");
+    // Taper retire la sélection et part normalement.
+    assert!(h.app.term_key(0, "k", false, false, false));
+    assert_eq!((selection(h, id), sent(rx)), (None, b"k".to_vec()));
+    // Début de ligne : Ctrl+Maj+A envoie ^A ; touche Début inchangée.
+    ctrl(h, "A");
+    assert!(h.app.term_key(0, "\u{F729}", false, false, false));
+    assert_eq!(sent(rx), b"\x01\x1b[H");
+    // Programme plein écran (vim, nano, tmux) : Ctrl+A est à lui.
+    feed(h, id, b"\x1b[?1049h");
+    ctrl(h, "a");
+    assert_eq!((selection(h, id), sent(rx)), (None, vec![0x01]));
+    feed(h, id, b"\x1b[?1049l");
+    // Sous un dialogue ou verrouillé : rien, ni au serveur ni à l'écran.
+    h.app.about_open();
+    for t in ["a", "c", "x", "v", "A"] {
+        ctrl(h, t);
+    }
+    h.app.dialog_button(-1);
+    assert_eq!((selection(h, id), sent(rx)), (None, vec![]));
+    // Ctrl+0 : local si le zoom est actif, sinon au serveur.
+    ctrl(h, "0");
+    assert!(sent(rx).is_empty());
+    h.app.st.borrow_mut().settings.wheel_zoom = false;
+    ctrl(h, "0");
+    assert_eq!(sent(rx), b"0");
+    h.app.st.borrow_mut().settings.wheel_zoom = true;
+    all.clear();
+}
+
+fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
+    let clip = || sshclient_platform::clipboard::get_text();
+    for key in ["c", "x"] {
+        assert!(h.wait_for(5000, || sshclient_platform::clipboard::set_text("témoin")));
+        feed(h, id, b"\x1b[2J\x1b[3J\x1b[Habc");
+        ctrl(h, "a");
+        ctrl(h, key);
+        assert_eq!(clip().as_deref(), Some("abc"), "Ctrl+{key} copie");
+        assert_eq!(selection(h, id), None, "Ctrl+{key} désélectionne");
+        assert!(sent(rx).is_empty(), "Ctrl+{key} n'envoie rien");
+        // Touche TENUE : la répétition n'interrompt pas le programme…
+        let hints = h.ui.global::<KeyHints>();
+        hints.set_repeat(true);
+        for _ in 0..5 {
+            ctrl(h, key);
+        }
+        assert!(sent(rx).is_empty(), "Ctrl+{key} tenu");
+        // … un nouvel appui, si.
+        hints.set_repeat(false);
+        ctrl(h, key);
+        assert_eq!(sent(rx), [if key == "c" { 0x03 } else { 0x18 }]);
+        // Tenu sans copie juste avant : envoyé, comme toute touche répétée.
+        hints.set_repeat(true);
+        ctrl(h, key);
+        hints.set_repeat(false);
+        assert_eq!(sent(rx).len(), 1);
+    }
+    // Ctrl+Maj+C : copie et garde la sélection.
+    ctrl(h, "a");
+    ctrl(h, "C");
+    assert_eq!((clip().as_deref(), selection(h, id).as_deref()), (Some("abc"), Some("abc")));
+    assert!(sent(rx).is_empty());
+    h.app.with_term(id, |t| t.shared.lock().clear_selection()).unwrap();
+}
+
+/// Ligne de la commande `c` choisie, puis combinaison tapée en capture.
+fn capture(h: &Harness, c: Command, key: (&str, bool, bool, bool)) {
+    pick(h, c);
+    h.app.shortcuts_start();
+    assert!(h.ui.get_shortcuts_capturing());
+    h.app.shortcuts_key(key.0, key.1, key.2, key.3, false);
+    assert!(!h.ui.get_shortcuts_capturing());
+}
+
+fn pick(h: &Harness, c: Command) {
+    let i = Command::ALL.iter().position(|x| *x == c).unwrap();
+    h.app.shortcuts_select(i32::try_from(i).unwrap());
+}
+
+fn row(h: &Harness, c: Command) -> String {
+    let i = Command::ALL.iter().position(|x| *x == c).unwrap();
+    h.ui.get_shortcuts_rows().row_data(i).unwrap().combo.to_string()
+}
+
+fn settings_page(h: &Harness, id: u64, rx: &mut Rx) {
+    let ui = &h.ui;
+    h.app.prefs_open();
+    ui.set_prefs_tab(TAB_SHORTCUTS);
+    assert!(h.wait_for(2000, || ui.get_shortcuts_rows().row_count() == Command::ALL.len()));
+    assert!(!ui.get_shortcuts_visible(), "page des Réglages, pas la fenêtre");
+    assert_eq!(row(h, Command::TermSelectAll), "Ctrl+A");
+    // Chaque ligne a un nom et une remarque sans erreur ; chaque commande est listée.
+    for r in ui.get_shortcuts_rows().iter() {
+        assert!(!r.label.is_empty());
+    }
+    // Capture : Échap, Tab et Entrée ne ferment ni ne valident les Réglages.
+    for (key, want) in [("\u{1b}", "Échap"), ("\t", "Tab"), ("\n", "Entrée")] {
+        capture(h, Command::LockNow, (key, false, false, false));
+        if ui.get_dialog_visible() {
+            h.app.dialog_button(0); // « Utiliser quand même » (produit un caractère)
+        }
+        assert_eq!(row(h, Command::LockNow), want);
+        assert!(ui.get_prefs_visible());
+    }
+    pick(h, Command::LockNow);
+    h.app.shortcuts_clear();
+    assert_eq!(of(h, Command::LockNow), None);
+    // Combinaison libre : enregistrée et active aussitôt, sans « Appliquer ».
+    capture(h, Command::TermSelectAll, ("k", true, false, false));
+    assert_eq!(row(h, Command::TermSelectAll), "Ctrl+K");
+    assert!(h.wait_for(5000, || {
+        let p = h.app.ctx.data_dir.join(sshclient_app::datafiles::SHORTCUTS);
+        std::fs::read_to_string(p).is_ok_and(|t| t.contains("\"console-tout-selectionner\": \"Ctrl+K\""))
+    }));
+    // Prise ailleurs : « Réaffecter » ; annuler ne change rien.
+    capture(h, Command::LockNow, ("c", true, false, false));
+    assert_eq!(ui.get_dialog_title(), tx::combo_in_use("Ctrl+C"));
+    h.app.dialog_button(1);
+    assert_eq!((of(h, Command::LockNow), of(h, Command::TermCopy)), (None, Some(combo("Ctrl+C"))));
+    capture(h, Command::LockNow, ("c", true, false, false));
+    h.app.dialog_button(0);
+    assert_eq!((of(h, Command::LockNow), of(h, Command::TermCopy)), (Some(combo("Ctrl+C")), None));
+    // « Par défaut » : reprend Ctrl+C, après la même question.
+    pick(h, Command::TermCopy);
+    h.app.shortcuts_default();
+    h.app.dialog_button(0);
+    assert_eq!((of(h, Command::LockNow), of(h, Command::TermCopy)), (None, Some(combo("Ctrl+C"))));
+    // Partage permis avec la vue Fichiers : F5 par défaut ne pose aucune question.
+    pick(h, Command::FilesCopy);
+    h.app.shortcuts_default();
+    assert!(!ui.get_dialog_visible());
+    // Jamais déclenchable dans une console : refusé, avec la raison.
+    capture(h, Command::TermPaste, ("k", false, true, false));
+    assert!(!ui.get_dialog_visible());
+    assert!(ui.get_shortcuts_message().contains("Alt+K"), "{}", ui.get_shortcuts_message());
+    assert_eq!(of(h, Command::TermPaste), Some(combo("Ctrl+V")));
+    // Palette : jamais vide, sa combinaison jamais prise ; Ctrl+R (prise par la vue
+    // Fichiers) : question, puis changée.
+    pick(h, Command::Palette);
+    h.app.shortcuts_clear();
+    assert_eq!(ui.get_shortcuts_message(), tx::palette_keeps_one());
+    capture(h, Command::CloseTab, ("P", true, false, true));
+    assert!(!ui.get_dialog_visible());
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+Maj+P")));
+    assert_eq!(of(h, Command::CloseTab), Some(combo("Ctrl+Maj+W")));
+    // Deux propriétaires (console et Fichiers) : deux questions.
+    pick(h, Command::TermSelectAll);
+    h.app.shortcuts_default();
+    capture(h, Command::Palette, ("a", true, false, false));
+    h.app.dialog_button(0);
+    assert!(ui.get_dialog_visible(), "seconde question");
+    h.app.dialog_button(0);
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+A")));
+    assert_eq!((of(h, Command::TermSelectAll), of(h, Command::FilesSelectAll)), (None, None));
+    // Libellés de l'interface : à jour aussitôt.
+    capture(h, Command::FilesRename, ("e", true, false, false));
+    assert_eq!(ui.global::<KeyHints>().get_files_rename(), "Ctrl+E");
+    // Tout rétablir : confirmé ; annuler ne change rien.
+    h.app.shortcuts_reset_all();
+    assert_eq!(ui.get_dialog_title(), tx::reset_title());
+    h.app.dialog_button(1);
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+A")));
+    // Réglage changé : effet dans la console une fois les Réglages fermés.
+    capture(h, Command::TermSelectAll, ("k", true, false, false));
+    h.app.prefs_cancel();
+    assert!(h.wait_for(2000, || ui.get_shortcuts_rows().row_count() == 0), "lignes vidées");
+    feed(h, id, b"\x1b[2J\x1b[3J\x1b[Habc");
+    ctrl(h, "k");
+    assert_eq!((selection(h, id).as_deref(), sent(rx)), (Some("abc"), vec![]));
+    ctrl(h, "a");
+    assert!(ui.get_palette_visible(), "Ctrl+A : palette");
+    h.app.palette_close();
+    // Capture en cours, page quittée : la capture s'arrête.
+    h.app.prefs_open();
+    ui.set_prefs_tab(TAB_SHORTCUTS);
+    assert!(h.wait_for(2000, || ui.get_shortcuts_rows().row_count() > 0));
+    h.app.shortcuts_start();
+    ui.set_prefs_tab(TAB_UI_GENERAL);
+    assert!(h.wait_for(2000, || !ui.get_shortcuts_capturing()));
+    assert_eq!(ui.get_shortcuts_rows().row_count(), 0);
+    ui.set_prefs_tab(TAB_SHORTCUTS);
+    assert!(h.wait_for(2000, || ui.get_shortcuts_rows().row_count() > 0));
+    h.app.shortcuts_reset_all();
+    h.app.dialog_button(0);
+    assert_eq!(h.app.st.borrow().act.bindings.map, Bindings::default().map);
+    assert_eq!(ui.global::<KeyHints>().get_files_rename(), "F2");
+    h.app.prefs_cancel();
+    ui.set_prefs_tab(TAB_UI_GENERAL);
+}
+
+/// La palette, changée, ouvre toujours la sortie du mode épuré.
+fn clean_view_always_has_an_exit(h: &Harness) {
+    h.app.st.borrow_mut().act.set_combo(Owner::Command(Command::Palette), None);
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+Maj+P")), "vider est sans effet");
+    h.app.st.borrow_mut().act.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+Maj+K")));
+    h.app.clean_view_toggle();
+    ctrl(h, "K");
+    assert!(h.ui.get_palette_visible());
+    h.app.palette_close();
+    h.app.clean_view_toggle();
+}

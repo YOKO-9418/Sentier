@@ -20,10 +20,9 @@ use alacritty_terminal::selection::SelectionType;
 use harness::Harness;
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::settings::Settings;
-use sshclient_app::slint_keys::key_press;
-use sshclient_app::term::input::Shortcut;
 use sshclient_app::term::session::TermCmd;
-use sshclient_core::shortcuts::{ctrl_v_pastes, Command, Owner};
+use sshclient_core::shortcuts::{Command, Owner};
+use sshclient_core::usercmd::UserCommand;
 use tokio::sync::mpsc;
 
 fn sent(rx: &mut mpsc::Receiver<TermCmd>) -> Vec<Vec<u8>> {
@@ -61,7 +60,8 @@ fn remote_mode(h: &Harness, id: u64, seq: &[u8]) {
 }
 
 fn every_key_sends_the_same_bytes(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
-    // Aucun raccourci assigné : toute touche non fixe va au distant.
+    // Aucun raccourci assigné (sauf la palette, jamais vide) : tout va au distant,
+    // Ctrl+V, Ctrl+C, Ctrl+X et Ctrl+A compris.
     for c in Command::ALL {
         h.app.st.borrow_mut().act.set_combo(Owner::Command(c), None);
     }
@@ -77,9 +77,6 @@ fn every_key_sends_the_same_bytes(h: &Harness, id: u64, rx: &mut mpsc::Receiver<
         for t in &texts {
             for m in 0..8_u8 {
                 let (ctrl, alt, shift) = (m & 1 != 0, m & 2 != 0, m & 4 != 0);
-                if ctrl_v_pastes(&key_press(t, ctrl, alt, shift, false), false) {
-                    continue; // collage : plus bas
-                }
                 let (used, want) = match frozen::map_key(t, frozen::Mods { ctrl, alt, shift }, app_cursor) {
                     frozen::KeyAction::Shortcut(_) => continue, // `ui_state_v715_commands`
                     frozen::KeyAction::Send(b) => (true, vec![b]),
@@ -188,7 +185,7 @@ fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
     // Copier : la sélection va dans le presse-papiers, rien au distant ; sans
     // sélection, le presse-papiers est inchangé.
     clip(h, "témoin");
-    h.app.shortcut(Shortcut::Copy);
+    h.app.run_command(UserCommand::Copy);
     assert_eq!(sshclient_platform::clipboard::get_text().as_deref(), Some("témoin"));
     h.app.with_term(id, |t| {
         let mut e = t.shared.lock();
@@ -196,7 +193,7 @@ fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
         e.start_selection(SelectionType::Simple, 0, 0, Side::Left);
         e.update_selection(2, 0, Side::Right);
     });
-    h.app.shortcut(Shortcut::Copy);
+    h.app.run_command(UserCommand::Copy);
     assert_eq!(sshclient_platform::clipboard::get_text().as_deref(), Some("abc"));
     assert!(sent(rx).is_empty());
 }

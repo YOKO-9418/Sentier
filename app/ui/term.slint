@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { KeyHints, Theme } from "theme.slint";
 import { IconName, ToolButton } from "icons.slint";
 
 // V6 : apparence du terminal réglée par Rust (jeu de couleurs : fond).
@@ -95,6 +95,7 @@ export component TermPane inherits Rectangle {
     fs := FocusScope {
         focus-on-click: false;
         key-pressed(e) => {
+            KeyHints.repeat = e.repeat;
             if root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
                 return accept;
             }

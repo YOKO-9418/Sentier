@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use super::tabs::NewTab;
 use super::{with_app, App};
-use crate::term::input::Shortcut;
 use crate::ui::AppWindow;
 use slint::ComponentHandle;
+use sshclient_core::usercmd::UserCommand;
 
 /// Exécute `f` avec l'application et renvoie sa valeur (ou `default`).
 fn with_app_ret<R>(default: R, f: impl FnOnce(&Rc<App>) -> R) -> R {
@@ -47,6 +47,9 @@ pub fn wire(ui: &AppWindow) {
     ui.on_shortcuts_start(|| with_app(|a| a.shortcuts_start()));
     ui.on_shortcuts_key(|t, c, al, s, m| with_app(|a| a.shortcuts_key(t.as_str(), c, al, s, m)));
     ui.on_shortcuts_clear(|| with_app(|a| a.shortcuts_clear()));
+    ui.on_shortcuts_default(|| with_app(|a| a.shortcuts_default()));
+    ui.on_shortcuts_reset(|| with_app(|a| a.shortcuts_reset_all()));
+    ui.on_shortcuts_page_open(|| with_app(|a| a.shortcuts_page_open()));
     ui.on_shortcuts_cancel_capture(|| with_app(|a| a.shortcuts_cancel_capture()));
     ui.on_shortcuts_close(|| with_app(|a| a.shortcuts_close()));
     ui.on_tunnels_select(|i| with_app(|a| a.tunnels_select(i)));
@@ -140,7 +143,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_tab_files(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Files, false)));
     ui.on_tab_new_connection(|g, i| with_app(|a| a.tab_new_view(idx(g), idx(i), NewTab::Terminal, true)));
     ui.on_group_activated(|g| with_app(|a| a.group_activated(idx(g))));
-    ui.on_side_by_side(|| with_app(|a| a.shortcut(Shortcut::SideBySide)));
+    ui.on_side_by_side(|| with_app(|a| a.run_command(UserCommand::SideBySide)));
     ui.on_layout_changed(|l| {
         with_app(|a| {
             a.layout_changed(l);

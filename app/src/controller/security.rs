@@ -24,7 +24,7 @@ use sshclient_core::ssh_config::{resolve, StrictHostKeyChecking};
 use sshclient_core::tunnel::TunnelKind;
 
 use super::{App, Ctx};
-use crate::prefs_tabs::{TAB_SECURITY, TAB_SSH_CONNECTION};
+use crate::prefs_tabs::{TAB_SECURITY, TAB_SHORTCUTS, TAB_SSH_CONNECTION};
 
 /// Noms de fichiers cités au plus dans une explication.
 const MAX_NAMES_SHOWN: usize = 5;
@@ -151,13 +151,17 @@ fn collect(
 
 impl App {
     /// Onglet des Réglages changé : résultats vidés en quittant « Protection
-    /// locale » (bilan) ou « Connexion SSH » (noms négociés), chacun à part.
+    /// locale » (bilan), « Connexion SSH » (noms négociés) ou « Raccourcis »
+    /// (lignes, capture en cours), chacun à part.
     pub fn prefs_tab_changed(self: &Rc<Self>, tab: i32) {
         if tab != TAB_SECURITY {
             self.security_score_clear();
         }
         if tab != TAB_SSH_CONNECTION {
             self.ssh_conn_clear();
+        }
+        if tab != TAB_SHORTCUTS {
+            self.shortcuts_page_leave();
         }
     }
 

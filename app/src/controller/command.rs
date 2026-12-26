@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use sshclient_core::usercmd::{Shortcut, UserCommand};
+use sshclient_core::usercmd::UserCommand;
 
 use super::tabs::NewTab;
 use super::App;
@@ -72,7 +72,7 @@ impl App {
                     self.paste(id);
                 }
             }
-            // Cible d'un menu : `menu_activated`.
+            // Cible d'un menu : `menu_activated` ; raccourci d'une vue : son clavier.
             UserCommand::Quit
             | UserCommand::Session(_)
             | UserCommand::Tab(_)
@@ -80,13 +80,9 @@ impl App {
             | UserCommand::SelectTab(_)
             | UserCommand::Action(_)
             | UserCommand::Files(_)
-            | UserCommand::FilesView(_) => {}
+            | UserCommand::FilesView(_)
+            | UserCommand::InView(_) => {}
         }
-    }
-
-    /// Raccourci fixe (ou bouton équivalent).
-    pub fn shortcut(self: &Rc<Self>, s: Shortcut) {
-        self.run_command(s.into());
     }
 
     /// Ouvre la session sélectionnée dans la liste, dans le groupe actif.
@@ -111,9 +107,16 @@ impl App {
         let Some(id) = self.active_tab(g) else { return };
         let text = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
         if let Some(text) = text {
-            if !sshclient_platform::clipboard::set_text(&text) {
-                self.status(tr::clipboard_unavailable(), true);
-            }
+            self.clipboard_put(&text);
         }
+    }
+
+    /// Écrit `text` dans le presse-papiers ; échec : message, et `false`.
+    pub(super) fn clipboard_put(&self, text: &str) -> bool {
+        let ok = sshclient_platform::clipboard::set_text(text);
+        if !ok {
+            self.status(tr::clipboard_unavailable(), true);
+        }
+        ok
     }
 }

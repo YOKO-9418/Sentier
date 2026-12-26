@@ -164,14 +164,27 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
                 "\n    \"session-suivante\": \"Ctrl+Tab\",".to_owned(),
             ])
             .collect();
-        return text
+        let text = text
             .replacen(anchor, &format!("\n    \"plein-ecran\": \"F11\",{sessions}\n    \"verrouiller\":"), 1)
             .replacen(
                 anchor2,
                 "\n    \"console-fichiers\": \"Ctrl+Maj+F\",\n    \"mode-epure\": \"Ctrl+Maj+F11\",\n    \"nouvelle-session\":",
                 1,
-            )
-            .into_bytes();
+            );
+        // 7.1.5 : clés AJOUTÉES (anciens raccourcis fixes et nouveaux de la
+        // console), à leur place ; chaque ligne d'avant est gardée telle quelle.
+        let (start, end) = (text.find("\n    \"").unwrap(), text.find("\n  }").unwrap());
+        let mut lines: Vec<String> = text[start..end]
+            .trim_start()
+            .split("\n    ")
+            .map(|l| l.trim_end_matches(',').to_owned())
+            .collect();
+        let before = lines.len();
+        lines.extend(V715_SHORTCUTS.iter().map(|(k, v)| format!("\"{k}\": \"{v}\"")));
+        lines.sort_by(|a, b| a.split('"').nth(1).cmp(&b.split('"').nth(1)));
+        assert_eq!(lines.len(), before + 23);
+        let body: String = lines.join(",\n    ");
+        return format!("{}\n    {body}{}", &text[..start], &text[end..]).into_bytes();
     }
     if name != "settings.json" {
         return base;
@@ -186,6 +199,33 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
     )
     .into_bytes()
 }
+
+/// 7.1.5 : clés ajoutées à `raccourcis.json` (absentes de la fixture → défauts).
+const V715_SHORTCUTS: [(&str, &str); 23] = [
+    ("nouveau-terminal", "Ctrl+Maj+T"),
+    ("fermer-onglet", "Ctrl+Maj+W"),
+    ("cote-a-cote", "Ctrl+Maj+D"),
+    ("palette", "Ctrl+Maj+P"),
+    ("console-copier", "Ctrl+C"),
+    ("console-copier-2", "Ctrl+Maj+C"),
+    ("console-couper", "Ctrl+X"),
+    ("console-coller", "Ctrl+V"),
+    ("console-coller-2", "Ctrl+Maj+V"),
+    ("console-coller-3", "Maj+Inser"),
+    ("console-tout-selectionner", "Ctrl+A"),
+    ("console-debut-ligne", "Ctrl+Maj+A"),
+    ("console-taille-texte", "Ctrl+0"),
+    ("fichiers-renommer", "F2"),
+    ("fichiers-copier", "F5"),
+    ("fichiers-deplacer", "F6"),
+    ("fichiers-nouveau-dossier", "F7"),
+    ("fichiers-supprimer", "F8"),
+    ("fichiers-supprimer-2", "Suppr"),
+    ("fichiers-proprietes", "Alt+Entrée"),
+    ("fichiers-caches", "Ctrl+Alt+H"),
+    ("fichiers-tout-selectionner", "Ctrl+A"),
+    ("fichiers-actualiser", "Ctrl+R"),
+];
 
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts) ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + thème de l'interface et

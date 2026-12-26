@@ -1,5 +1,6 @@
 import { SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { ShortcutRow, ShortcutsPane } from "shortcuts.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName, ThemeButton } from "icons.slint";
 import { Logo } from "logo.slint";
@@ -145,6 +146,20 @@ export component PrefsDialog inherits DialogFrame {
     in property <string> conn-mac;
     in property <bool> conn-pq;
     callback conn-open();
+    // 7.1.5 : onglet « Raccourcis » : mêmes données et rappels que la fenêtre.
+    in property <[ShortcutRow]> shortcuts-rows;
+    in-out property <int> shortcuts-selected: -1;
+    in property <string> shortcuts-combo;
+    in property <bool> shortcuts-capturing;
+    in property <string> shortcuts-message;
+    callback shortcuts-open();
+    callback shortcuts-select(int);
+    callback shortcuts-start();
+    callback shortcuts-key(string, bool, bool, bool, bool);
+    callback shortcuts-clear();
+    callback shortcuts-default();
+    callback shortcuts-reset();
+    callback shortcuts-cancel-capture();
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -159,10 +174,10 @@ export component PrefsDialog inherits DialogFrame {
     card-width: 760px;
     animate-open: true;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH")];
-    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité")];
-    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect];
-    close => { root.cancel(); }
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH"), @tr("Raccourcis")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité"), @tr("Clavier")];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect, IconName.edit];
+    close => { if root.shortcuts-capturing { root.shortcuts-cancel-capture(); } else { root.cancel(); } }
     nav-footer: root.version;
     nav-footer-link: @tr("À propos de Sentier…");
     nav-footer-activated => { root.about(); }
@@ -550,7 +565,7 @@ export component PrefsDialog inherits DialogFrame {
             toggled => { root.appearance-changed(); }
         }
         Text {
-            text: @tr("Ctrl+molette change la taille du texte de la console ; Ctrl+0 la remet par défaut.");
+            text: @tr("Ctrl+molette change la taille du texte de la console ; un raccourci (Ctrl+0 au départ) la remet par défaut.");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
@@ -573,8 +588,8 @@ export component PrefsDialog inherits DialogFrame {
         }
         Text {
             text: root.ctrl-v-remote
-                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation.")
-                : @tr("Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser.");
+                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec un autre raccourci (page Raccourcis). Après un Ctrl+V, le collage suivant demande confirmation.")
+                : @tr("Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis).");
             color: root.ctrl-v-remote ? Theme.danger : Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
@@ -784,6 +799,27 @@ export component PrefsDialog inherits DialogFrame {
                 value: root.conn-pq ? @tr("Post-quantique") : @tr("Classique");
                 tint: root.conn-pq ? Theme.ok : Theme.text;
             }
+        }
+    }
+
+    // ── Raccourcis (7.1.5) : enregistrés aussitôt, sans « Appliquer » ──
+    if root.current-tab == 6: VerticalLayout {
+        min-height: self.preferred-height;
+        spacing: 10px;
+        init => { root.shortcuts-open(); }
+        ShortcutsPane {
+            rows: root.shortcuts-rows;
+            selected <=> root.shortcuts-selected;
+            capture-combo: root.shortcuts-combo;
+            capturing: root.shortcuts-capturing;
+            message: root.shortcuts-message;
+            select(i) => { root.shortcuts-select(i); }
+            start-capture => { root.shortcuts-start(); }
+            key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+            clear => { root.shortcuts-clear(); }
+            default => { root.shortcuts-default(); }
+            reset => { root.shortcuts-reset(); }
+            cancel-capture => { root.shortcuts-cancel-capture(); }
         }
     }
 }

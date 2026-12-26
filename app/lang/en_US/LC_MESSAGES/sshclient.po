@@ -161,9 +161,6 @@ msgstr "Lock"
 msgid "Côte à côte"
 msgstr "Side by side"
 
-msgid "Ctrl+Maj+D"
-msgstr "Ctrl+Shift+D"
-
 msgid "Un seul groupe"
 msgstr "Single group"
 
@@ -362,9 +359,6 @@ msgstr "Remote"
 msgid "Dossier parent (Retour arrière)"
 msgstr "Parent folder (Backspace)"
 
-msgid "Actualiser (Ctrl+R)"
-msgstr "Refresh (Ctrl+R)"
-
 msgid "Taille"
 msgstr "Size"
 
@@ -443,29 +437,11 @@ msgstr "Retry"
 msgid "Annuler ce transfert"
 msgstr "Cancel this transfer"
 
-msgid "F2 Renommer"
-msgstr "F2 Rename"
+msgid "Cachés"
+msgstr "Hidden"
 
-msgid "F5 Copier"
-msgstr "F5 Copy"
-
-msgid "F6 Déplacer"
-msgstr "F6 Move"
-
-msgid "F7 Dossier"
-msgstr "F7 Folder"
-
-msgid "F8 Supprimer"
-msgstr "F8 Delete"
-
-msgid "Alt+Entrée Propriétés"
-msgstr "Alt+Enter Properties"
-
-msgid "Ctrl+Alt+H Cachés"
-msgstr "Ctrl+Alt+H Hidden"
-
-msgid "Tab Changer de panneau"
-msgstr "Tab Switch pane"
+msgid "Changer de panneau"
+msgstr "Switch pane"
 
 msgid "Fermer (Échap)"
 msgstr "Close (Esc)"
@@ -614,8 +590,20 @@ msgstr "(none) — click to capture"
 msgid "Raccourcis clavier"
 msgstr "Keyboard shortcuts"
 
-msgid "Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité."
-msgstr "Window shortcuts only (no global shortcuts). In a terminal or a text field, only combinations with Ctrl or an F key are triggered; built-in shortcuts take priority."
+msgid "Choisissez une ligne, cliquez dans le champ, puis tapez la combinaison : elle est enregistrée aussitôt. Dans une console, il faut Ctrl ou une touche F. Raccourcis de la fenêtre seulement, jamais globaux."
+msgstr "Choose a row, click in the field, then press the combination: it is saved immediately. In a console, Ctrl or an F key is required. Window shortcuts only, never global."
+
+msgid "Par défaut"
+msgstr "Default"
+
+msgid "Tout rétablir…"
+msgstr "Reset all…"
+
+msgid "Raccourcis"
+msgstr "Shortcuts"
+
+msgid "Clavier"
+msgstr "Keyboard"
 
 msgid "Onglets précédents"
 msgstr "Previous tabs"
@@ -700,9 +688,6 @@ msgstr "my-server"
 
 msgid "serveur.exemple.fr"
 msgstr "server.example.com"
-
-msgid "Alt+Entrée"
-msgstr "Alt+Enter"
 
 msgid "Apparence"
 msgstr "Appearance"
@@ -842,8 +827,8 @@ msgstr "Only the console background becomes translucent: text stays opaque. Colo
 msgid "Zoom à la molette"
 msgstr "Wheel zoom"
 
-msgid "Ctrl+molette change la taille du texte de la console ; Ctrl+0 la remet par défaut."
-msgstr "Ctrl+wheel changes the console text size; Ctrl+0 resets it."
+msgid "Ctrl+molette change la taille du texte de la console ; un raccourci (Ctrl+0 au départ) la remet par défaut."
+msgstr "Ctrl+wheel changes the console text size; a shortcut (Ctrl+0 initially) resets it."
 
 msgid "Molette seule = zoom"
 msgstr "Wheel alone = zoom"
@@ -854,11 +839,11 @@ msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less kee
 msgid "Ctrl+V envoyé au distant (ne colle plus)"
 msgstr "Send Ctrl+V to the server (no longer pastes)"
 
-msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation."
-msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next paste asks for confirmation."
+msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec un autre raccourci (page Raccourcis). Après un Ctrl+V, le collage suivant demande confirmation."
+msgstr "Ctrl+V goes to the server (Vim: block selection); paste with another shortcut (Shortcuts page). After a Ctrl+V, the next paste asks for confirmation."
 
-msgid "Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser."
-msgstr "Ctrl+V pastes, like Ctrl+Shift+V and Shift+Insert."
+msgid "Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis)."
+msgstr "Ctrl+V pastes, unless you changed it (Shortcuts page)."
 
 msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
 msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."

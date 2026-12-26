@@ -118,8 +118,9 @@ These project documents are written in French.
 
 **Convenience**
 - Command palette (Ctrl+Shift+P) to find a session or a command.
-- Configurable shortcuts (default Ctrl+F1…F9: go to session N), never global and never
-  sent to the remote server.
+- Every shortcut can be changed (Settings > Keyboard > Shortcuts), never global. In a
+  console: Ctrl+A selects all, Ctrl+C and Ctrl+X copy the selection (without one, they go
+  to the server), Ctrl+V pastes; start of line: Home or Ctrl+Shift+A.
 - Custom actions (local commands, no shell, confirmed by default), local log, manual
   and automatic lock.
 - User interface in **French** and **English (US)**, configurable date and number

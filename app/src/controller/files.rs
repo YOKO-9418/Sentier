@@ -20,7 +20,7 @@ use sshclient_core::sftp::{
     ConflictRequest, Count, Direction, Entry, EntryKind, JobId, JobState, QueueSnapshot, Sftp, SftpError,
     TransferItem, TransferOptions, TransferQueue,
 };
-use sshclient_core::shortcuts::{Key, Pressed};
+use sshclient_core::shortcuts::{Command, Key, KeyPress, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -1157,21 +1157,16 @@ impl App {
             return true;
         }
         let press = key_press(text, ctrl, alt, shift, false);
-        if self.fixed_global_key(&press) {
-            return true;
-        }
         let Some(tab) = self.files_tab_of(group) else { return false };
         let Some(side) = self.with_files(tab, |f| f.active) else { return false };
-        use Pressed::{BackTab, Char, Named, Text};
+        // 7.1.5 : raccourcis de la vue Fichiers, tous modifiables, prioritaires.
+        let command = |p: &KeyPress<'_>| self.st.borrow().act.bindings.files_command(p);
+        if let Some(c) = command(&press) {
+            self.files_command(group, tab, side, c);
+            return true;
+        }
+        use Pressed::{BackTab, Named};
         match (press.key, ctrl, alt) {
-            // Texte composé : rien.
-            (Text(_), ..) => return false,
-            (Named(Key::F(2)), false, false) => self.rename_dialog(tab), // F2
-            (Named(Key::F(5)), false, false) => self.copy_selection(tab, false), // F5
-            (Named(Key::F(6)), false, false) => self.copy_selection(tab, true), // F6
-            (Named(Key::F(7)), false, false) => self.mkdir_dialog(tab),  // F7
-            (Named(Key::F(8) | Key::Delete), false, false) => self.delete_dialog(tab), // F8 / Suppr
-            (Named(Key::Enter), false, true) => self.props_dialog(tab),  // Alt+Entrée
             (Named(Key::Enter), false, false) => {
                 let row = self.with_files(tab, |f| f.side(side).cursor).unwrap_or(0);
                 self.open_row(tab, side, row);
@@ -1181,11 +1176,44 @@ impl App {
                 self.with_files(tab, |f| f.active = if f.hide_local { REMOTE } else { 1 - f.active });
                 self.refresh_files_views();
             }
-            (Char('h' | 'H') | Named(Key::Backspace), true, true) => {
+            (Named(Key::Up), false, false) => self.move_cursor(tab, side, -1, None, shift),
+            (Named(Key::Down), false, false) => self.move_cursor(tab, side, 1, None, shift),
+            (Named(Key::PageUp), false, false) => self.move_cursor(tab, side, -20, None, shift),
+            (Named(Key::PageDown), false, false) => self.move_cursor(tab, side, 20, None, shift),
+            (Named(Key::Home), false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
+            (Named(Key::End), false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
+            // Commandes générales et actions ; sinon, un raccourci de la vue
+            // Fichiers tapé avec Maj en plus (comme avant : Maj+F5 = F5), ou
+            // Ctrl+H livré comme Retour arrière.
+            _ => {
+                if self.user_shortcut(&press, false) {
+                    return true;
+                }
+                let key = match press.key {
+                    Named(Key::Backspace) if ctrl && alt => Pressed::Char('h'),
+                    k => k,
+                };
+                let Some(c) = command(&KeyPress { key, shift: false, ..press }) else { return false };
+                self.files_command(group, tab, side, c);
+            }
+        }
+        true
+    }
+
+    /// Raccourci de la vue Fichiers (portée `Files`), sur le panneau `side`.
+    fn files_command(self: &Rc<Self>, group: usize, tab: u64, side: usize, c: Command) {
+        match c {
+            Command::FilesRename => self.rename_dialog(tab),
+            Command::FilesCopy => self.copy_selection(tab, false),
+            Command::FilesMove => self.copy_selection(tab, true),
+            Command::FilesMkdir => self.mkdir_dialog(tab),
+            Command::FilesDelete | Command::FilesDelete2 => self.delete_dialog(tab),
+            Command::FilesProps => self.props_dialog(tab),
+            Command::FilesHidden => {
                 let v = self.with_files(tab, |f| !f.show_hidden).unwrap_or(false);
                 self.files_action(group, "show-hidden", 0, if v { "1" } else { "0" });
             }
-            (Char('a' | 'A' | '\u{1}'), true, false) => {
+            Command::FilesSelectAll => {
                 self.with_files(tab, |f| {
                     let s = f.side_mut(side);
                     let last = s.rows.len().saturating_sub(1);
@@ -1193,18 +1221,9 @@ impl App {
                 });
                 self.refresh_selection(tab, side);
             }
-            // V7 : U+0012 retiré (code Slint de la touche Alt seule, pas Ctrl+R).
-            (Char('r' | 'R'), true, false) => self.list_side(tab, side),
-            (Named(Key::Up), false, false) => self.move_cursor(tab, side, -1, None, shift),
-            (Named(Key::Down), false, false) => self.move_cursor(tab, side, 1, None, shift),
-            (Named(Key::PageUp), false, false) => self.move_cursor(tab, side, -20, None, shift),
-            (Named(Key::PageDown), false, false) => self.move_cursor(tab, side, 20, None, shift),
-            (Named(Key::Home), false, false) => self.move_cursor(tab, side, 0, Some(0), shift),
-            (Named(Key::End), false, false) => self.move_cursor(tab, side, 0, Some(usize::MAX), shift),
-            // Raccourcis assignés (après les raccourcis fixes de la vue Fichiers).
-            _ => return self.user_shortcut(&press, false),
+            Command::FilesRefresh => self.list_side(tab, side),
+            _ => {}
         }
-        true
     }
 
     // --- Opérations ---

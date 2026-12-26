@@ -145,6 +145,11 @@ impl App {
         self.st.borrow().act.combo_of(o).map(|c| combo_label(&c)).unwrap_or_default()
     }
 
+    /// Premier raccourci assigné parmi `commands` (aucun : vide).
+    fn keys(&self, commands: &[Command]) -> String {
+        self.st.borrow().act.first_label(commands)
+    }
+
     fn menu_show(self: &Rc<Self>, target: MenuTarget, entries: Vec<MenuEntry>, x: f32, y: f32) {
         if self.menu_set(target, entries, x, y) {
             self.ui.invoke_open_ctx_menu();
@@ -218,12 +223,17 @@ impl App {
     pub fn tab_menu(self: &Rc<Self>, group: usize, index: usize, x: f32, y: f32) {
         let Some(id) = self.tab_id_at(group, index) else { return };
         let e = vec![
-            entry("new-term", IconName::Terminal, tx::new_terminal_here(), tx::kbd_new_terminal().into()),
+            entry(
+                "new-term",
+                IconName::Terminal,
+                tx::new_terminal_here(),
+                self.keys(&[Command::NewTerminal]),
+            ),
             entry("files", IconName::Files, tx::files_here(), String::new()),
             entry("new-conn", IconName::Connect, tx::new_connection(), String::new()),
             entry("move", IconName::MoveGroup, tx::move_group(), String::new()),
             separator(),
-            entry("close", IconName::Close, tx::close_tab(), tx::kbd_close_tab().into()),
+            entry("close", IconName::Close, tx::close_tab(), self.keys(&[Command::CloseTab])),
         ];
         self.menu_show(MenuTarget::Tab(id), e, x, y);
     }
@@ -331,14 +341,19 @@ impl App {
             self.files_activate_side(group, side, row);
         }
         let e = vec![
-            entry("copy", IconName::Copy, tx::copy_other_pane(), "F5".into()),
-            entry("move", IconName::MoveGroup, tx::move_other_pane(), "F6".into()),
-            entry("rename", IconName::Rename, tx::rename(), "F2".into()),
-            entry("mkdir", IconName::NewFolder, tx::new_folder(), "F7".into()),
-            entry("props", IconName::Info, tx::properties(), tx::kbd_properties().into()),
-            entry("refresh", IconName::Refresh, tx::refresh(), "Ctrl+R".into()),
+            entry("copy", IconName::Copy, tx::copy_other_pane(), self.keys(&[Command::FilesCopy])),
+            entry("move", IconName::MoveGroup, tx::move_other_pane(), self.keys(&[Command::FilesMove])),
+            entry("rename", IconName::Rename, tx::rename(), self.keys(&[Command::FilesRename])),
+            entry("mkdir", IconName::NewFolder, tx::new_folder(), self.keys(&[Command::FilesMkdir])),
+            entry("props", IconName::Info, tx::properties(), self.keys(&[Command::FilesProps])),
+            entry("refresh", IconName::Refresh, tx::refresh(), self.keys(&[Command::FilesRefresh])),
             separator(),
-            entry("delete", IconName::Delete, common::delete(), "F8".into()),
+            entry(
+                "delete",
+                IconName::Delete,
+                common::delete(),
+                self.keys(&[Command::FilesDelete, Command::FilesDelete2]),
+            ),
         ];
         let Some(tab) = self.files_tab_of(group) else { return };
         self.menu_show(MenuTarget::Files { group, tab, side }, e, x, y);
@@ -352,7 +367,7 @@ impl App {
         let mark = |on: bool| if on { IconName::Check } else { IconName::None };
         let e = vec![
             entry("hide-local", mark(hide), tx::files_hide_local(), String::new()),
-            entry("show-hidden", mark(hidden), tx::files_show_hidden(), "Ctrl+Alt+H".into()),
+            entry("show-hidden", mark(hidden), tx::files_show_hidden(), self.keys(&[Command::FilesHidden])),
         ];
         self.menu_show(MenuTarget::FilesView { group, tab }, e, x, y);
     }
@@ -367,9 +382,14 @@ impl App {
             return false;
         }
         let has_sel = self.with_term(id, |t| t.shared.lock().selection_text().is_some()).unwrap_or(false);
-        let mut copy = entry("copy", IconName::Copy, tx::copy(), tx::kbd_copy().into());
+        let copy_keys = self.keys(&[Command::TermCopy, Command::TermCopyOnly]);
+        let mut copy = entry("copy", IconName::Copy, tx::copy(), copy_keys);
         copy.enabled = has_sel;
-        let e = vec![copy, entry("paste", IconName::Paste, tx::paste(), tx::kbd_paste().into())];
+        // « Ctrl+V envoyé au distant » : le premier raccourci qui colle vraiment.
+        let ctrl_v_remote = self.st.borrow().settings.ctrl_v_remote;
+        let pastes = [Command::TermPaste, Command::TermPaste2, Command::TermPaste3];
+        let paste_keys = self.keys(pastes.get(usize::from(ctrl_v_remote)..).unwrap_or_default());
+        let e = vec![copy, entry("paste", IconName::Paste, tx::paste(), paste_keys)];
         self.menu_show(MenuTarget::Term { group, tab: id }, e, x, y);
         true
     }
@@ -399,7 +419,7 @@ impl App {
     }
 
     fn main_entries(&self, which: i32) -> Option<Vec<MenuEntry>> {
-        let cmd = |c: Command| self.combo_text(Owner::Command(c));
+        let cmd = |c: Command| self.keys(&[c]);
         let e = match which {
             0 => vec![
                 entry("session-new", IconName::Plus, tx::main_new_session(), cmd(Command::NewSession)),
@@ -420,7 +440,7 @@ impl App {
                     tx::main_refresh_statuses(),
                     cmd(Command::RefreshStatuses),
                 ),
-                entry("palette", IconName::Palette, tx::main_palette(), tx::kbd_palette().into()),
+                entry("palette", IconName::Palette, tx::main_palette(), cmd(Command::Palette)),
                 separator(),
                 entry(
                     "fullscreen",

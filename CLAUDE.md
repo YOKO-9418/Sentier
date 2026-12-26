@@ -61,7 +61,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Dialogues : défaut sûr (Entrée = dernier bouton), Échap = annuler, aucune touche au terminal
   sous un modal, JAMAIS sur fond transparent (V7 : seuls les fonds du terminal et de la vue
   Fichiers le sont ; opaques sous tout dialogue de sécurité et au verrouillage). Palettes
-  figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Ctrl+Maj+P fixe.
+  figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Raccourcis tous
+  modifiables (7.1.5, demande de l'utilisateur) ; la palette (Ctrl+Maj+P au départ) n'est jamais sans raccourci.
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
 - V6.1 : score de sécurité = fonction PURE (`core::security::score`) ; d'une clé, seul l'EN-TÊTE est lu (`core::keyinfo`,

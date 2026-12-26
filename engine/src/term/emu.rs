@@ -251,6 +251,21 @@ impl Emulator {
         }
     }
 
+    /// 7.1.5 : sélectionne tout le texte de l'onglet, historique compris, jusqu'à
+    /// la dernière ligne non vide (les lignes vides du bas ne sont pas copiées).
+    /// L'affichage ne défile pas. Onglet vide : aucune sélection.
+    pub fn select_all(&mut self) {
+        self.clear_selection();
+        let grid = self.term.grid();
+        let (top, bottom, last) = (grid.topmost_line(), grid.bottommost_line(), grid.last_column());
+        let end = (top.0..=bottom.0).rev().map(Line).find(|l| !grid[*l].is_clear());
+        let Some(end) = end else { return };
+        let mut sel = Selection::new(SelectionType::Simple, Point::new(top, Column(0)), Side::Left);
+        sel.update(Point::new(end, last), Side::Right);
+        self.term.selection = Some(sel);
+        self.force_full = true;
+    }
+
     /// Texte sélectionné (vide → `None`).
     pub fn selection_text(&self) -> Option<String> {
         self.term.selection_to_string().filter(|s| !s.is_empty())
@@ -297,6 +312,41 @@ mod tests {
 
     fn emu() -> Emulator {
         Emulator::with_defaults(GridSize { cols: 80, rows: 24 })
+    }
+
+    /// 7.1.5 : tout l'onglet, historique compris, quelle que soit la position
+    /// affichée ; lignes longues recollées, caractères larges gardés, pas de lignes
+    /// vides en trop ; remplacée par la sélection suivante, retirée comme les autres.
+    #[test]
+    fn v715_select_all_includes_history() {
+        let mut e = emu();
+        e.select_all();
+        assert_eq!(e.selection_text(), None, "onglet vide");
+        let mut want = Vec::new();
+        for i in 0..100 {
+            let l = if i == 50 { "x".repeat(200) } else { format!("ligne {i} 漢") };
+            e.feed(l.as_bytes());
+            e.feed(b"\r\n");
+            want.push(l);
+        }
+        for up in [0, 30, i32::MAX] {
+            e.scroll_lines(up);
+            let shown = e.display_offset();
+            e.select_all();
+            assert_eq!(e.selection_text().unwrap(), want.join("\n"), "{up}");
+            assert_eq!(e.display_offset(), shown, "l'affichage ne bouge pas");
+        }
+        e.clear_selection();
+        assert_eq!(e.selection_text(), None);
+        // Historique plein et tailles extrêmes : jamais de panique.
+        for (cols, rows) in [(1, 1), (2, 1), (500, 300)] {
+            let mut e = Emulator::with_defaults(GridSize::clamped(cols, rows));
+            for _ in 0..300 {
+                e.feed("漢字 abc\r\n".as_bytes());
+            }
+            e.select_all();
+            assert!(e.selection_text().is_some_and(|t| t.contains('c')), "{cols}x{rows}");
+        }
     }
 
     fn cell(e: &Emulator, line: i32, col: usize) -> alacritty_terminal::term::cell::Cell {
