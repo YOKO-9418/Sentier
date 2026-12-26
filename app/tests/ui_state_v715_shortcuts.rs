@@ -67,6 +67,24 @@ fn v715_console_shortcuts_and_settings_page() {
     keyboard_layout(&h, id, &mut rx);
     clean_view_always_has_an_exit(&h);
     imported_shortcuts_apply_now(&h);
+    nothing_left_when_locked(&h);
+}
+
+/// Audit S-2 : verrouillé pendant une capture : lignes et capture vidées ; la fenêtre
+/// restée ouverte est remplie à neuf au déverrouillage.
+fn nothing_left_when_locked(h: &Harness) {
+    h.app.shortcuts_open();
+    pick(h, Command::LockNow);
+    h.app.shortcuts_start();
+    h.app.lock_now();
+    assert!(!h.ui.get_unlocked());
+    assert!(!h.ui.get_shortcuts_capturing());
+    assert_eq!(h.ui.get_shortcuts_rows().row_count(), 0);
+    h.app.lock_hello();
+    assert!(h.wait_for(5000, || h.ui.get_unlocked()), "déverrouillage");
+    assert_eq!(h.ui.get_shortcuts_rows().row_count(), Command::ALL.len());
+    assert!(!h.ui.get_shortcuts_capturing());
+    h.app.shortcuts_close();
 }
 
 /// Avant : ceux en mémoire restaient, et écrasaient l'import au premier changement.
@@ -284,6 +302,10 @@ fn settings_page(h: &Harness, id: u64, rx: &mut Rx) {
     assert!(!ui.get_dialog_visible());
     assert!(ui.get_shortcuts_message().contains("Alt+K"), "{}", ui.get_shortcuts_message());
     assert_eq!(of(h, Command::TermPaste), Some(combo("Ctrl+V")));
+    // Palette : jamais une combinaison prise par Windows (Alt+F4), avec la raison.
+    capture(h, Command::Palette, ("\u{F707}", false, true, false));
+    assert!(ui.get_shortcuts_message().contains("Alt+F4"), "{}", ui.get_shortcuts_message());
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+Maj+P")));
     // Palette : jamais vide, sa combinaison jamais prise ; Ctrl+R (prise par la vue
     // Fichiers) : question, puis changée.
     pick(h, Command::Palette);
@@ -417,6 +439,12 @@ fn keyboard_layout(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "с");
     ctrl(h, "(");
     assert_eq!(sent(rx), "с(".as_bytes(), "réglage coupé : comme avant");
+    // Audit S-1 : la palette, elle, reste atteignable.
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+5"))));
+    ctrl(h, "(");
+    assert!(h.ui.get_palette_visible());
+    h.app.palette_close();
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+Maj+P"))));
     h.app.st.borrow_mut().settings.ctrl_by_layout = true;
     act(&|a| a.key_of = None);
     h.ui.set_prefs_tab(TAB_UI_GENERAL);

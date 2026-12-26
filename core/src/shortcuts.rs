@@ -561,13 +561,24 @@ impl Command {
     }
 
     /// 7.1.5 : une combinaison qui ne déclencherait JAMAIS cette commande est
-    /// refusée : dans une console (et pour la palette, qui doit s'ouvrir de
-    /// partout), sans Ctrl ni touche F ; dans la vue Fichiers, une touche de
-    /// navigation. La touche Windows n'est pas transmise aux deux vues.
+    /// refusée : dans une console, sans Ctrl ni touche F ; dans la vue Fichiers, une
+    /// touche de navigation. La touche Windows n'est pas transmise aux deux vues.
+    /// La palette doit pouvoir s'ouvrir partout et sur tout clavier (audit S-1) :
+    /// jamais une combinaison prise par Windows (Alt+F4, Ctrl+Échap) ou introuvable.
     #[must_use]
     pub fn accepts(self, combo: &Combo) -> bool {
         match (self, self.scope()) {
-            (Command::Palette, _) | (_, Scope::Terminal) => !combo.win && combo.should_trigger(true),
+            (Command::Palette, _) => {
+                !combo.alt
+                    && !combo.win
+                    && match combo.key {
+                        Key::Char(c) if c.is_ascii_digit() => combo.ctrl && !combo.shift,
+                        Key::Char(c) => combo.ctrl && c.is_ascii_uppercase(),
+                        Key::F(n) => (1..=12).contains(&n),
+                        _ => false,
+                    }
+            }
+            (_, Scope::Terminal) => !combo.win && combo.should_trigger(true),
             (_, Scope::Files) => !combo.win && !combo.is_navigation(),
             (_, Scope::Global) => true,
         }
@@ -860,7 +871,13 @@ impl Conflict {
                 "Navigation key of the Files view: it cannot be changed.",
             )
             .into(),
-            Conflict::Unusable(_) => tr(
+            // Seule la palette (portée générale) est dans ce cas.
+            Conflict::Unusable(Scope::Global) => tr(
+                "La palette de commandes doit pouvoir s'ouvrir partout : choisissez Ctrl avec une lettre, Ctrl avec un chiffre sans Maj, ou F1 à F12, sans Alt.",
+                "The command palette must open from anywhere: choose Ctrl with a letter, Ctrl with a digit without Shift, or F1 to F12, without Alt.",
+            )
+            .into(),
+            Conflict::Unusable(Scope::Terminal) => tr(
                 "Cette combinaison ne se déclencherait jamais dans une console : il faut Ctrl (sans Alt) ou une touche F, sans la touche Windows.",
                 "This combination would never trigger in a console: it needs Ctrl (without Alt) or an F key, without the Windows key.",
             )
@@ -1690,6 +1707,36 @@ mod tests {
                 assert_eq!(Combo::parse(&c.to_string()).ok(), Some(c));
                 assert_eq!(Combo::parse(&c.label(Lang::EnUs)).ok(), Some(c), "{s:?}");
             }
+        }
+    }
+
+    /// Audit S-1 : la palette garde un raccourci que l'on peut VRAIMENT taper.
+    #[test]
+    fn v715_palette_combo_is_always_typable() {
+        let palette = |v: &str| Bindings::from_entries([("palette", v), ("mode-epure", "")]);
+        for v in [
+            "Alt+F4",
+            "Alt+Maj+F4",
+            "Ctrl+Échap",
+            "Ctrl+Maj+Échap",
+            "Ctrl+漢",
+            "F24",
+            "Ctrl+Alt+P",
+            "Ctrl+Win+P",
+            "Ctrl+Maj+0",
+            "Ctrl+~",
+            "P",
+        ] {
+            let (b, rejected) = palette(v);
+            assert_eq!(b.map.get(&Command::Palette), Command::Palette.default_combo().as_ref(), "{v}");
+            assert_eq!(rejected, 1, "{v} : signalée");
+            let c = Combo::parse(v).unwrap();
+            let refused = classify(&c, &[], Owner::Command(Command::Palette), None);
+            assert_eq!(refused.first(), Some(&Conflict::Unusable(Scope::Global)), "{v}");
+        }
+        for v in ["Ctrl+K", "Ctrl+Maj+K", "Ctrl+0", "F1", "Maj+F12", "Ctrl+F4"] {
+            let (b, rejected) = palette(v);
+            assert_eq!((b.map.get(&Command::Palette).copied(), rejected), (Combo::parse(v).ok(), 0), "{v}");
         }
     }
 }

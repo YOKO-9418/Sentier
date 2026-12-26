@@ -325,6 +325,7 @@ impl App {
         self.security_clear();
         // 7.1.1 : rien n'attend la fin d'une fermeture animée : tout est vidé maintenant.
         self.tidy_flush();
+        self.shortcuts_lock();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
         let (hello_absent, blank, password_first) = {
@@ -366,6 +367,7 @@ impl App {
         // V4 E : le dernier panneau rouvre, contenu relu (identifiants SOCKS
         // réaffichés selon les règles V3 : tunnel sélectionné en marche).
         self.panel_unlock();
+        self.shortcuts_unlock();
         self.status(tx::unlocked(), false);
         self.blank_account_notice();
     }

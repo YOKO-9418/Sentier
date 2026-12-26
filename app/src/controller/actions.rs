@@ -56,7 +56,9 @@ pub struct ActionsState {
     pub key_of: Option<fn(char) -> Option<char>>,
     /// Enregistrements demandés, et dernier écrit (`in_order`).
     save_seq: u64,
-    saved: Arc<Mutex<u64>>,
+    pub(super) saved: Arc<Mutex<u64>>,
+    /// Enregistrement dont l'empreinte de `actions.json` est la référence.
+    fp_seq: u64,
 }
 
 /// Exécute l'enregistrement n° `seq`, un seul à la fois. `None` : un plus récent est
@@ -226,7 +228,8 @@ impl App {
     }
 
     /// Enregistre `actions.json` et `raccourcis.json` (tâche bloquante, écriture atomique).
-    /// L'empreinte SHA-256 des octets écrits devient la référence (V3 B6).
+    /// L'empreinte SHA-256 des octets écrits devient la référence (V3 B6), même si
+    /// `raccourcis.json` échoue ensuite ; jamais celle d'un enregistrement dépassé.
     fn save_actions_and_bindings(self: &Rc<Self>) {
         let (a, b, seq, saved) = {
             let mut st = self.st.borrow_mut();
@@ -239,18 +242,34 @@ impl App {
         self.blocking(
             move || {
                 in_order(&saved, seq, || {
-                    sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())
-                        .map(|()| sshclient_core::actions::fingerprint(&a))
-                        .and_then(|fp| {
-                            sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()).map(|()| fp)
-                        })
+                    sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())?;
+                    let fp = sshclient_core::actions::fingerprint(&a);
+                    Ok::<_, std::io::Error>((
+                        fp,
+                        sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()),
+                    ))
                 })
             },
-            move |app, r| match r {
-                // Un enregistrement plus récent est écrit ou en cours : son empreinte suivra.
-                Some(Ok(fp)) if app.st.borrow().act.save_seq == seq => app.set_actions_fingerprint(Some(fp)),
-                Some(Ok(_)) | None => {}
-                Some(Err(e)) => app.status(tx::not_saved(&e.to_string()), true),
+            move |app, r| {
+                let error = match r {
+                    None => None,
+                    Some(Err(e)) => Some(e),
+                    Some(Ok((fp, shortcuts))) => {
+                        let newest = {
+                            let act = &mut app.st.borrow_mut().act;
+                            let newest = seq > act.fp_seq;
+                            act.fp_seq = act.fp_seq.max(seq);
+                            newest
+                        };
+                        if newest {
+                            app.set_actions_fingerprint(Some(fp));
+                        }
+                        shortcuts.err()
+                    }
+                };
+                if let Some(e) = error {
+                    app.status(tx::not_saved(&e.to_string()), true);
+                }
             },
         );
     }
@@ -806,9 +825,21 @@ impl App {
 
     /// Page quittée ou Réglages fermés : capture arrêtée, lignes vidées.
     pub(super) fn shortcuts_page_leave(&self) {
-        if self.ui.get_shortcuts_visible() {
-            return;
+        if !self.ui.get_shortcuts_visible() {
+            self.shortcuts_lock();
         }
+    }
+
+    /// Déverrouillage : la fenêtre « Raccourcis » restée ouverte est remplie à neuf (la
+    /// page des Réglages l'est à sa reconstruction).
+    pub(super) fn shortcuts_unlock(self: &Rc<Self>) {
+        if self.ui.get_shortcuts_visible() {
+            self.shortcuts_fill();
+        }
+    }
+
+    /// Verrouillage : capture arrêtée, lignes vidées (audit S-2).
+    pub(super) fn shortcuts_lock(&self) {
         self.ui.set_shortcuts_capturing(false);
         self.ui.set_shortcuts_message(SharedString::default());
         self.ui.set_shortcuts_rows(ModelRc::default());
@@ -1039,10 +1070,14 @@ impl App {
 
     /// 7.1.5 : la frappe relue selon la disposition du clavier (réglage
     /// `ctrl_by_layout`), toujours APRÈS la frappe elle-même. `None` : rien de plus.
+    /// Réglage coupé, la palette seule reste trouvée ainsi (toujours atteignable).
     pub fn layout_press<'a>(&self, press: &KeyPress<'a>) -> Option<KeyPress<'a>> {
         let st = self.st.borrow();
         let key_of = st.act.key_of.unwrap_or(sshclient_platform::keyboard::key_of);
-        st.settings.ctrl_by_layout.then(|| by_layout(press, key_of)).flatten()
+        by_layout(press, key_of).filter(|l| {
+            st.settings.ctrl_by_layout
+                || Combo::from_press(l).as_ref() == st.act.bindings.map.get(&Command::Palette)
+        })
     }
 
     /// Combinaison d'une capture : la touche (Ctrl+0 pour Ctrl+à d'un AZERTY), pour

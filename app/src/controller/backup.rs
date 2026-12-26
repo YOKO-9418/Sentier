@@ -624,14 +624,18 @@ impl App {
         let n_actions = items.iter().filter(|i| matches!(i.kind, ItemKind::Action(_)) && i.include).count();
         let shortcuts = items.iter().any(|i| matches!(i.kind, ItemKind::Shortcuts) && i.include);
         let ctx = self.ctx.clone();
+        let saved = self.st.borrow().act.saved.clone();
         self.ui.set_import_visible(false);
         self.blocking(
-            move || apply(&ctx, &data, &items, locked),
+            move || {
+                // Jamais pendant un enregistrement des actions et raccourcis.
+                let _one_at_a_time = saved.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                apply(&ctx, &data, &items, locked)
+            },
             move |app, r| match r {
                 Ok(report) => {
                     app.journal("sauvegarde", "-", "importée");
                     let warn = if n_actions > 0 { tx::actions_warning() } else { "" };
-                    app.message(tx::import_done(), format!("{report}{warn}"), false);
                     app.load_sessions();
                     // actions.json vient d'être écrit par l'application : son empreinte devient la référence.
                     let (acts, _, fp) =
@@ -646,7 +650,10 @@ impl App {
                         app.st.borrow_mut().act.bindings = b;
                     }
                     app.st.borrow_mut().tun.list = tuns;
-                    let _ = app.st.borrow_mut().act.recheck_all();
+                    // Raccourcis retirés (déjà pris) : dits, jamais perdus en silence.
+                    let lost: String =
+                        app.st.borrow_mut().act.recheck_all().iter().map(|m| format!("\n{m}")).collect();
+                    app.message(tx::import_done(), format!("{report}{warn}{lost}"), false);
                     app.refresh_action_bar();
                     let (m, _) = Meta::load(&app.ctx.meta_path());
                     *app.ctx.meta.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = m;
