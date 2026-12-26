@@ -121,6 +121,8 @@ These project documents are written in French.
 - Every shortcut can be changed (Settings > Keyboard > Shortcuts), never global. In a
   console: Ctrl+A selects all, Ctrl+C and Ctrl+X copy the selection (without one, they go
   to the server), Ctrl+V pastes; start of line: Home or Ctrl+Shift+A.
+- Follows the keyboard chosen in Windows (QWERTY, QWERTZ, AZERTY, BÉPO, Greek, Cyrillic…),
+  Ctrl included: on a Russian keyboard, Ctrl and the C key interrupt a program.
 - Custom actions (local commands, no shell, confirmed by default), local log, manual
   and automatic lock.
 - User interface in **French** and **English (US)**, configurable date and number

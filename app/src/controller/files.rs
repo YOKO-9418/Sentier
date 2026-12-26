@@ -1193,7 +1193,13 @@ impl App {
                     Named(Key::Backspace) if ctrl && alt => Pressed::Char('h'),
                     k => k,
                 };
-                let Some(c) = command(&KeyPress { key, shift: false, ..press }) else { return false };
+                // 7.1.5 : puis la même touche, lue selon la disposition du clavier.
+                let layout = self.layout_press(&press);
+                let found = command(&KeyPress { key, shift: false, ..press })
+                    .or_else(|| layout.as_ref().and_then(command));
+                let Some(c) = found else {
+                    return layout.is_some_and(|l| self.user_shortcut(&l, false));
+                };
                 self.files_command(group, tab, side, c);
             }
         }

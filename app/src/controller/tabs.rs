@@ -12,7 +12,7 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
-use sshclient_core::shortcuts::{Command, Key, Pressed};
+use sshclient_core::shortcuts::{Command, Key, KeyPress, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use sshclient_core::tabstrip::{self, Overflow, Strip};
 use sshclient_core::usercmd::UserCommand;
@@ -27,7 +27,9 @@ use crate::i18n::tabs as tr;
 use crate::slint_keys::key_press;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
-use crate::term::input::{encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind};
+use crate::term::input::{
+    encode_mouse, map_key_by_layout, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind,
+};
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
 use crate::term::session::{self, TermCmd, TermEvent};
@@ -955,11 +957,7 @@ impl App {
         let press = key_press(text, ctrl, alt, shift, false);
         // 7.1.5 : raccourcis de la console, tous modifiables. Ceux qui n'ont rien à
         // faire (Ctrl+C sans sélection…) laissent la touche partir au serveur.
-        let command = {
-            let st = self.st.borrow();
-            st.act.bindings.terminal_command(&press, st.settings.ctrl_v_remote)
-        };
-        if command.is_some_and(|c| self.term_command(id, c, mode)) {
+        if self.term_shortcut(id, &press, mode) {
             return true;
         }
         // V6 : Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
@@ -984,13 +982,27 @@ impl App {
         if self.user_shortcut(&press, true) {
             return true;
         }
-        match map_key(&press, mode) {
+        // 7.1.5 : puis la même touche, lue selon la disposition du clavier.
+        let layout = self.layout_press(&press);
+        if layout.as_ref().is_some_and(|l| self.term_shortcut(id, l, mode) || self.user_shortcut(l, true)) {
+            return true;
+        }
+        match map_key_by_layout(&press, layout.as_ref(), mode) {
             KeyAction::Send(b) => {
                 self.send_input(id, b);
                 true
             }
             KeyAction::Ignore => false,
         }
+    }
+
+    /// Raccourci de la console pour cette frappe, s'il a quelque chose à faire.
+    fn term_shortcut(self: &Rc<Self>, id: u64, press: &KeyPress<'_>, mode: TermMode) -> bool {
+        let command = {
+            let st = self.st.borrow();
+            st.act.bindings.terminal_command(press, st.settings.ctrl_v_remote)
+        };
+        command.is_some_and(|c| self.term_command(id, c, mode))
     }
 
     /// Modifie l'affichage de la console `id`, puis la redessine.
@@ -1042,7 +1054,9 @@ impl App {
         if self.keys_blocked() {
             return true;
         }
-        self.user_shortcut(&key_press(text, ctrl, alt, shift, win), false)
+        let press = key_press(text, ctrl, alt, shift, win);
+        self.user_shortcut(&press, false)
+            || self.layout_press(&press).is_some_and(|l| self.user_shortcut(&l, false))
     }
 
     pub fn term_resized(self: &Rc<Self>, group: usize, w: f32, h: f32) {

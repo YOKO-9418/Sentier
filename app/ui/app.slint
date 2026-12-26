@@ -530,6 +530,9 @@ export component AppWindow inherits Window {
     in-out property <bool> prefs-wheel-zoom: true;
     in-out property <bool> prefs-wheel-plain: false;
     in-out property <bool> prefs-ctrl-v-remote: false;
+    in-out property <bool> prefs-ctrl-by-layout: true;
+    in property <string> prefs-keyboard;
+    callback prefs-keyboard-open();
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
@@ -1373,6 +1376,9 @@ export component AppWindow inherits Window {
             wheel-zoom <=> root.prefs-wheel-zoom;
             wheel-plain <=> root.prefs-wheel-plain;
             ctrl-v-remote <=> root.prefs-ctrl-v-remote;
+            ctrl-by-layout <=> root.prefs-ctrl-by-layout;
+            keyboard: root.prefs-keyboard;
+            keyboard-open => { root.prefs-keyboard-open(); }
             bg-opacity <=> root.prefs-opacity;
             acrylic <=> root.prefs-acrylic;
             ui-opacity <=> root.prefs-ui-opacity;

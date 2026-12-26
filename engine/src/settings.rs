@@ -186,6 +186,11 @@ pub struct Settings {
     /// au poste (`LOCAL_SECURITY_KEYS`).
     #[serde(deserialize_with = "lenient_false")]
     pub verify_password_first: bool,
+    /// 7.1.5 : une combinaison sans effet connu est relue selon la disposition du
+    /// clavier (AZERTY : Ctrl+à = Ctrl+0 ; russe : Ctrl+с = Ctrl+C). Activé ; seul
+    /// `false` le coupe. Clavier de CE poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub ctrl_by_layout: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -213,14 +218,15 @@ pub const APPEARANCE_KEYS: [&str; 15] = [
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
 /// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
 /// 7.1.3 : + `ctrl_v_remote` (une sauvegarde ne rend jamais Ctrl+V au distant).
-/// 7.1.5 : + `verify_password_first` (compte de CE poste).
-pub const LOCAL_SECURITY_KEYS: [&str; 6] = [
+/// 7.1.5 : + `verify_password_first` (compte de CE poste), `ctrl_by_layout` (son clavier).
+pub const LOCAL_SECURITY_KEYS: [&str; 7] = [
     "hello_each_connection",
     "hello_grace_min",
     "blank_account_warned",
     "windows_account_blank",
     "ctrl_v_remote",
     "verify_password_first",
+    "ctrl_by_layout",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -443,6 +449,7 @@ impl Default for Settings {
             ctrl_v_remote: false,
             ui_tab_overflow: sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
             verify_password_first: false,
+            ctrl_by_layout: true,
         }
     }
 }
@@ -551,6 +558,7 @@ impl Settings {
         self.windows_account_blank = local.windows_account_blank;
         self.ctrl_v_remote = local.ctrl_v_remote;
         self.verify_password_first = local.verify_password_first;
+        self.ctrl_by_layout = local.ctrl_by_layout;
     }
 
     /// 7.1.5 : mot de passe Windows d'abord ? Sans objet pour un compte connu sans mot
@@ -1307,5 +1315,20 @@ mod tests {
         assert_eq!(Settings::load(&p).0, on);
         let blank = Settings { windows_account_blank: Some(true), ..on };
         assert!(!blank.password_first(), "compte sans mot de passe : [Déverrouiller]");
+    }
+
+    /// 7.1.5 : `ctrl_by_layout` : seul `false` le coupe ; réglage de ce poste.
+    #[test]
+    fn v715_ctrl_by_layout_lenient_and_never_imported() {
+        for (value, want) in
+            [("true", true), ("false", false), ("0", true), ("null", true), ("[false]", true)]
+        {
+            let s: Settings = serde_json::from_str(&format!("{{\"ctrl_by_layout\": {value}}}")).unwrap();
+            assert_eq!(s.ctrl_by_layout, want, "{value}");
+        }
+        assert!(LOCAL_SECURITY_KEYS.contains(&"ctrl_by_layout"));
+        let mut imported = Settings { ctrl_by_layout: false, ..Settings::default() };
+        imported.keep_local_security_of(&Settings::default());
+        assert!(imported.ctrl_by_layout);
     }
 }

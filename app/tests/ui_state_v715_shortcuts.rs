@@ -13,7 +13,7 @@ use slint::{ComponentHandle, Model};
 use sshclient_app::controller::backup::{ImportItem, ItemKind};
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::i18n::actions as tx;
-use sshclient_app::prefs_tabs::{TAB_SHORTCUTS, TAB_UI_GENERAL};
+use sshclient_app::prefs_tabs::{TAB_KEYBOARD, TAB_SHORTCUTS, TAB_UI_GENERAL};
 use sshclient_app::settings::Settings;
 use sshclient_app::term::session::TermCmd;
 use sshclient_app::ui::KeyHints;
@@ -63,6 +63,7 @@ fn v715_console_shortcuts_and_settings_page() {
         eprintln!("copie non exécutée hors CI (elle écrirait dans le presse-papiers du poste)");
     }
     settings_page(&h, id, &mut rx);
+    keyboard_layout(&h, id, &mut rx);
     clean_view_always_has_an_exit(&h);
     imported_shortcuts_apply_now(&h);
 }
@@ -306,6 +307,80 @@ fn settings_page(h: &Harness, id: u64, rx: &mut Rx) {
     assert_eq!(ui.global::<KeyHints>().get_files_rename(), "F2");
     h.app.prefs_cancel();
     ui.set_prefs_tab(TAB_UI_GENERAL);
+}
+
+/// AZERTY et russe simulés (les vrais : `platform::keyboard`, CI Windows).
+fn simulated(c: char) -> Option<char> {
+    Some(match c {
+        'à' => '0',
+        '(' => '5',
+        'é' => '2',
+        '$' => '\u{1d}',
+        'с' => 'c',
+        'ф' => 'a',
+        'Ф' => 'A',
+        'к' => 'r',
+        _ => return None,
+    })
+}
+
+/// Combinaisons relues selon le clavier, réglage compris.
+fn keyboard_layout(h: &Harness, id: u64, rx: &mut Rx) {
+    let act =
+        |f: &dyn Fn(&mut sshclient_app::controller::actions::ActionsState)| f(&mut h.app.st.borrow_mut().act);
+    act(&|a| a.key_of = Some(simulated));
+    feed(h, id, b"\x1b[2J\x1b[3J\x1b[Habc");
+    // Codes de contrôle : chiffres, symbole de la disposition, lettres cyrilliques.
+    for (t, want) in [("(", 0x1d), ("é", 0x00), ("$", 0x1d), ("с", 0x03), ("к", 0x12)] {
+        ctrl(h, t);
+        assert_eq!(sent(rx), [want], "Ctrl+{t}");
+    }
+    // Raccourcis : Ctrl+0 (taille du texte), Ctrl+A et Ctrl+Maj+A cyrilliques.
+    ctrl(h, "à");
+    ctrl(h, "ф");
+    assert_eq!((selection(h, id).as_deref(), sent(rx)), (Some("abc"), vec![]));
+    ctrl(h, "Ф");
+    assert_eq!(sent(rx), [0x01]);
+    // Texte tapé, touche sans autre sens, Alt : jamais changés.
+    for (t, c, a, want) in [
+        ("à", false, false, "à"),
+        ("(", false, false, "("),
+        ("ù", true, false, "ù"),
+        ("с", false, true, "\u{1b}с"),
+    ] {
+        assert!(h.app.term_key(0, t, c, a, false));
+        assert_eq!(sent(rx), want.as_bytes(), "« {t} »");
+    }
+    // Un raccourci choisi sur le caractère lui-même passe avant la touche.
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+À"))));
+    ctrl(h, "à");
+    assert!(h.ui.get_palette_visible());
+    h.app.palette_close();
+    // Hors de la console : raccourcis généraux aussi (Ctrl+5 : la touche « ( »).
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+5"))));
+    assert!(h.app.global_key("(", true, false, false, false));
+    assert!(h.ui.get_palette_visible());
+    h.app.palette_close();
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+Maj+P"))));
+    // Capture : la touche, pour que le conflit avec Ctrl+0 soit vu.
+    h.app.shortcuts_open();
+    capture(h, Command::LockNow, ("à", true, false, false));
+    assert_eq!(h.ui.get_dialog_title(), tx::combo_in_use("Ctrl+0"));
+    h.app.dialog_button(1);
+    h.app.shortcuts_close();
+    // Page « Disposition » : clavier nommé, réglage appliqué et enregistré.
+    h.app.prefs_open();
+    h.ui.set_prefs_tab(TAB_KEYBOARD);
+    assert!(h.wait_for(2000, || !h.ui.get_prefs_keyboard().is_empty()), "clavier nommé");
+    assert!(h.ui.get_prefs_ctrl_by_layout());
+    h.ui.set_prefs_ctrl_by_layout(false);
+    h.app.prefs_apply();
+    ctrl(h, "с");
+    ctrl(h, "(");
+    assert_eq!(sent(rx), "с(".as_bytes(), "réglage coupé : comme avant");
+    h.app.st.borrow_mut().settings.ctrl_by_layout = true;
+    act(&|a| a.key_of = None);
+    h.ui.set_prefs_tab(TAB_UI_GENERAL);
 }
 
 /// La palette, changée, ouvre toujours la sortie du mode épuré.

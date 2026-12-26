@@ -120,6 +120,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 - Tous les raccourcis sont modifiables (Réglages > Clavier > Raccourcis), jamais globaux.
   Dans une console : Ctrl+A sélectionne tout, Ctrl+C et Ctrl+X copient la sélection (sans
   sélection, ils partent au serveur), Ctrl+V colle ; début de ligne : Début ou Ctrl+Maj+A.
+- Suit le clavier choisi dans Windows (QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique…), y
+  compris avec Ctrl : sur un clavier russe, Ctrl et la touche C interrompent un programme.
 - Actions personnalisées (commandes locales, sans shell, confirmées par défaut),
   journal local, verrouillage manuel et automatique.
 - Interface en **français** et en **anglais (États-Unis)**, formats de date et de

@@ -16,6 +16,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use sshclient_core::actions::{
     clean_output, run_local, split_arguments, summary, Action, ActionKind, Actions,
 };
+use sshclient_core::keyboards::by_layout;
 use sshclient_core::limits::MAX_ACTION_OUTPUT_BYTES;
 use sshclient_core::shortcuts::{
     classify, recheck, Bindings, Combo, Command, Conflict, KeyPress, Owner, Scope,
@@ -51,6 +52,8 @@ pub struct ActionsState {
     /// (« Réaffecter » choisi pendant la capture dans le formulaire).
     pub form_reassign: Vec<Owner>,
     pub form_capturing: bool,
+    /// 7.1.5 : sens d'une touche selon le clavier (`None` : Windows ; bancs : simulé).
+    pub key_of: Option<fn(char) -> Option<char>>,
     /// Enregistrements demandés, et dernier écrit (`in_order`).
     save_seq: u64,
     saved: Arc<Mutex<u64>>,
@@ -508,7 +511,7 @@ impl App {
         if !self.st.borrow().act.form_capturing {
             return;
         }
-        let Some(combo) = Combo::from_press(&key_press(text, ctrl, alt, shift, win)) else { return };
+        let Some(combo) = self.captured_combo(&key_press(text, ctrl, alt, shift, win)) else { return };
         self.action_form_cancel_capture();
         let probe = sshclient_platform::hotkey::probe(&combo);
         let conflicts = self.st.borrow().act.form_conflicts(&combo, probe);
@@ -897,7 +900,7 @@ impl App {
     pub fn shortcuts_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) {
         let Some(row) = self.st.borrow().act.capturing else { return };
         // Modificateur seul : on attend la touche.
-        let Some(combo) = Combo::from_press(&key_press(text, ctrl, alt, shift, win)) else { return };
+        let Some(combo) = self.captured_combo(&key_press(text, ctrl, alt, shift, win)) else { return };
         self.shortcuts_cancel_capture();
         let Some(owner) = self.st.borrow().act.rows.get(row).copied() else { return };
         let probe = sshclient_platform::hotkey::probe(&combo);
@@ -995,6 +998,20 @@ impl App {
     /// transmise au terminal distant ni à une commande.
     pub fn keys_blocked(&self) -> bool {
         !self.ui.get_unlocked() || self.modal_open()
+    }
+
+    /// 7.1.5 : la frappe relue selon la disposition du clavier (réglage
+    /// `ctrl_by_layout`), toujours APRÈS la frappe elle-même. `None` : rien de plus.
+    pub fn layout_press<'a>(&self, press: &KeyPress<'a>) -> Option<KeyPress<'a>> {
+        let st = self.st.borrow();
+        let key_of = st.act.key_of.unwrap_or(sshclient_platform::keyboard::key_of);
+        st.settings.ctrl_by_layout.then(|| by_layout(press, key_of)).flatten()
+    }
+
+    /// Combinaison d'une capture : la touche (Ctrl+0 pour Ctrl+à d'un AZERTY), pour
+    /// que les conflits soient vus.
+    fn captured_combo(&self, press: &KeyPress<'_>) -> Option<Combo> {
+        self.layout_press(press).as_ref().and_then(Combo::from_press).or_else(|| Combo::from_press(press))
     }
 
     /// Raccourci assigné ? `in_text` : terminal ou champ de saisie (règle de

@@ -29,6 +29,8 @@ pub mod fonts;
 #[cfg(windows)]
 pub mod hotkey;
 #[cfg(windows)]
+pub mod keyboard;
+#[cfg(windows)]
 pub mod locale;
 #[cfg(windows)]
 pub mod monitors;

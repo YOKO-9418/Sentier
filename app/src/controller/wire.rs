@@ -247,6 +247,7 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_tab_changed(|i| with_app(|a| a.prefs_tab_changed(i)));
     ui.on_prefs_sec_open(|| with_app(|a| a.security_open()));
     ui.on_prefs_sec_recompute(|| with_app(|a| a.security_open()));
+    ui.on_prefs_keyboard_open(|| with_app(|a| a.keyboard_open()));
     ui.on_prefs_conn_open(|| with_app(|a| a.ssh_conn_open()));
     ui.on_sidebar_toggled(|| with_app(|a| a.settings_changed()));
     ui.on_menu(|cmd| with_app(|a| a.menu(cmd.as_str())));

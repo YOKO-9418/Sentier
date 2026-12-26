@@ -18,6 +18,7 @@ pub mod fontfile;
 pub mod idle;
 pub mod journal;
 pub mod jump;
+pub mod keyboards;
 pub mod keygen;
 pub mod keyinfo;
 pub mod keys;

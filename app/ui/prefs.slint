@@ -95,6 +95,10 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <bool> wheel-plain: false;
     // 7.1.3 : Ctrl+V envoyé au distant au lieu de coller (désactivé par défaut).
     in-out property <bool> ctrl-v-remote: false;
+    // 7.1.5 : page « Disposition » : clavier détecté (lu à la construction de la page).
+    in-out property <bool> ctrl-by-layout: true;
+    in property <string> keyboard;
+    callback keyboard-open();
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
@@ -174,9 +178,9 @@ export component PrefsDialog inherits DialogFrame {
     card-width: 760px;
     animate-open: true;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH"), @tr("Raccourcis")];
-    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité"), @tr("Clavier")];
-    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect, IconName.edit];
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH"), @tr("Raccourcis"), @tr("Disposition")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité"), @tr("Clavier"), @tr("Clavier")];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect, IconName.edit, IconName.settings];
     close => { if root.shortcuts-capturing { root.shortcuts-cancel-capture(); } else { root.cancel(); } }
     nav-footer: root.version;
     nav-footer-link: @tr("À propos de Sentier…");
@@ -820,6 +824,33 @@ export component PrefsDialog inherits DialogFrame {
             default => { root.shortcuts-default(); }
             reset => { root.shortcuts-reset(); }
             cancel-capture => { root.shortcuts-cancel-capture(); }
+        }
+    }
+
+    // ── Disposition (7.1.5) ──
+    if root.current-tab == 7: VerticalLayout {
+        min-height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        init => { root.keyboard-open(); }
+        ConnItem { label: @tr("Clavier détecté"); value: root.keyboard; }
+        Text {
+            text: @tr("Sentier suit la disposition choisie dans Windows, quelle qu'elle soit : QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique… Pour en changer : Windows+Espace.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Ctrl suit la disposition du clavier");
+            checked <=> root.ctrl-by-layout;
+        }
+        Text {
+            text: root.ctrl-by-layout
+                ? @tr("Une combinaison sans effet propre vaut celle de la même touche. AZERTY : Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Clavier russe ou grec : Ctrl et la touche C = Ctrl+C.")
+                : @tr("Seul le caractère tapé compte. AZERTY : Ctrl+à n'est pas Ctrl+0. Clavier russe ou grec : Ctrl et la touche C n'interrompent pas un programme.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
         }
     }
 }

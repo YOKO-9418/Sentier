@@ -116,6 +116,38 @@ fn named_key(k: Key, m: Mods, app_cursor: bool) -> KeyAction {
     }
 }
 
+/// 7.1.5 : `map_key`, mais Ctrl + un caractère sans code connu (AZERTY : Ctrl+« ( » de la
+/// touche 5 ; russe : Ctrl+« с ») envoie celui de la même touche lue selon la
+/// disposition du clavier (`core::keyboards::by_layout`).
+pub fn map_key_by_layout(p: &KeyPress<'_>, layout: Option<&KeyPress<'_>>, mode: TermMode) -> KeyAction {
+    let code = |k: &KeyPress<'_>| match k.key {
+        Pressed::Char(c) => control_byte(c),
+        _ => None,
+    };
+    match layout {
+        Some(l) if p.ctrl && !p.alt && code(p).is_none() && code(l).is_some() => map_key(l, mode),
+        _ => map_key(p, mode),
+    }
+}
+
+/// Octet de Ctrl + `c` (`None` : aucun, le caractère part tel quel).
+fn control_byte(c: char) -> Option<u8> {
+    match c {
+        // Certains systèmes livrent déjà le caractère de contrôle ; 7.1.5 : ^[ à ^_
+        // donnés par la disposition du clavier.
+        '\u{1}'..='\u{1f}' => u8::try_from(u32::from(c)).ok(),
+        'a'..='z' | 'A'..='Z' => Some(c.to_ascii_lowercase() as u8 & 0x1f),
+        ' ' | '@' | '2' => Some(0),
+        '[' | '3' => Some(0x1b),
+        '\\' | '4' => Some(0x1c),
+        ']' | '5' => Some(0x1d),
+        '^' | '6' => Some(0x1e),
+        '_' | '-' | '/' | '7' => Some(0x1f),
+        '8' | '?' => Some(0x7f),
+        _ => None,
+    }
+}
+
 /// Un caractère : tel quel, Ctrl+caractère (contrôle), Alt+caractère (ÉCHAP).
 fn char_key(c: char, m: Mods) -> KeyAction {
     let text = || c.to_string().into_bytes();
@@ -128,20 +160,7 @@ fn char_key(c: char, m: Mods) -> KeyAction {
         return KeyAction::Send(text());
     }
     if m.ctrl {
-        let ctl = match c {
-            // Certains systèmes livrent déjà le caractère de contrôle.
-            '\u{1}'..='\u{1a}' => Some(u8::try_from(u32::from(c)).unwrap_or(0)),
-            'a'..='z' | 'A'..='Z' => Some(c.to_ascii_lowercase() as u8 & 0x1f),
-            ' ' | '@' | '2' => Some(0),
-            '[' | '3' => Some(0x1b),
-            '\\' | '4' => Some(0x1c),
-            ']' | '5' => Some(0x1d),
-            '^' | '6' => Some(0x1e),
-            '_' | '-' | '/' | '7' => Some(0x1f),
-            '8' | '?' => Some(0x7f),
-            _ => None,
-        };
-        if let Some(b) = ctl {
+        if let Some(b) = control_byte(c) {
             return esc(vec![b], m);
         }
     }
@@ -303,6 +322,28 @@ mod tests {
         for (text, m, mode, want) in table {
             assert_eq!(send(text, *m, *mode), want.to_vec(), "{text:?} {m:?} {mode:?}");
         }
+    }
+
+    /// 7.1.5 : la relecture selon le clavier ne sert qu'à Ctrl + un caractère sans code.
+    #[test]
+    fn v715_layout_only_fills_a_missing_control_code() {
+        let n = TermMode::empty();
+        let p = |c, ctrl, alt| KeyPress { key: Pressed::Char(c), ctrl, alt, shift: false, win: false };
+        let sent = |c, layout: Option<char>, ctrl, alt| {
+            let l = layout.map(|l| p(l, ctrl, alt));
+            map_key_by_layout(&p(c, ctrl, alt), l.as_ref(), n)
+        };
+        let raw = |s: &str| KeyAction::Send(s.as_bytes().to_vec());
+        assert_eq!(sent('с', Some('c'), true, false), KeyAction::Send(vec![3]));
+        assert_eq!(sent('(', Some('5'), true, false), KeyAction::Send(vec![0x1d]));
+        assert_eq!(sent('$', Some('\u{1d}'), true, false), KeyAction::Send(vec![0x1d]));
+        // Code déjà connu, relu sans code, rien à relire, Alt, texte : inchangés.
+        assert_eq!(sent('_', Some('8'), true, false), KeyAction::Send(vec![0x1f]));
+        assert_eq!(sent('à', Some('0'), true, false), raw("à"));
+        assert_eq!(sent('с', None, true, false), raw("с"));
+        assert_eq!(sent('с', Some('c'), false, true), raw("\u{1b}с"));
+        assert_eq!(sent('с', Some('c'), true, true), raw("с"));
+        assert_eq!(sent('с', Some('c'), false, false), raw("с"));
     }
 
     #[test]

@@ -10,8 +10,8 @@ use harness::Harness;
 use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, Model, SharedString};
 use sshclient_app::prefs_tabs::{
-    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_SECURITY, TAB_SHORTCUTS, TAB_SSH_CONNECTION,
-    TAB_UI_APPEARANCE, TAB_UI_GENERAL,
+    TAB_CONSOLE_APPEARANCE, TAB_CONSOLE_BEHAVIOUR, TAB_KEYBOARD, TAB_SECURITY, TAB_SHORTCUTS,
+    TAB_SSH_CONNECTION, TAB_UI_APPEARANCE, TAB_UI_GENERAL,
 };
 
 #[test]
@@ -82,8 +82,10 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     // Forme Maj+Tab = Backtab (winit) avec Ctrl.
     chord(h, &[Key::Control], key_of(Key::Backtab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
-    // Bouclage : précédent depuis Général = dernier onglet (7.1.5 : « Raccourcis »),
-    // puis « Connexion SSH », puis « Protection locale » (ex-« Sécurité », dont la page lance le calcul).
+    // Bouclage : précédent depuis Général = dernier onglet (7.1.5 : « Disposition »),
+    // puis « Raccourcis », « Connexion SSH », puis « Protection locale » (ex-« Sécurité », dont la page lance le calcul).
+    chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_KEYBOARD);
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SHORTCUTS);
     chord(h, &[Key::Control, Key::Shift], key_of(Key::Tab));
@@ -94,6 +96,8 @@ fn tabs_keyboard_values_kept_and_terminal_untouched(h: &Harness) {
     assert_eq!(h.ui.get_prefs_tab(), TAB_SSH_CONNECTION);
     chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_SHORTCUTS);
+    chord(h, &[Key::Control], key_of(Key::Tab));
+    assert_eq!(h.ui.get_prefs_tab(), TAB_KEYBOARD);
     chord(h, &[Key::Control], key_of(Key::Tab));
     assert_eq!(h.ui.get_prefs_tab(), TAB_UI_GENERAL);
     assert_eq!(active_term_tab(h), Some(101), "jamais l'onglet de terminal sous les Réglages");

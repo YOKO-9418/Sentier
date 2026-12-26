@@ -937,3 +937,21 @@ msgstr "Original colors of this theme"
 
 msgid "À propos de Sentier…"
 msgstr "About Sentier…"
+
+msgid "Disposition"
+msgstr "Layout"
+
+msgid "Clavier détecté"
+msgstr "Detected keyboard"
+
+msgid "Sentier suit la disposition choisie dans Windows, quelle qu'elle soit : QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique… Pour en changer : Windows+Espace."
+msgstr "Sentier follows the layout chosen in Windows, whatever it is: QWERTY, QWERTZ, AZERTY, BÉPO, Greek, Cyrillic… To change it: Windows+Space."
+
+msgid "Ctrl suit la disposition du clavier"
+msgstr "Ctrl follows the keyboard layout"
+
+msgid "Une combinaison sans effet propre vaut celle de la même touche. AZERTY : Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Clavier russe ou grec : Ctrl et la touche C = Ctrl+C."
+msgstr "A combination with no effect of its own counts as the one for the same key. AZERTY: Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Russian or Greek keyboard: Ctrl and the C key = Ctrl+C."
+
+msgid "Seul le caractère tapé compte. AZERTY : Ctrl+à n'est pas Ctrl+0. Clavier russe ou grec : Ctrl et la touche C n'interrompent pas un programme."
+msgstr "Only the typed character counts. AZERTY: Ctrl+à is not Ctrl+0. Russian or Greek keyboard: Ctrl and the C key do not interrupt a program."

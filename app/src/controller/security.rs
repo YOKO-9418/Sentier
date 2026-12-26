@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use slint::{ModelRc, SharedString, VecModel};
+use sshclient_core::keyboards;
 use sshclient_core::limits::{MAX_SECURITY_KEYS, MAX_SECURITY_SESSIONS};
 use sshclient_core::security::{
     self, HostKeyMode, KeyState, SecurityInputs, SecurityReport, SocksFacts, Status,
@@ -163,6 +164,13 @@ impl App {
         if tab != TAB_SHORTCUTS {
             self.shortcuts_page_leave();
         }
+    }
+
+    /// 7.1.5 : page « Disposition » construite : nom du clavier actif.
+    pub fn keyboard_open(self: &Rc<Self>) {
+        let id = sshclient_platform::keyboard::layout_id();
+        let name = id.map_or_else(|| crate::i18n::app::keyboard_unknown().into(), |i| keyboards::name(&i));
+        self.ui.set_prefs_keyboard(name.into());
     }
 
     /// 7.1.3 : page « Connexion SSH » construite : instantané des noms négociés
