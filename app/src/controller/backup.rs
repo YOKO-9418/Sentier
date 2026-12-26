@@ -622,6 +622,7 @@ impl App {
         let items = std::mem::take(&mut self.st.borrow_mut().backup.items);
         let locked = self.st.borrow().locked_mode;
         let n_actions = items.iter().filter(|i| matches!(i.kind, ItemKind::Action(_)) && i.include).count();
+        let shortcuts = items.iter().any(|i| matches!(i.kind, ItemKind::Shortcuts) && i.include);
         let ctx = self.ctx.clone();
         self.ui.set_import_visible(false);
         self.blocking(
@@ -638,6 +639,12 @@ impl App {
                     let (tuns, _) = Tunnels::load(&app.ctx.data_dir.join(crate::datafiles::TUNNELS));
                     app.set_actions_fingerprint(fp);
                     app.st.borrow_mut().act.actions = acts;
+                    // 7.1.5 : raccourcis importés actifs tout de suite (avant, ceux en
+                    // mémoire les écrasaient au premier enregistrement).
+                    if shortcuts {
+                        let (b, _) = Bindings::load(&app.ctx.data_dir.join(crate::datafiles::SHORTCUTS));
+                        app.st.borrow_mut().act.bindings = b;
+                    }
                     app.st.borrow_mut().tun.list = tuns;
                     let _ = app.st.borrow_mut().act.recheck_all();
                     app.refresh_action_bar();

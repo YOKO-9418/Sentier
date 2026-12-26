@@ -10,12 +10,14 @@ mod harness;
 
 use harness::Harness;
 use slint::{ComponentHandle, Model};
+use sshclient_app::controller::backup::{ImportItem, ItemKind};
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::i18n::actions as tx;
 use sshclient_app::prefs_tabs::{TAB_SHORTCUTS, TAB_UI_GENERAL};
 use sshclient_app::settings::Settings;
 use sshclient_app::term::session::TermCmd;
 use sshclient_app::ui::KeyHints;
+use sshclient_core::backup::BackupData;
 use sshclient_core::shortcuts::{Bindings, Combo, Command, Owner};
 use tokio::sync::mpsc;
 
@@ -62,6 +64,37 @@ fn v715_console_shortcuts_and_settings_page() {
     }
     settings_page(&h, id, &mut rx);
     clean_view_always_has_an_exit(&h);
+    imported_shortcuts_apply_now(&h);
+}
+
+/// Avant : ceux en mémoire restaient, et écrasaient l'import au premier changement.
+fn imported_shortcuts_apply_now(h: &Harness) {
+    let before = of(h, Command::Palette);
+    let import = |include: bool| {
+        {
+            let mut st = h.app.st.borrow_mut();
+            st.backup.data = Some(BackupData {
+                version: 1,
+                raccourcis: serde_json::json!({"raccourcis": {"verrouiller": "Ctrl+Alt+L", "palette": ""}}),
+                ..BackupData::default()
+            });
+            st.backup.items = vec![ImportItem {
+                kind: ItemKind::Shortcuts,
+                name: String::new(),
+                conflict: true,
+                valid: Ok(()),
+                include,
+            }];
+        }
+        h.app.import_apply();
+        assert!(h.wait_for(5000, || h.ui.get_dialog_visible()), "compte rendu");
+        h.app.dialog_button(0);
+    };
+    import(false);
+    assert_eq!((of(h, Command::LockNow), of(h, Command::Palette)), (None, before), "non choisis");
+    import(true);
+    assert_eq!(of(h, Command::LockNow), Some(combo("Ctrl+Alt+L")));
+    assert_eq!(of(h, Command::Palette), Some(combo("Ctrl+Maj+P")), "palette jamais vide");
 }
 
 fn feed(h: &Harness, id: u64, b: &[u8]) {

@@ -81,7 +81,7 @@ pub fn report_tunnels(n: usize) -> String {
     }
 }
 pub fn report_shortcuts() -> &'static str {
-    t("raccourcis (revérifiés au prochain démarrage)", "shortcuts (rechecked at next startup)")
+    t("raccourcis clavier", "keyboard shortcuts")
 }
 pub fn report_settings() -> &'static str {
     t("réglages (au prochain démarrage)", "settings (at next startup)")

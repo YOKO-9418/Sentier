@@ -9,7 +9,7 @@
 //!   `core::shortcuts`), dans la fenêtre « Raccourcis » ou la page des Réglages.
 
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -51,6 +51,19 @@ pub struct ActionsState {
     /// (« Réaffecter » choisi pendant la capture dans le formulaire).
     pub form_reassign: Vec<Owner>,
     pub form_capturing: bool,
+    /// Enregistrements demandés, et dernier écrit (`in_order`).
+    save_seq: u64,
+    saved: Arc<Mutex<u64>>,
+}
+
+/// Exécute l'enregistrement n° `seq`, un seul à la fois. `None` : un plus récent est
+/// déjà écrit (les tâches bloquantes peuvent finir dans le désordre).
+fn in_order<T>(saved: &Mutex<u64>, seq: u64, work: impl FnOnce() -> T) -> Option<T> {
+    let mut last = saved.lock().unwrap_or_else(PoisonError::into_inner);
+    (seq > *last).then(|| {
+        *last = seq;
+        work()
+    })
 }
 
 impl ActionsState {
@@ -194,23 +207,29 @@ impl App {
     /// Enregistre `actions.json` et `raccourcis.json` (tâche bloquante, écriture atomique).
     /// L'empreinte SHA-256 des octets écrits devient la référence (V3 B6).
     fn save_actions_and_bindings(self: &Rc<Self>) {
-        let (a, b) = {
-            let st = self.st.borrow();
-            (st.act.actions.to_json(), st.act.bindings.to_json())
+        let (a, b, seq, saved) = {
+            let mut st = self.st.borrow_mut();
+            let act = &mut st.act;
+            act.save_seq = act.save_seq.saturating_add(1);
+            (act.actions.to_json(), act.bindings.to_json(), act.save_seq, act.saved.clone())
         };
         let (pa, pb) = (self.actions_path(), self.bindings_path());
         let ctx = self.ctx.clone();
         self.blocking(
             move || {
-                sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())
-                    .map(|()| sshclient_core::actions::fingerprint(&a))
-                    .and_then(|fp| {
-                        sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()).map(|()| fp)
-                    })
+                in_order(&saved, seq, || {
+                    sshclient_core::appfile::write_atomic(&pa, &a, ctx.replacer.as_ref())
+                        .map(|()| sshclient_core::actions::fingerprint(&a))
+                        .and_then(|fp| {
+                            sshclient_core::appfile::write_atomic(&pb, &b, ctx.replacer.as_ref()).map(|()| fp)
+                        })
+                })
             },
-            |app, r| match r {
-                Ok(fp) => app.set_actions_fingerprint(Some(fp)),
-                Err(e) => app.status(tx::not_saved(&e.to_string()), true),
+            move |app, r| match r {
+                // Un enregistrement plus récent est écrit ou en cours : son empreinte suivra.
+                Some(Ok(fp)) if app.st.borrow().act.save_seq == seq => app.set_actions_fingerprint(Some(fp)),
+                Some(Ok(_)) | None => {}
+                Some(Err(e)) => app.status(tx::not_saved(&e.to_string()), true),
             },
         );
     }
@@ -1126,5 +1145,16 @@ mod tests {
         assert!(s.recheck_all().is_empty());
         assert_eq!(s.owner_name(Owner::Action(id)), "action « a »");
         assert!(s.actions.get(id).unwrap().confirmer);
+    }
+
+    /// 7.1.5 : deux changements rapprochés, écrits dans le désordre : le plus récent reste.
+    #[test]
+    fn v715_an_older_save_never_overwrites_a_newer_one() {
+        let (saved, file) = (Mutex::new(0), std::cell::Cell::new("départ"));
+        assert_eq!(in_order(&saved, 2, || file.set("second")), Some(()));
+        assert_eq!(in_order(&saved, 1, || file.set("premier")), None);
+        assert_eq!(file.get(), "second");
+        assert_eq!(in_order(&saved, 3, || file.set("troisième")), Some(()));
+        assert_eq!(file.get(), "troisième");
     }
 }
