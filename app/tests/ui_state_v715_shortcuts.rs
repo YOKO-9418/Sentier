@@ -440,8 +440,8 @@ fn keyboard_layout(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "(");
     assert_eq!(sent(rx), "с(".as_bytes(), "réglage coupé : comme avant");
     // Audit S-1 : la palette, elle, reste atteignable.
-    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+5"))));
-    ctrl(h, "(");
+    act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+R"))));
+    ctrl(h, "к");
     assert!(h.ui.get_palette_visible());
     h.app.palette_close();
     act(&|a| a.set_combo(Owner::Command(Command::Palette), Some(combo("Ctrl+Maj+P"))));

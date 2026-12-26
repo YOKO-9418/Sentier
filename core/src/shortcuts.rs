@@ -564,7 +564,8 @@ impl Command {
     /// refusée : dans une console, sans Ctrl ni touche F ; dans la vue Fichiers, une
     /// touche de navigation. La touche Windows n'est pas transmise aux deux vues.
     /// La palette doit pouvoir s'ouvrir partout et sur tout clavier (audit S-1) :
-    /// jamais une combinaison prise par Windows (Alt+F4, Ctrl+Échap) ou introuvable.
+    /// jamais une combinaison prise par Windows (Alt+F4, Ctrl+Échap) ou introuvable
+    /// (chiffres compris : sur un AZERTY, il faut Maj ou le pavé numérique).
     #[must_use]
     pub fn accepts(self, combo: &Combo) -> bool {
         match (self, self.scope()) {
@@ -572,7 +573,6 @@ impl Command {
                 !combo.alt
                     && !combo.win
                     && match combo.key {
-                        Key::Char(c) if c.is_ascii_digit() => combo.ctrl && !combo.shift,
                         Key::Char(c) => combo.ctrl && c.is_ascii_uppercase(),
                         Key::F(n) => (1..=12).contains(&n),
                         _ => false,
@@ -873,8 +873,8 @@ impl Conflict {
             .into(),
             // Seule la palette (portée générale) est dans ce cas.
             Conflict::Unusable(Scope::Global) => tr(
-                "La palette de commandes doit pouvoir s'ouvrir partout : choisissez Ctrl avec une lettre, Ctrl avec un chiffre sans Maj, ou F1 à F12, sans Alt.",
-                "The command palette must open from anywhere: choose Ctrl with a letter, Ctrl with a digit without Shift, or F1 to F12, without Alt.",
+                "La palette de commandes doit pouvoir s'ouvrir partout : choisissez Ctrl avec une lettre, ou F1 à F12, sans Alt.",
+                "The command palette must open from anywhere: choose Ctrl with a letter, or F1 to F12, without Alt.",
             )
             .into(),
             Conflict::Unusable(Scope::Terminal) => tr(
@@ -1723,6 +1723,8 @@ mod tests {
             "F24",
             "Ctrl+Alt+P",
             "Ctrl+Win+P",
+            "Ctrl+0",
+            "Ctrl+6",
             "Ctrl+Maj+0",
             "Ctrl+~",
             "P",
@@ -1734,7 +1736,7 @@ mod tests {
             let refused = classify(&c, &[], Owner::Command(Command::Palette), None);
             assert_eq!(refused.first(), Some(&Conflict::Unusable(Scope::Global)), "{v}");
         }
-        for v in ["Ctrl+K", "Ctrl+Maj+K", "Ctrl+0", "F1", "Maj+F12", "Ctrl+F4"] {
+        for v in ["Ctrl+K", "Ctrl+Maj+K", "F1", "Maj+F12", "Ctrl+F4"] {
             let (b, rejected) = palette(v);
             assert_eq!((b.map.get(&Command::Palette).copied(), rejected), (Combo::parse(v).ok(), 0), "{v}");
         }
