@@ -603,12 +603,12 @@ export component PrefsDialog inherits DialogFrame {
             wrap: word-wrap;
         }
         CheckBox {
-            text: @tr("Ctrl+A sélectionne d'abord la commande tapée");
+            text: @tr("Tout sélectionner : d'abord la commande tapée");
             checked <=> root.select-command-first;
         }
         Text {
             text: root.select-command-first
-                ? @tr("Premier appui : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis.")
+                ? @tr("Premier appui (Ctrl+A au départ) : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis.")
                 : @tr("Dès le premier appui : tout le texte, historique compris. Un raccourci pour la seule commande tapée peut être choisi : page Raccourcis.");
             color: Theme.muted;
             font-size: 11px;

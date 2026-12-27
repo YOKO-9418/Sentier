@@ -68,6 +68,7 @@ fn v715_console_shortcuts_and_settings_page() {
     keyboard_layout(&h, id, &mut rx);
     // Applique les Réglages (langue comprise) : après les textes comparés ci-dessus.
     select_command_first(&h, id, &mut rx);
+    refused_input_changes_nothing(&h, id, &mut rx);
     clean_view_always_has_an_exit(&h);
     imported_shortcuts_apply_now(&h);
     nothing_left_when_locked(&h);
@@ -233,6 +234,26 @@ fn select_command_first(h: &Harness, id: u64, rx: &mut Rx) {
     h.app.with_term(id, |t| t.shared.lock().clear_selection()).unwrap();
 }
 
+/// Relecture E (E-38) : une saisie refusée (file pleine) ne compte pas : la commande
+/// affichée reste celle en cours, et rien n'est « en attente » côté shell.
+fn refused_input_changes_nothing(h: &Harness, id: u64, rx: &mut Rx) {
+    type_command(h, id, rx, "ls -l");
+    let mut n = 0;
+    while h.app.with_term(id, |t| t.tx.as_ref().is_some_and(|tx| tx.capacity() > 0)).unwrap() {
+        assert!(h.app.term_key(0, "x", false, false, false));
+        n += 1;
+        assert!(n < 100_000, "file sans fin");
+    }
+    assert!(h.app.term_key(0, "\n", false, false, false));
+    assert!(h.app.term_key(0, "x", true, false, false));
+    assert!(!h.app.with_term(id, |t| t.literal_armed).unwrap());
+    h.app.st.borrow_mut().settings.select_command_first = true;
+    ctrl(h, "a");
+    assert_eq!(selection(h, id).as_deref(), Some("ls -l"));
+    assert_eq!(sent(rx).len(), n, "rien de plus au serveur");
+    h.app.with_term(id, |t| t.shared.lock().clear_selection()).unwrap();
+}
+
 fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     let clip = || sshclient_platform::clipboard::get_text();
     for key in ["c", "x"] {
@@ -269,6 +290,19 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "x");
     assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![0x05, 0x15]));
     feed(h, id, b"\x1b[5D\x1b[K");
+    // Ctrl+X d'abord parti au serveur, ou Échap : ^G l'annule avant la coupe (sinon bash
+    // lirait ^X^E : éditeur ouvert, commande EXÉCUTÉE à sa fermeture).
+    for (key, ctrl_key, byte) in [("x", true, 0x18), ("\u{1b}", false, 0x1b)] {
+        type_command(h, id, rx, "ls -l");
+        assert!(h.app.term_key(0, key, ctrl_key, false, false));
+        assert_eq!(sent(rx), [byte]);
+        for want in [&[0x07, 0x05, 0x15][..], &[0x05, 0x15]] {
+            ctrl(h, "a");
+            ctrl(h, "x");
+            assert_eq!(sent(rx), want);
+        }
+        feed(h, id, b"\x1b[5D\x1b[K");
+    }
     // Tout le reste : copié, jamais effacé, et dit.
     ctrl(h, "a");
     ctrl(h, "x");

@@ -845,11 +845,11 @@ msgstr "Ctrl+V goes to the server (Vim: block selection); paste with another sho
 msgid "Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis)."
 msgstr "Ctrl+V pastes, unless you changed it (Shortcuts page)."
 
-msgid "Ctrl+A sélectionne d'abord la commande tapée"
-msgstr "Ctrl+A selects the typed command first"
+msgid "Tout sélectionner : d'abord la commande tapée"
+msgstr "Select all: the typed command first"
 
-msgid "Premier appui : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis."
-msgstr "First press: the command you are typing, without the prompt. Second press: all the text, including history. Shortcuts can be changed on the Shortcuts page."
+msgid "Premier appui (Ctrl+A au départ) : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis."
+msgstr "First press (Ctrl+A initially): the command you are typing, without the prompt. Second press: all the text, including history. Shortcuts can be changed on the Shortcuts page."
 
 msgid "Dès le premier appui : tout le texte, historique compris. Un raccourci pour la seule commande tapée peut être choisi : page Raccourcis."
 msgstr "On the first press: all the text, including history. A shortcut for just the typed command can be chosen on the Shortcuts page."

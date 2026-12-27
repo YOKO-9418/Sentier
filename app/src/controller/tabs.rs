@@ -25,7 +25,7 @@ use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
 use crate::slint_keys::key_press;
-use crate::term::cmdline::ERASE_COMMAND;
+use crate::term::cmdline::erase_command;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
@@ -923,23 +923,20 @@ impl App {
     }
 
     pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, bytes: Vec<u8>) {
-        let r = self.with_term(tab_id, |t| {
-            {
-                let mut e = t.shared.lock();
-                e.scroll_to_bottom();
-                e.clear_selection();
-                e.note_input(&bytes);
-            }
-            // Audit 7.1.3 Ra-3 : le drapeau ne suit que ce qui part vraiment (une
-            // saisie refusée, file pleine, laisse le shell dans l'état précédent).
-            let arms = arms_literal_insert(&bytes);
-            let sent = t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)));
-            if matches!(sent, Some(Ok(()))) {
-                t.literal_armed = arms;
-            }
-            sent
+        let sent = self.with_term(tab_id, |t| {
+            let mut e = t.shared.lock();
+            e.scroll_to_bottom();
+            e.clear_selection();
+            let Some(tx) = t.tx.as_ref() else { return true };
+            // Audit 7.1.3 Ra-3 : l'état ne suit que ce qui part vraiment (une saisie
+            // refusée, file pleine, laisse le shell dans l'état précédent).
+            let Ok(place) = tx.try_reserve() else { return false };
+            e.note_input(&bytes);
+            t.literal_armed = arms_literal_insert(&bytes);
+            place.send(TermCmd::Input(bytes));
+            true
         });
-        if let Some(Some(Err(_))) = r {
+        if sent == Some(false) {
             self.status(tr::input_ignored(), true);
         }
     }
@@ -1028,10 +1025,10 @@ impl App {
         match c {
             Command::TermCopyOnly => self.run_command(UserCommand::Copy),
             Command::TermCopy | Command::TermCut => {
-                let (selected, whole) = self
+                let (selected, whole, armed) = self
                     .with_term(id, |t| {
                         let e = t.shared.lock();
-                        (e.selection_text(), e.whole_command_selected())
+                        (e.selection_text(), e.whole_command_selected(), t.literal_armed)
                     })
                     .unwrap_or_default();
                 match selected {
@@ -1041,7 +1038,7 @@ impl App {
                     Some(text) if !self.clipboard_put(&text) => return true,
                     // Commande en cours de frappe : coupée pour de bon, par le shell.
                     Some(_) if c == Command::TermCut && whole => {
-                        self.send_input(id, ERASE_COMMAND.to_vec());
+                        self.send_input(id, erase_command(armed));
                     }
                     Some(_) => {
                         self.term_update(id, Emulator::clear_selection);
