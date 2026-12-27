@@ -234,6 +234,7 @@ impl From<Command> for UserCommand {
             | Command::TermPaste2
             | Command::TermPaste3
             | Command::TermSelectAll
+            | Command::TermSelectCommand
             | Command::TermLineStart
             | Command::TermTextSize
             | Command::FilesRename

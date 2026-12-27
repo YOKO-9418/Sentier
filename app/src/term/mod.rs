@@ -8,4 +8,4 @@ pub mod render;
 pub mod view;
 pub mod zoom;
 
-pub use sshclient_engine::term::{emu, input, palette, session};
+pub use sshclient_engine::term::{cmdline, emu, input, palette, session};

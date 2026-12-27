@@ -191,6 +191,11 @@ pub struct Settings {
     /// `false` le coupe. Clavier de CE poste (`LOCAL_SECURITY_KEYS`).
     #[serde(deserialize_with = "lenient_true")]
     pub ctrl_by_layout: bool,
+    /// 7.1.5 : « Tout sélectionner » dans une console prend d'abord la commande en cours
+    /// de frappe, puis tout au second appui. Activé ; seul `false` le coupe. Propre au
+    /// poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub select_command_first: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -218,8 +223,9 @@ pub const APPEARANCE_KEYS: [&str; 15] = [
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
 /// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
 /// 7.1.3 : + `ctrl_v_remote` (une sauvegarde ne rend jamais Ctrl+V au distant).
-/// 7.1.5 : + `verify_password_first` (compte de CE poste), `ctrl_by_layout` (son clavier).
-pub const LOCAL_SECURITY_KEYS: [&str; 7] = [
+/// 7.1.5 : + `verify_password_first` (compte de CE poste), `ctrl_by_layout` et
+/// `select_command_first` (son clavier).
+pub const LOCAL_SECURITY_KEYS: [&str; 8] = [
     "hello_each_connection",
     "hello_grace_min",
     "blank_account_warned",
@@ -227,6 +233,7 @@ pub const LOCAL_SECURITY_KEYS: [&str; 7] = [
     "ctrl_v_remote",
     "verify_password_first",
     "ctrl_by_layout",
+    "select_command_first",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -450,6 +457,7 @@ impl Default for Settings {
             ui_tab_overflow: sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
             verify_password_first: false,
             ctrl_by_layout: true,
+            select_command_first: true,
         }
     }
 }
@@ -559,6 +567,7 @@ impl Settings {
         self.ctrl_v_remote = local.ctrl_v_remote;
         self.verify_password_first = local.verify_password_first;
         self.ctrl_by_layout = local.ctrl_by_layout;
+        self.select_command_first = local.select_command_first;
     }
 
     /// 7.1.5 : mot de passe Windows d'abord ? Sans objet pour un compte connu sans mot
@@ -1330,5 +1339,22 @@ mod tests {
         let mut imported = Settings { ctrl_by_layout: false, ..Settings::default() };
         imported.keep_local_security_of(&Settings::default());
         assert!(imported.ctrl_by_layout);
+    }
+
+    /// 7.1.5 : `select_command_first` : seul `false` le coupe ; réglage de ce poste.
+    #[test]
+    fn v715_select_command_first_lenient_and_never_imported() {
+        assert!(Settings::default().select_command_first);
+        for (value, want) in
+            [("true", true), ("false", false), ("0", true), ("null", true), ("{\"a\": false}", true)]
+        {
+            let s: Settings =
+                serde_json::from_str(&format!("{{\"select_command_first\": {value}}}")).unwrap();
+            assert_eq!(s.select_command_first, want, "{value}");
+        }
+        assert!(LOCAL_SECURITY_KEYS.contains(&"select_command_first"));
+        let mut imported = Settings { select_command_first: false, ..Settings::default() };
+        imported.keep_local_security_of(&Settings::default());
+        assert!(imported.select_command_first);
     }
 }

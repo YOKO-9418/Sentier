@@ -182,7 +182,7 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
         let before = lines.len();
         lines.extend(V715_SHORTCUTS.iter().map(|(k, v)| format!("\"{k}\": \"{v}\"")));
         lines.sort_by(|a, b| a.split('"').nth(1).cmp(&b.split('"').nth(1)));
-        assert_eq!(lines.len(), before + 23);
+        assert_eq!(lines.len(), before + 24);
         let body: String = lines.join(",\n    ");
         return format!("{}\n    {body}{}", &text[..start], &text[end..]).into_bytes();
     }
@@ -201,7 +201,7 @@ pub(crate) fn expected(name: &str) -> Vec<u8> {
 }
 
 /// 7.1.5 : clés ajoutées à `raccourcis.json` (absentes de la fixture → défauts).
-const V715_SHORTCUTS: [(&str, &str); 23] = [
+const V715_SHORTCUTS: [(&str, &str); 24] = [
     ("nouveau-terminal", "Ctrl+Maj+T"),
     ("fermer-onglet", "Ctrl+Maj+W"),
     ("cote-a-cote", "Ctrl+Maj+D"),
@@ -213,6 +213,7 @@ const V715_SHORTCUTS: [(&str, &str); 23] = [
     ("console-coller-2", "Ctrl+Maj+V"),
     ("console-coller-3", "Maj+Inser"),
     ("console-tout-selectionner", "Ctrl+A"),
+    ("console-selectionner-commande", ""),
     ("console-debut-ligne", "Ctrl+Maj+A"),
     ("console-taille-texte", "Ctrl+0"),
     ("fichiers-renommer", "F2"),
@@ -230,12 +231,12 @@ const V715_SHORTCUTS: [(&str, &str); 23] = [
 /// V6 : réglages d'apparence ajoutés en fin de `settings.json` (défauts) ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + thème de l'interface et
 /// Windows Hello à la connexion ; 7.1.3 : + `ctrl_v_remote` ; 7.1.4 : + `ui_tab_overflow` ;
-/// 7.1.5 : + `verify_password_first`, `ctrl_by_layout` (clés AJOUTÉES en fin, aucune renommée ni retirée).
+/// 7.1.5 : + `verify_password_first`, `ctrl_by_layout`, `select_command_first` (clés AJOUTÉES en fin, aucune renommée ni retirée).
 const V6_SETTINGS_TAIL: &str =
     ",\n  \"term_scheme\": \"sentier\",\n  \"term_bg\": \"scheme\",\n  \"term_opacity\": 100,\n  \"term_acrylic\": false,\n  \"term_font\": \"\",\n  \
      \"wheel_zoom\": true,\n  \"wheel_zoom_plain\": false,\n  \"ui_opacity\": 100,\n  \"ui_logo\": \"original\",\n  \
      \"ui_theme\": \"system\",\n  \"ui_colors_light\": \"\",\n  \"ui_colors_dark\": \"\",\n  \"ui_colors_blue\": \"\",\n  \
-     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null,\n  \"ctrl_v_remote\": false,\n  \"ui_tab_overflow\": \"list\",\n  \"verify_password_first\": false,\n  \"ctrl_by_layout\": true";
+     \"hello_each_connection\": true,\n  \"hello_grace_min\": 0,\n  \"ui_animations\": true,\n  \"blank_account_warned\": false,\n  \"windows_account_blank\": null,\n  \"ctrl_v_remote\": false,\n  \"ui_tab_overflow\": \"list\",\n  \"verify_password_first\": false,\n  \"ctrl_by_layout\": true,\n  \"select_command_first\": true";
 
 /// Sorties identiques octet pour octet aux références.
 #[test]

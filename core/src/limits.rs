@@ -119,6 +119,9 @@ pub const MAX_EXIT_SIGNAL_BYTES: usize = 1024;
 /// les données en attente (jusqu'à 2 Mio) : sans découpe, l'affichage et les touches
 /// (Ctrl+C) attendraient l'analyse du bloc entier.
 pub const MAX_SHELL_CHUNK_BYTES: usize = 32 * 1024;
+/// 7.1.5 : cellules lues au plus pour retrouver la commande en cours de frappe (au-delà :
+/// « tout sélectionner », jamais d'effacement).
+pub const MAX_COMMAND_LINE_CELLS: usize = 16 * 1024;
 /// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
 pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 

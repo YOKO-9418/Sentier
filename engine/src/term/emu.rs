@@ -125,6 +125,8 @@ pub struct Emulator {
     size: GridSize,
     /// Le contenu a changé depuis le dernier rendu (sélection, défilement…).
     pub force_full: bool,
+    /// 7.1.5 : invite de la commande en cours de frappe (`cmdline`).
+    pub(super) prompt: super::cmdline::Prompt,
 }
 
 pub fn term_config(scrollback: usize) -> Config {
@@ -148,6 +150,7 @@ impl Emulator {
             pending,
             size,
             force_full: true,
+            prompt: super::cmdline::Prompt::default(),
         }
     }
 

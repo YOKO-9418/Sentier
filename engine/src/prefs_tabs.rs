@@ -36,12 +36,13 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 27 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 28 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
 /// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_remote` ;
-/// 7.1.4 : + `ui_tab_overflow` ; 7.1.5 : + `verify_password_first`, `ctrl_by_layout`). Les couleurs des thèmes
+/// 7.1.4 : + `ui_tab_overflow` ; 7.1.5 : + `verify_password_first`, `ctrl_by_layout`,
+/// `select_command_first`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 27] = [
+pub const WINDOW_SETTINGS: [TabSetting; 28] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -64,6 +65,7 @@ pub const WINDOW_SETTINGS: [TabSetting; 27] = [
     s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
     s("ctrl_v_remote", "ctrl-v-remote", TAB_CONSOLE_BEHAVIOUR),
+    s("select_command_first", "select-command-first", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
     s("verify_password_first", "verify-first", TAB_SECURITY),
     s("hello_each_connection", "hello-each", TAB_SECURITY),
@@ -125,6 +127,7 @@ mod tests {
             "ui_tab_overflow",
             "verify_password_first",
             "ctrl_by_layout",
+            "select_command_first",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -143,7 +146,7 @@ mod tests {
         // 7.1.4 : + « Regroupement des onglets » (Interface · Apparence).
         // 7.1.5 : + « Vérification préférée » (Protection locale).
         // 7.1.5 : « Raccourcis » : rien dans `settings.json` (`raccourcis.json`).
-        assert_eq!(per_tab, [7, 6, 5, 4, 4, 0, 0, 1], "aucun onglet de réglages vide");
+        assert_eq!(per_tab, [7, 6, 5, 5, 4, 0, 0, 1], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
@@ -280,6 +283,8 @@ mod tests {
             "verify_password_first",
             // 7.1.5 : combinaisons relues selon le clavier (activé).
             "ctrl_by_layout",
+            // 7.1.5 : Ctrl+A : la commande tapée, puis tout (activé).
+            "select_command_first",
         ]
         .iter()
         .map(|k| (*k).to_owned())
@@ -295,5 +300,6 @@ mod tests {
         assert_eq!(s.ui_tab_overflow, "list");
         assert!(!s.verify_password_first);
         assert!(s.ctrl_by_layout);
+        assert!(s.select_command_first);
     }
 }

@@ -25,6 +25,7 @@ use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
 use crate::slint_keys::key_press;
+use crate::term::cmdline::ERASE_COMMAND;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
@@ -927,6 +928,7 @@ impl App {
                 let mut e = t.shared.lock();
                 e.scroll_to_bottom();
                 e.clear_selection();
+                e.note_input(&bytes);
             }
             // Audit 7.1.3 Ra-3 : le drapeau ne suit que ce qui part vraiment (une
             // saisie refusée, file pleine, laisse le shell dans l'état précédent).
@@ -1026,13 +1028,27 @@ impl App {
         match c {
             Command::TermCopyOnly => self.run_command(UserCommand::Copy),
             Command::TermCopy | Command::TermCut => {
-                let selected = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
+                let (selected, whole) = self
+                    .with_term(id, |t| {
+                        let e = t.shared.lock();
+                        (e.selection_text(), e.whole_command_selected())
+                    })
+                    .unwrap_or_default();
                 match selected {
                     None if !(held && copied) => return false,
                     None => {}
                     // Copie refusée par Windows : sélection gardée, rien d'envoyé.
                     Some(text) if !self.clipboard_put(&text) => return true,
-                    Some(_) => self.term_update(id, Emulator::clear_selection),
+                    // Commande en cours de frappe : coupée pour de bon, par le shell.
+                    Some(_) if c == Command::TermCut && whole => {
+                        self.send_input(id, ERASE_COMMAND.to_vec());
+                    }
+                    Some(_) => {
+                        self.term_update(id, Emulator::clear_selection);
+                        if c == Command::TermCut {
+                            self.status(tr::cut_copied_only(), false);
+                        }
+                    }
                 }
                 self.with_term(id, |t| t.copied_by_key = true);
             }
@@ -1040,8 +1056,29 @@ impl App {
                 self.run_command(UserCommand::Paste);
             }
             // Programme plein écran (vim, nano, tmux) : la touche est à lui.
-            Command::TermSelectAll if mode.contains(TermMode::ALT_SCREEN) => return false,
-            Command::TermSelectAll => self.term_update(id, Emulator::select_all),
+            Command::TermSelectAll | Command::TermSelectCommand if mode.contains(TermMode::ALT_SCREEN) => {
+                return false;
+            }
+            // Touche tenue : la commande, puis tout, une fois chacune.
+            Command::TermSelectAll | Command::TermSelectCommand if held => {}
+            // Second appui, ou rien de tapé : tout.
+            Command::TermSelectAll => {
+                let command_first = self.st.borrow().settings.select_command_first;
+                self.term_update(id, |e| {
+                    if !(command_first && e.select_command()) {
+                        e.select_all();
+                    }
+                });
+            }
+            Command::TermSelectCommand => {
+                self.term_update(id, |e| {
+                    e.clear_selection();
+                    e.select_command();
+                });
+                if self.with_term(id, |t| t.shared.lock().selection_text()).flatten().is_none() {
+                    self.status(tr::no_command_typed(), false);
+                }
+            }
             Command::TermLineStart => self.send_input(id, vec![0x01]),
             Command::TermTextSize if self.st.borrow().settings.wheel_zoom => self.zoom_reset(),
             _ => return false,

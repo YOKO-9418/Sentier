@@ -118,8 +118,9 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 **Confort**
 - Palette de commandes (Ctrl+Maj+P) pour retrouver une session ou une commande.
 - Tous les raccourcis sont modifiables (Réglages > Clavier > Raccourcis), jamais globaux.
-  Dans une console : Ctrl+A sélectionne tout, Ctrl+C et Ctrl+X copient la sélection (sans
-  sélection, ils partent au serveur), Ctrl+V colle ; début de ligne : Début ou Ctrl+Maj+A.
+  Dans une console : Ctrl+A sélectionne la commande tapée, puis tout au second appui
+  (réglable) ; Ctrl+C copie la sélection, Ctrl+X coupe la commande tapée (sans sélection, ils
+  partent au serveur) ; Ctrl+V colle ; début de ligne : Début ou Ctrl+Maj+A.
 - Suit le clavier choisi dans Windows (QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique…), y
   compris avec Ctrl : sur un clavier russe, Ctrl et la touche C interrompent un programme.
 - Actions personnalisées (commandes locales, sans shell, confirmées par défaut),

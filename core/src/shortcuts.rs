@@ -437,7 +437,7 @@ pub enum Command {
     /// Copie seulement ; sans sélection : rien (jamais envoyé au serveur).
     #[serde(rename = "console-copier-2")]
     TermCopyOnly,
-    /// Comme `TermCopy` : le texte d'une console ne se coupe pas.
+    /// Copie ; efface seulement la commande en cours de frappe, sélectionnée en entier.
     #[serde(rename = "console-couper")]
     TermCut,
     #[serde(rename = "console-coller")]
@@ -448,6 +448,9 @@ pub enum Command {
     TermPaste3,
     #[serde(rename = "console-tout-selectionner")]
     TermSelectAll,
+    /// La commande en cours de frappe, sans l'invite (aucun raccourci au départ).
+    #[serde(rename = "console-selectionner-commande")]
+    TermSelectCommand,
     /// Envoie ^A au serveur (ce que Ctrl+A faisait jusqu'à la 7.1.4).
     #[serde(rename = "console-debut-ligne")]
     TermLineStart,
@@ -487,7 +490,7 @@ pub enum Scope {
 }
 
 impl Command {
-    pub const ALL: [Command; 42] = [
+    pub const ALL: [Command; 43] = [
         Command::LockNow,
         Command::RefreshStatuses,
         Command::NewSession,
@@ -518,6 +521,7 @@ impl Command {
         Command::TermPaste2,
         Command::TermPaste3,
         Command::TermSelectAll,
+        Command::TermSelectCommand,
         Command::TermLineStart,
         Command::TermTextSize,
         Command::FilesRename,
@@ -544,6 +548,7 @@ impl Command {
             | C::TermPaste2
             | C::TermPaste3
             | C::TermSelectAll
+            | C::TermSelectCommand
             | C::TermLineStart
             | C::TermTextSize => Scope::Terminal,
             C::FilesRename
@@ -644,9 +649,7 @@ impl Command {
                 "Console : copier la sélection (second raccourci)",
                 "Console: copy the selection (second shortcut)",
             ),
-            Command::TermCut => {
-                tr("Console : couper (copie puis désélectionne)", "Console: cut (copies, then deselects)")
-            }
+            Command::TermCut => tr("Console : couper la commande tapée", "Console: cut the typed command"),
             Command::TermPaste => tr("Console : coller", "Console: paste"),
             Command::TermPaste2 => {
                 tr("Console : coller (deuxième raccourci)", "Console: paste (second shortcut)")
@@ -658,6 +661,9 @@ impl Command {
                 "Console : tout sélectionner (historique compris)",
                 "Console: select all (including history)",
             ),
+            Command::TermSelectCommand => {
+                tr("Console : sélectionner la commande tapée", "Console: select the typed command")
+            }
             Command::TermLineStart => {
                 tr("Console : aller au début de la ligne", "Console: go to the start of the line")
             }
@@ -718,7 +724,11 @@ impl Command {
             Command::NextSession => Some(Combo::new(true, false, false, Key::Tab)),
             Command::PrevSession => Some(Combo::new(true, false, true, Key::Tab)),
             Command::ToggleConsoleFiles => Some(Combo::new(true, false, true, Key::Char('F'))),
-            Command::LockNow | Command::NewSession | Command::Connect | Command::OpenSftp => None,
+            Command::LockNow
+            | Command::NewSession
+            | Command::Connect
+            | Command::OpenSftp
+            | Command::TermSelectCommand => None,
             other => {
                 let n = other.session_number()?;
                 Some(Combo::new(true, false, false, Key::F(u8::try_from(n).ok()?)))
@@ -760,16 +770,20 @@ impl Command {
                 "Copies the selection and keeps it; without a selection, nothing is sent to the server.",
             )),
             Command::TermCut => Some(tr(
-                "Le texte déjà affiché par le serveur ne peut pas être retiré : la sélection est copiée puis désélectionnée. Sans sélection, la touche part au serveur (Ctrl+X quitte nano).",
-                "Text already displayed by the server cannot be removed: the selection is copied, then deselected. Without a selection, the key is sent to the server (Ctrl+X exits nano).",
+                "Copie la commande que vous tapez, sélectionnée en entier, puis l'efface (Ctrl+E et Ctrl+U envoyés au serveur). Toute autre sélection est seulement copiée : le texte déjà affiché ne peut pas être retiré. Sans sélection, la touche part au serveur (Ctrl+X quitte nano).",
+                "Copies the command you are typing, when fully selected, then erases it (Ctrl+E and Ctrl+U sent to the server). Any other selection is only copied: text already displayed cannot be removed. Without a selection, the key is sent to the server (Ctrl+X exits nano).",
             )),
             Command::TermPaste | Command::TermPaste2 | Command::TermPaste3 => Some(tr(
                 "Trois raccourcis pour la même commande. La case « Ctrl+V envoyé au distant » (page Comportement) a la priorité sur Ctrl+V.",
                 "Three shortcuts for the same command. The “Ctrl+V sent to the remote” box (Behavior page) takes priority over Ctrl+V.",
             )),
             Command::TermSelectAll => Some(tr(
-                "Sélectionne tout le texte de l'onglet, historique compris. Dans un programme plein écran (vim, nano, tmux), la touche part au serveur. Début de ligne : touche Début, ou le raccourci suivant.",
-                "Selects all the text of the tab, including history. In a full-screen program (vim, nano, tmux), the key is sent to the server. Start of line: Home key, or the next shortcut.",
+                "Sélectionne d'abord la commande que vous tapez, puis tout le texte au second appui, historique compris ; tout dès le premier appui si la case de la page Comportement est décochée. Dans un programme plein écran (vim, nano, tmux), la touche part au serveur. Début de ligne : touche Début, ou « aller au début de la ligne ».",
+                "Selects the command you are typing first, then all the text on the second press, including history; everything on the first press if the box on the Behavior page is cleared. In a full-screen program (vim, nano, tmux), the key is sent to the server. Start of line: Home key, or “go to the start of the line”.",
+            )),
+            Command::TermSelectCommand => Some(tr(
+                "Toujours la commande que vous tapez, sans l'invite, quel que soit le réglage de la page Comportement ; la ligne entière si Sentier ne reconnaît pas l'invite. Dans un programme plein écran, la touche part au serveur.",
+                "Always the command you are typing, without the prompt, whatever the setting on the Behavior page; the whole line if Sentier does not recognize the prompt. In a full-screen program, the key is sent to the server.",
             )),
             Command::TermLineStart => Some(tr(
                 "Envoie Ctrl+A au serveur, comme la touche Début dans un shell ; sert aussi au préfixe Ctrl+A de GNU screen.",
@@ -1565,6 +1579,7 @@ mod tests {
                 "console-coller-2",
                 "console-coller-3",
                 "console-tout-selectionner",
+                "console-selectionner-commande",
                 "console-debut-ligne",
                 "console-taille-texte",
                 "fichiers-renommer",

@@ -119,8 +119,9 @@ These project documents are written in French.
 **Convenience**
 - Command palette (Ctrl+Shift+P) to find a session or a command.
 - Every shortcut can be changed (Settings > Keyboard > Shortcuts), never global. In a
-  console: Ctrl+A selects all, Ctrl+C and Ctrl+X copy the selection (without one, they go
-  to the server), Ctrl+V pastes; start of line: Home or Ctrl+Shift+A.
+  console: Ctrl+A selects the typed command, then everything on a second press (setting);
+  Ctrl+C copies the selection, Ctrl+X cuts the typed command (without a selection, they go
+  to the server); Ctrl+V pastes; start of line: Home or Ctrl+Shift+A.
 - Follows the keyboard chosen in Windows (QWERTY, QWERTZ, AZERTY, BÉPO, Greek, Cyrillic…),
   Ctrl included: on a Russian keyboard, Ctrl and the C key interrupt a program.
 - Custom actions (local commands, no shell, confirmed by default), local log, manual

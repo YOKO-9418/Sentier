@@ -14,6 +14,7 @@ use slint::{ComponentHandle, LogicalPosition, Model};
 use sshclient_app::controller::backup::{ImportItem, ItemKind};
 use sshclient_app::controller::tabs::NewTab;
 use sshclient_app::i18n::actions as tx;
+use sshclient_app::i18n::tabs as tabs_tx;
 use sshclient_app::prefs_tabs::{TAB_KEYBOARD, TAB_SHORTCUTS, TAB_UI_GENERAL};
 use sshclient_app::settings::Settings;
 use sshclient_app::term::session::TermCmd;
@@ -65,6 +66,8 @@ fn v715_console_shortcuts_and_settings_page() {
     }
     settings_page(&h, id, &mut rx);
     keyboard_layout(&h, id, &mut rx);
+    // Applique les Réglages (langue comprise) : après les textes comparés ci-dessus.
+    select_command_first(&h, id, &mut rx);
     clean_view_always_has_an_exit(&h);
     imported_shortcuts_apply_now(&h);
     nothing_left_when_locked(&h);
@@ -133,7 +136,8 @@ fn console(h: &Harness, id: u64, rx: &mut Rx) {
     // Ctrl+Maj+C sans sélection : rien, jamais ^C.
     ctrl(h, "C");
     assert!(sent(rx).is_empty());
-    // Ctrl+A : tout, historique compris ; rien au serveur.
+    // Ctrl+A, réglage coupé : tout, historique compris ; rien au serveur.
+    h.app.st.borrow_mut().settings.select_command_first = false;
     let mut all: Vec<String> = (0..200).map(|i| format!("ligne {i}")).collect();
     feed(h, id, all.join("\r\n").as_bytes());
     ctrl(h, "a");
@@ -165,7 +169,68 @@ fn console(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "0");
     assert_eq!(sent(rx), b"0");
     h.app.st.borrow_mut().settings.wheel_zoom = true;
+    h.app.st.borrow_mut().settings.select_command_first = true;
     all.clear();
+}
+
+const PROMPT: &str = "user@example:~ $ ";
+
+/// Nouvelle invite, puis `text` tapé et renvoyé par le serveur.
+fn type_command(h: &Harness, id: u64, rx: &mut Rx, text: &str) {
+    assert!(h.app.term_key(0, "\n", false, false, false));
+    feed(h, id, format!("\r\n{PROMPT}").as_bytes());
+    for c in text.chars() {
+        assert!(h.app.term_key(0, &c.to_string(), false, false, false));
+        feed(h, id, c.to_string().as_bytes());
+    }
+    sent(rx);
+}
+
+/// Demande de l'utilisateur (2026-12-27) : Ctrl+A : la commande tapée, puis tout.
+fn select_command_first(h: &Harness, id: u64, rx: &mut Rx) {
+    feed(h, id, b"\x1b[2J\x1b[3J\x1b[HBienvenue");
+    type_command(h, id, rx, "ls -l");
+    let all = format!("Bienvenue\n{PROMPT}ls -l");
+    ctrl(h, "a");
+    assert_eq!(selection(h, id).as_deref(), Some("ls -l"));
+    // Touche tenue : rien de plus ; second appui : tout ; puis de nouveau la commande.
+    let hints = h.ui.global::<KeyHints>();
+    hints.set_repeat(true);
+    ctrl(h, "a");
+    hints.set_repeat(false);
+    assert_eq!(selection(h, id).as_deref(), Some("ls -l"));
+    ctrl(h, "a");
+    assert_eq!(selection(h, id).as_deref(), Some(all.as_str()));
+    ctrl(h, "a");
+    assert_eq!(selection(h, id).as_deref(), Some("ls -l"));
+    // Rien de tapé : tout dès le premier appui.
+    type_command(h, id, rx, "");
+    ctrl(h, "a");
+    assert_eq!(selection(h, id), Some(format!("{all}\n{}", PROMPT.trim_end())));
+    // Commande à part, à qui l'on donne un raccourci : la commande seule, réglage coupé.
+    let own = Owner::Command(Command::TermSelectCommand);
+    assert_eq!(of(h, Command::TermSelectCommand), None, "aucun raccourci au départ");
+    h.app.st.borrow_mut().settings.select_command_first = false;
+    h.app.st.borrow_mut().act.set_combo(own, Some(combo("Ctrl+Maj+L")));
+    ctrl(h, "L");
+    assert_eq!(selection(h, id), None);
+    assert_eq!(h.ui.get_status_left(), tabs_tx::no_command_typed());
+    type_command(h, id, rx, "pwd");
+    for _ in 0..2 {
+        ctrl(h, "L");
+        assert_eq!(selection(h, id).as_deref(), Some("pwd"));
+    }
+    ctrl(h, "a");
+    assert!(selection(h, id).unwrap().starts_with("Bienvenue"), "réglage coupé : tout");
+    h.app.st.borrow_mut().act.set_combo(own, None);
+    // Case de la page Comportement : lue, appliquée.
+    h.app.prefs_open();
+    assert!(!h.ui.get_prefs_select_command_first());
+    h.ui.set_prefs_select_command_first(true);
+    h.app.prefs_apply();
+    assert!(h.app.st.borrow().settings.select_command_first);
+    assert!(sent(rx).is_empty(), "rien au serveur");
+    h.app.with_term(id, |t| t.shared.lock().clear_selection()).unwrap();
 }
 
 fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
@@ -195,6 +260,22 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
         hints.set_repeat(false);
         assert_eq!(sent(rx).len(), 1);
     }
+    // Commande tapée : Ctrl+C la copie seulement, Ctrl+X la coupe (^E puis ^U).
+    type_command(h, id, rx, "ls -l");
+    ctrl(h, "a");
+    ctrl(h, "c");
+    assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![]));
+    ctrl(h, "a");
+    ctrl(h, "x");
+    assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![0x05, 0x15]));
+    feed(h, id, b"\x1b[5D\x1b[K");
+    // Tout le reste : copié, jamais effacé, et dit.
+    ctrl(h, "a");
+    ctrl(h, "x");
+    assert!(clip().is_some_and(|t| t.contains(PROMPT.trim_end())));
+    assert!(sent(rx).is_empty());
+    assert_eq!(h.ui.get_status_left(), tabs_tx::cut_copied_only());
+    feed(h, id, b"\x1b[2J\x1b[3J\x1b[Habc");
     // Ctrl+Maj+C : copie et garde la sélection.
     ctrl(h, "a");
     ctrl(h, "C");

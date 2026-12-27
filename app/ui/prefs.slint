@@ -99,6 +99,8 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <bool> ctrl-v-remote: false;
     // 7.1.5 : page « Disposition » : clavier détecté (lu à la construction de la page).
     in-out property <bool> ctrl-by-layout: true;
+    // 7.1.5 : Ctrl+A dans une console : la commande tapée, puis tout.
+    in-out property <bool> select-command-first: true;
     in property <string> keyboard;
     callback keyboard-open();
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
@@ -597,6 +599,18 @@ export component PrefsDialog inherits DialogFrame {
                 ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec un autre raccourci (page Raccourcis). Après un Ctrl+V, le collage suivant demande confirmation.")
                 : @tr("Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis).");
             color: root.ctrl-v-remote ? Theme.danger : Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Ctrl+A sélectionne d'abord la commande tapée");
+            checked <=> root.select-command-first;
+        }
+        Text {
+            text: root.select-command-first
+                ? @tr("Premier appui : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis.")
+                : @tr("Dès le premier appui : tout le texte, historique compris. Un raccourci pour la seule commande tapée peut être choisi : page Raccourcis.");
+            color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
         }

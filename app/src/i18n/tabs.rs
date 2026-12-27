@@ -83,6 +83,16 @@ pub fn paste() -> &'static str {
 pub fn input_ignored() -> &'static str {
     t("Saisie ignorée : terminal occupé ou fermé.", "Input ignored: terminal busy or closed.")
 }
+/// 7.1.5 : « Couper » hors de la commande en cours de frappe.
+pub fn cut_copied_only() -> &'static str {
+    t(
+        "Copié. Seule la commande que vous tapez, sélectionnée en entier, peut être effacée.",
+        "Copied. Only the command you are typing, when fully selected, can be erased.",
+    )
+}
+pub fn no_command_typed() -> &'static str {
+    t("Aucune commande en cours de frappe.", "No command being typed.")
+}
 /// Menu de la session : disposition mémorisée effacée.
 pub fn layout_reset(alias: &str) -> String {
     match lang() {
