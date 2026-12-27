@@ -25,7 +25,6 @@ use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
 use crate::slint_keys::key_press;
-use crate::term::cmdline::erase_command;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
@@ -1025,10 +1024,10 @@ impl App {
         match c {
             Command::TermCopyOnly => self.run_command(UserCommand::Copy),
             Command::TermCopy | Command::TermCut => {
-                let (selected, whole, armed) = self
+                let (selected, cut) = self
                     .with_term(id, |t| {
                         let e = t.shared.lock();
-                        (e.selection_text(), e.whole_command_selected(), t.literal_armed)
+                        (e.selection_text(), e.cut_keys(t.literal_armed))
                     })
                     .unwrap_or_default();
                 match selected {
@@ -1036,16 +1035,16 @@ impl App {
                     None => {}
                     // Copie refusée par Windows : sélection gardée, rien d'envoyé.
                     Some(text) if !self.clipboard_put(&text) => return true,
-                    // Commande en cours de frappe : coupée pour de bon, par le shell.
-                    Some(_) if c == Command::TermCut && whole => {
-                        self.send_input(id, erase_command(armed));
-                    }
-                    Some(_) => {
-                        self.term_update(id, Emulator::clear_selection);
-                        if c == Command::TermCut {
-                            self.status(tr::cut_copied_only(), false);
+                    Some(_) => match cut {
+                        // Commande en cours de frappe : coupée pour de bon, par le shell.
+                        Some(keys) if c == Command::TermCut => self.send_input(id, keys),
+                        _ => {
+                            self.term_update(id, Emulator::clear_selection);
+                            if c == Command::TermCut {
+                                self.status(tr::cut_copied_only(), false);
+                            }
                         }
-                    }
+                    },
                 }
                 self.with_term(id, |t| t.copied_by_key = true);
             }

@@ -3,7 +3,8 @@
 //! Le serveur ne dit pas où finit l'invite : à la première frappe qui suit une
 //! validation, le texte à gauche du curseur EST l'invite. Son texte est retenu, pas sa
 //! position : un défilement, un redimensionnement ou un écran effacé n'y changent rien.
-//! Dans le doute, `exact` est faux : on peut sélectionner, jamais effacer.
+//! Ce repérage peut se tromper : la coupe n'efface donc que les caractères SÉLECTIONNÉS,
+//! un par un, jamais « la ligne ». Rien ne disparaît sans avoir été montré et copié.
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -16,18 +17,6 @@ use sshclient_core::limits::MAX_COMMAND_LINE_CELLS;
 
 use super::emu::Emulator;
 
-/// Efface la commande dans un shell : fin de ligne (^E), puis tout ce qui précède (^U).
-/// `armed` : le shell attend la suite d'une touche (^X, Échap…) ; ^G l'annule d'abord,
-/// sinon `^X^E` ouvrirait l'éditeur de bash, qui EXÉCUTE la commande à sa fermeture.
-#[must_use]
-pub fn erase_command(armed: bool) -> Vec<u8> {
-    if armed {
-        vec![0x07, 0x05, 0x15]
-    } else {
-        vec![0x05, 0x15]
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Prompt {
     /// Une frappe a suivi la dernière validation.
@@ -35,34 +24,26 @@ pub(super) struct Prompt {
     text: Vec<char>,
     /// Invite de droite (zsh, fish), qui n'est pas dans la commande.
     right: Vec<char>,
-    /// Ligne jusqu'au curseur à la dernière touche de contrôle.
+    /// Ligne jusqu'au curseur à la dernière touche de contrôle ; vide : Entrée sans rien
+    /// de tapé, donc une nouvelle invite à coup sûr.
     before: Vec<char>,
-    /// Dernière validation sans rien de tapé : une nouvelle invite suit à coup sûr.
-    blank: bool,
-    /// Une commande a pu être prise pour l'invite : copie seule.
-    doubt: bool,
-    /// Le curseur a pu être ramené dans la commande.
-    moved: bool,
 }
 
 impl Prompt {
     /// Première frappe : `left` et `right` entourent le curseur.
     fn start(&mut self, left: &[char], right: &[char]) {
         self.typed = true;
-        let blank = std::mem::take(&mut self.blank);
         // Rien à gauche : invite pas encore arrivée, la précédente reste valable.
         if trimmed(left) == 0 {
             return;
         }
         // La ligne prolonge l'invite précédente. Encore celle d'avant : la commande est
         // toujours là (^D qui efface un caractère, Entrée dans un menu, écho en retard) et
-        // l'invite n'a pas changé. Sinon : invite allongée, ou commande remplacée.
+        // l'invite n'a pas changé. Sinon : invite allongée (état git).
         let longer = !self.text.is_empty() && left.len() > self.text.len() && left.starts_with(&self.text);
-        if longer && !blank && !self.before.is_empty() && left.starts_with(&self.before) {
+        if longer && !self.before.is_empty() && left.starts_with(&self.before) {
             return;
         }
-        self.doubt = longer && !blank;
-        self.moved = false;
         self.text = left.to_vec();
         let right = right.get(..trimmed(right)).unwrap_or_default();
         self.right = right.iter().copied().skip_while(|c| c.is_whitespace()).collect();
@@ -73,6 +54,10 @@ impl Prompt {
 struct CommandLine {
     start: Point,
     end: Point,
+    /// Du curseur à la fin de la commande.
+    ahead: usize,
+    /// Caractères de la commande, et blancs entre elle et le curseur.
+    count: usize,
     /// Invite reconnue et rien d'affiché plus bas : c'est toute la commande.
     exact: bool,
 }
@@ -80,14 +65,6 @@ struct CommandLine {
 /// Longueur sans les blancs de fin.
 fn trimmed(c: &[char]) -> usize {
     c.iter().rposition(|c| !c.is_whitespace()).map_or(0, |i| i.saturating_add(1))
-}
-
-/// Cette saisie peut-elle ramener le curseur dans la commande ? ^A, ^B, ^R, Échap seul
-/// (mode vi), flèche gauche, Début, Alt+B.
-fn moves_back(bytes: &[u8]) -> bool {
-    bytes.iter().any(|b| matches!(b, 0x01 | 0x02 | 0x12))
-        || (bytes.first() == Some(&0x1b)
-            && (bytes.len() == 1 || matches!(bytes.last(), Some(b'D' | b'H' | b'b' | b'B' | b'~'))))
 }
 
 /// Texte grisé : couleur des suggestions de fish et de zsh-autosuggestions.
@@ -119,7 +96,8 @@ impl Emulator {
         let line = if self.prompt.typed && !control { None } else { self.cursor_line() };
         let chars: Vec<char> = line.iter().flat_map(|(cells, _)| cells.iter().map(|(_, c)| *c)).collect();
         let (left, right) = chars.split_at(line.map_or(0, |(_, cursor)| cursor).min(chars.len()));
-        if !self.prompt.typed {
+        let first = !self.prompt.typed;
+        if first {
             self.prompt.start(left, right);
         }
         // Entrée, ^C, ^D, ^Z : une nouvelle invite suivra.
@@ -128,7 +106,6 @@ impl Emulator {
         if bytes.starts_with(b"\x1b[200~") {
             return;
         }
-        self.prompt.moved |= moves_back(bytes);
         if control {
             self.prompt.before = left.to_vec();
         }
@@ -136,7 +113,9 @@ impl Emulator {
             Some(i) if i.saturating_add(1) == bytes.len() => {
                 self.prompt.typed = false;
                 let text = &self.prompt.text;
-                self.prompt.blank = !text.is_empty() && left.starts_with(text) && trimmed(left) <= text.len();
+                if first && left.starts_with(text) && trimmed(left) <= text.len() {
+                    self.prompt.before.clear();
+                }
             }
             // Plusieurs lignes envoyées d'un coup : la suite est déjà tapée, invite inconnue.
             Some(_) => self.prompt.text.clear(),
@@ -156,11 +135,22 @@ impl Emulator {
         true
     }
 
-    /// La sélection est-elle TOUTE la commande en cours, de façon certaine ?
+    /// Touches qui effacent la commande en cours, si c'est bien elle, entière, qui est
+    /// sélectionnée : aller à sa fin, puis un Retour arrière par caractère. `armed` : le
+    /// shell attend la suite d'une touche (^X, Échap…), que ^G annule d'abord (`^X` puis
+    /// Retour arrière effacerait toute la ligne ; `^X^E` exécuterait la commande).
     #[must_use]
-    pub fn whole_command_selected(&self) -> bool {
-        !self.mode().contains(TermMode::ALT_SCREEN)
-            && self.command_line().is_some_and(|c| c.exact && self.is_selected(&c))
+    pub fn cut_keys(&self, armed: bool) -> Option<Vec<u8>> {
+        let mode = self.mode();
+        if mode.contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let c = self.command_line().filter(|c| c.exact && self.is_selected(c))?;
+        let mut keys = if armed { vec![0x07] } else { Vec::new() };
+        let right = if mode.contains(TermMode::APP_CURSOR) { b"\x1bOC" } else { b"\x1b[C" };
+        keys.extend(right.iter().copied().cycle().take(c.ahead.saturating_mul(right.len())));
+        keys.extend(std::iter::repeat_n(0x7f, c.count));
+        Some(keys)
     }
 
     fn is_selected(&self, c: &CommandLine) -> bool {
@@ -176,8 +166,7 @@ impl Emulator {
         let chars: Vec<char> = cells.iter().map(|(_, c)| *c).collect();
         let (prompt, right) = (&self.prompt.text, &self.prompt.right);
         let known = !prompt.is_empty() && chars.starts_with(prompt);
-        // Une invite ne finit pas par une lettre : texte prérempli par un programme ?
-        let mut sure = known && !self.prompt.doubt && prompt.last().is_some_and(|c| !c.is_alphanumeric());
+        let mut sure = known;
         let mut len = trimmed(&chars);
         if known && !right.is_empty() {
             match chars.get(..len).and_then(|c| c.strip_suffix(right.as_slice())) {
@@ -187,8 +176,7 @@ impl Emulator {
             }
         }
         let first = if known { prompt.len() } else { 0 };
-        // Curseur ramené en arrière : ce gris est peut-être tapé (coloration), gardé.
-        if cursor > first && !self.prompt.moved && self.is_suggestion(&cells, cursor, len) {
+        if cursor > first && self.is_suggestion(&cells, cursor, len) {
             len = trimmed(chars.get(..cursor)?);
         }
         let typed = cells.get(first..len).filter(|c| !c.is_empty())?;
@@ -198,8 +186,12 @@ impl Emulator {
             end.column += 1;
         }
         let below = cells.last()?.0.line.0.saturating_add(1)..=grid.bottommost_line().0;
+        // Entre la commande et le curseur : rien, ou des blancs, effacés avec elle.
+        let gap = chars.get(len..cursor).unwrap_or_default();
+        sure &= cursor >= first && trimmed(gap) == 0;
+        let count = typed.len().saturating_add(gap.len());
         let exact = sure && below.map(Line).all(|l| grid[l].is_clear());
-        Some(CommandLine { start, end, exact })
+        Some(CommandLine { start, end, ahead: len.saturating_sub(cursor), count, exact })
     }
 
     /// De `cursor` à `len`, tout est-il une suggestion du shell (grisée, non tapée) ?
@@ -282,11 +274,29 @@ mod tests {
         }
     }
 
-    /// Ce que Ctrl+A sélectionne, et si Ctrl+X l'effacerait.
+    /// Ce que Ctrl+A sélectionne, et si Ctrl+X l'effacerait. Vérifie À CHAQUE FOIS, sur un
+    /// éditeur de ligne simulé, que ce qui disparaît est exactement ce qui est copié.
     fn selected(e: &mut Emulator) -> (Option<String>, bool) {
         e.clear_selection();
         assert_eq!(e.select_command(), e.selection_text().is_some());
-        (e.selection_text(), e.whole_command_selected())
+        let (text, keys) = (e.selection_text(), e.cut_keys(false));
+        if let Some(keys) = &keys {
+            let (cells, mut cursor) = e.cursor_line().unwrap();
+            let mut line: Vec<char> = cells.iter().map(|(_, c)| *c).collect();
+            let mut gone = Vec::new();
+            for key in String::from_utf8(keys.clone()).unwrap().replace("\x1b[C", ">").chars() {
+                match key {
+                    '>' => cursor += 1,
+                    '\x7f' => {
+                        cursor -= 1;
+                        gone.insert(0, line.remove(cursor));
+                    }
+                    other => panic!("touche inattendue : {other:?}"),
+                }
+            }
+            assert_eq!(Some(gone.iter().collect::<String>().trim_end()), text.as_deref());
+        }
+        (text, keys.is_some())
     }
 
     fn command(s: &str) -> (Option<String>, bool) {
@@ -346,10 +356,15 @@ mod tests {
         e.feed(b"\x1b7\x1b[1;36H12:31\x1b8");
         let (text, erase) = selected(&mut e);
         assert!(text.unwrap().ends_with("12:31") && !erase);
+        // Relecture D (W-5) : recouverte par une commande qui finit comme elle.
+        let mut e = emu(40);
+        e.feed(format!("{P}\x1b[1;40H0\x1b[1;{}H", P.len() + 1).as_bytes());
+        typed(&mut e, &"0".repeat(40 - P.len()));
+        assert!(!selected(&mut e).1);
     }
 
     /// Relectures D (U-2) et E (E-34) : une « validation » qui n'en est pas une ne doit
-    /// jamais faire passer le début de la commande pour l'invite.
+    /// jamais faire effacer plus que ce qui est montré et copié (contrôlé par `selected`).
     #[test]
     fn v715_never_cuts_more_than_it_copies() {
         let start = |cmd: &str| {
@@ -381,7 +396,7 @@ mod tests {
         e.feed(b"\x1b[?1049l");
         typed(&mut e, " all");
         assert_eq!(selected(&mut e), command("make all"));
-        // Menu affiché dans la ligne même, touche inconnue : on ne sait plus, copie seule.
+        // Menu affiché dans la ligne même : la fin seule est sélectionnée, et coupée.
         for ui in ["> ", "> al", "   ", ""] {
             let mut e = start("make");
             e.note_input(b"\x14");
@@ -389,8 +404,23 @@ mod tests {
             e.note_input(b"\r");
             e.feed(format!("\r\x1b[K{P}make -").as_bytes());
             typed(&mut e, "a");
-            assert_eq!(selected(&mut e), (Some("a".into()), false), "{ui:?}");
+            assert_eq!(selected(&mut e), command("a"), "{ui:?}");
         }
+        // Le menu a la même invite que le shell ; ou écho en retard (D W-3, E-44).
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        e.note_input(b"\x12");
+        e.feed(format!("\r\n{P}").as_bytes());
+        e.note_input(b"\r");
+        e.feed(format!("\r\x1b[K\x1b[A\r{P}docker ps -").as_bytes());
+        typed(&mut e, "a");
+        assert_eq!(selected(&mut e), command("docker ps -a"));
+        // Collage encadré dont la dernière ligne commence comme l'invite (D W-1).
+        let mut e = emu(40);
+        e.feed(b"$ ");
+        e.note_input(b"\x1b[200~$ npm install\r$ npm start\x1b[201~");
+        e.feed(b"$ npm install\r\n$ npm start");
+        assert_eq!(selected(&mut e), command("npm start"));
         // Frappe avant l'écho d'Entrée.
         let mut e = start("ls");
         e.note_input(b"\r");
@@ -398,12 +428,12 @@ mod tests {
         e.feed(format!("\r\n{P}l").as_bytes());
         typed(&mut e, "s -l");
         assert_eq!(selected(&mut e), command("ls -l"));
-        // Valeur préremplie par un programme (`read -e -i`) : copie seule.
+        // Valeur préremplie par un programme (`read -e -i`) : la fin seule, elle aussi.
         let mut e = start("read");
         e.note_input(b"\r");
         e.feed(b"\r\nNom : valeur");
         typed(&mut e, "2");
-        assert_eq!(selected(&mut e), (Some("2".into()), false));
+        assert_eq!(selected(&mut e), command("2"));
     }
 
     /// Relecture E (E-40) : l'invite s'allonge (état git de zsh) sans être une commande.
@@ -421,10 +451,9 @@ mod tests {
         let mut e = run("", "x ");
         typed(&mut e, "ls");
         assert_eq!(selected(&mut e), command("ls"));
-        // Sinon, une commande de l'historique a pu remplacer la ligne : copie seule, une fois.
         let mut e = run("touch a", "x ");
         typed(&mut e, "ls");
-        assert_eq!(selected(&mut e), (Some("ls".into()), false));
+        assert_eq!(selected(&mut e), command("ls"));
         e.note_input(b"\r");
         e.feed(b"\r\n> foo git x ");
         typed(&mut e, "pwd");
@@ -454,13 +483,6 @@ mod tests {
             typed(&mut e, "gi");
             e.feed(format!("\x1b[{grey}mt push --force\x1b[0m\x1b[14D").as_bytes());
             assert_eq!(selected(&mut e), command("gi"), "{grey}");
-            // Curseur ramené en arrière : ce gris est peut-être tapé. Jamais moins copié
-            // qu'effacé.
-            for key in [&b"\x1b[D"[..], b"\x1bOD", b"\x1b[1;5D", b"\x1b[H", b"\x1bb", b"\x1b", b"\x01"] {
-                e.prompt.moved = false;
-                e.note_input(key);
-                assert_eq!(selected(&mut e), command("git push --force"), "{grey} {key:?}");
-            }
         }
         // Curseur ramené dans la commande, coloration ou commentaire : tout est tapé.
         for tail in [
@@ -480,11 +502,22 @@ mod tests {
         }
     }
 
-    /// Relecture D (U-1) : `^X^E` ferait EXÉCUTER la commande par bash.
+    /// Touches envoyées par la coupe. Relecture D (U-1) : une touche en attente (^X, Échap)
+    /// est d'abord annulée, sinon bash peut EXÉCUTER la commande (`^X^E`).
     #[test]
-    fn v715_erase_first_cancels_a_pending_key() {
-        assert_eq!(erase_command(false), b"\x05\x15");
-        assert_eq!(erase_command(true), b"\x07\x05\x15");
+    fn v715_cut_keys() {
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        typed(&mut e, "é漢 ");
+        assert_eq!(e.cut_keys(false), None, "rien de sélectionné");
+        assert!(e.select_command());
+        assert_eq!(e.cut_keys(false).unwrap(), b"\x7f\x7f\x7f", "blanc de fin compris");
+        assert_eq!(e.cut_keys(true).unwrap(), b"\x07\x7f\x7f\x7f");
+        // Curseur ramené au début : à la fin de la commande d'abord.
+        e.feed(b"\x1b[4D");
+        assert_eq!(e.cut_keys(true).unwrap(), b"\x07\x1b[C\x1b[C\x7f\x7f");
+        e.feed(b"\x1b[?1h");
+        assert_eq!(e.cut_keys(false).unwrap(), b"\x1bOC\x1bOC\x7f\x7f");
     }
 
     /// Dans le doute : sélection permise, effacement jamais.
@@ -523,12 +556,12 @@ mod tests {
         ] {
             e.start_selection(ty, from, 0, Side::Left);
             e.update_selection(to, 0, Side::Right);
-            assert!(!e.whole_command_selected(), "{ty:?} {from}..{to}");
+            assert!(e.cut_keys(false).is_none(), "{ty:?} {from}..{to}");
         }
         // Toute la commande, à la souris : comme Ctrl+A.
         e.start_selection(SelectionType::Simple, n, 0, Side::Left);
         e.update_selection(n + 2, 0, Side::Right);
-        assert!(e.whole_command_selected());
+        assert_eq!(e.cut_keys(false).as_deref(), Some(&b"\x7f\x7f\x7f"[..]));
         // Programme plein écran : jamais.
         e.feed(b"\x1b[?1049h");
         e.note_input(b"x");
@@ -560,7 +593,7 @@ mod tests {
                 e.feed(&bytes);
                 e.feed("漢".as_bytes());
                 e.note_input(&bytes);
-                let _ = (e.select_command(), e.whole_command_selected());
+                let _ = (e.select_command(), e.cut_keys(true));
             }
         }
         let mut e = Emulator::with_defaults(GridSize { cols: 80, rows: 24 });

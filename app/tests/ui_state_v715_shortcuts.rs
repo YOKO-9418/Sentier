@@ -281,14 +281,14 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
         hints.set_repeat(false);
         assert_eq!(sent(rx).len(), 1);
     }
-    // Commande tapée : Ctrl+C la copie seulement, Ctrl+X la coupe (^E puis ^U).
+    // Commande tapée : Ctrl+C la copie seulement, Ctrl+X la coupe (un Retour arrière par caractère).
     type_command(h, id, rx, "ls -l");
     ctrl(h, "a");
     ctrl(h, "c");
     assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![]));
     ctrl(h, "a");
     ctrl(h, "x");
-    assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![0x05, 0x15]));
+    assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![0x7f; 5]));
     feed(h, id, b"\x1b[5D\x1b[K");
     // Ctrl+X d'abord parti au serveur, ou Échap : ^G l'annule avant la coupe (sinon bash
     // lirait ^X^E : éditeur ouvert, commande EXÉCUTÉE à sa fermeture).
@@ -296,7 +296,7 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
         type_command(h, id, rx, "ls -l");
         assert!(h.app.term_key(0, key, ctrl_key, false, false));
         assert_eq!(sent(rx), [byte]);
-        for want in [&[0x07, 0x05, 0x15][..], &[0x05, 0x15]] {
+        for want in [&b"\x07\x7f\x7f\x7f\x7f\x7f"[..], b"\x7f\x7f\x7f\x7f\x7f"] {
             ctrl(h, "a");
             ctrl(h, "x");
             assert_eq!(sent(rx), want);

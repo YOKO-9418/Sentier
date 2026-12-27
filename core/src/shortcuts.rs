@@ -770,8 +770,8 @@ impl Command {
                 "Copies the selection and keeps it; without a selection, nothing is sent to the server.",
             )),
             Command::TermCut => Some(tr(
-                "Copie la commande que vous tapez, sélectionnée en entier, puis l'efface (Ctrl+E et Ctrl+U envoyés au serveur). Toute autre sélection est seulement copiée : le texte déjà affiché ne peut pas être retiré. L'effacement dépend du shell (prévu pour bash, zsh et fish ; incomplet en mode vi ; pas pour cmd.exe ni PowerShell). Sans sélection, la touche part au serveur (Ctrl+X quitte nano).",
-                "Copies the command you are typing, when fully selected, then erases it (Ctrl+E and Ctrl+U sent to the server). Any other selection is only copied: text already displayed cannot be removed. Erasing depends on the shell (meant for bash, zsh and fish; incomplete in vi mode; not for cmd.exe or PowerShell). Without a selection, the key is sent to the server (Ctrl+X exits nano).",
+                "Copie la commande que vous tapez, sélectionnée en entier, puis l'efface (un Retour arrière par caractère, envoyé au serveur). Toute autre sélection est seulement copiée : le texte déjà affiché ne peut pas être retiré. Sans sélection, la touche part au serveur (Ctrl+X quitte nano).",
+                "Copies the command you are typing, when fully selected, then erases it (one Backspace per character, sent to the server). Any other selection is only copied: text already displayed cannot be removed. Without a selection, the key is sent to the server (Ctrl+X exits nano).",
             )),
             Command::TermPaste | Command::TermPaste2 | Command::TermPaste3 => Some(tr(
                 "Trois raccourcis pour la même commande. La case « Ctrl+V envoyé au distant » (page Comportement) a la priorité sur Ctrl+V.",
