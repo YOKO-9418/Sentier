@@ -119,3 +119,10 @@ fn v7_lock_parser_sees_known_crates() {
     assert!(!versions("russh").is_empty());
     assert!(versions("crate-qui-n-existe-pas").is_empty());
 }
+
+/// 7.1.5 (2026-12-28) : toutes les versions avant la 0.3.8 ont été retirées ; avec la
+/// 0.3.6, ce test échouait (et `cargo deny check advisories`).
+#[test]
+fn v715_field_offset_floor() {
+    assert_floor("field-offset", (0, 3, 8), "0.3.3 à 0.3.7 retirées de crates.io");
+}

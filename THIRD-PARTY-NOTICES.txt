@@ -2,7 +2,7 @@ Sentier : avis des composants tiers (THIRD-PARTY-NOTICES)
 ==========================================================
 
 Fichier généré par app/examples/third_party_notices.rs : ne pas modifier à la main.
-Empreinte de Cargo.lock : fnv1a64:e5e84393fe3e4e34
+Empreinte de Cargo.lock : fnv1a64:82267c6ceb13c9d0
 
 Sentier est distribué sous GPL-3.0-only (fichier LICENSE). Il contient les composants
 ci-dessous, chacun sous sa propre licence, dont le texte est reproduit en partie 2.
@@ -182,7 +182,7 @@ compatible avec la GPL-3.0 (Slint : GPL-3.0-only).
     auteurs déclarés : The image-rs Developers
 - ff 0.14.0 : MIT/Apache-2.0 : textes [20] [90]
     auteurs déclarés : Sean Bowe <ewillbefull@gmail.com>, Jack Grigg <thestr4d@gmail.com>
-- field-offset 0.3.6 : MIT OR Apache-2.0 : textes [91] [92]
+- field-offset 0.3.8 : MIT OR Apache-2.0 : textes [91] [92]
     auteurs déclarés : Diggory Blake <diggsey@googlemail.com>
 - fixed_decimal 0.7.3 : Unicode-3.0 : textes [93]
     auteurs déclarés : The ICU4X Project Developers
@@ -6823,7 +6823,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-======== [91] field-offset 0.3.6 (LICENSE-APACHE) ; fontdue 0.9.5 (LICENSE-APACHE) ; half 2.7.1 (LICENSE-APACHE) ; linebender_resource_handle 0.1.1 (LICENSE-APACHE) ; naga-types 30.0.2 (LICENSE.APACHE) ; naga 30.0.2 (LICENSE.APACHE) ; range-alloc 0.1.5 (LICENSE.APACHE) ; resvg 0.48.1 (LICENSE-APACHE) ; usvg 0.48.1 (LICENSE-APACHE) ; wgpu-core-deps-windows-linux-android 30.0.2 (LICENSE.APACHE) ; wgpu-core 30.0.2 (LICENSE.APACHE) ; wgpu-hal 30.0.2 (LICENSE.APACHE) ; wgpu-naga-bridge 30.0.2 (LICENSE.APACHE) ; wgpu-types 30.0.2 (LICENSE.APACHE) ; wgpu 30.0.2 (LICENSE.APACHE) ========
+======== [91] field-offset 0.3.8 (LICENSE-APACHE) ; fontdue 0.9.5 (LICENSE-APACHE) ; half 2.7.1 (LICENSE-APACHE) ; linebender_resource_handle 0.1.1 (LICENSE-APACHE) ; naga-types 30.0.2 (LICENSE.APACHE) ; naga 30.0.2 (LICENSE.APACHE) ; range-alloc 0.1.5 (LICENSE.APACHE) ; resvg 0.48.1 (LICENSE-APACHE) ; usvg 0.48.1 (LICENSE-APACHE) ; wgpu-core-deps-windows-linux-android 30.0.2 (LICENSE.APACHE) ; wgpu-core 30.0.2 (LICENSE.APACHE) ; wgpu-hal 30.0.2 (LICENSE.APACHE) ; wgpu-naga-bridge 30.0.2 (LICENSE.APACHE) ; wgpu-types 30.0.2 (LICENSE.APACHE) ; wgpu 30.0.2 (LICENSE.APACHE) ========
 
                                  Apache License
                            Version 2.0, January 2004
@@ -7002,7 +7002,7 @@ THE SOFTWARE.
 
    END OF TERMS AND CONDITIONS
 
-======== [92] field-offset 0.3.6 (LICENSE-MIT) ========
+======== [92] field-offset 0.3.8 (LICENSE-MIT) ========
 
 MIT License
 
