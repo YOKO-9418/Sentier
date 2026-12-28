@@ -4,7 +4,8 @@
 //! validation, le texte à gauche du curseur EST l'invite. Son texte est retenu, pas sa
 //! position : un défilement, un redimensionnement ou un écran effacé n'y changent rien.
 //! Ce repérage peut se tromper : la coupe n'efface donc que les caractères SÉLECTIONNÉS,
-//! un par un, jamais « la ligne ». Rien ne disparaît sans avoir été montré et copié.
+//! un par un, jamais « la ligne ». L'écran peut mentir (écho en retard, tabulation affichée
+//! en plusieurs cases) : écart de quelques caractères au plus, jamais la ligne entière.
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -179,7 +180,10 @@ impl Emulator {
         if cursor > first && self.is_suggestion(&cells, cursor, len) {
             len = trimmed(chars.get(..cursor)?);
         }
-        let typed = cells.get(first..len).filter(|c| !c.is_empty())?;
+        // Blancs de tête laissés : dans l'indentation, un Retour arrière en retire plusieurs
+        // (Python 3.13), et les suivants entameraient la ligne du dessus.
+        let indent = chars.get(first..len)?.iter().take_while(|c| c.is_whitespace()).count();
+        let typed = cells.get(first.saturating_add(indent)..len).filter(|c| !c.is_empty())?;
         let (start, mut end) = (typed.first()?.0, typed.last()?.0);
         let grid = self.term.grid();
         if grid[end].flags.contains(Flags::WIDE_CHAR) && end.column < grid.last_column() {
@@ -189,6 +193,8 @@ impl Emulator {
         // Entre la commande et le curseur : rien, ou des blancs, effacés avec elle.
         let gap = chars.get(len..cursor).unwrap_or_default();
         sure &= cursor >= first && trimmed(gap) == 0;
+        // Plus haute que l'écran : le shell, en se redessinant, en laisse des doublons.
+        sure &= start.line.0 >= 0;
         let count = typed.len().saturating_add(gap.len());
         let exact = sure && below.map(Line).all(|l| grid[l].is_clear());
         Some(CommandLine { start, end, ahead: len.saturating_sub(cursor), count, exact })
@@ -484,6 +490,13 @@ mod tests {
             e.feed(format!("\x1b[{grey}mt push --force\x1b[0m\x1b[14D").as_bytes());
             assert_eq!(selected(&mut e), command("gi"), "{grey}");
         }
+        // Texte tapé que le thème grise, curseur ramené juste avant : le début seul est
+        // sélectionné, et seul coupé (contrôlé par `selected`).
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        typed(&mut e, "rm");
+        e.feed(b"\x1b7\x1b[90m -rf dossier\x1b[0m\x1b8");
+        assert_eq!(selected(&mut e), command("rm"));
         // Curseur ramené dans la commande, coloration ou commentaire : tout est tapé.
         for tail in [
             "t push",
@@ -500,6 +513,22 @@ mod tests {
             let (text, erase) = selected(&mut e);
             assert!(text.unwrap().len() > 2 && erase, "{tail:?}");
         }
+    }
+
+    /// Relecture D (X-1) : l'indentation n'est ni sélectionnée ni effacée.
+    #[test]
+    fn v715_indentation_is_kept() {
+        for (typed_text, want) in [("    x = 1", Some("x = 1")), ("  ls  ", Some("ls")), ("    ", None)] {
+            let mut e = emu(40);
+            e.feed(b"... ");
+            typed(&mut e, typed_text);
+            assert_eq!(selected(&mut e), (want.map(Into::into), want.is_some()));
+        }
+        let mut e = emu(40);
+        e.feed(b"... ");
+        typed(&mut e, "    x = 1");
+        assert!(e.select_command());
+        assert_eq!(e.cut_keys(false).unwrap(), [0x7f; 5]);
     }
 
     /// Touches envoyées par la coupe. Relecture D (U-1) : une touche en attente (^X, Échap)
@@ -562,6 +591,13 @@ mod tests {
         e.start_selection(SelectionType::Simple, n, 0, Side::Left);
         e.update_selection(n + 2, 0, Side::Right);
         assert_eq!(e.cut_keys(false).as_deref(), Some(&b"\x7f\x7f\x7f"[..]));
+        // Commande plus haute que l'écran (E-46) : copie seule ; juste en dessous, coupée.
+        for (len, erase) in [(40 * 9, true), (40 * 11, false)] {
+            let mut e = emu(40);
+            e.feed(P.as_bytes());
+            typed(&mut e, &"x".repeat(len));
+            assert_eq!(selected(&mut e), (Some("x".repeat(len)), erase));
+        }
         // Programme plein écran : jamais.
         e.feed(b"\x1b[?1049h");
         e.note_input(b"x");
