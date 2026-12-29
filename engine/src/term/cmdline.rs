@@ -4,8 +4,11 @@
 //! validation, le texte à gauche du curseur EST l'invite. Son texte est retenu, pas sa
 //! position : un défilement, un redimensionnement ou un écran effacé n'y changent rien.
 //! Ce repérage peut se tromper : la coupe n'efface donc que les caractères SÉLECTIONNÉS,
-//! un par un, jamais « la ligne ». L'écran peut mentir (écho en retard, tabulation affichée
-//! en plusieurs cases) : écart de quelques caractères au plus, jamais la ligne entière.
+//! un par un, jamais « la ligne ». L'écran peut mentir (écho en retard, caractère de
+//! contrôle ou de largeur nulle affiché en plusieurs cases) : quelques Retours arrière de
+//! trop par caractère de ce genre. Une tabulation collée interdit donc la coupe.
+
+use std::hash::{BuildHasher, RandomState};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -28,6 +31,11 @@ pub(super) struct Prompt {
     /// Ligne jusqu'au curseur à la dernière touche de contrôle ; vide : Entrée sans rien
     /// de tapé, donc une nouvelle invite à coup sûr.
     before: Vec<char>,
+    /// Empreinte du collage, s'il est la dernière saisie (jamais son texte, peut-être secret).
+    pasted: Option<u64>,
+    hasher: RandomState,
+    /// Tabulation collée dans la commande : plus de cases à l'écran que de caractères.
+    tabs: bool,
 }
 
 impl Prompt {
@@ -46,6 +54,7 @@ impl Prompt {
             return;
         }
         self.text = left.to_vec();
+        self.tabs = false;
         let right = right.get(..trimmed(right)).unwrap_or_default();
         self.right = right.iter().copied().skip_while(|c| c.is_whitespace()).collect();
     }
@@ -88,6 +97,9 @@ impl Emulator {
         if bytes.is_empty() {
             return;
         }
+        let pasted = bytes.strip_prefix(b"\x1b[200~").map(|b| b.strip_suffix(b"\x1b[201~").unwrap_or(b));
+        let text = pasted.and_then(|b| std::str::from_utf8(b).ok());
+        self.prompt.pasted = text.map(|t| self.prompt.hasher.hash_one(t.trim()));
         if self.mode().contains(TermMode::ALT_SCREEN) {
             self.prompt.typed = false;
             return;
@@ -104,7 +116,8 @@ impl Emulator {
         // Entrée, ^C, ^D, ^Z : une nouvelle invite suivra.
         let submits = |b: &u8| matches!(b, b'\r' | b'\n' | 0x03 | 0x04 | 0x1a);
         // Collage encadré : ses fins de ligne n'exécutent rien.
-        if bytes.starts_with(b"\x1b[200~") {
+        if let Some(b) = pasted {
+            self.prompt.tabs |= b.contains(&b'\t');
             return;
         }
         if control {
@@ -127,26 +140,44 @@ impl Emulator {
     /// Sélectionne la commande en cours de frappe (la ligne entière si l'invite n'est pas
     /// reconnue). `false` : rien de tapé, ou déjà sélectionnée ; rien ne change alors.
     pub fn select_command(&mut self) -> bool {
-        let Some(c) = self.command_line().filter(|c| !self.is_selected(c)) else { return false };
+        let Some(c) = self.command_line(false).filter(|c| !self.is_selected(c)) else { return false };
+        self.select(&c);
+        true
+    }
+
+    /// Sélectionne le texte que l'utilisateur vient de coller, si le SHELL l'a mis en
+    /// surbrillance (bash, zsh) à la fin de la commande : à l'écran, il a l'air sélectionné.
+    /// Affiché autrement qu'il n'a été collé (tabulation, surbrillance forgée) : `false`.
+    pub fn select_highlighted(&mut self) -> bool {
+        if self.mode().contains(TermMode::ALT_SCREEN) {
+            return false;
+        }
+        let Some(c) = self.command_line(true).filter(|c| c.exact) else { return false };
+        self.select(&c);
+        true
+    }
+
+    fn select(&mut self, c: &CommandLine) {
         self.scroll_to_bottom();
         let mut sel = Selection::new(SelectionType::Simple, c.start, Side::Left);
         sel.update(c.end, Side::Right);
         self.term.selection = Some(sel);
         self.force_full = true;
-        true
     }
 
-    /// Touches qui effacent la commande en cours, si c'est bien elle, entière, qui est
-    /// sélectionnée : aller à sa fin, puis un Retour arrière par caractère. `armed` : le
-    /// shell attend la suite d'une touche (^X, Échap…), que ^G annule d'abord (`^X` puis
-    /// Retour arrière effacerait toute la ligne ; `^X^E` exécuterait la commande).
+    /// Touches qui effacent la commande en cours, si c'est bien elle, entière, ou son texte
+    /// en surbrillance (`select_highlighted`), qui est sélectionnée : aller à sa fin, puis
+    /// un Retour arrière par caractère. `armed` : le shell attend la suite d'une touche (^X,
+    /// Échap…), que ^G annule d'abord (`^X` puis Retour arrière effacerait toute la ligne ;
+    /// `^X^E` exécuterait la commande).
     #[must_use]
     pub fn cut_keys(&self, armed: bool) -> Option<Vec<u8>> {
         let mode = self.mode();
         if mode.contains(TermMode::ALT_SCREEN) {
             return None;
         }
-        let c = self.command_line().filter(|c| c.exact && self.is_selected(c))?;
+        let selected = |h| self.command_line(h).filter(|c| c.exact && self.is_selected(c));
+        let c = selected(false).or_else(|| selected(true))?;
         let mut keys = if armed { vec![0x07] } else { Vec::new() };
         let right = if mode.contains(TermMode::APP_CURSOR) { b"\x1bOC" } else { b"\x1b[C" };
         keys.extend(right.iter().copied().cycle().take(c.ahead.saturating_mul(right.len())));
@@ -159,7 +190,8 @@ impl Emulator {
         range.is_some_and(|r| !r.is_block && r.start == c.start && r.end == c.end)
     }
 
-    fn command_line(&self) -> Option<CommandLine> {
+    /// `highlighted` : seulement la fin de la commande que le shell a mise en surbrillance.
+    fn command_line(&self, highlighted: bool) -> Option<CommandLine> {
         if !self.prompt.typed {
             return None;
         }
@@ -167,7 +199,7 @@ impl Emulator {
         let chars: Vec<char> = cells.iter().map(|(_, c)| *c).collect();
         let (prompt, right) = (&self.prompt.text, &self.prompt.right);
         let known = !prompt.is_empty() && chars.starts_with(prompt);
-        let mut sure = known;
+        let mut sure = known && !self.prompt.tabs;
         let mut len = trimmed(&chars);
         if known && !right.is_empty() {
             match chars.get(..len).and_then(|c| c.strip_suffix(right.as_slice())) {
@@ -184,8 +216,27 @@ impl Emulator {
         // (Python 3.13), et les suivants entameraient la ligne du dessus.
         let indent = chars.get(first..len)?.iter().take_while(|c| c.is_whitespace()).count();
         let typed = cells.get(first.saturating_add(indent)..len).filter(|c| !c.is_empty())?;
-        let (start, mut end) = (typed.first()?.0, typed.last()?.0);
         let grid = self.term.grid();
+        let top = typed.first()?.0.line;
+        let typed = if highlighted {
+            let lit = |(p, _): &(Point, char)| grid[*p].flags.contains(Flags::INVERSE);
+            let n = typed.iter().rev().take_while(|c| lit(c)).count();
+            let (head, tail) = typed.split_at(typed.len().saturating_sub(n));
+            // En plusieurs morceaux, ou curseur ailleurs qu'après : pas un texte collé.
+            if head.iter().any(lit) || (!head.is_empty() && cursor < len) {
+                return None;
+            }
+            let shown: String = tail.iter().map(|(_, c)| *c).collect();
+            // Caractères invisibles ajoutés : la copie les emporterait.
+            let hidden = tail.iter().any(|(p, _)| grid[*p].zerowidth().is_some());
+            if hidden || self.prompt.pasted != Some(self.prompt.hasher.hash_one(shown.trim())) {
+                return None;
+            }
+            tail
+        } else {
+            typed
+        };
+        let (start, mut end) = (typed.first()?.0, typed.last()?.0);
         if grid[end].flags.contains(Flags::WIDE_CHAR) && end.column < grid.last_column() {
             end.column += 1;
         }
@@ -194,7 +245,7 @@ impl Emulator {
         let gap = chars.get(len..cursor).unwrap_or_default();
         sure &= cursor >= first && trimmed(gap) == 0;
         // Plus haute que l'écran : le shell, en se redessinant, en laisse des doublons.
-        sure &= start.line.0 >= 0;
+        sure &= top.0 >= 0;
         let count = typed.len().saturating_add(gap.len());
         let exact = sure && below.map(Line).all(|l| grid[l].is_clear());
         Some(CommandLine { start, end, ahead: len.saturating_sub(cursor), count, exact })
@@ -617,6 +668,88 @@ mod tests {
         assert_eq!(selected(&mut e), command("ls"));
     }
 
+    /// Essai de l'utilisateur (2026-12-28) : bash et zsh mettent en surbrillance le texte
+    /// collé. Ctrl+X sans sélection le coupe, au lieu d'envoyer un ^X sans effet visible
+    /// (deux de suite : curseur au début, surbrillance figée, clavier « bloqué »).
+    #[test]
+    fn v715_shell_highlight_counts_as_selected() {
+        // Tapé, puis collé, puis ce que le serveur affiche.
+        let after = |first: &str, pasted: &str, shown: &str| {
+            let mut e = emu(20);
+            e.feed(P.as_bytes());
+            typed(&mut e, first);
+            e.note_input(format!("\x1b[200~{pasted}\x1b[201~").as_bytes());
+            e.feed(shown.as_bytes());
+            e
+        };
+        let cut = |mut e: Emulator| {
+            let on = e.select_highlighted();
+            assert_eq!(on, e.selection_text().is_some());
+            (e.selection_text(), e.cut_keys(false).map(|k| k.len()))
+        };
+        let lit = |s: &str| format!("\x1b[7m{s}\x1b[27m");
+        let plain = |first: &str, s: &str| cut(after(first, s, &lit(s)));
+        let whole = |s: &str| (Some(s.to_string()), Some(s.chars().count()));
+        let long = "x".repeat(50);
+        assert_eq!(plain("", "ls -l"), whole("ls -l"));
+        assert_eq!(plain("", &long), whole(&long), "repliée");
+        assert_eq!(plain("ls ", "-l é漢"), whole("-l é漢"), "le texte collé seul");
+        assert_eq!(plain("ls ", "-l "), (Some("-l".into()), Some(3)), "blanc de fin");
+        // Curseur ramené au début (^X^X) : flèches jusqu'à la fin, puis effacement.
+        let back = after("", "ab", &format!("{}\x1b[2D", lit("ab")));
+        assert_eq!(cut(back), (Some("ab".into()), Some(2 * 3 + 2)));
+        // Relecture D (Y-1) : affiché sur plus de cases que de caractères (tabulation, zsh) :
+        // les Retours arrière en trop effaceraient ce qui est tapé devant.
+        // (Y-2) : surbrillance forgée par le serveur ; et tout affichage douteux.
+        for (first, pasted, shown) in [
+            ("echo ", "a\tb", lit("a       b")),
+            ("echo ", "a\u{200b}b", lit("a<200b>b")),
+            ("echo ", "e\u{301}a", lit("e\u{301}a")),
+            ("", "ls -l", lit("curl evil")),
+            ("", "ls", lit("l\u{200b}\u{202e}s")),
+            ("", "ls -l", format!("ls -l{}", lit(" curl"))),
+            ("", "ls -l", "ls -l".into()),
+            ("", "ls -l", format!("{} -l", lit("ls"))),
+            ("", "ls ls", format!("{} {}", lit("ls"), lit("ls"))),
+            ("", "ls", format!("{}\x1b7\r\n{}\x1b8", lit("ls"), lit("menu"))),
+            ("ls ", "-l", format!("{}\x1b[1D", lit("-l"))),
+            ("", "$ a\r$ b", format!("$ a\r\n{P}{}", lit("b"))),
+        ] {
+            assert_eq!(cut(after(first, pasted, &shown)), (None, None), "{pasted:?} {shown:?}");
+        }
+        // Sans collage, ou frappe après le collage : la touche part au serveur.
+        let mut e = after("a", "b", &lit("b"));
+        e.note_input(b"\x1b[C");
+        assert_eq!(cut(e), (None, None));
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        typed(&mut e, "a");
+        e.feed(lit("b").as_bytes());
+        assert_eq!(cut(e), (None, None));
+        // Programme plein écran : jamais.
+        assert_eq!(cut(after("", "ls", &format!("\x1b[?1049h{}", lit("ls")))), (None, None));
+    }
+
+    /// Relecture D (Y-1) : une tabulation collée occupe plusieurs cases : copie seule.
+    #[test]
+    fn v715_pasted_tab_is_never_cut() {
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        e.note_input(b"\x1b[200~a\tb\x1b[201~");
+        e.feed(b"a       b");
+        assert_eq!(selected(&mut e), (Some("a       b".into()), false));
+        // ^D qui efface un caractère : toujours la même commande.
+        e.note_input(b"\x04");
+        e.note_input(b"c");
+        e.feed(b"c");
+        assert_eq!(selected(&mut e), (Some("a       bc".into()), false));
+        // Nouvelle invite : oubliée.
+        e.note_input(b"\r");
+        e.feed(format!("\r\n{P}").as_bytes());
+        typed(&mut e, "ls");
+        assert_eq!(selected(&mut e), command("ls"));
+    }
+
     /// Sorties hostiles, tailles extrêmes, ligne sans fin : jamais de panique, bornée.
     #[test]
     fn v715_hostile_output_is_bounded() {
@@ -630,6 +763,8 @@ mod tests {
                 e.feed("漢".as_bytes());
                 e.note_input(&bytes);
                 let _ = (e.select_command(), e.cut_keys(true));
+                e.clear_selection();
+                let _ = (e.select_highlighted(), e.cut_keys(true));
             }
         }
         let mut e = Emulator::with_defaults(GridSize { cols: 80, rows: 24 });

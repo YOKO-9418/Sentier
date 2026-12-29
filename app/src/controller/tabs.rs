@@ -1026,15 +1026,25 @@ impl App {
             Command::TermCopy | Command::TermCut => {
                 let (selected, cut) = self
                     .with_term(id, |t| {
-                        let e = t.shared.lock();
-                        (e.selection_text(), e.cut_keys(t.literal_armed))
+                        let mut e = t.shared.lock();
+                        let mut text = e.selection_text();
+                        // Tout juste collé, en surbrillance (bash, zsh) : l'œil le croit sélectionné,
+                        // et ^X serait sans effet visible. Touche en attente : ^X part.
+                        if c == Command::TermCut && text.is_none() && !held && !t.literal_armed {
+                            e.select_highlighted();
+                            text = e.selection_text();
+                        }
+                        (text, e.cut_keys(t.literal_armed))
                     })
                     .unwrap_or_default();
                 match selected {
                     None if !(held && copied) => return false,
                     None => {}
-                    // Copie refusée par Windows : sélection gardée, rien d'envoyé.
-                    Some(text) if !self.clipboard_put(&text) => return true,
+                    // Copie refusée par Windows : sélection gardée (et montrée), rien d'envoyé.
+                    Some(text) if !self.clipboard_put(&text) => {
+                        self.term_update(id, |_| {});
+                        return true;
+                    }
                     Some(_) => match cut {
                         // Commande en cours de frappe : coupée pour de bon, par le shell.
                         Some(keys) if c == Command::TermCut => self.send_input(id, keys),

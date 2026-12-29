@@ -303,6 +303,36 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
         }
         feed(h, id, b"\x1b[5D\x1b[K");
     }
+    // Texte collé, mis en surbrillance par le shell : Ctrl+X seul le coupe, autant de fois
+    // que voulu ; Ctrl+C interrompt toujours ; touche en attente, ou surbrillance sans
+    // collage : ^X part, comme avant.
+    type_command(h, id, rx, "ls ");
+    feed(h, id, b"\x1b[?2004h");
+    let paste = |rx: &mut Rx| {
+        ctrl(h, "v");
+        assert_eq!(sent(rx), b"\x1b[200~-l\x1b[201~");
+        feed(h, id, b"\x1b[7m-l\x1b[27m");
+    };
+    assert!(h.wait_for(5000, || sshclient_platform::clipboard::set_text("-l")));
+    for _ in 0..3 {
+        paste(rx);
+        ctrl(h, "x");
+        assert_eq!((clip().as_deref(), sent(rx)), (Some("-l"), vec![0x7f; 2]));
+        assert_eq!(selection(h, id), None);
+        feed(h, id, b"\x1b[2D\x1b[K");
+    }
+    feed(h, id, b"\x1b[7m-l\x1b[27m");
+    ctrl(h, "x");
+    assert_eq!(sent(rx), [0x18]);
+    // Nouvelle invite : après ^X, un collage demanderait confirmation (7.1.3).
+    type_command(h, id, rx, "ls ");
+    paste(rx);
+    assert!(h.app.term_key(0, "\u{1b}", false, false, false));
+    ctrl(h, "x");
+    assert_eq!(sent(rx), [0x1b, 0x18]);
+    ctrl(h, "c");
+    assert_eq!(sent(rx), [0x03]);
+    feed(h, id, b"\x1b[2D\x1b[K\x1b[?2004l");
     // Tout le reste : copié, jamais effacé, et dit.
     ctrl(h, "a");
     ctrl(h, "x");
