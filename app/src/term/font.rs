@@ -46,6 +46,10 @@ impl FontFace {
                 let Ok(bytes) = sshclient_core::appfile::read_bounded(&p, 32 * 1024 * 1024) else {
                     continue;
                 };
+                // 7.1.5 (relecture R1-H) : même contrôle que pour une police choisie.
+                if !sshclient_core::fontfile::outline_work_ok(&bytes, 0) {
+                    continue;
+                }
                 if let Ok(f) = Self::from_bytes(name, &bytes) {
                     return Ok(Arc::new(f));
                 }
@@ -55,7 +59,10 @@ impl FontFace {
     }
 
     pub fn from_bytes(name: &str, bytes: &[u8]) -> Result<FontFace, String> {
-        let settings = fontdue::FontSettings { scale: 20.0, ..fontdue::FontSettings::default() };
+        let settings = fontdue::FontSettings {
+            scale: sshclient_core::fontfile::FONT_OUTLINE_SCALE,
+            ..fontdue::FontSettings::default()
+        };
         let font = fontdue::Font::from_bytes(bytes, settings).map_err(|e| e.to_string())?;
         Ok(FontFace { name: name.to_owned(), font })
     }

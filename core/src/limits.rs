@@ -429,6 +429,12 @@ pub const FONT_FIXED_PITCH_TOLERANCE: f32 = 0.02;
 /// parcourus, composites développés, somme sur tous les glyphes) au plus :
 /// une police piégée (glyphes composés en cascade) est refusée AVANT `fontdue`.
 pub const MAX_FONT_OUTLINE_WORK_BYTES: u64 = 128 * 1024 * 1024;
+/// 7.1.5 : segments de droite qu'une face peut produire (courbes découpées), somme sur tous
+/// les glyphes : `fontdue` en garde 64 octets chacun.
+pub const MAX_FONT_SEGMENTS: u64 = 8 * 1024 * 1024;
+/// 7.1.5 : plus grande coordonnée d'un contour, en multiples de `unitsPerEm` : au-delà, une
+/// seule courbe se découperait sans fin.
+pub const MAX_FONT_EXTENT_EM: f64 = 32.0;
 /// V7 : profondeur des glyphes composés (= limite interne de `ttf-parser`).
 pub const MAX_FONT_COMPONENT_DEPTH: u8 = 32;
 /// V7 : `unitsPerEm` permis (bornes de la norme OpenType).

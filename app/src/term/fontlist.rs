@@ -164,7 +164,11 @@ pub fn parse_monospace(bytes: &[u8], index: u32) -> Result<fontdue::Font, FontEr
     if !sshclient_core::fontfile::outline_work_ok(bytes, index) {
         return Err(FontError::Refused);
     }
-    let settings = fontdue::FontSettings { collection_index: index, scale: 20.0, load_substitutions: false };
+    let settings = fontdue::FontSettings {
+        collection_index: index,
+        scale: sshclient_core::fontfile::FONT_OUTLINE_SCALE,
+        load_substitutions: false,
+    };
     let parsed =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fontdue::Font::from_bytes(bytes, settings)));
     let font = match parsed {
