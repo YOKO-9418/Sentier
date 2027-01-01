@@ -41,11 +41,33 @@ pub(super) struct Prompt {
     hasher: RandomState,
     /// Tabulation collée dans la commande : plus de cases à l'écran que de caractères.
     tabs: bool,
-    /// ^S envoyé, et rien reçu depuis.
-    pub(super) stopped: Option<Instant>,
+    stopped: Option<Stopped>,
+}
+
+/// ^S envoyé, sans ^Q depuis : l'affichage est peut-être suspendu.
+#[derive(Clone, Copy)]
+struct Stopped {
+    at: Instant,
+    /// Début du silence du serveur ; `None` : il a affiché quelque chose après ^S, peut-être
+    /// seulement ce qui était en route. L'écho de la prochaine saisie tranchera.
+    silent: Option<Instant>,
+    /// Saisie envoyée depuis, dont l'écho est attendu.
+    typed: bool,
 }
 
 impl Prompt {
+    /// Le serveur vient d'afficher quelque chose.
+    pub(super) fn output_seen(&mut self) {
+        if let Some(s) = self.stopped.as_mut() {
+            if s.typed && s.at.elapsed() >= STOP_SILENCE {
+                // Écho de la saisie : rien n'est suspendu.
+                self.stopped = None;
+            } else {
+                (s.silent, s.typed) = (None, false);
+            }
+        }
+    }
+
     /// Première frappe : `left` et `right` entourent le curseur.
     fn start(&mut self, left: &[char], right: &[char]) {
         self.typed = true;
@@ -113,9 +135,17 @@ impl Emulator {
             return;
         }
         match bytes {
-            [0x13] => self.prompt.stopped = self.prompt.stopped.or_else(|| Some(Instant::now())),
+            [0x13] if self.prompt.stopped.is_none() => {
+                let now = Instant::now();
+                self.prompt.stopped = Some(Stopped { at: now, silent: Some(now), typed: false });
+            }
             b if b.contains(&0x11) => self.prompt.stopped = None,
-            _ => {}
+            _ => {
+                if let Some(s) = self.prompt.stopped.as_mut() {
+                    s.silent = s.silent.or_else(|| Some(Instant::now()));
+                    s.typed = true;
+                }
+            }
         }
         let control = bytes.iter().any(|b| *b < 0x20);
         // Ligne relue à la première frappe et aux touches de contrôle, pas à chaque lettre.
@@ -150,13 +180,20 @@ impl Emulator {
         }
     }
 
+    /// L'affichage est jugé suspendu : la prochaine saisie sera précédée de ^Q.
+    #[must_use]
+    pub fn output_stopped(&self, now: Instant) -> bool {
+        let since = self.prompt.stopped.and_then(|s| s.silent);
+        !self.mode().contains(TermMode::ALT_SCREEN)
+            && since.is_some_and(|at| now.saturating_duration_since(at) >= STOP_SILENCE)
+    }
+
     /// Ctrl+S (XOFF) a suspendu l'affichage : plus rien ne s'affiche, même la frappe,
     /// jusqu'à ^Q. `true`, une seule fois : l'appelant envoie ^Q devant la saisie. Jamais
     /// dans un programme plein écran (^Q y est une commande).
     #[must_use]
     pub fn resume_output(&mut self, now: Instant) -> bool {
-        let stopped = !self.mode().contains(TermMode::ALT_SCREEN)
-            && self.prompt.stopped.is_some_and(|at| now.saturating_duration_since(at) >= STOP_SILENCE);
+        let stopped = self.output_stopped(now);
         if stopped {
             self.prompt.stopped = None;
         }
@@ -816,10 +853,21 @@ mod tests {
         e.note_input(b"l");
         assert!(e.resume_output(later(2)));
         assert!(!e.resume_output(later(60)), "repris une seule fois");
-        // Le serveur répond (`stty -ixon`, recherche de bash) : rien n'était suspendu.
+        // Le serveur affiche encore (en route, ou `stty -ixon`) : l'écho tranchera.
         e.note_input(b"\x13");
         e.feed(b"(i-search)");
         assert!(!e.resume_output(later(60)));
+        std::thread::sleep(STOP_SILENCE);
+        e.note_input(b"l");
+        e.feed(b"l");
+        assert!(!e.resume_output(later(60)), "la frappe s'affiche : rien n'était suspendu");
+        // Octets en route à l'instant de ^S, puis plus rien, même pas la frappe : suspendu.
+        e.note_input(b"\x13");
+        e.feed(b"fin de la sortie");
+        assert!(!e.resume_output(later(60)));
+        e.note_input(b"l");
+        assert!(!e.resume_output(Instant::now()));
+        assert!(e.resume_output(later(2)), "aucun écho : repris à la touche suivante");
         // ^Q, seul ou devant la touche : repris.
         e.note_input(b"\x13");
         e.note_input(b"\x11");

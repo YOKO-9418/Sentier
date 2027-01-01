@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::{point_to_viewport, TermDamage, TermMode};
+use alacritty_terminal::term::{point_to_viewport, TermDamage};
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
@@ -181,24 +181,21 @@ impl Renderer {
 
     fn draw_lines(&mut self, emu: &Emulator, lines: &BTreeSet<usize>, focused: bool) {
         let term = &emu.term;
-        let content = term.renderable_content();
-        let display_offset = content.display_offset;
-        let mode = content.mode;
-        let colors = content.colors;
-        let selection = content.selection;
+        let display_offset = term.grid().display_offset();
+        let colors = term.colors();
+        let selection = emu.selection_range();
+        let (cursor_shape, cursor) = emu.cursor();
         let cols = term.columns();
         let m = self.raster.metrics;
         let pal = self.palette.clone();
 
         // Position du curseur dans la fenêtre visible.
-        let cursor_vp = if mode.contains(TermMode::SHOW_CURSOR) && content.cursor.shape != CursorShape::Hidden
-        {
-            point_to_viewport(display_offset, content.cursor.point)
-        } else {
+        let cursor_vp = if cursor_shape == CursorShape::Hidden {
             None
+        } else {
+            point_to_viewport(display_offset, cursor)
         };
         self.last_cursor_line = cursor_vp.map(|p| p.line);
-        let cursor_shape = content.cursor.shape;
 
         let grid = term.grid();
         for &vl in lines {
@@ -395,6 +392,20 @@ mod tests {
         drop(shown);
         let next = a.frame.image().to_rgba8().unwrap();
         assert_eq!(next.as_bytes().as_ptr(), a.frame.pixels().as_ptr());
+    }
+
+    /// 7.1.5 (audit) : moitié de caractère large restée seule en première colonne, sous
+    /// le curseur : le rendu paniquait, donc l'application se fermait.
+    #[test]
+    fn v715_half_erased_wide_char_is_drawn() {
+        let Some(mut r) = renderer() else { return };
+        for text in ["漢\r\x1b[P", "😀\r\x1b[P", "漢漢a\r\x1b[3P", "\x1b[?25l漢\r\x1b[P"] {
+            let mut e = Emulator::with_defaults(GridSize { cols: 20, rows: 4 });
+            e.feed(text.as_bytes());
+            assert!(r.render(&mut e, true), "{text:?}");
+            e.select_all();
+            r.render(&mut e, false);
+        }
     }
 
     /// Capture visuelle (à inspecter puis supprimer) : `cargo test -- --ignored capture`.

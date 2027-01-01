@@ -12,9 +12,10 @@ use std::time::Instant;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
+use alacritty_terminal::vte::ansi::{CursorShape, Processor, Rgb, StdSyncHandler};
 
 use sshclient_core::limits::{DEFAULT_SCROLLBACK, MAX_COLS, MAX_ROWS, MAX_SCROLLBACK, MIN_COLS, MIN_ROWS};
 use sshclient_core::sanitize::{clean_title, OscGuard};
@@ -161,7 +162,7 @@ impl Emulator {
     /// Analyse des octets reçus du distant.
     pub fn feed(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() {
-            self.prompt.stopped = None;
+            self.prompt.output_seen();
         }
         let mut buf = std::mem::take(&mut self.scratch);
         buf.clear();
@@ -273,8 +274,60 @@ impl Emulator {
     }
 
     /// Texte sélectionné (vide → `None`).
-    pub fn selection_text(&self) -> Option<String> {
-        self.term.selection_to_string().filter(|s| !s.is_empty())
+    pub fn selection_text(&mut self) -> Option<String> {
+        let r = self.selection_range()?;
+        self.mend_first_column(&r);
+        // Case laissée vide en bout de ligne par un caractère large passé à la suivante :
+        // sélection finissant là, alacritty copie à tort un caractère de la ligne du
+        // dessus. Présentée, le temps de la copie, comme une case à ignorer.
+        let last = Point::new(r.end.line, self.term.grid().last_column());
+        let blank = self.term.grid()[last].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER);
+        if blank && r.start == last {
+            return None;
+        }
+        let swap = |term: &mut Term<Listener>| {
+            term.grid_mut()[last].flags.toggle(Flags::LEADING_WIDE_CHAR_SPACER | Flags::WIDE_CHAR_SPACER);
+        };
+        if blank {
+            swap(&mut self.term);
+        }
+        let text = self.term.selection_to_string();
+        if blank {
+            swap(&mut self.term);
+        }
+        text.filter(|s| !s.is_empty())
+    }
+
+    /// Un effacement du distant peut laisser en première colonne la seconde moitié d'un
+    /// caractère large dont la première n'existe plus. alacritty la cherche quand même
+    /// une colonne plus à gauche, et déborde (panique) : cases redevenues ordinaires.
+    fn mend_first_column(&mut self, r: &SelectionRange) {
+        let grid = self.term.grid_mut();
+        let (top, bottom) = (grid.topmost_line().max(r.start.line), grid.bottommost_line().min(r.end.line));
+        for l in top.0..=bottom.0 {
+            let row = &mut grid[Line(l)];
+            // Lecture d'abord : l'accès en écriture marque la ligne comme occupée.
+            if row[Column(0)].flags.contains(Flags::WIDE_CHAR_SPACER) {
+                row[Column(0)].flags.remove(Flags::WIDE_CHAR_SPACER);
+            }
+        }
+    }
+
+    /// Forme et case du curseur (première moitié d'un caractère large), sans passer par
+    /// `Term::renderable_content`, qui déborde (panique) dans le cas ci-dessus.
+    pub fn cursor(&self) -> (CursorShape, Point) {
+        let grid = self.term.grid();
+        let mut point = grid.cursor.point;
+        if grid[point].flags.contains(Flags::WIDE_CHAR_SPACER) {
+            point.column = Column(point.column.0.saturating_sub(1));
+        }
+        let hidden = !self.mode().contains(TermMode::SHOW_CURSOR);
+        (if hidden { CursorShape::Hidden } else { self.term.cursor_style().shape }, point)
+    }
+
+    /// Sélection en cours, en points de la grille.
+    pub fn selection_range(&self) -> Option<SelectionRange> {
+        self.term.selection.as_ref().and_then(|s| s.to_range(&self.term))
     }
 
     /// Défilement de l'historique (positif = vers le haut).
@@ -312,7 +365,6 @@ impl Emulator {
 mod tests {
     use super::*;
 
-    use alacritty_terminal::term::cell::Flags;
     use alacritty_terminal::vte::ansi::{Color, NamedColor};
     use sshclient_core::testutil::Rng;
 
@@ -352,6 +404,79 @@ mod tests {
             }
             e.select_all();
             assert!(e.selection_text().is_some_and(|t| t.contains('c')), "{cols}x{rows}");
+        }
+    }
+
+    /// 7.1.5 (audit) : la première moitié d'un caractère large effacée en première
+    /// colonne laissait l'autre seule : curseur et copie débordaient (panique), donc un
+    /// simple texte affiché par le serveur fermait l'application.
+    #[test]
+    fn v715_half_erased_wide_char_never_panics() {
+        for text in
+            ["漢\r\x1b[P", "😀\r\x1b[P", "漢漢a\r\x1b[3P", "\x1b[?25l漢\r\x1b[P", "漢abc\r\x1b[P\x1b[3;3H"]
+        {
+            let mut e = Emulator::with_defaults(GridSize { cols: 20, rows: 4 });
+            e.feed(text.as_bytes());
+            assert_eq!(e.cursor().0 == CursorShape::Hidden, text.contains("?25l"));
+            for ty in [SelectionType::Simple, SelectionType::Semantic, SelectionType::Lines] {
+                e.start_selection(ty, 0, 0, Side::Left);
+                e.update_selection(5, 1, Side::Right);
+                let _ = e.selection_text();
+            }
+            // La ligne abîmée peut être partie dans l'historique.
+            e.feed("\r\n".repeat(50).as_bytes());
+            e.feed(b"fin");
+            e.select_all();
+            assert!(e.selection_text().is_some_and(|t| t.ends_with("fin")), "{text:?}");
+        }
+        // Case vide en bout de ligne (caractère large passé à la ligne suivante) : rien
+        // de la ligne du dessus dans la copie.
+        let mut e = Emulator::with_defaults(GridSize { cols: 4, rows: 4 });
+        e.feed("Zut\r\nabc漢".as_bytes());
+        for (from, want) in [(0, Some("abc")), (3, None)] {
+            e.start_selection(SelectionType::Simple, from, 1, Side::Left);
+            e.update_selection(3, 1, Side::Right);
+            assert_eq!(e.selection_text().as_deref(), want);
+        }
+        // Un caractère large entier : curseur sur sa première moitié, copie inchangée.
+        let mut e = emu();
+        e.feed("漢字\x1b[1;4H".as_bytes());
+        assert_eq!(e.cursor().1, Point::new(Line(0), Column(2)));
+        e.select_all();
+        assert_eq!(e.selection_text().as_deref(), Some("漢字"));
+    }
+
+    /// 7.1.5 (audit) : séquences d'édition au hasard autour de caractères larges, avec
+    /// tout ce que l'affichage et la copie lisent : jamais de panique.
+    #[test]
+    fn v715_random_editing_with_wide_chars_never_panics() {
+        let mut r = Rng::new(0x715);
+        let mut pick = |n: u64| usize::try_from(r.below(n)).unwrap();
+        for _ in 0..400 {
+            let size = |c: usize, l: usize| GridSize::clamped(c.try_into().unwrap(), l.try_into().unwrap());
+            let mut e = Emulator::with_defaults(size(2 + pick(24), 1 + pick(8)));
+            for _ in 0..60 {
+                match pick(8) {
+                    0 => drop(e.resize(size(1 + pick(30), 1 + pick(10)))),
+                    1..=3 => e.feed(
+                        ["漢", "漢字", "😀", "e\u{301}", "ab c", "\r", "\n", "\t", "\x1bM", "\x08"][pick(10)]
+                            .as_bytes(),
+                    ),
+                    _ => {
+                        let (n, m) = (pick(30), pick(30));
+                        let end =
+                            ['A', 'D', 'G', 'H', 'J', 'K', 'L', 'M', 'P', 'X', '@', 'S', 'T', 'r'][pick(14)];
+                        e.feed(format!("\x1b[{n};{m}{end}").as_bytes());
+                    }
+                }
+                let _ = (e.cursor(), e.select_command(), e.cut_keys(false));
+                let ty = [SelectionType::Simple, SelectionType::Semantic, SelectionType::Lines][pick(3)];
+                e.start_selection(ty, pick(24), pick(8), Side::Left);
+                e.update_selection(pick(24), pick(8), Side::Right);
+                let _ = e.selection_text();
+                e.select_all();
+                let _ = e.selection_text();
+            }
         }
     }
 
