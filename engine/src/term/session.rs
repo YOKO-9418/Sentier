@@ -9,6 +9,7 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
 use sshclient_core::ssh::shell::{ShellChannel, ShellEvent, ShellWriter};
@@ -40,6 +41,10 @@ pub enum TermEvent {
 
 pub type EventSink = Arc<dyn Fn(TermEvent) + Send + Sync>;
 
+/// 7.1.5 (audit S-8) : au plus un titre par intervalle vers l'interface : un programme qui en
+/// change sans arrêt ne doit pas occuper la fenêtre. Le dernier titre arrive toujours.
+const TITLE_INTERVAL: Duration = Duration::from_millis(100);
+
 /// Nombre maximal de commandes en attente (saisies) : borne la mémoire.
 pub const CMD_QUEUE: usize = 256;
 
@@ -57,6 +62,8 @@ pub fn spawn(
         // restent dans la file et les réponses du terminal sont abandonnées.
         let mut out: Vec<u8> = Vec::new();
         let mut sending: Option<Sending> = None;
+        let mut title: Option<Option<String>> = None;
+        let mut title_due = tokio::time::Instant::now();
         loop {
             if sending.is_none() && !out.is_empty() {
                 sending = Some(send(&writer, std::mem::take(&mut out)));
@@ -77,8 +84,8 @@ pub fn spawn(
                         if out.len().saturating_add(got.reply.len()) <= MAX_PENDING_REPLY {
                             out.extend(got.reply);
                         }
-                        if let Some(t) = got.title {
-                            events(TermEvent::Title(t));
+                        if got.title.is_some() {
+                            title = got.title;
                         }
                         if got.bell {
                             events(TermEvent::Bell);
@@ -107,6 +114,12 @@ pub fn spawn(
                         break;
                     }
                 },
+                () = tokio::time::sleep_until(title_due), if title.is_some() => {
+                    if let Some(t) = title.take() {
+                        events(TermEvent::Title(t));
+                    }
+                    title_due = tokio::time::Instant::now() + TITLE_INTERVAL;
+                }
                 _ = sleep_until(deadline), if deadline.is_some() => {
                     shared.lock().flush_sync();
                     shared.notify(&on_frame);

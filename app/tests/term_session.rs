@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use common::{auto_user, target, Answers, ServerOpts, TestServer};
 use sshclient_app::term::emu::{Emulator, GridSize};
-use sshclient_app::term::session::{spawn, TermCmd};
+use sshclient_app::term::session::{spawn, TermCmd, TermEvent};
 use sshclient_app::term::view::{FrameCallback, TermShared};
 use sshclient_core::ports::RenameReplacer;
 use sshclient_core::ssh::connect;
@@ -58,4 +58,28 @@ async fn v715_unread_input_never_freezes_the_display() {
     // Fermer l'onglet termine la tâche, saisie en attente ou non.
     tx.send(TermCmd::Close).await.unwrap();
     assert!(tokio::time::timeout(Duration::from_secs(8), task).await.is_ok(), "tâche jamais finie");
+}
+
+/// 7.1.5 (audit S-8) : 3000 titres d'affilée : quelques-uns vers l'interface, le dernier compris.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_title_burst_is_paced_and_ends_right() {
+    let dir = TempDir::new("term-titles");
+    let srv = TestServer::start(ServerOpts { none_auth: true, ..Default::default() }).await;
+    let (ask, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let conn = connect(target(srv.port, dir.path()), ask, Arc::new(RenameReplacer)).await.unwrap();
+    let shell = conn.open_shell(80, 24).await.unwrap();
+    let shared = TermShared::new(Emulator::with_defaults(GridSize { cols: 80, rows: 24 }));
+    let titles = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&titles);
+    let events = Arc::new(move |e| {
+        if let TermEvent::Title(Some(t)) = e {
+            seen.lock().unwrap().push(t);
+        }
+    });
+    let t0 = std::time::Instant::now();
+    let (tx, _task) = spawn(&tokio::runtime::Handle::current(), shell, shared, Arc::new(|| {}), events);
+    tx.send(TermCmd::Input(b"titres".to_vec())).await.unwrap();
+    assert!(wait(|| titles.lock().unwrap().last().is_some_and(|t| t == "t2999")).await, "dernier titre");
+    let (n, max) = (titles.lock().unwrap().len(), t0.elapsed().as_millis() / 100 + 2);
+    assert!(n as u128 <= max, "{n} titres en {:?}", t0.elapsed());
 }
