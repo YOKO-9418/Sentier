@@ -139,7 +139,15 @@ pub struct Tunnels {
 
 impl Tunnels {
     pub fn load(path: &Path) -> (Tunnels, Option<String>) {
-        let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
+        Self::from_loaded(appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES))
+    }
+
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Tunnels, String> {
+        appfile::peek_json::<RawFile>(path, MAX_APP_FILE_BYTES).map(|l| Self::from_loaded(l).0)
+    }
+
+    fn from_loaded(l: appfile::Loaded<RawFile>) -> (Tunnels, Option<String>) {
         let mut warning = l.warning;
         let mut list: Vec<TunnelSpec> = Vec::new();
         let mut rejected = 0usize;

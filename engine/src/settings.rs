@@ -667,6 +667,11 @@ impl Settings {
         (l.value.sanitized(), l.warning)
     }
 
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Settings, String> {
+        appfile::peek_json::<Settings>(path, MAX_APP_FILE_BYTES).map(|l| l.value.sanitized())
+    }
+
     pub fn save(&self, path: &Path, replacer: &dyn FileReplacer) -> std::io::Result<()> {
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         appfile::write_atomic(path, &json, replacer)

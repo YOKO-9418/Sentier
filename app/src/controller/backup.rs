@@ -71,11 +71,10 @@ pub fn verify_identity(ctx: &Ctx, why: &str, password_first: bool) -> Result<(),
     Err(tx::identity_refused().into())
 }
 
-fn read_json(path: &std::path::Path) -> serde_json::Value {
-    sshclient_core::appfile::read_bounded(path, sshclient_core::limits::MAX_APP_FILE_BYTES)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or(serde_json::Value::Null)
+/// Absent ou corrompu : `Null` ; 7.1.5 (relecture R1-A) : illisible : export refusé (une
+/// sauvegarde incomplète passait pour complète).
+fn read_json(path: &std::path::Path) -> Result<serde_json::Value, String> {
+    sshclient_core::appfile::peek_json(path, sshclient_core::limits::MAX_APP_FILE_BYTES).map(|l| l.value)
 }
 
 fn store(ctx: &Ctx) -> ConfigStore {
@@ -102,7 +101,7 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
             alias: s.alias,
         })
         .collect();
-    let (settings, _) = Settings::load(&ctx.settings_path());
+    let settings = Settings::peek(&ctx.settings_path())?;
     // Ni position de fenêtre, ni empreinte locale de actions.json (propre à ce poste).
     let settings = Settings { window_x: None, window_y: None, actions_sha256: String::new(), ..settings };
     let mut secrets = Vec::new();
@@ -129,10 +128,10 @@ pub fn gather(ctx: &Ctx) -> Result<BackupData, String> {
     Ok(BackupData {
         version: 1,
         sessions,
-        meta: read_json(&ctx.meta_path()),
-        actions: read_json(&ctx.data_dir.join(crate::datafiles::ACTIONS)),
-        raccourcis: read_json(&ctx.data_dir.join(crate::datafiles::SHORTCUTS)),
-        tunnels: read_json(&ctx.data_dir.join(crate::datafiles::TUNNELS)),
+        meta: read_json(&ctx.meta_path())?,
+        actions: read_json(&ctx.data_dir.join(crate::datafiles::ACTIONS))?,
+        raccourcis: read_json(&ctx.data_dir.join(crate::datafiles::SHORTCUTS))?,
+        tunnels: read_json(&ctx.data_dir.join(crate::datafiles::TUNNELS))?,
         settings: settings_for_backup(&settings),
         secrets,
     })
@@ -223,7 +222,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
             valid,
         });
     }
-    let (cur_actions, _) = Actions::load(&ctx.data_dir.join(crate::datafiles::ACTIONS));
+    let cur_actions = Actions::peek(&ctx.data_dir.join(crate::datafiles::ACTIONS))?;
     for (i, a) in parse_actions(&d.actions).into_iter().enumerate() {
         let (name, valid) = match &a {
             Ok(a) => (a.nom.clone(), Ok(())),
@@ -238,7 +237,7 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
             valid,
         });
     }
-    let (cur_tunnels, _) = Tunnels::load(&ctx.data_dir.join(crate::datafiles::TUNNELS));
+    let cur_tunnels = Tunnels::peek(&ctx.data_dir.join(crate::datafiles::TUNNELS))?;
     for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
         let (name, valid) = match &t {
             Ok(t) => (t.nom.clone(), Ok(())),
@@ -305,6 +304,11 @@ pub fn plan(ctx: &Ctx, d: &BackupData) -> Result<Vec<ImportItem>, String> {
 pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> Result<String, String> {
     let chosen = |k: &ItemKind| items.iter().any(|i| i.kind == *k && i.include && i.valid.is_ok());
     let mut report = Vec::new();
+    // 7.1.5 (relecture R1-A) : lus AVANT la première écriture : un fichier illisible arrête
+    // l'import au lieu d'être remplacé par les seuls éléments importés.
+    let mut acts = Actions::peek(&ctx.data_dir.join(crate::datafiles::ACTIONS))?;
+    let mut tuns = Tunnels::peek(&ctx.data_dir.join(crate::datafiles::TUNNELS))?;
+    let local = Settings::peek(&ctx.settings_path())?;
     // Sessions (+ métadonnées associées).
     let st = store(ctx);
     let loaded = st.load().map_err(|e| e.to_string())?;
@@ -343,7 +347,6 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
     }
     // Actions : toujours avec confirmation.
     let parsed = parse_actions(&d.actions);
-    let (mut acts, _) = Actions::load(&ctx.data_dir.join(crate::datafiles::ACTIONS));
     let mut n_act = 0usize;
     for (i, a) in parsed.into_iter().enumerate() {
         let (true, Ok(mut a)) = (chosen(&ItemKind::Action(i)), a) else { continue };
@@ -361,7 +364,6 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         report.push(tx::report_actions(n_act));
     }
     // Tunnels.
-    let (mut tuns, _) = Tunnels::load(&ctx.data_dir.join(crate::datafiles::TUNNELS));
     let mut n_tun = 0usize;
     for (i, t) in parse_tunnels(&d.tunnels).into_iter().enumerate() {
         let (true, Ok(mut t)) = (chosen(&ItemKind::Tunnel(i)), t) else { continue };
@@ -402,7 +404,6 @@ pub fn apply(ctx: &Ctx, d: &BackupData, items: &[ImportItem], locked: bool) -> R
         if let Ok(s) = serde_json::from_value::<Settings>(d.settings.clone()) {
             // L'empreinte de actions.json reste celle de ce poste (jamais importée),
             // comme la langue et les formats d'affichage (V5.2 : hors sauvegarde).
-            let local = Settings::load(&ctx.settings_path()).0;
             let mut s = Settings {
                 window_x: None,
                 window_y: None,
@@ -845,6 +846,29 @@ mod tests {
     /// chemin de clé d'une passphrase, exécutable d'une action locale) :
     /// chaque élément fautif est refusé dans l'aperçu (« invalide »), jamais
     /// importé ; le reste s'importe normalement.
+    /// 7.1.5 (relecture R1-A) : fichier illisible : ni export incomplet, ni import qui le
+    /// remplace ; lisible de nouveau, rien n'a changé.
+    #[test]
+    fn v715_unreadable_file_stops_export_and_import() {
+        let d = TempDir::new("backup-v715");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let b = ctx(&d, &rt, "b");
+        std::fs::write(b.config_path(), "").unwrap();
+        std::fs::create_dir_all(&b.data_dir).unwrap();
+        let kept = br#"{"version":1,"actions":[]}"#;
+        for name in ["actions.json", "tunnels.json", "settings.json"] {
+            let p = b.data_dir.join(name);
+            let data = gather(&b).unwrap();
+            let (out, imp) = sshclient_core::testutil::unreadable_while(&p, kept, || {
+                (gather(&b).map(|_| ()), apply(&b, &data, &[], false))
+            })
+            .unwrap();
+            assert!(out.unwrap_err().contains(name) && imp.unwrap_err().contains(name));
+            assert_eq!(std::fs::read(&p).unwrap(), kept);
+            std::fs::remove_file(&p).unwrap();
+        }
+    }
+
     #[test]
     fn v5_import_network_paths_refused() {
         let d = TempDir::new("backup-v5-unc");

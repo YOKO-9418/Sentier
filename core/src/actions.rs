@@ -247,6 +247,11 @@ impl Actions {
         Self::from_loaded(l)
     }
 
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Actions, String> {
+        appfile::peek_json::<RawFile>(path, MAX_APP_FILE_BYTES).map(|l| Self::from_loaded(l).0)
+    }
+
     /// Charge et compare à l'empreinte `expected` de la dernière écriture de
     /// l'application : si le fichier diffère (ou si `expected` est vide ou mal
     /// formée alors que le fichier existe), TOUTE action locale est forcée en
