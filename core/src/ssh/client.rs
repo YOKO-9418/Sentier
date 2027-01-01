@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::budget::TimeBudget;
 use super::drain::{Reader, Stream};
 use super::shell::ShellChannel;
+use super::stall::StallGuard;
 use super::{
     ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
 };
@@ -214,7 +215,9 @@ impl ClientHandler {
 fn disconnect_message(reason: DisconnectReason<russh::Error>) -> String {
     match reason {
         DisconnectReason::ReceivedDisconnect(info) => {
-            let m: String = info.message.chars().filter(|c| !c.is_control()).take(200).collect();
+            // 7.1.5 (audit S-10) : caractères de mise en forme (sens d'écriture) retirés aussi.
+            let shown = |c: &char| !c.is_control() && !crate::sanitize::is_format_char(*c);
+            let m: String = info.message.chars().filter(shown).take(200).collect();
             if m.is_empty() {
                 tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
             } else {
@@ -595,6 +598,11 @@ where
     // canal qui envoie beaucoup sans lire (programme derrière un tunnel) remplissait sa
     // file et figeait toute la connexion.
     config.channel_buffer_size = MAX_CHANNEL_QUEUE_MESSAGES;
+
+    // 7.1.5 (audit S-3) : même délai que les keepalives, qui ne tournent pas pendant une
+    // écriture bloquée.
+    let socket =
+        StallGuard::new(socket, target.keepalive.map(|(d, n)| d.saturating_mul(n.saturating_add(1))));
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);
     let interactor = Interactor::new(requests, Arc::clone(&budget));
@@ -1110,11 +1118,12 @@ impl Connection {
             .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
     }
 
+    /// 7.1.5 (audit S-3) : borné, la file d'une connexion figée peut être pleine.
     pub async fn disconnect(&self) {
-        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
-        // Fermeture en cascade des sauts (du plus proche au plus lointain).
-        for j in self.jumps.iter().rev() {
-            let _ = j.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
+        // Fermeture en cascade : la cible, puis les sauts du plus proche au plus lointain.
+        for h in std::iter::once(&self.handle).chain(self.jumps.iter().rev().map(|j| &j.handle)) {
+            let bye = h.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr");
+            let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, bye).await;
         }
     }
 

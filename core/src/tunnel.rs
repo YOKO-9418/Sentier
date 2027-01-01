@@ -30,6 +30,9 @@ use crate::socks;
 use crate::ssh::{ConnState, Connection};
 use crate::tr_fmt;
 
+/// Pause après un `accept` en erreur.
+const ACCEPT_RETRY: std::time::Duration = std::time::Duration::from_millis(200);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum TunnelKind {
     #[serde(rename = "local")]
@@ -292,7 +295,12 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
                 }
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 a = listener.accept() => {
-                    let Ok((sock, _)) = a else { continue };
+                    let Ok((sock, _)) = a else {
+                        // 7.1.5 (audit S-12) : erreur durable (plus de descripteurs) : sans
+                        // pause, la boucle occupait un cœur entier.
+                        tokio::time::sleep(ACCEPT_RETRY).await;
+                        continue;
+                    };
                     if st.active.load(Ordering::SeqCst) >= MAX_TUNNEL_CONNECTIONS {
                         st.refused.fetch_add(1, Ordering::SeqCst);
                         drop(sock);

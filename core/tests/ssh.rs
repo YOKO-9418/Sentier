@@ -449,6 +449,27 @@ async fn brutal_cut_and_keepalive_detect_disconnection() {
     assert!(m.starts_with("Déconnecté"), "{m}");
 }
 
+/// 7.1.5 (audit S-3) : serveur qui ne LIT plus pendant un gros envoi : connexion annoncée
+/// perdue et fermeture bornée (avant : « connectée » sans fin, plus aucune touche).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_peer_that_stops_reading_is_detected() {
+    let d = TempDir::new("ssh-stall");
+    let srv = TestServer::start(ServerOpts { none_auth: true, window: 64 << 20, ..Default::default() }).await;
+    let relay = Relay::start(Some(srv.port)).await;
+    let mut t = target(relay.port, d.path());
+    t.keepalive = Some((Duration::from_secs(1), 2));
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let sh = c.open_shell(80, 24).await.unwrap();
+    relay.stall();
+    let w = sh.writer.clone();
+    let flood = tokio::spawn(async move { w.send(&vec![b'x'; 48 << 20]).await });
+    let m = wait_disconnected(&c, Duration::from_secs(20)).await;
+    assert!(m.starts_with("Déconnecté"), "{m}");
+    tokio::time::timeout(Duration::from_secs(10), c.disconnect()).await.expect("fermeture bornée");
+    tokio::time::timeout(Duration::from_secs(10), flood).await.expect("envoi terminé").unwrap().ok();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn silent_server_times_out() {
     let d = TempDir::new("ssh-silent");

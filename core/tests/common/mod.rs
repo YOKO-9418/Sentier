@@ -459,6 +459,19 @@ impl server::Handler for TestHandler {
             let name = russh::Sig::Custom(text("nom"));
             session.exit_signal_request(channel, name, false, &text("message"), &text("langue"))?;
             session.data(channel, b"apres".to_vec())?;
+        } else if data == b"titres" {
+            // 7.1.5 : rafale de titres, chacun dans son propre message.
+            let handle = session.handle();
+            tokio::spawn(async move {
+                for i in 0..3000u32 {
+                    let title = format!("\x1b]0;t{i}\x07").into_bytes();
+                    if handle.data(channel, title).await.is_err()
+                        || handle.extended_data(channel, 7, vec![1]).await.is_err()
+                    {
+                        return;
+                    }
+                }
+            });
         } else if data.windows(4).any(|w| w == b"exit") {
             session.exit_status_request(channel, 3)?;
             session.close(channel)?;
@@ -547,6 +560,8 @@ impl server::Handler for TestHandler {
 pub struct Relay {
     pub port: u16,
     frozen: Arc<AtomicBool>,
+    /// 7.1.5 : plus rien n'est LU non plus (les tampons TCP se remplissent).
+    stalled: Arc<AtomicBool>,
     cut: Arc<Notify>,
     /// Génération de coupure : une connexion se ferme dès qu'elle change
     /// (un `notify_waiters` seul est perdu pendant une écriture).
@@ -566,6 +581,8 @@ impl Relay {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let frozen = Arc::new(AtomicBool::new(false));
+        let stalled = Arc::new(AtomicBool::new(false));
+        let st = Arc::clone(&stalled);
         let cut = Arc::new(Notify::new());
         let cut_gen = Arc::new(AtomicU64::new(0));
         let (f, c, cf) = (Arc::clone(&frozen), Arc::clone(&cut), Arc::clone(&cut_gen));
@@ -579,6 +596,7 @@ impl Relay {
                 };
                 let Ok(mut b) = TcpStream::connect(("127.0.0.1", tp)).await else { continue };
                 let (f, c, cf) = (Arc::clone(&f), Arc::clone(&c), Arc::clone(&cf));
+                let st = Arc::clone(&st);
                 tokio::spawn(async move {
                     let (mut ar, mut aw) = a.split();
                     let (mut br, mut bw) = b.split();
@@ -586,6 +604,10 @@ impl Relay {
                     let mut b2 = vec![0u8; 64 * 1024];
                     let g0 = cf.load(Ordering::SeqCst);
                     while cf.load(Ordering::SeqCst) == g0 {
+                        if st.load(Ordering::SeqCst) {
+                            c.notified().await;
+                            break;
+                        }
                         tokio::select! {
                             r = ar.read(&mut b1) => match r {
                                 Ok(0) | Err(_) => break,
@@ -601,11 +623,15 @@ impl Relay {
                 });
             }
         });
-        Relay { port, frozen, cut, cut_gen, task }
+        Relay { port, frozen, stalled, cut, cut_gen, task }
     }
 
     pub fn freeze(&self) {
         self.frozen.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stall(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
     }
 
     pub fn cut(&self) {
