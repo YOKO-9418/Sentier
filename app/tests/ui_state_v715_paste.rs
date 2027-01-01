@@ -136,8 +136,14 @@ fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
             h.app.menu_activated("paste");
         }),
     ];
-    // Touches qui arment l'insertion littérale (^V : réglage « au distant »).
+    // Ctrl+X sans rien à couper n'envoie rien : rien d'armé (2027-01-01).
+    assert!(h.app.term_key(0, "x", true, false, false));
+    assert!(sent(rx).is_empty() && !armed(h));
+    // Touches qui arment l'insertion littérale (^V : réglage « au distant » ; ^X : raccourci
+    // « couper » retiré).
     h.app.st.borrow_mut().settings.ctrl_v_remote = true;
+    let cut = Owner::Command(Command::TermCut);
+    h.app.st.borrow_mut().act.set_combo(cut, None);
     let arming = [("\u{1b}", false), ("q", true), ("x", true), ("]", true), ("v", true)];
     for (t, ctrl) in arming {
         assert!(h.app.term_key(0, t, ctrl, false, false));
@@ -146,6 +152,7 @@ fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
         assert!(!armed(h), "« a » désarme");
     }
     h.app.st.borrow_mut().settings.ctrl_v_remote = false;
+    h.app.st.borrow_mut().act.set_combo(cut, Command::TermCut.default_combo());
     sent(rx);
     for (name, paste) in ways {
         // Une ligne : envoyée sans sa fin de ligne, message.
