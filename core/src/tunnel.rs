@@ -363,6 +363,18 @@ mod tests {
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
 
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("tunnels-v715");
+        let p = d.path().join("tunnels.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Tunnels::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
+
     fn local(nom: &str, port: u16) -> TunnelSpec {
         TunnelSpec {
             nom: nom.into(),

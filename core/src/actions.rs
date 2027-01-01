@@ -500,6 +500,18 @@ mod tests {
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
 
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("actions-v715");
+        let p = d.path().join("actions.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Actions::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
+
     /// V3 B6 : empreinte SHA-256 de la dernière écriture de l'application.
     #[test]
     fn integrity_fingerprint_forces_confirmation_when_modified() {

@@ -1058,9 +1058,6 @@ impl Bindings {
     /// Charge ; entrées invalides écartées (message). Absent → défauts ;
     /// V7 : clé absente → défaut de cette commande.
     pub fn load(path: &Path) -> (Bindings, Option<String>) {
-        if !path.exists() {
-            return (Bindings::default(), None);
-        }
         let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
         let mut warning = l.warning;
         let (b, rejected) = Bindings::from_entries(&l.value.raccourcis);
@@ -1127,6 +1124,18 @@ mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
+
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("raccourcis-v715");
+        let p = d.path().join("raccourcis.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Bindings::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
 
     /// Frappe telle que Slint la livre → combinaison.
     fn from_slint(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {

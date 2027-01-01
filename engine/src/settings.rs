@@ -679,6 +679,18 @@ mod tests {
     use sshclient_core::ports::RenameReplacer;
     use sshclient_core::testutil::{Rng, TempDir};
 
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("reglages-v715");
+        let p = d.path().join("settings.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = sshclient_core::testutil::unreadable_while(&p, kept, || Settings::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
+
     #[test]
     fn roundtrip_and_bounds() {
         let d = TempDir::new("settings");
