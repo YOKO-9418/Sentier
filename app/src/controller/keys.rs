@@ -141,7 +141,7 @@ impl App {
                         &meta,
                     ) {
                         Ok(n) => note.push_str(&format!(" {n}")),
-                        Err(e) => note.push_str(&tx::session_not_modified(&format!("{e:?}"))),
+                        Err(e) => note.push_str(&tx::session_not_modified(&e.to_string())),
                     }
                 }
                 Ok(note)
@@ -224,7 +224,8 @@ impl App {
                         Ok(o) => {
                             let out = sshclient_core::actions::clean_output(&o.output);
                             let first = out.lines().next().unwrap_or("").to_owned();
-                            app.status(tx::install_code(&a, &format!("{:?}", o.exit), &first), true);
+                            let code = o.exit.map_or_else(|| "?".to_owned(), |c| c.to_string());
+                            app.status(tx::install_code(&a, &code, &first), true);
                             app.journal("cle-installee", &a, "échec");
                         }
                         Err(e) => {

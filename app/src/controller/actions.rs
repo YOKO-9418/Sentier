@@ -39,7 +39,7 @@ pub struct ActionsState {
     pub bindings: Bindings,
     /// Action en cours d'édition (`None` : nouvelle).
     pub editing: Option<u64>,
-    /// Exécutions en cours (annulables).
+    /// Exécutions en cours (annulables) ; une exécution finie a son jeton annulé.
     pub running: Vec<CancellationToken>,
     /// Détails de la dernière action (affichés au clic sur la barre d'état).
     pub details: Option<(String, String)>,
@@ -384,7 +384,14 @@ impl App {
 
     fn execute_action(self: &Rc<Self>, a: Action) {
         let cancel = CancellationToken::new();
-        self.st.borrow_mut().act.running.push(cancel.clone());
+        // Annule le jeton à la fin de l'exécution, ou si elle n'a jamais lieu
+        // (connexion refusée) : le compteur de la barre d'état redescend toujours.
+        let ended = cancel.clone().drop_guard();
+        {
+            let running = &mut self.st.borrow_mut().act.running;
+            running.retain(|c| !c.is_cancelled());
+            running.push(cancel.clone());
+        }
         self.status_segments_refresh();
         self.status(tx::running(&a.nom), false);
         let timeout = Duration::from_secs(u64::from(a.delai_s));
@@ -393,6 +400,7 @@ impl App {
                 let (name, exe, args) = (a.nom.clone(), a.commande.clone(), a.arguments.clone());
                 self.ctx.rt.spawn(async move {
                     let r = run_local(&exe, &args, timeout, &cancel).await;
+                    drop(ended);
                     post(move |app| match r {
                         Ok(code) => app.action_done(&name, "-", Ok((code, String::new(), false))),
                         Err(e) => app.action_done(&name, "-", Err(e)),
@@ -405,6 +413,7 @@ impl App {
                     let (name, alias, cmd) = (a.nom.clone(), a.session.clone(), a.commande.clone());
                     app.ctx.rt.spawn(async move {
                         let r = conn.exec(&cmd, timeout, &cancel, MAX_ACTION_OUTPUT_BYTES).await;
+                        drop(ended);
                         post(move |app| {
                             let r = r
                                 .map(|o| (o.exit.map(i64::from), clean_output(&o.output), o.truncated))
@@ -705,7 +714,9 @@ impl App {
     }
 
     pub fn actions_delete(self: &Rc<Self>) {
-        if let Some(id) = self.st.borrow().act.editing {
+        // Copie d'abord : un emprunt tenu par l'en-tête du `if let` durerait tout le bloc.
+        let editing = self.st.borrow().act.editing;
+        if let Some(id) = editing {
             if let Ok(i) = i32::try_from(id) {
                 self.action_remove(i);
             }

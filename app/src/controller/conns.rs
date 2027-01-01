@@ -419,15 +419,15 @@ impl App {
             let alias =
                 st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
             st.conns.retain(|c| c.id != conn_id);
-            // Tunnels en attente de cette session : démarrage abandonné.
-            let pending: Vec<u64> = st.tun.starting.clone();
-            for id in pending {
-                if st.tun.list.get(id).is_some_and(|t| t.session == alias) {
-                    st.tun.starting.retain(|x| *x != id);
-                }
-            }
+            // Tunnels en attente de cette connexion : démarrage abandonné.
+            st.tun.starting.retain(|(_, c)| *c != conn_id);
             alias
         };
+        if self.ui.get_tunnels_visible() {
+            self.refresh_tunnels_window();
+        }
+        // Action qui attendait cette connexion : elle n'est plus « en cours ».
+        self.status_segments_refresh();
         // Les onglets en attente de cette connexion sont fermés.
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();

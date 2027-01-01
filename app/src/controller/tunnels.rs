@@ -23,8 +23,8 @@ pub struct TunnelsState {
     pub list: Tunnels,
     /// Tunnels en marche : id → (connexion utilisée, tunnel).
     pub running: HashMap<u64, (u64, RunningTunnel)>,
-    /// Démarrages en cours (évite un double démarrage).
-    pub starting: Vec<u64>,
+    /// Démarrages en cours (évite un double démarrage) : tunnel, connexion utilisée.
+    pub starting: Vec<(u64, u64)>,
     pub editing: Option<u64>,
     /// V5 : identifiants SOCKS révélés pour CE tunnel (« Afficher ») ; masqués
     /// par défaut, remis à `None` à la fermeture, au changement de tunnel ou
@@ -38,9 +38,18 @@ pub struct TunnelsState {
 pub const CRED_MASK: &str = "••••••••";
 
 impl TunnelsState {
-    /// Une connexion est-elle utilisée par un tunnel en marche ?
+    /// Une connexion est-elle utilisée par un tunnel en marche ou qui démarre ?
     pub fn uses_conn(&self, conn_id: u64) -> bool {
-        self.running.values().any(|(c, _)| *c == conn_id)
+        self.running.values().any(|(c, _)| *c == conn_id) || self.starting.iter().any(|(_, c)| *c == conn_id)
+    }
+
+    fn is_starting(&self, id: u64) -> bool {
+        self.starting.iter().any(|(t, _)| *t == id)
+    }
+
+    /// En marche ou en train de démarrer : ni relancé, ni supprimé.
+    fn is_active(&self, id: u64) -> bool {
+        self.running.contains_key(&id) || self.is_starting(id)
     }
 }
 
@@ -98,7 +107,7 @@ impl App {
                         ),
                         true,
                     ),
-                    _ if st.tun.starting.contains(&t.id) => (tx::state_starting().to_owned(), false),
+                    _ if st.tun.is_starting(t.id) => (tx::state_starting().to_owned(), false),
                     _ => (tx::state_stopped().to_owned(), false),
                 };
                 TunnelRow {
@@ -259,7 +268,7 @@ impl App {
 
     pub fn tunnels_delete(self: &Rc<Self>) {
         let Some(id) = self.st.borrow().tun.editing else { return };
-        if self.st.borrow().tun.running.contains_key(&id) {
+        if self.st.borrow().tun.is_active(id) {
             return;
         }
         let spec = DialogSpec {
@@ -269,7 +278,7 @@ impl App {
             ..DialogSpec::default()
         };
         self.dialog(spec, move |app, r| {
-            if r.button == 0 {
+            if r.button == 0 && !app.st.borrow().tun.is_active(id) {
                 app.st.borrow_mut().tun.list.remove(id);
                 app.save_tunnels();
                 app.tunnels_new();
@@ -283,15 +292,14 @@ impl App {
         }
         let Some(id) = self.st.borrow().tun.editing else { return };
         let Some(spec) = self.st.borrow().tun.list.get(id).cloned() else { return };
-        if self.st.borrow().tun.running.contains_key(&id) || self.st.borrow().tun.starting.contains(&id) {
+        if self.st.borrow().tun.is_active(id) {
             return;
         }
         if !self.st.borrow().sessions.iter().any(|s| s.alias == spec.session) {
             self.ui.set_tf_error(tx::session_not_found(&spec.session).into());
             return;
         }
-        self.st.borrow_mut().tun.starting.push(id);
-        self.refresh_tunnels_window();
+        let alias = spec.session.clone();
         let go = move |app: &Rc<App>, conn: Arc<Connection>, conn_id: u64| {
             let spec2 = spec.clone();
             app.ctx.rt.spawn(async move {
@@ -299,23 +307,25 @@ impl App {
                 post(move |app| app.tunnel_started(id, conn_id, r));
             });
         };
-        match self
-            .live_conn(&self.st.borrow().tun.list.get(id).map(|t| t.session.clone()).unwrap_or_default())
-        {
-            Some((conn_id, conn)) => go(self, conn, conn_id),
+        match self.live_conn(&alias) {
+            Some((conn_id, conn)) => {
+                self.st.borrow_mut().tun.starting.push((id, conn_id));
+                go(self, conn, conn_id);
+            }
             None => {
-                let alias = self.st.borrow().tun.list.get(id).map(|t| t.session.clone()).unwrap_or_default();
                 let cell = Rc::new(std::cell::Cell::new(0u64));
                 let c2 = Rc::clone(&cell);
                 let conn_id =
                     self.connect_background(&alias, Box::new(move |app, conn| go(app, conn, c2.get())));
                 cell.set(conn_id);
+                self.st.borrow_mut().tun.starting.push((id, conn_id));
             }
         }
+        self.refresh_tunnels_window();
     }
 
     fn tunnel_started(self: &Rc<Self>, id: u64, conn_id: u64, r: Result<RunningTunnel, String>) {
-        self.st.borrow_mut().tun.starting.retain(|x| *x != id);
+        self.st.borrow_mut().tun.starting.retain(|(t, _)| *t != id);
         let name = self.st.borrow().tun.list.get(id).map(|t| t.nom.clone()).unwrap_or_default();
         let alias = self.st.borrow().tun.list.get(id).map(|t| t.session.clone()).unwrap_or_default();
         match r {

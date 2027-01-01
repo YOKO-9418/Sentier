@@ -387,6 +387,18 @@ pub(crate) enum SaveError {
     Other(String),
 }
 
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fields(l) => {
+                f.write_str(&l.iter().map(|e| e.message.as_str()).collect::<Vec<_>>().join(" "))
+            }
+            Self::Identity(m) => f.write_str(m),
+            Self::Other(m) => f.write_str(m),
+        }
+    }
+}
+
 /// Chemin de la clé saisie ; V5 : chemin réseau refusé (`None`) AVANT le test
 /// d'existence (qui, sur un chemin UNC, contacterait déjà le serveur).
 fn identity_path(ctx: &Ctx, s: &str) -> Option<PathBuf> {
