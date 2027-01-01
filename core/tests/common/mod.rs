@@ -459,17 +459,21 @@ impl server::Handler for TestHandler {
             let name = russh::Sig::Custom(text("nom"));
             session.exit_signal_request(channel, name, false, &text("message"), &text("langue"))?;
             session.data(channel, b"apres".to_vec())?;
-        } else if data == b"titres" {
+        } else if data == b"titres" || data == b"titres puis fin" {
             // 7.1.5 : rafale de titres, chacun dans son propre message.
             let handle = session.handle();
+            let (count, end) = if data == b"titres" { (3000u32, false) } else { (5, true) };
             tokio::spawn(async move {
-                for i in 0..3000u32 {
+                for i in 0..count {
                     let title = format!("\x1b]0;t{i}\x07").into_bytes();
                     if handle.data(channel, title).await.is_err()
                         || handle.extended_data(channel, 7, vec![1]).await.is_err()
                     {
                         return;
                     }
+                }
+                if end {
+                    let _ = handle.close(channel).await;
                 }
             });
         } else if data.windows(4).any(|w| w == b"exit") {

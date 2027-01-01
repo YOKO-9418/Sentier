@@ -83,3 +83,23 @@ async fn v715_title_burst_is_paced_and_ends_right() {
     let (n, max) = (titles.lock().unwrap().len(), t0.elapsed().as_millis() / 100 + 2);
     assert!(n as u128 <= max, "{n} titres en {:?}", t0.elapsed());
 }
+
+/// 7.1.5 (relecture R1-E) : shell fermé juste après un changement de titre : le dernier
+/// titre arrive, avant la fin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_last_title_comes_before_the_end() {
+    let dir = TempDir::new("term-last-title");
+    let srv = TestServer::start(ServerOpts { none_auth: true, ..Default::default() }).await;
+    let (ask, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let conn = connect(target(srv.port, dir.path()), ask, Arc::new(RenameReplacer)).await.unwrap();
+    let shell = conn.open_shell(80, 24).await.unwrap();
+    let shared = TermShared::new(Emulator::with_defaults(GridSize { cols: 80, rows: 24 }));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    let events = Arc::new(move |e| log.lock().unwrap().push(e));
+    let (tx, _task) = spawn(&tokio::runtime::Handle::current(), shell, shared, Arc::new(|| {}), events);
+    tx.send(TermCmd::Input(b"titres puis fin".to_vec())).await.unwrap();
+    assert!(wait(|| matches!(seen.lock().unwrap().last(), Some(TermEvent::Closed(_)))).await, "fin");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[seen.len() - 2], TermEvent::Title(Some("t4".into())), "{seen:?}");
+}

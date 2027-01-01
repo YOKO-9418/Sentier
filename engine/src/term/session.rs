@@ -64,6 +64,13 @@ pub fn spawn(
         let mut sending: Option<Sending> = None;
         let mut title: Option<Option<String>> = None;
         let mut title_due = tokio::time::Instant::now();
+        // Le titre en attente part avant la fin (relecture R1-E).
+        let events_end = |title: Option<Option<String>>, end: TermEvent| {
+            if let Some(t) = title {
+                events(TermEvent::Title(t));
+            }
+            events(end);
+        };
         loop {
             if sending.is_none() && !out.is_empty() {
                 sending = Some(send(&writer, std::mem::take(&mut out)));
@@ -74,7 +81,7 @@ pub fn spawn(
                 r = sent(&mut sending) => {
                     sending = None;
                     if let Err(e) = r {
-                        events(TermEvent::Error(e.to_string()));
+                        events_end(title.take(), TermEvent::Error(e.to_string()));
                         break;
                     }
                 }
@@ -93,7 +100,7 @@ pub fn spawn(
                     }
                     ShellEvent::Closed(code) => {
                         shared.notify(&on_frame);
-                        events(TermEvent::Closed(code));
+                        events_end(title.take(), TermEvent::Closed(code));
                         break;
                     }
                 },
