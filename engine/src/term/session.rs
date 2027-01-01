@@ -1,18 +1,22 @@
 //! Tâche réseau d'un terminal : lit le canal shell, alimente l'émulateur
 //! (analyse HORS du thread UI), renvoie les réponses du terminal au
-//! distant, transmet saisies et redimensionnements.
+//! distant, transmet saisies et redimensionnements. Une écriture en attente (fenêtre
+//! du serveur pleine : programme qui ne lit pas) n'arrête JAMAIS la lecture.
 //!
 //! La tâche appartient à l'onglet : elle s'arrête quand l'onglet envoie
 //! `Close` ou que l'émetteur de commandes est détruit.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use sshclient_core::limits::CHANNEL_CLOSE_TIMEOUT;
-use sshclient_core::ssh::shell::{ShellChannel, ShellEvent};
+use sshclient_core::ssh::shell::{ShellChannel, ShellEvent, ShellWriter};
+use sshclient_core::ssh::ConnError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::emu::GridSize;
+use super::emu::{GridSize, MAX_PENDING_REPLY};
 use super::shared::{FrameCallback, TermShared};
 
 /// Commandes de l'UI vers la tâche.
@@ -49,23 +53,34 @@ pub fn spawn(
     let (tx, mut rx) = mpsc::channel::<TermCmd>(CMD_QUEUE);
     let task = rt.spawn(async move {
         let writer = shell.writer.clone();
+        // À envoyer, dans l'ordre, après l'écriture en cours. Borné : au-delà, les saisies
+        // restent dans la file et les réponses du terminal sont abandonnées.
+        let mut out: Vec<u8> = Vec::new();
+        let mut sending: Option<Sending> = None;
         loop {
+            if sending.is_none() && !out.is_empty() {
+                sending = Some(send(&writer, std::mem::take(&mut out)));
+            }
             // Échéance d'une mise à jour synchronisée en cours (DEC 2026).
             let deadline = shared.lock().sync_deadline();
             tokio::select! {
+                r = sent(&mut sending) => {
+                    sending = None;
+                    if let Err(e) = r {
+                        events(TermEvent::Error(e.to_string()));
+                        break;
+                    }
+                }
                 ev = shell.next() => match ev {
                     ShellEvent::Data(d) => {
-                        let out = shared.feed_full(&d, &on_frame);
-                        if !out.reply.is_empty() {
-                            if let Err(e) = writer.send(&out.reply).await {
-                                events(TermEvent::Error(e.to_string()));
-                                break;
-                            }
+                        let got = shared.feed_full(&d, &on_frame);
+                        if out.len().saturating_add(got.reply.len()) <= MAX_PENDING_REPLY {
+                            out.extend(got.reply);
                         }
-                        if let Some(t) = out.title {
+                        if let Some(t) = got.title {
                             events(TermEvent::Title(t));
                         }
-                        if out.bell {
+                        if got.bell {
                             events(TermEvent::Bell);
                         }
                     }
@@ -75,17 +90,22 @@ pub fn spawn(
                         break;
                     }
                 },
-                cmd = rx.recv() => match cmd {
-                    Some(TermCmd::Input(b)) => {
-                        if let Err(e) = writer.send(&b).await {
-                            events(TermEvent::Error(e.to_string()));
-                            break;
-                        }
-                    }
+                cmd = rx.recv(), if out.len() < MAX_PENDING_REPLY => match cmd {
+                    Some(TermCmd::Input(b)) => out.extend(b),
                     Some(TermCmd::Resize(s)) => {
                         let _ = writer.resize(s.cols, s.rows).await;
                     }
-                    Some(TermCmd::Close) | None => break,
+                    Some(TermCmd::Close) | None => {
+                        // Saisies déjà acceptées : envoyées avant de fermer, si le serveur lit.
+                        let rest = async {
+                            if let Some(s) = sending.as_mut() {
+                                s.await?;
+                            }
+                            writer.send(&out).await
+                        };
+                        let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, rest).await;
+                        break;
+                    }
                 },
                 _ = sleep_until(deadline), if deadline.is_some() => {
                     shared.lock().flush_sync();
@@ -98,6 +118,22 @@ pub fn spawn(
         let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.close()).await;
     });
     (tx, task)
+}
+
+/// Écriture en cours, gardée d'un tour de boucle à l'autre (jamais recommencée).
+type Sending = Pin<Box<dyn Future<Output = Result<(), ConnError>> + Send>>;
+
+fn send(writer: &ShellWriter, bytes: Vec<u8>) -> Sending {
+    let writer = writer.clone();
+    Box::pin(async move { writer.send(&bytes).await })
+}
+
+/// Fin de l'écriture en cours ; attend sans fin s'il n'y en a pas.
+async fn sent(sending: &mut Option<Sending>) -> Result<(), ConnError> {
+    match sending {
+        Some(s) => s.await,
+        None => std::future::pending().await,
+    }
 }
 
 async fn sleep_until(d: Option<std::time::Instant>) {

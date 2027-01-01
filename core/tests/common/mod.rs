@@ -80,6 +80,9 @@ pub struct ServerOpts {
     pub rekey_bytes: usize,
     /// 7.1.5 : fenêtre de réception du serveur, en octets (0 = défaut).
     pub window: u32,
+    /// 7.1.5 : le programme distant ne lit plus ses saisies (fenêtre jamais rendue)
+    /// mais continue d'afficher « TIC ».
+    pub unread: bool,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -364,7 +367,16 @@ impl server::Handler for TestHandler {
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
         // russh 0.67 : un canal accepté doit être lu ou lâché (sinon sa file pleine
         // fige la session du serveur) ; le shell de test répond par `data`.
-        self.channels.remove(&channel);
+        if self.opts.unread {
+            let handle = session.handle();
+            tokio::spawn(async move {
+                while handle.data(channel, b"TIC\r\n".to_vec()).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            });
+        } else {
+            self.channels.remove(&channel);
+        }
         if self.opts.early_flood > 0 {
             let mut left = self.opts.early_flood;
             while left > 0 {
@@ -422,7 +434,8 @@ impl server::Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.sftp_channels.contains(&channel) || self.tcpip_channels.contains(&channel) {
+        if self.opts.unread || self.sftp_channels.contains(&channel) || self.tcpip_channels.contains(&channel)
+        {
             return Ok(());
         }
         if data.windows(5).any(|w| w == b"flood") {

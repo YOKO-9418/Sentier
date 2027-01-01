@@ -23,7 +23,7 @@ use super::palette::Palette;
 
 /// Réponses du terminal en attente d'envoi : bornées (un distant qui
 /// demande des réponses en boucle sans lire ne fait pas grossir la mémoire).
-const MAX_PENDING_REPLY: usize = 64 * 1024;
+pub(super) const MAX_PENDING_REPLY: usize = 64 * 1024;
 
 /// Taille de grille (colonnes × lignes visibles).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
