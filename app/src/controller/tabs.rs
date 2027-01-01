@@ -1038,6 +1038,13 @@ impl App {
                     })
                     .unwrap_or_default();
                 match selected {
+                    // Rien à couper : ^X armerait le shell (touche suivante avalée, éditeur
+                    // ouvert par ^X^E) sans rien montrer. Il n'est utile qu'en plein écran (nano).
+                    None if c == Command::TermCut && !mode.contains(TermMode::ALT_SCREEN) => {
+                        if !held {
+                            self.status(tr::nothing_to_cut(), false);
+                        }
+                    }
                     None if !(held && copied) => return false,
                     None => {}
                     // Copie refusée par Windows : sélection gardée (et montrée), rien d'envoyé.

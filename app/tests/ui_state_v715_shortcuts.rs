@@ -130,10 +130,12 @@ fn selection(h: &Harness, id: u64) -> Option<String> {
 }
 
 fn console(h: &Harness, id: u64, rx: &mut Rx) {
-    // Sans sélection : Ctrl+C interrompt, Ctrl+X part (nano), comme avant.
+    // Sans sélection : Ctrl+C interrompt ; Ctrl+X n'envoie rien et le dit (2027-01-01 : ^X
+    // laissait le shell en attente d'une suite, la touche d'après était avalée).
     ctrl(h, "c");
     ctrl(h, "x");
-    assert_eq!(sent(rx), [0x03, 0x18]);
+    assert_eq!(sent(rx), [0x03]);
+    assert_eq!(h.ui.get_status_left(), tabs_tx::nothing_to_cut());
     // Ctrl+Maj+C sans sélection : rien, jamais ^C.
     ctrl(h, "C");
     assert!(sent(rx).is_empty());
@@ -154,7 +156,8 @@ fn console(h: &Harness, id: u64, rx: &mut Rx) {
     // Programme plein écran (vim, nano, tmux) : Ctrl+A est à lui.
     feed(h, id, b"\x1b[?1049h");
     ctrl(h, "a");
-    assert_eq!((selection(h, id), sent(rx)), (None, vec![0x01]));
+    ctrl(h, "x");
+    assert_eq!((selection(h, id), sent(rx)), (None, vec![0x01, 0x18]), "Ctrl+X quitte nano");
     feed(h, id, b"\x1b[?1049l");
     // Sous un dialogue ou verrouillé : rien, ni au serveur ni à l'écran.
     h.app.about_open();
@@ -274,12 +277,13 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
         // … un nouvel appui, si.
         hints.set_repeat(false);
         ctrl(h, key);
-        assert_eq!(sent(rx), [if key == "c" { 0x03 } else { 0x18 }]);
-        // Tenu sans copie juste avant : envoyé, comme toute touche répétée.
+        let interrupts: &[u8] = if key == "c" { &[0x03] } else { &[] };
+        assert_eq!(sent(rx), interrupts);
+        // Tenu sans copie juste avant : Ctrl+C envoyé, comme toute touche répétée.
         hints.set_repeat(true);
         ctrl(h, key);
         hints.set_repeat(false);
-        assert_eq!(sent(rx).len(), 1);
+        assert_eq!(sent(rx), interrupts);
     }
     // Commande tapée : Ctrl+C la copie seulement, Ctrl+X la coupe (un Retour arrière par caractère).
     type_command(h, id, rx, "ls -l");
@@ -290,11 +294,14 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "x");
     assert_eq!((clip().as_deref(), sent(rx)), (Some("ls -l"), vec![0x7f; 5]));
     feed(h, id, b"\x1b[5D\x1b[K");
-    // Ctrl+X d'abord parti au serveur, ou Échap : ^G l'annule avant la coupe (sinon bash
-    // lirait ^X^E : éditeur ouvert, commande EXÉCUTÉE à sa fermeture).
+    // ^X parti au serveur (raccourci « couper » retiré), ou Échap : ^G l'annule avant la coupe
+    // (sinon bash lirait ^X^E : éditeur ouvert, commande EXÉCUTÉE à sa fermeture).
+    let cut = Owner::Command(Command::TermCut);
     for (key, ctrl_key, byte) in [("x", true, 0x18), ("\u{1b}", false, 0x1b)] {
         type_command(h, id, rx, "ls -l");
+        h.app.st.borrow_mut().act.set_combo(cut, None);
         assert!(h.app.term_key(0, key, ctrl_key, false, false));
+        h.app.st.borrow_mut().act.set_combo(cut, Some(combo("Ctrl+X")));
         assert_eq!(sent(rx), [byte]);
         for want in [&b"\x07\x7f\x7f\x7f\x7f\x7f"[..], b"\x7f\x7f\x7f\x7f\x7f"] {
             ctrl(h, "a");
@@ -305,7 +312,7 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     }
     // Texte collé, mis en surbrillance par le shell : Ctrl+X seul le coupe, autant de fois
     // que voulu ; Ctrl+C interrompt toujours ; touche en attente, ou surbrillance sans
-    // collage : ^X part, comme avant.
+    // collage : rien n'est coupé ni envoyé.
     type_command(h, id, rx, "ls ");
     feed(h, id, b"\x1b[?2004h");
     let paste = |rx: &mut Rx| {
@@ -323,13 +330,12 @@ fn copy_and_cut(h: &Harness, id: u64, rx: &mut Rx) {
     }
     feed(h, id, b"\x1b[7m-l\x1b[27m");
     ctrl(h, "x");
-    assert_eq!(sent(rx), [0x18]);
-    // Nouvelle invite : après ^X, un collage demanderait confirmation (7.1.3).
+    assert!(sent(rx).is_empty());
     type_command(h, id, rx, "ls ");
     paste(rx);
     assert!(h.app.term_key(0, "\u{1b}", false, false, false));
     ctrl(h, "x");
-    assert_eq!(sent(rx), [0x1b, 0x18]);
+    assert_eq!(sent(rx), [0x1b]);
     ctrl(h, "c");
     assert_eq!(sent(rx), [0x03]);
     feed(h, id, b"\x1b[2D\x1b[K\x1b[?2004l");

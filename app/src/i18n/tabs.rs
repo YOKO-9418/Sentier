@@ -90,6 +90,13 @@ pub fn cut_copied_only() -> &'static str {
         "Copied. Only the command you are typing, when fully selected, can be erased.",
     )
 }
+/// 7.1.5 : « Couper » sans rien à couper, hors d'un programme plein écran.
+pub fn nothing_to_cut() -> &'static str {
+    t(
+        "Rien à couper : sélectionnez d'abord la commande que vous tapez. Rien n'a été envoyé au serveur.",
+        "Nothing to cut: select the command you are typing first. Nothing was sent to the server.",
+    )
+}
 pub fn no_command_typed() -> &'static str {
     t("Aucune commande en cours de frappe.", "No command being typed.")
 }
