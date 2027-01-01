@@ -97,6 +97,13 @@ pub fn nothing_to_cut() -> &'static str {
         "Nothing to cut: select the command you are typing first. Nothing was sent to the server.",
     )
 }
+/// 7.1.5 : affichage suspendu par Ctrl+S (XOFF), repris par la touche suivante.
+pub fn output_resumed() -> &'static str {
+    t(
+        "Affichage repris : Ctrl+S l'avait suspendu sur le serveur.",
+        "Output resumed: Ctrl+S had paused it on the server.",
+    )
+}
 pub fn no_command_typed() -> &'static str {
     t("Aucune commande en cours de frappe.", "No command being typed.")
 }

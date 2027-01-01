@@ -921,7 +921,8 @@ impl App {
         });
     }
 
-    pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, bytes: Vec<u8>) {
+    pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, mut bytes: Vec<u8>) {
+        let mut resumed = false;
         let sent = self.with_term(tab_id, |t| {
             let mut e = t.shared.lock();
             e.scroll_to_bottom();
@@ -930,13 +931,20 @@ impl App {
             // Audit 7.1.3 Ra-3 : l'état ne suit que ce qui part vraiment (une saisie
             // refusée, file pleine, laisse le shell dans l'état précédent).
             let Ok(place) = tx.try_reserve() else { return false };
+            // Affichage suspendu par un Ctrl+S antérieur : cette touche le reprend (^Q devant).
+            resumed = !matches!(bytes[..], [0x11 | 0x13]) && e.resume_output(Instant::now());
             e.note_input(&bytes);
             t.literal_armed = arms_literal_insert(&bytes);
+            if resumed {
+                bytes.insert(0, 0x11);
+            }
             place.send(TermCmd::Input(bytes));
             true
         });
         if sent == Some(false) {
             self.status(tr::input_ignored(), true);
+        } else if resumed {
+            self.status(tr::output_resumed(), false);
         }
     }
 

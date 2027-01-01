@@ -136,6 +136,7 @@ fn console(h: &Harness, id: u64, rx: &mut Rx) {
     ctrl(h, "x");
     assert_eq!(sent(rx), [0x03]);
     assert_eq!(h.ui.get_status_left(), tabs_tx::nothing_to_cut());
+    stopped_output_resumes(h, id, rx);
     // Ctrl+Maj+C sans sélection : rien, jamais ^C.
     ctrl(h, "C");
     assert!(sent(rx).is_empty());
@@ -175,6 +176,31 @@ fn console(h: &Harness, id: u64, rx: &mut Rx) {
     h.app.st.borrow_mut().settings.wheel_zoom = true;
     h.app.st.borrow_mut().settings.select_command_first = true;
     all.clear();
+}
+
+/// 2027-01-01 : Ctrl+S (XOFF) fige l'affichage du serveur ; la touche suivante le reprend.
+fn stopped_output_resumes(h: &Harness, id: u64, rx: &mut Rx) {
+    let resumed = tabs_tx::output_resumed();
+    let key = |t: &str| assert!(h.app.term_key(0, t, false, false, false));
+    ctrl(h, "s");
+    key("a");
+    assert_eq!(sent(rx), b"\x13a", "réponse peut-être en route");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    key("b");
+    key("c");
+    assert_eq!(sent(rx), b"\x11bc", "repris une seule fois");
+    assert_eq!(h.ui.get_status_left(), resumed);
+    // Le serveur a répondu (`stty -ixon`), ou programme plein écran : rien d'ajouté.
+    for answer in [&b"(i-search)"[..], b"\x1b[?1049h"] {
+        h.app.status("", false);
+        ctrl(h, "s");
+        feed(h, id, answer);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        key("d");
+        assert_eq!(sent(rx), b"\x13d");
+        assert_ne!(h.ui.get_status_left(), resumed);
+    }
+    feed(h, id, b"\x1b[?1049l\r\x1b[2K");
 }
 
 const PROMPT: &str = "user@example:~ $ ";

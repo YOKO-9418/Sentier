@@ -9,6 +9,7 @@
 //! trop par caractère de ce genre. Une tabulation collée interdit donc la coupe.
 
 use std::hash::{BuildHasher, RandomState};
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point, Side};
@@ -20,6 +21,10 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor};
 use sshclient_core::limits::MAX_COMMAND_LINE_CELLS;
 
 use super::emu::Emulator;
+
+/// Silence du serveur après ^S à partir duquel l'affichage est jugé suspendu : bien plus
+/// qu'un aller-retour (un shell qui garde ^S pour lui répond aussitôt).
+const STOP_SILENCE: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(super) struct Prompt {
@@ -36,6 +41,8 @@ pub(super) struct Prompt {
     hasher: RandomState,
     /// Tabulation collée dans la commande : plus de cases à l'écran que de caractères.
     tabs: bool,
+    /// ^S envoyé, et rien reçu depuis.
+    pub(super) stopped: Option<Instant>,
 }
 
 impl Prompt {
@@ -102,7 +109,13 @@ impl Emulator {
         self.prompt.pasted = text.map(|t| self.prompt.hasher.hash_one(t.trim()));
         if self.mode().contains(TermMode::ALT_SCREEN) {
             self.prompt.typed = false;
+            self.prompt.stopped = None;
             return;
+        }
+        match bytes {
+            [0x13] => self.prompt.stopped = self.prompt.stopped.or_else(|| Some(Instant::now())),
+            b if b.contains(&0x11) => self.prompt.stopped = None,
+            _ => {}
         }
         let control = bytes.iter().any(|b| *b < 0x20);
         // Ligne relue à la première frappe et aux touches de contrôle, pas à chaque lettre.
@@ -135,6 +148,19 @@ impl Emulator {
             Some(_) => self.prompt.text.clear(),
             None => {}
         }
+    }
+
+    /// Ctrl+S (XOFF) a suspendu l'affichage : plus rien ne s'affiche, même la frappe,
+    /// jusqu'à ^Q. `true`, une seule fois : l'appelant envoie ^Q devant la saisie. Jamais
+    /// dans un programme plein écran (^Q y est une commande).
+    #[must_use]
+    pub fn resume_output(&mut self, now: Instant) -> bool {
+        let stopped = !self.mode().contains(TermMode::ALT_SCREEN)
+            && self.prompt.stopped.is_some_and(|at| now.saturating_duration_since(at) >= STOP_SILENCE);
+        if stopped {
+            self.prompt.stopped = None;
+        }
+        stopped
     }
 
     /// Sélectionne la commande en cours de frappe (la ligne entière si l'invite n'est pas
@@ -316,6 +342,7 @@ mod tests {
     use super::super::emu::GridSize;
     use super::*;
     use sshclient_core::testutil::Rng;
+    use std::time::{Duration, Instant};
 
     const P: &str = "user@example:~ $ ";
 
@@ -773,5 +800,36 @@ mod tests {
         e.feed("x".repeat(MAX_COMMAND_LINE_CELLS + 80).as_bytes());
         assert_eq!(selected(&mut e), (None, false), "trop longue");
         assert!(e.prompt.text.len() <= MAX_COMMAND_LINE_CELLS);
+    }
+
+    /// Ctrl+S (XOFF) fige l'affichage côté serveur ; la touche suivante le reprend, comme
+    /// dans bien des terminaux, mais seulement après un vrai silence.
+    #[test]
+    fn v715_any_key_resumes_an_output_stopped_by_ctrl_s() {
+        let later = |s| Instant::now() + Duration::from_secs(s);
+        let mut e = emu(40);
+        e.feed(P.as_bytes());
+        assert!(!e.resume_output(later(60)), "jamais suspendu");
+        e.note_input(b"\x13");
+        assert!(!e.resume_output(Instant::now()), "réponse peut-être en route");
+        // Touches tapées dans le vide, trop vite : toujours suspendu ensuite.
+        e.note_input(b"l");
+        assert!(e.resume_output(later(2)));
+        assert!(!e.resume_output(later(60)), "repris une seule fois");
+        // Le serveur répond (`stty -ixon`, recherche de bash) : rien n'était suspendu.
+        e.note_input(b"\x13");
+        e.feed(b"(i-search)");
+        assert!(!e.resume_output(later(60)));
+        // ^Q, seul ou devant la touche : repris.
+        e.note_input(b"\x13");
+        e.note_input(b"\x11");
+        assert!(!e.resume_output(later(60)));
+        // Un ^S collé ou au milieu d'une saisie n'est pas la touche.
+        e.note_input(b"a\x13b");
+        assert!(!e.resume_output(later(60)));
+        // Programme plein écran (vim : ^Q y est une commande) : jamais.
+        e.feed(b"\x1b[?1049h");
+        e.note_input(b"\x13");
+        assert!(!e.resume_output(later(60)));
     }
 }

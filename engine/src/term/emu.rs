@@ -160,6 +160,9 @@ impl Emulator {
 
     /// Analyse des octets reçus du distant.
     pub fn feed(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.prompt.stopped = None;
+        }
         let mut buf = std::mem::take(&mut self.scratch);
         buf.clear();
         self.guard.filter(bytes, &mut buf);
