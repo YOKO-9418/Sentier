@@ -363,6 +363,8 @@ pub async fn remote_delete(
 
 /// Change les permissions (`mode & 0o7777`) ; récursif sur option (les
 /// liens sont ignorés : SETSTAT suivrait la cible).
+/// 7.1.5 : les bits spéciaux d'un DOSSIER (setgid d'un dossier partagé, « sticky ») sont
+/// gardés, comme `chmod` : la fenêtre ne les montre pas, elle ne doit pas les effacer.
 pub async fn remote_chmod(
     sftp: &Sftp,
     path: &str,
@@ -371,24 +373,24 @@ pub async fn remote_chmod(
     cancel: &CancellationToken,
 ) -> Result<Count, SftpError> {
     let root = remote_lstat(sftp, path).await?;
-    let mut targets = vec![(path.to_owned(), root.kind)];
-    if recursive && root.is_dir() {
+    let root_dir = root.is_dir();
+    let mut targets = vec![(path.to_owned(), root)];
+    if recursive && root_dir {
         let mut w = Vec::new();
-        targets.extend(
-            walk_remote(sftp, path, cancel, &mut w).await?.into_iter().map(|i| (i.path, i.entry.kind)),
-        );
+        targets.extend(walk_remote(sftp, path, cancel, &mut w).await?.into_iter().map(|i| (i.path, i.entry)));
     }
-    let attrs = FileAttributes { permissions: Some(mode & 0o7777), ..FileAttributes::empty() };
     let mut done = Count::default();
-    for (p, kind) in targets {
+    for (p, entry) in targets {
         if cancel.is_cancelled() {
             return Err(SftpError::Cancelled);
         }
-        if matches!(kind, EntryKind::Symlink { .. }) {
+        if matches!(entry.kind, EntryKind::Symlink { .. }) {
             continue;
         }
-        sftp.raw().setstat(p.as_str(), attrs.clone()).await.map_err(sftp.err(&p))?;
-        done.add(kind);
+        let special = if entry.is_dir() { entry.permissions.unwrap_or(0) & 0o7000 } else { 0 };
+        let attrs = FileAttributes { permissions: Some(mode & 0o7777 | special), ..FileAttributes::empty() };
+        sftp.raw().setstat(p.as_str(), attrs).await.map_err(sftp.err(&p))?;
+        done.add(entry.kind);
     }
     Ok(done)
 }

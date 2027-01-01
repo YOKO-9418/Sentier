@@ -488,6 +488,13 @@ async fn remote_ops_rename_mkdir_delete_chmod() {
     }
     assert_eq!(env.hooks.perms("/z"), Some(0o600), "la cible d'un lien n'est pas modifiée");
 
+    // 7.1.5 : setgid d'un dossier partagé gardé ; d'un fichier, retiré (comme `chmod`).
+    remote_chmod(&sftp, "/d/sub", 0o2775, false, &c).await.unwrap();
+    remote_chmod(&sftp, "/d/f2", 0o4755, false, &c).await.unwrap();
+    remote_chmod(&sftp, "/d", 0o750, true, &c).await.unwrap();
+    assert_eq!(env.hooks.perms("/d/sub"), Some(0o2750));
+    assert_eq!(env.hooks.perms("/d/f2"), Some(0o750));
+
     // Comptage puis suppression récursive.
     let n = remote_count(&sftp, "/d", &c).await.unwrap();
     assert_eq!(n, Count { files: 2, dirs: 2, links: 1 });
