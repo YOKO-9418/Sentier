@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::budget::TimeBudget;
 use super::drain::{Reader, Stream};
 use super::shell::ShellChannel;
-use super::stall::StallGuard;
+use super::stall::{limit_for, StallGuard};
 use super::{
     ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
 };
@@ -601,8 +601,7 @@ where
 
     // 7.1.5 (audit S-3) : même délai que les keepalives, qui ne tournent pas pendant une
     // écriture bloquée.
-    let socket =
-        StallGuard::new(socket, target.keepalive.map(|(d, n)| d.saturating_mul(n.saturating_add(1))));
+    let socket = StallGuard::new(socket, limit_for(target.keepalive));
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);
     let interactor = Interactor::new(requests, Arc::clone(&budget));

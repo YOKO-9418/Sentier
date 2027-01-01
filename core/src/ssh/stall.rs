@@ -2,7 +2,8 @@
 //!
 //! Pendant une écriture bloquée, russh ne compte plus ses keepalives : une connexion
 //! figée restait « connectée » sans fin, clavier compris. Le délai ne court que tant
-//! que RIEN ne part : un lien lent mais vivant n'est jamais coupé.
+//! que le système n'accepte RIEN. Il n'accepte de nouveau qu'après avoir vidé une bonne
+//! part de son tampon : sur un lien lent, cela prend du temps, d'où `MIN_LIMIT`.
 
 use std::future::Future;
 use std::io;
@@ -15,11 +16,27 @@ use tokio::time::Sleep;
 
 use crate::display::tr;
 
+/// Délai le plus court, même avec des keepalives rapprochés (relecture R1-C).
+const MIN_LIMIT: Duration = Duration::from_secs(120);
+
+/// Sursis unique à l'échéance (relecture R1-D) : au réveil du PC, le délai est déjà passé
+/// alors que le serveur n'a pas eu le temps de lire.
+const GRACE: Duration = Duration::from_secs(30);
+
+/// Délai pour ces keepalives ; `None` : aucune limite (`ServerAliveInterval 0`).
+pub(super) fn limit_for(keepalive: Option<(Duration, u32)>) -> Option<Duration> {
+    keepalive.map(|(d, n)| d.saturating_mul(n.saturating_add(1)).max(MIN_LIMIT))
+}
+
 pub(super) struct StallGuard<S> {
     inner: S,
-    /// `None` : aucune limite (`ServerAliveInterval 0`).
     limit: Option<Duration>,
-    blocked: Option<Pin<Box<Sleep>>>,
+    blocked: Option<Blocked>,
+}
+
+struct Blocked {
+    sleep: Pin<Box<Sleep>>,
+    grace: bool,
 }
 
 impl<S> StallGuard<S> {
@@ -33,7 +50,15 @@ impl<S> StallGuard<S> {
             self.blocked = None;
             return r;
         };
-        ready!(self.blocked.get_or_insert_with(|| Box::pin(tokio::time::sleep(limit))).as_mut().poll(cx));
+        let b = self
+            .blocked
+            .get_or_insert_with(|| Blocked { sleep: Box::pin(tokio::time::sleep(limit)), grace: false });
+        ready!(b.sleep.as_mut().poll(cx));
+        if !b.grace {
+            b.grace = true;
+            b.sleep.set(tokio::time::sleep(GRACE));
+            ready!(b.sleep.as_mut().poll(cx));
+        }
         Poll::Ready(Err(io::Error::new(
             io::ErrorKind::TimedOut,
             tr("le serveur ne répond plus", "the server stopped responding"),
@@ -91,10 +116,32 @@ mod tests {
         let t0 = tokio::time::Instant::now();
         let e = g.write_all(&[1; 20]).await.unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::TimedOut);
-        assert_eq!(t0.elapsed().as_secs(), 10);
+        assert_eq!(t0.elapsed(), Duration::from_secs(10) + GRACE);
         // Sans limite : attend.
         let (a, _b) = tokio::io::duplex(4);
         let mut g = StallGuard::new(a, None);
         assert!(tokio::time::timeout(Duration::from_secs(9999), g.write_all(&[1; 20])).await.is_err());
+    }
+
+    /// Relecture R1-D : PC en veille pendant une écriture ; au réveil, le serveur lit encore.
+    #[tokio::test(start_paused = true)]
+    async fn v715_wake_from_sleep_is_not_a_stall() {
+        let (a, mut b) = tokio::io::duplex(4);
+        let mut g = StallGuard::new(a, Some(Duration::from_secs(120)));
+        let w = tokio::spawn(async move { g.write_all(&[1; 20]).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        b.read_exact(&mut [0u8; 20]).await.unwrap();
+        w.await.unwrap().unwrap();
+    }
+
+    /// Relecture R1-C : keepalives rapprochés : jamais moins de deux minutes.
+    #[test]
+    fn v715_limit_has_a_floor() {
+        let s = Duration::from_secs;
+        assert_eq!(limit_for(None), None);
+        assert_eq!(limit_for(Some((s(5), 1))), Some(s(120)));
+        assert_eq!(limit_for(Some((s(60), 3))), Some(s(240)));
     }
 }
