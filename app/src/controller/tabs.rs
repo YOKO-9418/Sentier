@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
@@ -164,6 +164,27 @@ fn strip_of(st: &super::State, group: usize, tabs: &[&Tab], active: Option<usize
     tabstrip::strip(&keys, active, cap, Overflow::from_id(&st.settings.ui_tab_overflow))
 }
 
+/// Met à jour les lignes d'un modèle sans le remplacer ; rend un modèle neuf seulement si
+/// `current` n'est pas modifiable (valeur de départ de Slint).
+pub(crate) fn sync_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+) -> Option<ModelRc<T>> {
+    let Some(m) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return Some(ModelRc::new(VecModel::from(rows)));
+    };
+    if m.row_count() != rows.len() {
+        m.set_vec(rows);
+        return None;
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if m.row_data(i).as_ref() != Some(&r) {
+            m.set_row_data(i, r);
+        }
+    }
+    None
+}
+
 fn to_i32(v: usize) -> i32 {
     i32::try_from(v).unwrap_or(i32::MAX)
 }
@@ -227,6 +248,7 @@ impl App {
             }
         }
         self.refresh_tabs();
+        self.focus_active_view();
         id
     }
 
@@ -444,8 +466,14 @@ impl App {
         self.ui.set_tab_mode(to_i32(mode));
         self.ui.set_banner_info_a(infos[0]);
         self.ui.set_banner_info_b(infos[1]);
-        self.ui.set_tabs_a(ModelRc::new(VecModel::from(ra)));
-        self.ui.set_tabs_b(ModelRc::new(VecModel::from(rb)));
+        // En place : un modèle neuf recréerait chaque onglet, et couperait un clic ou un
+        // glisser en cours (le clavier restait alors bloqué).
+        if let Some(m) = sync_rows(&self.ui.get_tabs_a(), ra) {
+            self.ui.set_tabs_a(m);
+        }
+        if let Some(m) = sync_rows(&self.ui.get_tabs_b(), rb) {
+            self.ui.set_tabs_b(m);
+        }
         self.ui.set_active_a(actives[0]);
         self.ui.set_active_b(actives[1]);
         self.ui.set_banner_a(banners[0].as_str().into());
@@ -459,6 +487,11 @@ impl App {
                 let was = t.view.as_ref().is_some_and(|v| v.visible);
                 if let Some(v) = t.view.as_mut() {
                     v.set_visible(vis);
+                }
+                if !vis {
+                    // Masqué bouton appuyé : le relâchement n'arrivera pas ici.
+                    t.mouse_down = None;
+                    t.selecting = false;
                 }
                 vis && !was
             });
@@ -607,6 +640,7 @@ impl App {
             st.active_group = group;
         }
         self.refresh_tabs();
+        self.focus_active_view();
     }
 
     pub fn tab_id_at(&self, group: usize, index: usize) -> Option<u64> {
@@ -632,6 +666,7 @@ impl App {
             });
         } else {
             self.remove_tab(id);
+            self.focus_active_view();
         }
     }
 
@@ -653,7 +688,12 @@ impl App {
             if tab.has_session() {
                 st.full_conns.remove(&tab.conn_id);
             }
-            // Groupe B vide : retour à un seul groupe.
+            // Un groupe vide : l'autre prend toute la place (toujours dans A).
+            if st.groups[0].order.is_empty() {
+                st.groups.swap(0, 1);
+                let pane = std::mem::take(&mut st.groups[1].pane);
+                st.groups[0].pane = pane;
+            }
             if st.groups[1].order.is_empty() {
                 st.active_group = 0;
             }
@@ -745,6 +785,7 @@ impl App {
             self.st.borrow_mut().active_group = 0;
         }
         self.refresh_tabs();
+        self.focus_active_view();
     }
 
     /// Ctrl+Maj+D : affiche l'autre vue de la même connexion dans le groupe B ;
@@ -758,6 +799,7 @@ impl App {
             self.ui.set_layout(0);
             self.st.borrow_mut().active_group = 0;
             self.refresh_tabs();
+            self.focus_active_view();
             return;
         }
         let g = self.st.borrow().active_group;
@@ -775,7 +817,7 @@ impl App {
             .iter()
             .find(|t| t.conn_id == conn_id && t.is_term() == want_term)
             .map(|t| t.id);
-        self.ui.set_layout(1);
+        // La disposition ne change que si l'autre vue existe ou s'ouvre (groupe B jamais vide).
         match existing {
             Some(other) => self.move_to_group(other, 1),
             None => {
@@ -813,6 +855,7 @@ impl App {
         }
         self.ui.set_layout(layout);
         self.refresh_tabs();
+        self.focus_active_view();
         self.settings_changed();
     }
 
@@ -849,14 +892,20 @@ impl App {
 
     pub fn reconnect(self: &Rc<Self>, group: usize) {
         let Some(id) = self.active_tab(group) else { return };
-        let (alias, is_term) = {
+        let (alias, is_term, at) = {
             let st = self.st.borrow();
             let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
-            (t.alias.clone(), t.is_term())
+            let at = st.groups.get(group).and_then(|g| g.order.iter().position(|x| *x == id));
+            (t.alias.clone(), t.is_term(), at.unwrap_or(0))
         };
-        // Reconnexion explicite = nouvelle connexion et nouvelle authentification.
-        self.remove_tab(id);
+        // Reconnexion explicite = nouvelle connexion et nouvelle authentification. L'onglet
+        // neuf prend la place de l'ancien AVANT son retrait : disposition et ordre gardés.
         self.open_session(&alias, if is_term { NewTab::Terminal } else { NewTab::Files }, true, group);
+        if let Some(g) = self.st.borrow_mut().groups.get_mut(group) {
+            let last = g.order.len().saturating_sub(1);
+            super::taborder::reorder(&mut g.order, last, at);
+        }
+        self.remove_tab(id);
     }
 
     pub fn group_activated(self: &Rc<Self>, group: usize) {
@@ -885,13 +934,23 @@ impl App {
     /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré quand une
     /// insertion littérale est armée : ^V, ^Q, Échap, ^X ou ^], voir `literal_armed`).
     pub(crate) fn paste(self: &Rc<Self>, tab_id: u64) {
-        let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
-        let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))
-        else {
+        let Some(raw) = sshclient_platform::clipboard::get_text() else {
+            self.status(tr::nothing_to_paste(), false);
+            return;
+        };
+        // Affichage suspendu (Ctrl+S) : ^Q partira devant le collage. Un shell sans contrôle
+        // de flux le lirait comme une insertion littérale : mêmes précautions.
+        let Some((mode, armed)) = self.with_term(tab_id, |t| {
+            let e = t.shared.lock();
+            (e.mode(), t.literal_armed || e.output_stopped(Instant::now()))
+        }) else {
             return;
         };
         let (text, lines, literal) = match paste_plan(&raw, mode.contains(TermMode::BRACKETED_PASTE), armed) {
-            PastePlan::Nothing => return,
+            PastePlan::Nothing => {
+                self.status(tr::nothing_to_paste(), false);
+                return;
+            }
             PastePlan::Send { bytes, newline_removed } => {
                 // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
                 if !bytes.is_empty() {
@@ -923,10 +982,20 @@ impl App {
 
     pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, mut bytes: Vec<u8>) {
         let mut resumed = false;
-        let sent = self.with_term(tab_id, |t| {
+        // Remonté dans l'historique, ou texte sélectionné : l'image change tout de suite,
+        // sans attendre une réponse (un mot de passe tapé n'en a aucune).
+        let redraw = self.with_term(tab_id, |t| {
             let mut e = t.shared.lock();
+            let changed = e.display_offset() != 0 || e.selection_range().is_some();
             e.scroll_to_bottom();
             e.clear_selection();
+            changed.then(|| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
+        });
+        if let Some(Some((sh, cb))) = redraw {
+            sh.notify(&cb);
+        }
+        let sent = self.with_term(tab_id, |t| {
+            let mut e = t.shared.lock();
             let Some(tx) = t.tx.as_ref() else { return true };
             // Audit 7.1.3 Ra-3 : l'état ne suit que ce qui part vraiment (une saisie
             // refusée, file pleine, laisse le shell dans l'état précédent).
@@ -1166,6 +1235,10 @@ impl App {
             _ => MouseKind::Motion,
         };
         let held = self.with_term(id, |t| t.mouse_down).flatten();
+        // Relâchement sans appui dans cette console (onglet changé entre-temps) : rien.
+        if kind == MouseKind::Release && held.is_none() {
+            return;
+        }
         let btn = match (kind, button) {
             (MouseKind::Motion, _) => held.unwrap_or(MouseButton::None),
             (_, 0) => MouseButton::Left,

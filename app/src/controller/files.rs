@@ -60,7 +60,19 @@ pub struct Side {
     /// reformuler `info` dans une autre langue (`None` : erreur ou en cours).
     info_counts: Option<(usize, usize)>,
     cancel: Option<CancellationToken>,
+    /// 7.1.5 : numéro de la lecture en cours : le résultat d'une lecture remplacée
+    /// (dossier changé, actualisation répétée) est ignoré.
+    reading: u64,
+    /// Ligne et sélection à rétablir à la fin d'une actualisation du même dossier.
+    resume: Option<Place>,
     model: Rc<VecModel<FileRow>>,
+}
+
+/// Où l'on en était dans un dossier : par nom (`None` : `..`), sinon par rang.
+struct Place {
+    row: usize,
+    name: Option<String>,
+    selected: BTreeSet<String>,
 }
 
 impl Side {
@@ -78,6 +90,8 @@ impl Side {
             info: String::new(),
             info_counts: None,
             cancel: None,
+            reading: 0,
+            resume: None,
             model: Rc::new(VecModel::default()),
         }
     }
@@ -87,6 +101,25 @@ impl Side {
             RowRef::Entry(i) => self.entries.get(*i),
             RowRef::Parent => None,
         }
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            row: self.cursor,
+            name: self.entry_at(self.cursor).map(|e| e.name.clone()),
+            selected: self.selected.clone(),
+        }
+    }
+
+    /// Curseur remis sur le même nom : F2, Propriétés et la suppression le visent.
+    fn restore_cursor(&mut self, p: &Place) {
+        let same = |r: &RowRef| match (r, &p.name) {
+            (RowRef::Entry(i), Some(n)) => self.entries.get(*i).is_some_and(|e| e.name == *n),
+            _ => false,
+        };
+        let found = self.rows.iter().position(same);
+        self.cursor = found.unwrap_or_else(|| p.row.min(self.rows.len().saturating_sub(1)));
+        self.anchor = self.cursor;
     }
 
     /// Entrées visées : la sélection, sinon la ligne du curseur. V3 F : un nom
@@ -517,16 +550,22 @@ impl App {
 
     /// (Re)lit un panneau (annule la lecture précédente).
     fn list_side(self: &Rc<Self>, tab_id: u64, side: usize) {
-        let Some((path, sftp, token)) = self.with_files(tab_id, |f| {
+        let Some((path, sftp, token, reading)) = self.with_files(tab_id, |f| {
+            let connected = f.sftp.is_some();
             let s = f.side_mut(side);
+            if !s.rows.is_empty() {
+                s.resume = Some(s.place());
+            }
             if let Some(c) = s.cancel.take() {
                 c.cancel();
             }
             let token = CancellationToken::new();
             s.cancel = Some(token.clone());
-            s.loading = true;
+            s.loading = side == LOCAL || connected;
             s.entries.clear();
-            (s.path.clone(), f.sftp.clone(), token)
+            s.reading = s.reading.wrapping_add(1);
+            let reading = s.reading;
+            (s.path.clone(), f.sftp.clone(), token, reading)
         }) else {
             return;
         };
@@ -553,8 +592,8 @@ impl App {
                     }
                 },
                 move |app, r: Result<Vec<Entry>, SftpError>| match r {
-                    Ok(v) => app.listing_done(tab_id, side, v, 0, None),
-                    Err(e) => app.listing_done(tab_id, side, Vec::new(), 0, Some(e.to_string())),
+                    Ok(v) => app.listing_done(tab_id, side, reading, v, 0, None),
+                    Err(e) => app.listing_done(tab_id, side, reading, Vec::new(), 0, Some(e.to_string())),
                 },
             );
             return;
@@ -572,27 +611,29 @@ impl App {
                     if last.elapsed() >= std::time::Duration::from_millis(200) {
                         last = std::time::Instant::now();
                         let chunk = std::mem::take(&mut pending);
-                        post(move |app| app.listing_partial(tab_id, side, chunk));
+                        post(move |app| app.listing_partial(tab_id, side, reading, chunk));
                     }
                 },
                 &token,
             )
             .await;
             match r {
-                Ok(sum) => post(move |app| app.listing_done(tab_id, side, pending, sum.rejected, None)),
+                Ok(sum) => {
+                    post(move |app| app.listing_done(tab_id, side, reading, pending, sum.rejected, None))
+                }
                 Err(SftpError::Cancelled) => {}
                 Err(e) => {
                     let m = e.to_string();
-                    post(move |app| app.listing_done(tab_id, side, Vec::new(), 0, Some(m)));
+                    post(move |app| app.listing_done(tab_id, side, reading, Vec::new(), 0, Some(m)));
                 }
             }
         });
     }
 
-    fn listing_partial(self: &Rc<Self>, tab_id: u64, side: usize, chunk: Vec<Entry>) {
+    fn listing_partial(self: &Rc<Self>, tab_id: u64, side: usize, reading: u64, chunk: Vec<Entry>) {
         self.with_files(tab_id, |f| {
             let s = f.side_mut(side);
-            if !s.loading {
+            if !s.loading || s.reading != reading {
                 return;
             }
             s.entries.extend(chunk);
@@ -606,12 +647,16 @@ impl App {
         self: &Rc<Self>,
         tab_id: u64,
         side: usize,
+        reading: u64,
         rest: Vec<Entry>,
         rejected: usize,
         err: Option<String>,
     ) {
-        self.with_files(tab_id, |f| {
+        let current = self.with_files(tab_id, |f| {
             let s = f.side_mut(side);
+            if s.reading != reading {
+                return false;
+            }
             s.entries.extend(rest);
             s.loading = false;
             s.cancel = None;
@@ -621,7 +666,11 @@ impl App {
                 (None, Some((n, r))) => info_text(n, r),
                 (None, None) => String::new(),
             };
+            true
         });
+        if current != Some(true) {
+            return;
+        }
         self.rebuild_rows(tab_id, side);
         self.refresh_files_views();
     }
@@ -631,6 +680,10 @@ impl App {
         self.with_files(tab_id, |f| {
             let show_hidden = f.show_hidden;
             let s = f.side_mut(side);
+            // Fin d'une actualisation : là où l'on en était ; sinon (tri, fichiers cachés),
+            // la ligne actuelle. Lecture en cours : rien à placer encore.
+            let resumed = if s.loading { None } else { s.resume.take() };
+            let place = resumed.unwrap_or_else(|| s.place());
             sort_entries(&mut s.entries, s.sort_col, s.desc);
             let has_parent =
                 if side == LOCAL { !s.path.is_empty() } else { s.path != "/" && !s.path.is_empty() };
@@ -644,9 +697,9 @@ impl App {
                 }
             }
             let names: BTreeSet<&String> = s.entries.iter().map(|e| &e.name).collect();
-            s.selected.retain(|n| names.contains(n));
+            s.selected = place.selected.iter().filter(|n| names.contains(n)).cloned().collect();
             s.rows = rows;
-            s.cursor = s.cursor.min(s.rows.len().saturating_sub(1));
+            s.restore_cursor(&place);
             let data: Vec<FileRow> = s
                 .rows
                 .iter()
@@ -918,6 +971,11 @@ impl App {
                 self.rebuild_rows(tab, REMOTE);
                 self.refresh_files_views();
             }
+            // 7.1.5 : appui sur une ligne déjà sélectionnée : la sélection reste entière, pour
+            // pouvoir la glisser ; elle n'est réduite qu'au relâchement sur place.
+            "hold" => {
+                self.files_activate_side(group, if side == LOCAL { 0 } else { 1 }, arg.parse().unwrap_or(-1))
+            }
             // 7.1.1 : vue étroite, choix « Local » / « Distant » (comme Tab :
             // le panneau local masqué reste masqué).
             "side" => {
@@ -990,6 +1048,10 @@ impl App {
         self.with_files(tab, |f| {
             let s = f.side_mut(side);
             s.path = path;
+            // Autre dossier : rien à rétablir, et aucune ligne de l'ancien à viser.
+            s.entries.clear();
+            s.rows.clear();
+            s.resume = None;
             s.cursor = 0;
             s.anchor = 0;
             s.selected.clear();
@@ -1685,7 +1747,7 @@ impl App {
     pub fn perms_apply(self: &Rc<Self>) {
         self.ui.set_perms_visible(false);
         let Some((tab, Some(path))) = self.st.borrow_mut().perms_target.take() else { return };
-        let mode = u32::try_from(self.ui.get_perms_mode()).unwrap_or(0) & 0o777;
+        let Some(mode) = u32::try_from(self.ui.get_perms_mode()).ok().filter(|m| *m <= 0o777) else { return };
         let recursive = self.ui.get_perms_recursive();
         self.run_op(tab, REMOTE, move |sftp| async move {
             let s = sftp.ok_or(tr::sftp_not_connected())?;
@@ -1694,6 +1756,16 @@ impl App {
                 .map(|_| ())
                 .map_err(err_s)
         });
+    }
+
+    /// Droits en octal saisis au clavier : trois chiffres de 0 à 7, sinon -1.
+    #[must_use]
+    pub fn perms_octal(text: &str) -> i32 {
+        let t = text.trim();
+        if t.len() != 3 || !t.bytes().all(|b| matches!(b, b'0'..=b'7')) {
+            return -1;
+        }
+        i32::from_str_radix(t, 8).unwrap_or(-1)
     }
 
     pub fn perms_cancel(self: &Rc<Self>) {

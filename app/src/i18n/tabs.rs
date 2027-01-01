@@ -47,6 +47,13 @@ pub fn paste_newline_removed() -> &'static str {
         "Pasted without the line ending: press Enter to run it.",
     )
 }
+/// 7.1.5 : Ctrl+V sans effet expliqué (image, fichier copié, presse-papiers vide ou tenu).
+pub fn nothing_to_paste() -> &'static str {
+    t(
+        "Rien à coller : le presse-papiers ne contient pas de texte utilisable.",
+        "Nothing to paste: the clipboard has no usable text.",
+    )
+}
 pub fn clipboard_unavailable() -> &'static str {
     t("Presse-papiers indisponible.", "Clipboard unavailable.")
 }
@@ -69,10 +76,10 @@ pub fn paste_text() -> &'static str {
 /// 7.1.3 (audit Rc-1, Rc-3, R1-1) : collage après Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+].
 pub fn paste_text_literal() -> &'static str {
     t(
-        "La dernière touche envoyée (Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
+        "La dernière touche envoyée (Échap, Ctrl+S, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
          sécurisé ne peut pas être utilisé. Le texte sera reçu comme si vous l'aviez tapé (il peut \
          être lu comme des commandes ; chaque ligne complète sera exécutée).",
-        "The last key sent (Escape, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
+        "The last key sent (Escape, Ctrl+S, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
          cannot be used. The text will be received as if you had typed it (it may be read as \
          commands; each complete line will run).",
     )

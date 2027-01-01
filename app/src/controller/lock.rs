@@ -236,6 +236,7 @@ impl App {
         self.ui.set_locked_mode(locked_mode);
         self.ui.set_unlocked(true);
         self.refresh_tabs();
+        self.focus_active_view();
         self.load_sessions();
         self.idle_rearm_after_unlock();
         let warnings = std::mem::take(&mut self.st.borrow_mut().startup_warnings);
@@ -364,6 +365,7 @@ impl App {
         self.idle_rearm_after_unlock();
         self.refresh_session_list();
         self.refresh_tabs();
+        self.focus_active_view();
         // V4 E : le dernier panneau rouvre, contenu relu (identifiants SOCKS
         // réaffichés selon les règles V3 : tunnel sélectionné en marche).
         self.panel_unlock();

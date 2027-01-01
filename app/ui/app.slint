@@ -69,6 +69,7 @@ component TabGroup inherits Rectangle {
     // V4 D : retour du focus après une fenêtre modale.
     in property <int> refocus-tick;
     in property <bool> focus-group;
+    in property <bool> may-focus;
     callback select(int);
     callback close(int);
     callback move-other(int);
@@ -154,6 +155,7 @@ component TabGroup inherits Rectangle {
                 has-focus-group: root.group-active;
                 refocus-tick: root.refocus-tick;
                 focus-group: root.focus-group;
+                may-focus: root.may-focus;
                 key(t, c, a, s) => { return root.term-key(t, c, a, s); }
                 context(sh, x, y) => { return root.term-menu(sh, x, y); }
                 resized(w, h) => { root.term-resized(w, h); }
@@ -169,6 +171,7 @@ component TabGroup inherits Rectangle {
                 transfers: root.transfers;
                 refocus-tick: root.refocus-tick;
                 focus-group: root.focus-group;
+                may-focus: root.may-focus;
                 banner: root.banner;
                 banner-info: root.banner-info;
                 action(a, side, arg) => { root.files-action(a, side, arg); }
@@ -255,6 +258,9 @@ export component AppWindow inherits Window {
     // « mode verrouillé », les dialogues et l'écran de verrouillage restent.
     in property <bool> clean-view;
     property <int> refocus-tick;
+    // 7.1.5 : une vue qui apparaît (bascule, déverrouillage) prend le clavier, sauf sous une
+    // fenêtre modale ou un menu.
+    property <bool> may-focus: !root.modal-open && root.ctx-menu-entries.length == 0;
     // V7 F : la session choisie (suivante, précédente, N, console <-> Fichiers)
     // prend le clavier ; appelée par `App::focus_active_view` tout de suite et
     // une seconde fois après la création de la vue (minuteur à un coup).
@@ -736,6 +742,8 @@ export component AppWindow inherits Window {
     in property <bool> perms-can-recurse;
     in-out property <int> perms-mode;
     in-out property <bool> perms-recursive;
+    // Droits en octal saisis : valeur, ou -1 si ce n'est pas trois chiffres de 0 à 7.
+    callback perms-octal(string) -> int;
     callback perms-apply();
     callback perms-cancel();
 
@@ -777,6 +785,22 @@ export component AppWindow inherits Window {
             self.focus();
             root.refocus-tick += 1;
         }
+        // Sans onglet, aucune vue ne reçoit le clavier : il vient ici, et les raccourcis
+        // restent utilisables (seule sortie du mode épuré). Pas au clic : il serait retiré à
+        // la vue pour un clic dans une zone vide.
+        property <int> tick: root.refocus-tick;
+        property <bool> empty: (root.active-group == 0 ? root.tabs-a.length : root.tabs-b.length) == 0;
+        changed tick => {
+            if self.empty {
+                self.focus();
+            }
+        }
+        init => {
+            if self.empty && root.may-focus {
+                self.focus();
+            }
+        }
+        focus-on-click: false;
         key-pressed(e) => {
             if root.global-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta) {
                 return accept;
@@ -951,6 +975,7 @@ export component AppWindow inherits Window {
                         transfers: root.transfers-a;
                         refocus-tick: root.refocus-tick;
                         focus-group: root.layout == 0 || root.active-group == 0;
+                        may-focus: root.may-focus;
                         select(i) => { root.tab-select(0, i); }
                         close(i) => { root.tab-close(0, i); }
                         move-other(i) => { root.tab-move(0, i); }
@@ -1026,6 +1051,7 @@ export component AppWindow inherits Window {
                         transfers: root.transfers-b;
                         refocus-tick: root.refocus-tick;
                         focus-group: root.active-group == 1;
+                        may-focus: root.may-focus;
                         select(i) => { root.tab-select(1, i); }
                         close(i) => { root.tab-close(1, i); }
                         move-other(i) => { root.tab-move(1, i); }
@@ -1342,6 +1368,7 @@ export component AppWindow inherits Window {
             can-recurse: root.perms-can-recurse;
             mode <=> root.perms-mode;
             recursive <=> root.perms-recursive;
+            octal(t) => { return root.perms-octal(t); }
             apply => { root.perms-apply(); }
             cancel => { root.perms-cancel(); }
         }

@@ -249,10 +249,19 @@ pub fn wire(ui: &AppWindow) {
     ui.on_prefs_sec_recompute(|| with_app(|a| a.security_open()));
     ui.on_prefs_keyboard_open(|| with_app(|a| a.keyboard_open()));
     ui.on_prefs_conn_open(|| with_app(|a| a.ssh_conn_open()));
-    ui.on_sidebar_toggled(|| with_app(|a| a.settings_changed()));
+    ui.on_sidebar_toggled(|| {
+        with_app(|a| {
+            a.settings_changed();
+            // Masqué avec le clavier dans la recherche ou la liste : il revient à la vue.
+            if !a.ui.get_sidebar_visible() {
+                a.focus_active_view();
+            }
+        });
+    });
     ui.on_menu(|cmd| with_app(|a| a.menu(cmd.as_str())));
     ui.on_main_menu(|i, x, y| with_app(|a| a.main_menu(i, x, y)));
     ui.on_main_menu_switch(|i, x, y| with_app(|a| a.main_menu_switch(i, x, y)));
+    ui.on_perms_octal(|t| App::perms_octal(&t));
     ui.on_perms_apply(|| with_app(|a| a.perms_apply()));
     ui.on_perms_cancel(|| with_app(|a| a.perms_cancel()));
 

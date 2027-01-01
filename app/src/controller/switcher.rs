@@ -35,7 +35,6 @@ impl App {
     /// Active l'onglet `i` du groupe `g` et lui donne le clavier.
     fn session_activate(self: &Rc<Self>, g: usize, i: usize) {
         self.tab_select(g, i);
-        self.focus_active_view();
     }
 
     /// Le clavier va à la vue active : tout de suite (vue existante) et, par
@@ -43,7 +42,11 @@ impl App {
     /// → Fichiers dans un même groupe : la vue n'existe qu'au rendu suivant).
     /// Jamais sous une fenêtre modale ni verrouillé.
     pub(crate) fn focus_active_view(self: &Rc<Self>) {
-        self.ui.invoke_focus_active_view();
+        // Slint ne rend le clavier à personne quand l'élément qui l'avait disparaît :
+        // toute ouverture, fermeture ou bascule de vue doit donc passer par ici.
+        if self.can_run_background() && !self.modal_open() {
+            self.ui.invoke_focus_active_view();
+        }
         let weak = Rc::downgrade(self);
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(app) = weak.upgrade() {

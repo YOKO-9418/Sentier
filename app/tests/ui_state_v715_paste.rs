@@ -50,6 +50,7 @@ fn v715_console_keys_and_paste() {
     zoom_keys_stay_local(&h, id, &mut rx);
     if std::env::var_os("CI").is_some() {
         paste_paths(&h, id, &mut rx);
+        paste_while_output_is_stopped(&h, id, &mut rx);
     } else {
         eprintln!("collage non exécuté hors CI (il écrirait dans le presse-papiers du poste)");
     }
@@ -120,6 +121,30 @@ fn zoom_keys_stay_local(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) 
 /// Écrit dans le presse-papiers de la CI (un autre programme peut le tenir un instant).
 fn clip(h: &Harness, text: &str) {
     assert!(h.wait_for(5000, || sshclient_platform::clipboard::set_text(text)), "presse-papiers");
+}
+
+/// 7.1.5 (audit S-2) : affichage suspendu (Ctrl+S) puis collage : la reprise automatique ne
+/// met jamais un ^Q devant un collage ENCADRÉ (il serait pris littéralement et le collage
+/// perdrait son encadrement) : confirmation, comme après toute insertion littérale armée.
+fn paste_while_output_is_stopped(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
+    remote_mode(h, id, b"\x1b[?2004h\x1b[?25h");
+    clip(h, "un\ndeux\n");
+    assert!(h.app.term_key(0, "s", true, false, false));
+    assert_eq!(sent(rx), [b"\x13".to_vec()]);
+    h.pump(1300); // aucune sortie : l'affichage est bien suspendu
+    assert!(h.app.term_key(0, "v", true, false, false));
+    assert!(h.ui.get_dialog_visible(), "confirmation attendue");
+    assert!(sent(rx).is_empty(), "rien avant la réponse");
+    h.app.dialog_button(0);
+    let all = sent(rx).concat();
+    assert!(!all.windows(7).any(|w| w == b"\x11\x1b[200~"), "^Q devant un collage encadré");
+    remote_mode(h, id, b"\x1b[?2004l");
+    // Presse-papiers sans texte utilisable : rien d'envoyé, et c'est dit.
+    clip(h, "\u{1b}\u{7}");
+    sent(rx);
+    assert!(h.app.term_key(0, "v", true, false, false));
+    assert!(sent(rx).is_empty() && !h.ui.get_dialog_visible());
+    assert_eq!(h.ui.get_status_left(), sshclient_app::i18n::tabs::nothing_to_paste());
 }
 
 fn paste_paths(h: &Harness, id: u64, rx: &mut mpsc::Receiver<TermCmd>) {
