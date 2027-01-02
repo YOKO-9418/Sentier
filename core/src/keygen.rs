@@ -34,7 +34,8 @@ pub fn validate_key_name(name: &str) -> Result<String, String> {
         )
         .into());
     }
-    Ok(n.to_owned())
+    // Noms réservés par Windows (`nul`, `com1.txt`…) et point final (retiré par Windows).
+    crate::sftp::names::safe_local_name(n).map_err(|e| e.to_string())
 }
 
 /// Commentaire nettoyé : `[A-Za-z0-9._@+-]`, 64 caractères au plus.
@@ -211,7 +212,22 @@ mod tests {
         assert!(write_pair(d.path(), "seul", &g2, &plain_writer).is_err());
         assert!(!d.path().join("seul").exists());
         // Noms refusés.
-        for bad in ["", "../x", "a/b", "a\\b", ".cache", "-x", "k.pub", "k.ppk", "é", &"a".repeat(65)] {
+        for bad in [
+            "",
+            "../x",
+            "a/b",
+            "a\\b",
+            ".cache",
+            "-x",
+            "k.pub",
+            "k.ppk",
+            "é",
+            &"a".repeat(65),
+            "nul",
+            "CON",
+            "com1.txt",
+            "cle.",
+        ] {
             assert!(validate_key_name(bad).is_err(), "{bad}");
         }
         assert!(format!("{g:?}").contains("SHA256:") && !format!("{g:?}").contains("BEGIN"));
