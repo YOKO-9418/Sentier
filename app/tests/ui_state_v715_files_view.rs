@@ -90,6 +90,121 @@ fn v715_files_view_keeps_its_place() {
     press_on_a_selected_row_keeps_the_selection(&h);
 
     octal_field(&h);
+    close_refreshes(&h);
+    hidden_file_is_not_a_target(&h, &da);
+    path_field_follows(&h, &da);
+    double_click_leaves_the_cursor_alone(&h, &da);
+    hidden_files_box_follows(&h);
+}
+
+/// Deux actualisations de suite : curseur et sélection gardés. Un choix fait pendant la
+/// lecture l'emporte.
+fn close_refreshes(h: &Harness) {
+    let row = |n: &str| i32::try_from(names(h).iter().position(|x| x == n).unwrap()).unwrap();
+    h.app.files_row(0, 0, row("a2"), false, false, false);
+    h.app.files_row(0, 0, row("a3"), true, false, false);
+    h.app.files_action(0, "refresh", 0, "");
+    h.app.files_action(0, "refresh", 0, "");
+    assert!(h.wait_for(5000, || !h.ui.get_files_a().loading_local));
+    let mut kept = selected(h);
+    kept.sort();
+    assert_eq!((current(h).as_str(), kept), ("a3", vec!["a2".to_owned(), "a3".to_owned()]));
+}
+
+/// Fichier caché choisi, puis fichiers cachés masqués : il n'est plus visé.
+fn hidden_file_is_not_a_target(h: &Harness, dir: &std::path::Path) {
+    std::fs::write(dir.join(".cache"), b"1").unwrap();
+    h.app.files_action(0, "show-hidden", 0, "1");
+    h.app.files_action(0, "refresh", 0, "");
+    assert!(h.wait_for(5000, || names(h).iter().any(|n| n == ".cache")));
+    let i = names(h).iter().position(|n| n == ".cache").unwrap();
+    h.app.files_row(0, 0, i32::try_from(i).unwrap(), false, false, false);
+    h.app.files_action(0, "show-hidden", 0, "0");
+    h.pump(60);
+    h.app.files_key(0, &slint::SharedString::from(Key::DownArrow), false, false, false);
+    h.pump(60);
+    let target = current(h);
+    h.app.files_action(0, "delete", 0, "");
+    assert!(h.wait_for(3000, || h.ui.get_dialog_visible()));
+    let asked = format!("{} {}", h.ui.get_dialog_text(), h.ui.get_dialog_detail());
+    assert!(!asked.contains(".cache") && asked.contains(&target), "{target} : {asked}");
+    h.key(Key::Escape);
+    h.pump(60);
+    assert!(!h.ui.get_dialog_visible());
+}
+
+fn click(h: &Harness, x: f32, y: f32) {
+    let position = LogicalPosition::new(x, y);
+    send(h, WindowEvent::PointerMoved { position });
+    send(h, WindowEvent::PointerPressed { position, button: LEFT });
+    send(h, WindowEvent::PointerReleased { position, button: LEFT });
+}
+
+/// Chemin tapé dans la barre, puis dossier changé autrement : la barre suit (avant, Entrée
+/// sans rien changer y renvoyait dans l'ancien dossier).
+fn path_field_follows(h: &Harness, dir: &std::path::Path) {
+    let sub = dir.join("sous");
+    std::fs::create_dir_all(&sub).unwrap();
+    for i in 0..9 {
+        std::fs::write(sub.join(format!("s{i}")), b"1").unwrap();
+    }
+    let path = || h.ui.get_files_a().local_path.to_string();
+    let typed = sub.to_string_lossy().into_owned();
+    // Barre trouvée en balayant, sans toucher à la liste (Entrée y ouvrirait une ligne).
+    let y = (130..200).step_by(6).map(|y| y as f32).find(|y| {
+        click(h, 400.0, *y);
+        h.chord(&[Key::Control], "a");
+        for c in typed.chars() {
+            h.ui.window().dispatch_event(WindowEvent::KeyPressed { text: c.to_string().into() });
+        }
+        h.key(Key::Return);
+        h.wait_for(600, || path() == typed)
+    });
+    let y = y.expect("barre de chemin atteinte");
+    assert!(h.wait_for(5000, || names(h).iter().any(|n| n == "s1")));
+    h.key(Key::Backspace);
+    let parent = dir.to_string_lossy().into_owned();
+    assert!(h.wait_for(5000, || path() == parent && names(h).iter().any(|n| n == "a1")));
+    click(h, 400.0, y);
+    h.key(Key::Return);
+    h.pump(500);
+    assert_eq!(path(), parent, "la barre affichait encore l'ancien dossier");
+}
+
+/// Double-clic sur un dossier : curseur sur la première ligne du dossier ouvert, pas sur celle
+/// qui se trouve sous la souris.
+fn double_click_leaves_the_cursor_alone(h: &Harness, dir: &std::path::Path) {
+    go(h, dir, "sous");
+    let only = |h: &Harness| current(h) == "sous" && selected(h) == ["sous"];
+    let y = (180..420).step_by(11).map(|y| y as f32).find(|y| {
+        click(h, 400.0, *y);
+        only(h)
+    });
+    let y = y.expect("ligne du dossier atteinte");
+    h.pump(700);
+    click(h, 400.0, y);
+    click(h, 400.0, y);
+    assert!(h.wait_for(5000, || names(h).iter().any(|n| n == "s1")));
+    h.pump(100);
+    assert_eq!((current(h), selected(h).len()), ("..".into(), 0));
+}
+
+/// Case cochée à la souris, puis changée au clavier : le clic suivant la coche de nouveau.
+fn hidden_files_box_follows(h: &Harness) {
+    h.ui.window().set_size(slint::LogicalSize::new(1700.0, 900.0));
+    h.pump(100);
+    let shown = || h.ui.get_files_a().show_hidden;
+    assert!(!shown());
+    let x = (700..1400).step_by(15).map(|x| x as f32).find(|x| {
+        click(h, *x, 122.0);
+        h.key(Key::Escape);
+        shown()
+    });
+    let x = x.expect("case des fichiers cachés atteinte");
+    h.chord(&[Key::Control, Key::Alt], "h");
+    assert!(!shown(), "raccourci juste après le clic");
+    click(h, x, 122.0);
+    assert!(shown(), "la case affichait l'ancien état");
 }
 
 fn press_on_a_selected_row_keeps_the_selection(h: &Harness) {

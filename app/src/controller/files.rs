@@ -553,7 +553,8 @@ impl App {
         let Some((path, sftp, token, reading)) = self.with_files(tab_id, |f| {
             let connected = f.sftp.is_some();
             let s = f.side_mut(side);
-            if !s.rows.is_empty() {
+            // Lecture encore en cours : ce qui est mémorisé vaut mieux que l'état provisoire.
+            if (!s.loading || s.resume.is_none()) && !s.rows.is_empty() {
                 s.resume = Some(s.place());
             }
             if let Some(c) = s.cancel.take() {
@@ -696,8 +697,15 @@ impl App {
                     rows.push(RowRef::Entry(i));
                 }
             }
-            let names: BTreeSet<&String> = s.entries.iter().map(|e| &e.name).collect();
-            s.selected = place.selected.iter().filter(|n| names.contains(n)).cloned().collect();
+            // Seules les lignes affichées : un fichier caché ne reste pas visé.
+            let shown: BTreeSet<&str> = rows
+                .iter()
+                .filter_map(|r| match r {
+                    RowRef::Entry(i) => s.entries.get(*i).map(|e| e.name.as_str()),
+                    RowRef::Parent => None,
+                })
+                .collect();
+            s.selected = place.selected.iter().filter(|n| shown.contains(n.as_str())).cloned().collect();
             s.rows = rows;
             s.restore_cursor(&place);
             let data: Vec<FileRow> = s
@@ -1148,6 +1156,8 @@ impl App {
         self.with_files(tab, |f| {
             f.active = side;
             let s = f.side_mut(side);
+            // Choix fait pendant une actualisation : il l'emporte sur l'ancien.
+            s.resume = None;
             let name = s.entry_at(row).map(|e| e.name.clone());
             if shift {
                 let a = s.anchor;
@@ -1195,6 +1205,7 @@ impl App {
             if n == 0 {
                 return;
             }
+            s.resume = None;
             let last = n - 1;
             let new = match to {
                 Some(t) => t.min(last),

@@ -83,6 +83,8 @@ component Panel inherits Rectangle {
     property <bool> kept;
     property <length> drag-x;
     property <length> drag-y;
+    // La frappe remplace la liaison du champ : suivie à la main (relecture R2-3).
+    changed path => { path-field.text = root.path; }
 
     // V7 : vue Fichiers translucide : son fond (alpha) se voit à travers.
     background: UiLook.see-through ? transparent : Theme.surface;
@@ -100,10 +102,11 @@ component Panel inherits Rectangle {
                 vertical-alignment: center;
                 font-weight: 600;
             }
-            LineEdit {
+            path-field := LineEdit {
                 min-width: 40px;
                 text: root.path;
-                accepted(t) => { root.action("cd", root.side, t); root.focus-me(); }
+                // Dossier refusé ou pas encore lu : le chemin affiché reste celui de la liste.
+                accepted(t) => { root.action("cd", root.side, t); root.focus-me(); self.text = root.path; }
             }
             IconButton {
                 y: (parent.height - self.height) / 2;
@@ -190,7 +193,9 @@ component Panel inherits Rectangle {
                         if e.kind == PointerEventKind.up && root.drag-from >= 0 {
                             // Glisser-déposer interne : relâché au-dessus de l'autre panneau ?
                             if root.other-width > 0 && self.absolute-position.x + self.mouse-x >= root.other-x
-                                && self.absolute-position.x + self.mouse-x <= root.other-x + root.other-width {
+                                && self.absolute-position.x + self.mouse-x <= root.other-x + root.other-width
+                                && self.absolute-position.y + self.mouse-y >= list.absolute-position.y
+                                && self.absolute-position.y + self.mouse-y <= list.absolute-position.y + list.height {
                                 root.action("drop", root.side, "");
                             } else if root.kept && self.mouse-y >= 0 && self.mouse-y <= self.height {
                                 root.row-event(root.side, i, false, false, false);
@@ -198,7 +203,8 @@ component Panel inherits Rectangle {
                             root.drag-from = -1;
                         }
                     }
-                    double-clicked => { root.row-event(root.side, i, false, false, true); }
+                    // `kept` : le relâchement viserait la ligne `i` du dossier ouvert.
+                    double-clicked => { root.kept = false; root.row-event(root.side, i, false, false, true); }
                 }
                 // Icône calculée côté Rust (`files.rs::file_icon`) : une seule par ligne
                 // visible (liste virtualisée).
@@ -334,6 +340,8 @@ component QueueTools inherits HorizontalLayout {
         minimum: 1;
         maximum: 4;
         value: root.parallel;
+        property <int> shown: root.parallel;
+        changed shown => { self.value = self.shown; }
         edited(v) => { root.action("parallel", 0, "\{v}"); }
     }
     ToolButton { compact: root.compact; y: (parent.height - self.height) / 2; height: 24px; icon: IconName.cancel; text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
@@ -442,12 +450,17 @@ export component FilesPane inherits Rectangle {
                 if root.tb-stage == 0: CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
-                    toggled => { root.action("hide-local", 1, self.checked ? "1" : "0"); }
+                    property <bool> shown: root.state.hide-local;
+                    changed shown => { self.checked = self.shown; }
+                    // Le clavier reste à la liste (la case disparaît si la vue rétrécit).
+                    toggled => { root.action("hide-local", 1, self.checked ? "1" : "0"); fs.focus(); }
                 }
                 if root.tb-stage == 0: CheckBox {
                     text: @tr("Fichiers cachés");
                     checked: root.state.show-hidden;
-                    toggled => { root.action("show-hidden", 0, self.checked ? "1" : "0"); }
+                    property <bool> shown: root.state.show-hidden;
+                    changed shown => { self.checked = self.shown; }
+                    toggled => { root.action("show-hidden", 0, self.checked ? "1" : "0"); fs.focus(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.tb-stage > 0: ViewButton {
