@@ -198,6 +198,15 @@ impl App {
 
     /// Crée un onglet dans `group` et l'active. Renvoie son identifiant.
     pub fn create_tab(self: &Rc<Self>, conn_id: u64, alias: &str, kind: NewTab, group: usize) -> u64 {
+        let id = self.add_tab(conn_id, alias, kind, group);
+        self.st.borrow_mut().active_group = group.min(1);
+        self.refresh_tabs();
+        self.focus_active_view();
+        id
+    }
+
+    /// Ajoute un onglet à `group` sans toucher au groupe actif ni au clavier.
+    fn add_tab(self: &Rc<Self>, conn_id: u64, alias: &str, kind: NewTab, group: usize) -> u64 {
         let group = group.min(1);
         let id = self.st.borrow_mut().new_id();
         let kind = match kind {
@@ -242,13 +251,10 @@ impl App {
                 g.order.push(id);
                 g.active = Some(id);
             }
-            st.active_group = group;
-            if group == 1 && self.ui.get_layout() == 0 {
-                self.ui.set_layout(1);
-            }
         }
-        self.refresh_tabs();
-        self.focus_active_view();
+        if group == 1 && self.ui.get_layout() == 0 {
+            self.ui.set_layout(1);
+        }
         id
     }
 
@@ -767,6 +773,12 @@ impl App {
     }
 
     fn move_to_group_at(self: &Rc<Self>, id: u64, to: usize, at: Option<usize>) {
+        self.place_in_group(id, to, at);
+        self.refresh_tabs();
+        self.focus_active_view();
+    }
+
+    fn place_in_group(self: &Rc<Self>, id: u64, to: usize, at: Option<usize>) {
         {
             let mut st = self.st.borrow_mut();
             for g in st.groups.iter_mut() {
@@ -784,8 +796,6 @@ impl App {
             self.ui.set_layout(0);
             self.st.borrow_mut().active_group = 0;
         }
-        self.refresh_tabs();
-        self.focus_active_view();
     }
 
     /// Ctrl+Maj+D : affiche l'autre vue de la même connexion dans le groupe B ;
@@ -802,11 +812,22 @@ impl App {
             self.focus_active_view();
             return;
         }
+        if self.open_beside() {
+            self.st.borrow_mut().active_group = 1;
+            self.refresh_tabs();
+            self.focus_active_view();
+        }
+    }
+
+    /// L'autre vue de la connexion active, dans le groupe B ; `false` si impossible.
+    /// 7.1.5 (relectures R1-B, R2-1) : ni groupe actif changé, ni clavier pris : à l'ouverture
+    /// d'une session, cela arrive pendant que l'utilisateur tape, ici ou ailleurs.
+    pub(crate) fn open_beside(self: &Rc<Self>) -> bool {
         let g = self.st.borrow().active_group;
-        let Some(id) = self.active_tab(g) else { return };
+        let Some(id) = self.active_tab(g) else { return false };
         let (conn_id, alias, is_term) = {
             let st = self.st.borrow();
-            let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
+            let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return false };
             (t.conn_id, t.alias.clone(), t.is_term())
         };
         let want_term = !is_term;
@@ -819,7 +840,10 @@ impl App {
             .map(|t| t.id);
         // La disposition ne change que si l'autre vue existe ou s'ouvre (groupe B jamais vide).
         match existing {
-            Some(other) => self.move_to_group(other, 1),
+            Some(other) => {
+                self.place_in_group(other, 1, None);
+                self.st.borrow_mut().active_group = g;
+            }
             None => {
                 let conn = self
                     .st
@@ -831,14 +855,19 @@ impl App {
                 match conn {
                     Some(c) => {
                         let kind = if want_term { NewTab::Terminal } else { NewTab::Files };
-                        let t = self.create_tab(conn_id, &alias, kind, 1);
+                        let t = self.add_tab(conn_id, &alias, kind, 1);
+                        self.refresh_tabs();
                         self.start_tab(t, c);
                     }
-                    None => self.status(tr::other_view_unavailable(), true),
+                    None => {
+                        self.status(tr::other_view_unavailable(), true);
+                        return false;
+                    }
                 }
             }
         }
         self.refresh_tabs();
+        true
     }
 
     pub fn layout_changed(self: &Rc<Self>, layout: i32) {
