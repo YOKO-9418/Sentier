@@ -25,7 +25,7 @@ use sshclient_app::term::emu::{Emulator, GridSize};
 use sshclient_app::term::font::{FontFace, GlyphRaster};
 use sshclient_app::term::palette::Palette;
 use sshclient_app::term::render::Renderer;
-use sshclient_app::term::view::{FrameCallback, TermShared, TermView};
+use sshclient_app::term::view::{frame_scheduler, TermShared, TermView};
 
 slint::slint! {
     import { StandardTableView } from "std-widgets.slint";
@@ -135,7 +135,7 @@ fn main() {
             }
         }))
     });
-    let on_frame: FrameCallback = Arc::new(|| {
+    let on_frame = frame_scheduler(&shared, || {
         RENDER.with(|r| {
             if let Some(f) = r.borrow().as_ref() {
                 f();

@@ -1,6 +1,7 @@
 //! Onglets de la fenêtre « Réglages ». V6.1 : 4 onglets ; V7 : 5 onglets
 //! (regroupement Console (CLI) / Interface (GUI) validé par l'utilisateur le
-//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux). Table PURE
+//! 2026-12-05) ; 7.1.3 : 6 onglets (groupe « Sécurité » en deux) ; 7.1.5 :
+//! 8 onglets (groupe « Clavier » : « Raccourcis », « Disposition »). Table PURE
 //! qui sert de preuve qu'aucun réglage n'est perdu : chaque réglage de la
 //! fenêtre est dans un onglet et un seul, et `ui/prefs.slint` le place bien
 //! dans la page de cet onglet (tests ci-dessous). Les identifiants sont ceux
@@ -16,7 +17,12 @@ pub const TAB_CONSOLE_BEHAVIOUR: i32 = 3;
 /// même indice, même contenu) et « Connexion SSH » (information, aucun réglage).
 pub const TAB_SECURITY: i32 = 4;
 pub const TAB_SSH_CONNECTION: i32 = 5;
-pub const TAB_COUNT: i32 = 6;
+/// 7.1.5 : tous les raccourcis clavier, modifiables (enregistrés aussitôt, dans
+/// `raccourcis.json` : aucun réglage de `settings.json`).
+pub const TAB_SHORTCUTS: i32 = 6;
+/// 7.1.5 : clavier détecté et combinaisons avec Ctrl.
+pub const TAB_KEYBOARD: i32 = 7;
+pub const TAB_COUNT: i32 = 8;
 
 /// Réglage de la fenêtre : identifiant stocké, propriété de `PrefsDialog`,
 /// onglet.
@@ -30,12 +36,13 @@ const fn s(id: &'static str, slint_property: &'static str, tab: i32) -> TabSetti
     TabSetting { id, slint_property, tab }
 }
 
-/// Les 25 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
+/// Les 28 réglages de la fenêtre (inventaire V6.1 A.2, `REPRISE.md` section 3 ;
 /// V7 : + `ui_opacity` ; 7.1.0 : + `ui_logo` ; 7.1.1 : + `ui_theme`,
 /// `hello_each_connection`, `hello_grace_min`, `ui_animations` ; 7.1.3 : + `ctrl_v_remote` ;
-/// 7.1.4 : + `ui_tab_overflow`). Les couleurs des thèmes
+/// 7.1.4 : + `ui_tab_overflow` ; 7.1.5 : + `verify_password_first`, `ctrl_by_layout`,
+/// `select_command_first`). Les couleurs des thèmes
 /// (`ui_colors_*`) sont modifiées champ par champ, sans liaison directe.
-pub const WINDOW_SETTINGS: [TabSetting; 25] = [
+pub const WINDOW_SETTINGS: [TabSetting; 28] = [
     s("lang", "lang", TAB_UI_GENERAL),
     s("date_format", "date-fmt", TAB_UI_GENERAL),
     s("time_format", "time-fmt", TAB_UI_GENERAL),
@@ -58,9 +65,12 @@ pub const WINDOW_SETTINGS: [TabSetting; 25] = [
     s("wheel_zoom", "wheel-zoom", TAB_CONSOLE_BEHAVIOUR),
     s("wheel_zoom_plain", "wheel-plain", TAB_CONSOLE_BEHAVIOUR),
     s("ctrl_v_remote", "ctrl-v-remote", TAB_CONSOLE_BEHAVIOUR),
+    s("select_command_first", "select-command-first", TAB_CONSOLE_BEHAVIOUR),
     s("autolock_min", "autolock", TAB_SECURITY),
+    s("verify_password_first", "verify-first", TAB_SECURITY),
     s("hello_each_connection", "hello-each", TAB_SECURITY),
     s("hello_grace_min", "hello-grace", TAB_SECURITY),
+    s("ctrl_by_layout", "ctrl-by-layout", TAB_KEYBOARD),
 ];
 
 /// Onglet d'un réglage (`None` : pas dans la fenêtre Réglages).
@@ -115,6 +125,9 @@ mod tests {
             "hello_grace_min",
             "ui_animations",
             "ui_tab_overflow",
+            "verify_password_first",
+            "ctrl_by_layout",
+            "select_command_first",
         ];
         let ids: Vec<&str> = WINDOW_SETTINGS.iter().map(|x| x.id).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
@@ -124,21 +137,25 @@ mod tests {
             inventory.iter().copied().collect::<BTreeSet<_>>(),
             "union des onglets = inventaire"
         );
-        let mut per_tab = [0usize; 6];
+        let mut per_tab = [0usize; 8];
         for x in &WINDOW_SETTINGS {
             let t = usize::try_from(x.tab).unwrap();
             per_tab[t] += 1;
         }
         // 7.1.3 : « Connexion SSH » n'affiche que de l'information (aucun réglage).
         // 7.1.4 : + « Regroupement des onglets » (Interface · Apparence).
-        assert_eq!(per_tab, [7, 6, 5, 4, 3, 0], "aucun onglet de réglages vide");
+        // 7.1.5 : + « Vérification préférée » (Protection locale).
+        // 7.1.5 : « Raccourcis » : rien dans `settings.json` (`raccourcis.json`).
+        assert_eq!(per_tab, [7, 6, 5, 5, 4, 0, 0, 1], "aucun onglet de réglages vide");
         let json = serde_json::to_value(Settings::default()).unwrap();
         for id in inventory {
             assert!(json.get(id).is_some(), "{id} : champ de settings.json");
             assert!(tab_of(id).is_some());
         }
         assert_eq!(tab_of("window_width"), None);
-        for (i, want) in [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 0), (i32::MAX, 0), (i32::MIN, 0)] {
+        for (i, want) in
+            [(-1, 0), (0, 0), (3, 3), (4, 4), (5, 5), (6, 6), (7, 7), (8, 0), (i32::MAX, 0), (i32::MIN, 0)]
+        {
             assert_eq!(bounded_tab(i), want);
         }
     }
@@ -147,7 +164,7 @@ mod tests {
     /// son onglet (`if root.current-tab == N`), et le titre de l'onglet existe.
     #[test]
     fn v7_slint_pages_match_the_table() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("prefs.slint");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/ui/prefs.slint");
         let text = std::fs::read_to_string(path).unwrap();
         let marker = |n: i32| format!("if root.current-tab == {n}:");
         let mut pages = Vec::new();
@@ -171,13 +188,15 @@ mod tests {
         // V7 : titres et groupes des onglets, dans l'ordre des indices ; 7.1.3 : groupe
         // « Sécurité » (« Protection locale », « Connexion SSH »).
         assert!(text.contains(
-            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\")];"
+            "tabs: [@tr(\"Général\"), @tr(\"Apparence\"), @tr(\"Apparence\"), @tr(\"Comportement\"), @tr(\"Protection locale\"), @tr(\"Connexion SSH\"), @tr(\"Raccourcis\"), @tr(\"Disposition\")];"
         ));
         assert!(text.contains(
-            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\")];"
+            "tab-groups: [@tr(\"Interface (GUI)\"), @tr(\"Interface (GUI)\"), @tr(\"Console (CLI)\"), @tr(\"Console (CLI)\"), @tr(\"Sécurité\"), @tr(\"Sécurité\"), @tr(\"Clavier\"), @tr(\"Clavier\")];"
         ));
         // 7.1.3 : la page « Connexion SSH » relève les noms à sa construction seulement.
         assert!(pages[usize::try_from(TAB_SSH_CONNECTION).unwrap()].contains("init => { root.conn-open(); }"));
+        // 7.1.5 : lignes de la page « Raccourcis » remplies à sa construction.
+        assert!(pages[usize::try_from(TAB_SHORTCUTS).unwrap()].contains("init => { root.shortcuts-open(); }"));
         // Deux réinitialisations distinctes, chacune dans sa page.
         assert!(pages[usize::try_from(TAB_UI_APPEARANCE).unwrap()].contains("root.ui-reset();"));
         assert!(pages[usize::try_from(TAB_CONSOLE_APPEARANCE).unwrap()].contains("root.appearance-reset();"));
@@ -260,6 +279,12 @@ mod tests {
             "ctrl_v_remote",
             // 7.1.4 : onglets en trop dans la liste (aucun onglet retiré avant).
             "ui_tab_overflow",
+            // 7.1.5 : Hello d'abord, comme avant.
+            "verify_password_first",
+            // 7.1.5 : combinaisons relues selon le clavier (activé).
+            "ctrl_by_layout",
+            // 7.1.5 : Ctrl+A : la commande tapée, puis tout (activé).
+            "select_command_first",
         ]
         .iter()
         .map(|k| (*k).to_owned())
@@ -273,5 +298,8 @@ mod tests {
         assert!(s.ui_animations);
         assert!(!s.ctrl_v_remote);
         assert_eq!(s.ui_tab_overflow, "list");
+        assert!(!s.verify_password_first);
+        assert!(s.ctrl_by_layout);
+        assert!(s.select_command_first);
     }
 }

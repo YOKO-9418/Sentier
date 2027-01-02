@@ -3,9 +3,11 @@
 
 pub mod budget;
 mod client;
+mod drain;
 pub mod exec;
 pub mod pipe;
 pub mod shell;
+mod stall;
 
 use std::path::PathBuf;
 use std::sync::Arc;

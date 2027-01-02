@@ -26,24 +26,6 @@ fn charge_listing(total: &mut usize, add: usize, path: &str) -> Result<(), SftpE
     Ok(())
 }
 
-#[cfg(test)]
-mod budget_tests {
-    use super::*;
-
-    #[test]
-    fn listing_budget_is_enforced() {
-        let mut t = 0usize;
-        assert!(charge_listing(&mut t, MAX_LISTING_BYTES, "/d").is_ok());
-        assert!(matches!(charge_listing(&mut t, 1, "/d"), Err(SftpError::Limit(_))));
-        let mut t = usize::MAX - 1;
-        assert!(charge_listing(&mut t, 10, "/d").is_err(), "saturation sans débordement");
-        // 70 000 noms de 1 Kio (serveur hostile) : refusés avant la fin.
-        let mut t = 0usize;
-        let n = (0..70_000).take_while(|_| charge_listing(&mut t, 1024, "/d").is_ok()).count();
-        assert_eq!(n, MAX_LISTING_BYTES / 1024);
-    }
-}
-
 /// Liste un dossier distant paquet par paquet : chaque réponse READDIR
 /// donne un lot transmis à `batch` (affichage progressif). `.`/`..` sont
 /// ignorés, les noms invalides comptés dans `rejected`. Les liens
@@ -381,6 +363,8 @@ pub async fn remote_delete(
 
 /// Change les permissions (`mode & 0o7777`) ; récursif sur option (les
 /// liens sont ignorés : SETSTAT suivrait la cible).
+/// 7.1.5 : les bits spéciaux d'un DOSSIER (setgid d'un dossier partagé, « sticky ») sont
+/// gardés, comme `chmod` : la fenêtre ne les montre pas, elle ne doit pas les effacer.
 pub async fn remote_chmod(
     sftp: &Sftp,
     path: &str,
@@ -389,24 +373,42 @@ pub async fn remote_chmod(
     cancel: &CancellationToken,
 ) -> Result<Count, SftpError> {
     let root = remote_lstat(sftp, path).await?;
-    let mut targets = vec![(path.to_owned(), root.kind)];
-    if recursive && root.is_dir() {
+    let root_dir = root.is_dir();
+    let mut targets = vec![(path.to_owned(), root)];
+    if recursive && root_dir {
         let mut w = Vec::new();
-        targets.extend(
-            walk_remote(sftp, path, cancel, &mut w).await?.into_iter().map(|i| (i.path, i.entry.kind)),
-        );
+        targets.extend(walk_remote(sftp, path, cancel, &mut w).await?.into_iter().map(|i| (i.path, i.entry)));
     }
-    let attrs = FileAttributes { permissions: Some(mode & 0o7777), ..FileAttributes::empty() };
     let mut done = Count::default();
-    for (p, kind) in targets {
+    for (p, entry) in targets {
         if cancel.is_cancelled() {
             return Err(SftpError::Cancelled);
         }
-        if matches!(kind, EntryKind::Symlink { .. }) {
+        if matches!(entry.kind, EntryKind::Symlink { .. }) {
             continue;
         }
-        sftp.raw().setstat(p.as_str(), attrs.clone()).await.map_err(sftp.err(&p))?;
-        done.add(kind);
+        let special = if entry.is_dir() { entry.permissions.unwrap_or(0) & 0o7000 } else { 0 };
+        let attrs = FileAttributes { permissions: Some(mode & 0o7777 | special), ..FileAttributes::empty() };
+        sftp.raw().setstat(p.as_str(), attrs).await.map_err(sftp.err(&p))?;
+        done.add(entry.kind);
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn listing_budget_is_enforced() {
+        let mut t = 0usize;
+        assert!(charge_listing(&mut t, MAX_LISTING_BYTES, "/d").is_ok());
+        assert!(matches!(charge_listing(&mut t, 1, "/d"), Err(SftpError::Limit(_))));
+        let mut t = usize::MAX - 1;
+        assert!(charge_listing(&mut t, 10, "/d").is_err(), "saturation sans débordement");
+        // 70 000 noms de 1 Kio (serveur hostile) : refusés avant la fin.
+        let mut t = 0usize;
+        let n = (0..70_000).take_while(|_| charge_listing(&mut t, 1024, "/d").is_ok()).count();
+        assert_eq!(n, MAX_LISTING_BYTES / 1024);
+    }
 }

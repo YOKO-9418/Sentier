@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 use alacritty_terminal::index::Side;
 use alacritty_terminal::selection::SelectionType;
 use alacritty_terminal::term::TermMode;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use sshclient_core::limits::{tab_overflow_index, CHANNEL_CLOSE_TIMEOUT};
 use sshclient_core::panes::{SessionId, TabId, TabRef, ViewKind};
 use sshclient_core::sanitize::{arms_literal_insert, paste_plan, PastePlan};
+use sshclient_core::shortcuts::{Command, Key, KeyPress, Pressed};
 use sshclient_core::ssh::{ConnError, Connection};
 use sshclient_core::tabstrip::{self, Overflow, Strip};
+use sshclient_core::usercmd::UserCommand;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -22,15 +24,16 @@ use super::files::FilesTab;
 use super::paneadapter;
 use super::{f32_to_u32, post, with_app, App};
 use crate::i18n::tabs as tr;
+use crate::slint_keys::key_press;
 use crate::term::emu::{Emulator, GridSize};
 use crate::term::font::GlyphRaster;
 use crate::term::input::{
-    encode_mouse, map_key, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind, Shortcut,
+    encode_mouse, map_key_by_layout, mouse_reporting, KeyAction, Mods, MouseButton, MouseKind,
 };
 use crate::term::palette::Palette;
 use crate::term::render::Renderer;
 use crate::term::session::{self, TermCmd, TermEvent};
-use crate::term::view::{FrameCallback, TermShared, TermView};
+use crate::term::view::{frame_scheduler, FrameCallback, TermShared, TermView};
 use crate::ui::TabRow;
 
 /// Type de vue à ouvrir.
@@ -59,6 +62,8 @@ pub struct TermTab {
     /// du shell (^V, ^Q, Échap, ^X, ^]) : le collage suivant ne part pas encadré
     /// (`sanitize::paste_plan`). Public pour les tests (lecture).
     pub literal_armed: bool,
+    /// 7.1.5 : le dernier raccourci de la console était une copie (Ctrl+C tenu).
+    copied_by_key: bool,
 }
 
 impl Drop for TermTab {
@@ -159,6 +164,27 @@ fn strip_of(st: &super::State, group: usize, tabs: &[&Tab], active: Option<usize
     tabstrip::strip(&keys, active, cap, Overflow::from_id(&st.settings.ui_tab_overflow))
 }
 
+/// Met à jour les lignes d'un modèle sans le remplacer ; rend un modèle neuf seulement si
+/// `current` n'est pas modifiable (valeur de départ de Slint).
+pub(crate) fn sync_rows<T: Clone + PartialEq + 'static>(
+    current: &ModelRc<T>,
+    rows: Vec<T>,
+) -> Option<ModelRc<T>> {
+    let Some(m) = current.as_any().downcast_ref::<VecModel<T>>() else {
+        return Some(ModelRc::new(VecModel::from(rows)));
+    };
+    if m.row_count() != rows.len() {
+        m.set_vec(rows);
+        return None;
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if m.row_data(i).as_ref() != Some(&r) {
+            m.set_row_data(i, r);
+        }
+    }
+    None
+}
+
 fn to_i32(v: usize) -> i32 {
     i32::try_from(v).unwrap_or(i32::MAX)
 }
@@ -172,6 +198,15 @@ impl App {
 
     /// Crée un onglet dans `group` et l'active. Renvoie son identifiant.
     pub fn create_tab(self: &Rc<Self>, conn_id: u64, alias: &str, kind: NewTab, group: usize) -> u64 {
+        let id = self.add_tab(conn_id, alias, kind, group);
+        self.st.borrow_mut().active_group = group.min(1);
+        self.refresh_tabs();
+        self.focus_active_view();
+        id
+    }
+
+    /// Ajoute un onglet à `group` sans toucher au groupe actif ni au clavier.
+    fn add_tab(self: &Rc<Self>, conn_id: u64, alias: &str, kind: NewTab, group: usize) -> u64 {
         let group = group.min(1);
         let id = self.st.borrow_mut().new_id();
         let kind = match kind {
@@ -182,7 +217,7 @@ impl App {
                 };
                 let emu = Emulator::new(GridSize { cols: 80, rows: 24 }, scrollback, self.palette());
                 let shared = TermShared::new(emu);
-                let on_frame: FrameCallback = Arc::new(move || with_app(|app| app.render_tab(id)));
+                let on_frame = frame_scheduler(&shared, move || with_app(|app| app.render_tab(id)));
                 TabKind::Term(Box::new(TermTab {
                     shared,
                     view: None,
@@ -196,6 +231,7 @@ impl App {
                     px: 0.0,
                     rt: self.ctx.rt.clone(),
                     literal_armed: false,
+                    copied_by_key: false,
                 }))
             }
             NewTab::Files => TabKind::Files(Box::new(FilesTab::new(&self.st.borrow().settings))),
@@ -215,12 +251,10 @@ impl App {
                 g.order.push(id);
                 g.active = Some(id);
             }
-            st.active_group = group;
-            if group == 1 && self.ui.get_layout() == 0 {
-                self.ui.set_layout(1);
-            }
         }
-        self.refresh_tabs();
+        if group == 1 && self.ui.get_layout() == 0 {
+            self.ui.set_layout(1);
+        }
         id
     }
 
@@ -257,9 +291,11 @@ impl App {
         else {
             // Onglet fermé entre-temps : canal FERMÉ (7.1.4 : simplement détruit, il
             // restait ouvert sur le serveur, jusqu'à `MaxSessions`).
-            let w = shell.writer.clone();
+            // 7.1.5 (audit) : détruit dans la tâche, jamais sur le fil de l'interface
+            // (la file de réception est vidée à la destruction).
             self.ctx.rt.spawn(async move {
-                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, w.close()).await;
+                let shell = shell; // capture entière : sinon seul `writer` part dans la tâche
+                let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, shell.writer.close()).await;
             });
             return;
         };
@@ -436,8 +472,14 @@ impl App {
         self.ui.set_tab_mode(to_i32(mode));
         self.ui.set_banner_info_a(infos[0]);
         self.ui.set_banner_info_b(infos[1]);
-        self.ui.set_tabs_a(ModelRc::new(VecModel::from(ra)));
-        self.ui.set_tabs_b(ModelRc::new(VecModel::from(rb)));
+        // En place : un modèle neuf recréerait chaque onglet, et couperait un clic ou un
+        // glisser en cours (le clavier restait alors bloqué).
+        if let Some(m) = sync_rows(&self.ui.get_tabs_a(), ra) {
+            self.ui.set_tabs_a(m);
+        }
+        if let Some(m) = sync_rows(&self.ui.get_tabs_b(), rb) {
+            self.ui.set_tabs_b(m);
+        }
         self.ui.set_active_a(actives[0]);
         self.ui.set_active_b(actives[1]);
         self.ui.set_banner_a(banners[0].as_str().into());
@@ -451,6 +493,11 @@ impl App {
                 let was = t.view.as_ref().is_some_and(|v| v.visible);
                 if let Some(v) = t.view.as_mut() {
                     v.set_visible(vis);
+                }
+                if !vis {
+                    // Masqué bouton appuyé : le relâchement n'arrivera pas ici.
+                    t.mouse_down = None;
+                    t.selecting = false;
                 }
                 vis && !was
             });
@@ -599,6 +646,7 @@ impl App {
             st.active_group = group;
         }
         self.refresh_tabs();
+        self.focus_active_view();
     }
 
     pub fn tab_id_at(&self, group: usize, index: usize) -> Option<u64> {
@@ -624,6 +672,7 @@ impl App {
             });
         } else {
             self.remove_tab(id);
+            self.focus_active_view();
         }
     }
 
@@ -645,7 +694,12 @@ impl App {
             if tab.has_session() {
                 st.full_conns.remove(&tab.conn_id);
             }
-            // Groupe B vide : retour à un seul groupe.
+            // Un groupe vide : l'autre prend toute la place (toujours dans A).
+            if st.groups[0].order.is_empty() {
+                st.groups.swap(0, 1);
+                let pane = std::mem::take(&mut st.groups[1].pane);
+                st.groups[0].pane = pane;
+            }
             if st.groups[1].order.is_empty() {
                 st.active_group = 0;
             }
@@ -719,6 +773,12 @@ impl App {
     }
 
     fn move_to_group_at(self: &Rc<Self>, id: u64, to: usize, at: Option<usize>) {
+        self.place_in_group(id, to, at);
+        self.refresh_tabs();
+        self.focus_active_view();
+    }
+
+    fn place_in_group(self: &Rc<Self>, id: u64, to: usize, at: Option<usize>) {
         {
             let mut st = self.st.borrow_mut();
             for g in st.groups.iter_mut() {
@@ -736,7 +796,6 @@ impl App {
             self.ui.set_layout(0);
             self.st.borrow_mut().active_group = 0;
         }
-        self.refresh_tabs();
     }
 
     /// Ctrl+Maj+D : affiche l'autre vue de la même connexion dans le groupe B ;
@@ -750,13 +809,25 @@ impl App {
             self.ui.set_layout(0);
             self.st.borrow_mut().active_group = 0;
             self.refresh_tabs();
+            self.focus_active_view();
             return;
         }
+        if self.open_beside() {
+            self.st.borrow_mut().active_group = 1;
+            self.refresh_tabs();
+            self.focus_active_view();
+        }
+    }
+
+    /// L'autre vue de la connexion active, dans le groupe B ; `false` si impossible.
+    /// 7.1.5 (relectures R1-B, R2-1) : ni groupe actif changé, ni clavier pris : à l'ouverture
+    /// d'une session, cela arrive pendant que l'utilisateur tape, ici ou ailleurs.
+    pub(crate) fn open_beside(self: &Rc<Self>) -> bool {
         let g = self.st.borrow().active_group;
-        let Some(id) = self.active_tab(g) else { return };
+        let Some(id) = self.active_tab(g) else { return false };
         let (conn_id, alias, is_term) = {
             let st = self.st.borrow();
-            let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
+            let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return false };
             (t.conn_id, t.alias.clone(), t.is_term())
         };
         let want_term = !is_term;
@@ -767,9 +838,12 @@ impl App {
             .iter()
             .find(|t| t.conn_id == conn_id && t.is_term() == want_term)
             .map(|t| t.id);
-        self.ui.set_layout(1);
+        // La disposition ne change que si l'autre vue existe ou s'ouvre (groupe B jamais vide).
         match existing {
-            Some(other) => self.move_to_group(other, 1),
+            Some(other) => {
+                self.place_in_group(other, 1, None);
+                self.st.borrow_mut().active_group = g;
+            }
             None => {
                 let conn = self
                     .st
@@ -781,14 +855,19 @@ impl App {
                 match conn {
                     Some(c) => {
                         let kind = if want_term { NewTab::Terminal } else { NewTab::Files };
-                        let t = self.create_tab(conn_id, &alias, kind, 1);
+                        let t = self.add_tab(conn_id, &alias, kind, 1);
+                        self.refresh_tabs();
                         self.start_tab(t, c);
                     }
-                    None => self.status(tr::other_view_unavailable(), true),
+                    None => {
+                        self.status(tr::other_view_unavailable(), true);
+                        return false;
+                    }
                 }
             }
         }
         self.refresh_tabs();
+        true
     }
 
     pub fn layout_changed(self: &Rc<Self>, layout: i32) {
@@ -805,6 +884,7 @@ impl App {
         }
         self.ui.set_layout(layout);
         self.refresh_tabs();
+        self.focus_active_view();
         self.settings_changed();
     }
 
@@ -841,14 +921,20 @@ impl App {
 
     pub fn reconnect(self: &Rc<Self>, group: usize) {
         let Some(id) = self.active_tab(group) else { return };
-        let (alias, is_term) = {
+        let (alias, is_term, at) = {
             let st = self.st.borrow();
             let Some(t) = st.tabs.iter().find(|t| t.id == id) else { return };
-            (t.alias.clone(), t.is_term())
+            let at = st.groups.get(group).and_then(|g| g.order.iter().position(|x| *x == id));
+            (t.alias.clone(), t.is_term(), at.unwrap_or(0))
         };
-        // Reconnexion explicite = nouvelle connexion et nouvelle authentification.
-        self.remove_tab(id);
+        // Reconnexion explicite = nouvelle connexion et nouvelle authentification. L'onglet
+        // neuf prend la place de l'ancien AVANT son retrait : disposition et ordre gardés.
         self.open_session(&alias, if is_term { NewTab::Terminal } else { NewTab::Files }, true, group);
+        if let Some(g) = self.st.borrow_mut().groups.get_mut(group) {
+            let last = g.order.len().saturating_sub(1);
+            super::taborder::reorder(&mut g.order, last, at);
+        }
+        self.remove_tab(id);
     }
 
     pub fn group_activated(self: &Rc<Self>, group: usize) {
@@ -873,61 +959,27 @@ impl App {
         }
     }
 
-    pub fn shortcut(self: &Rc<Self>, s: Shortcut) {
-        let g = self.st.borrow().active_group;
-        match s {
-            Shortcut::SideBySide => {
-                self.side_by_side();
-                self.layout_remember();
-            }
-            Shortcut::Palette => self.palette_open(),
-            Shortcut::NewTerminal => {
-                if let Some(id) = self.active_tab(g) {
-                    let idx =
-                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
-                    if let Some(i) = idx {
-                        self.tab_new_view(g, i, NewTab::Terminal, false);
-                    }
-                }
-            }
-            Shortcut::CloseTab => {
-                if let Some(id) = self.active_tab(g) {
-                    let idx =
-                        self.st.borrow().groups.get(g).and_then(|gr| gr.order.iter().position(|x| *x == id));
-                    if let Some(i) = idx {
-                        self.tab_close(g, i);
-                    }
-                }
-            }
-            Shortcut::Copy => {
-                if let Some(id) = self.active_tab(g) {
-                    let text = self.with_term(id, |t| t.shared.lock().selection_text()).flatten();
-                    if let Some(text) = text {
-                        if !sshclient_platform::clipboard::set_text(&text) {
-                            self.status(tr::clipboard_unavailable(), true);
-                        }
-                    }
-                }
-            }
-            Shortcut::Paste => {
-                if let Some(id) = self.active_tab(g) {
-                    self.paste(id);
-                }
-            }
-        }
-    }
-
     /// Collage nettoyé ; confirmation si plusieurs lignes hors bracketed paste.
     /// 7.1.3 : décision pure `sanitize::paste_plan` (jamais encadré quand une
     /// insertion littérale est armée : ^V, ^Q, Échap, ^X ou ^], voir `literal_armed`).
-    fn paste(self: &Rc<Self>, tab_id: u64) {
-        let Some(raw) = sshclient_platform::clipboard::get_text() else { return };
-        let Some((mode, armed)) = self.with_term(tab_id, |t| (t.shared.lock().mode(), t.literal_armed))
-        else {
+    pub(crate) fn paste(self: &Rc<Self>, tab_id: u64) {
+        let Some(raw) = sshclient_platform::clipboard::get_text() else {
+            self.status(tr::nothing_to_paste(), false);
+            return;
+        };
+        // Affichage suspendu (Ctrl+S) : ^Q partira devant le collage. Un shell sans contrôle
+        // de flux le lirait comme une insertion littérale : mêmes précautions.
+        let Some((mode, armed)) = self.with_term(tab_id, |t| {
+            let e = t.shared.lock();
+            (e.mode(), t.literal_armed || e.output_stopped(Instant::now()))
+        }) else {
             return;
         };
         let (text, lines, literal) = match paste_plan(&raw, mode.contains(TermMode::BRACKETED_PASTE), armed) {
-            PastePlan::Nothing => return,
+            PastePlan::Nothing => {
+                self.status(tr::nothing_to_paste(), false);
+                return;
+            }
             PastePlan::Send { bytes, newline_removed } => {
                 // V7 (audit) : jamais d'exécution automatique d'une ligne collée.
                 if !bytes.is_empty() {
@@ -957,24 +1009,40 @@ impl App {
         });
     }
 
-    pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, bytes: Vec<u8>) {
-        let r = self.with_term(tab_id, |t| {
-            {
-                let mut e = t.shared.lock();
-                e.scroll_to_bottom();
-                e.clear_selection();
-            }
-            // Audit 7.1.3 Ra-3 : le drapeau ne suit que ce qui part vraiment (une
-            // saisie refusée, file pleine, laisse le shell dans l'état précédent).
-            let arms = arms_literal_insert(&bytes);
-            let sent = t.tx.as_ref().map(|tx| tx.try_send(TermCmd::Input(bytes)));
-            if matches!(sent, Some(Ok(()))) {
-                t.literal_armed = arms;
-            }
-            sent
+    pub(crate) fn send_input(self: &Rc<Self>, tab_id: u64, mut bytes: Vec<u8>) {
+        let mut resumed = false;
+        // Remonté dans l'historique, ou texte sélectionné : l'image change tout de suite,
+        // sans attendre une réponse (un mot de passe tapé n'en a aucune).
+        let redraw = self.with_term(tab_id, |t| {
+            let mut e = t.shared.lock();
+            let changed = e.display_offset() != 0 || e.selection_range().is_some();
+            e.scroll_to_bottom();
+            e.clear_selection();
+            changed.then(|| (Arc::clone(&t.shared), Arc::clone(&t.on_frame)))
         });
-        if let Some(Some(Err(_))) = r {
+        if let Some(Some((sh, cb))) = redraw {
+            sh.notify(&cb);
+        }
+        let sent = self.with_term(tab_id, |t| {
+            let mut e = t.shared.lock();
+            let Some(tx) = t.tx.as_ref() else { return true };
+            // Audit 7.1.3 Ra-3 : l'état ne suit que ce qui part vraiment (une saisie
+            // refusée, file pleine, laisse le shell dans l'état précédent).
+            let Ok(place) = tx.try_reserve() else { return false };
+            // Affichage suspendu par un Ctrl+S antérieur : cette touche le reprend (^Q devant).
+            resumed = !matches!(bytes[..], [0x11 | 0x13]) && e.resume_output(Instant::now());
+            e.note_input(&bytes);
+            t.literal_armed = arms_literal_insert(&bytes);
+            if resumed {
+                bytes.insert(0, 0x11);
+            }
+            place.send(TermCmd::Input(bytes));
+            true
+        });
+        if sent == Some(false) {
             self.status(tr::input_ignored(), true);
+        } else if resumed {
+            self.status(tr::output_resumed(), false);
         }
     }
 
@@ -990,50 +1058,40 @@ impl App {
         self.st.borrow_mut().last_term_key = Some(std::time::Instant::now());
         let Some(id) = self.active_tab(group) else { return false };
         let Some(mode) = self.with_term(id, |t| t.shared.lock().mode()) else { return false };
-        // V6 : Ctrl+0 = taille de police par défaut (zoom à la molette actif) ;
-        // Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
-        let (zoom_enabled, plain_zoom) = {
-            let s = &self.st.borrow().settings;
-            (s.wheel_zoom, s.wheel_zoom_plain)
-        };
-        if zoom_enabled && ctrl && !alt && !shift && text == "0" {
-            self.zoom_reset();
+        let press = key_press(text, ctrl, alt, shift, false);
+        // 7.1.5 : raccourcis de la console, tous modifiables. Ceux qui n'ont rien à
+        // faire (Ctrl+C sans sélection…) laissent la touche partir au serveur.
+        if self.term_shortcut(id, &press, mode) {
             return true;
         }
-        if zoom_enabled && plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
-            let page = match text {
-                "\u{F72C}" => 1,
-                "\u{F72D}" => -1,
+        // V6 : Maj+PgPréc/PgSuiv = historique quand la molette seule zoome.
+        let plain_zoom = {
+            let s = &self.st.borrow().settings;
+            s.wheel_zoom && s.wheel_zoom_plain
+        };
+        if plain_zoom && shift && !ctrl && !alt && !mode.contains(TermMode::ALT_SCREEN) {
+            let page = match press.key {
+                Pressed::Named(Key::PageUp) => 1,
+                Pressed::Named(Key::PageDown) => -1,
                 _ => 0,
             };
             if page != 0 {
                 let rows = i32::from(self.with_term(id, |t| t.shared.lock().size().rows).unwrap_or(24));
-                let cb = self.with_term(id, |t| {
-                    t.shared.lock().scroll_lines(page * rows.saturating_sub(1).max(1));
-                    (Arc::clone(&t.shared), Arc::clone(&t.on_frame))
-                });
-                if let Some((sh, cb)) = cb {
-                    sh.notify(&cb);
-                }
+                self.term_update(id, |e| e.scroll_lines(page * rows.saturating_sub(1).max(1)));
                 return true;
             }
         }
-        // 7.1.3 : Ctrl+V seul colle (raccourci fixe du terminal), sauf réglage
-        // « Ctrl+V envoyé au distant ».
-        let ctrl_v_remote = self.st.borrow().settings.ctrl_v_remote;
-        if sshclient_core::shortcuts::ctrl_v_pastes(text, ctrl, alt, shift, ctrl_v_remote) {
-            self.shortcut(Shortcut::Paste);
+        // Commandes générales et actions (Ctrl ou touche F seulement dans un
+        // terminal), sinon la touche part au distant.
+        if self.user_shortcut(&press, true) {
             return true;
         }
-        match map_key(text, Mods { ctrl, alt, shift }, mode) {
-            // Raccourcis fixes : prioritaires.
-            KeyAction::Shortcut(s) => {
-                self.shortcut(s);
-                true
-            }
-            // Raccourci assigné (Ctrl ou touche F seulement dans un terminal),
-            // sinon la touche part au distant.
-            _ if self.user_shortcut(text, ctrl, alt, shift, false, true) => true,
+        // 7.1.5 : puis la même touche, lue selon la disposition du clavier.
+        let layout = self.layout_press(&press);
+        if layout.as_ref().is_some_and(|l| self.term_shortcut(id, l, mode) || self.user_shortcut(l, true)) {
+            return true;
+        }
+        match map_key_by_layout(&press, layout.as_ref(), mode) {
             KeyAction::Send(b) => {
                 self.send_input(id, b);
                 true
@@ -1042,26 +1100,119 @@ impl App {
         }
     }
 
-    /// Raccourcis hors terminal : fixes (prioritaires) puis assignés.
+    /// Raccourci de la console pour cette frappe, s'il a quelque chose à faire.
+    fn term_shortcut(self: &Rc<Self>, id: u64, press: &KeyPress<'_>, mode: TermMode) -> bool {
+        let command = {
+            let st = self.st.borrow();
+            st.act.bindings.terminal_command(press, st.settings.ctrl_v_remote)
+        };
+        command.is_some_and(|c| self.term_command(id, c, mode))
+    }
+
+    /// Modifie l'affichage de la console `id`, puis la redessine.
+    fn term_update(&self, id: u64, f: impl FnOnce(&mut Emulator)) {
+        let cb = self.with_term(id, |t| {
+            f(&mut t.shared.lock());
+            (Arc::clone(&t.shared), Arc::clone(&t.on_frame))
+        });
+        if let Some((sh, cb)) = cb {
+            sh.notify(&cb);
+        }
+    }
+
+    /// 7.1.5 : raccourci de la console (portée `Terminal`). Renvoie `false` quand
+    /// la touche doit suivre son cours normal, vers le serveur.
+    fn term_command(self: &Rc<Self>, id: u64, c: Command, mode: TermMode) -> bool {
+        // Touche tenue après une copie : la répétition ne doit pas interrompre le
+        // programme (la sélection, elle, vient d'être retirée).
+        let held = self.ui.global::<crate::ui::KeyHints>().get_repeat();
+        let copied = self.with_term(id, |t| std::mem::take(&mut t.copied_by_key)).unwrap_or(false);
+        match c {
+            Command::TermCopyOnly => self.run_command(UserCommand::Copy),
+            Command::TermCopy | Command::TermCut => {
+                let (selected, cut) = self
+                    .with_term(id, |t| {
+                        let mut e = t.shared.lock();
+                        let mut text = e.selection_text();
+                        // Tout juste collé, en surbrillance (bash, zsh) : l'œil le croit sélectionné,
+                        // et ^X serait sans effet visible. Touche en attente : ^X part.
+                        if c == Command::TermCut && text.is_none() && !held && !t.literal_armed {
+                            e.select_highlighted();
+                            text = e.selection_text();
+                        }
+                        (text, e.cut_keys(t.literal_armed))
+                    })
+                    .unwrap_or_default();
+                match selected {
+                    // Rien à couper : ^X armerait le shell (touche suivante avalée, éditeur
+                    // ouvert par ^X^E) sans rien montrer. Il n'est utile qu'en plein écran (nano).
+                    None if c == Command::TermCut && !mode.contains(TermMode::ALT_SCREEN) => {
+                        if !held {
+                            self.status(tr::nothing_to_cut(), false);
+                        }
+                    }
+                    None if !(held && copied) => return false,
+                    None => {}
+                    // Copie refusée par Windows : sélection gardée (et montrée), rien d'envoyé.
+                    Some(text) if !self.clipboard_put(&text) => {
+                        self.term_update(id, |_| {});
+                        return true;
+                    }
+                    Some(_) => match cut {
+                        // Commande en cours de frappe : coupée pour de bon, par le shell.
+                        Some(keys) if c == Command::TermCut => self.send_input(id, keys),
+                        _ => {
+                            self.term_update(id, Emulator::clear_selection);
+                            if c == Command::TermCut {
+                                self.status(tr::cut_copied_only(), false);
+                            }
+                        }
+                    },
+                }
+                self.with_term(id, |t| t.copied_by_key = true);
+            }
+            Command::TermPaste | Command::TermPaste2 | Command::TermPaste3 => {
+                self.run_command(UserCommand::Paste);
+            }
+            // Programme plein écran (vim, nano, tmux) : la touche est à lui.
+            Command::TermSelectAll | Command::TermSelectCommand if mode.contains(TermMode::ALT_SCREEN) => {
+                return false;
+            }
+            // Touche tenue : la commande, puis tout, une fois chacune.
+            Command::TermSelectAll | Command::TermSelectCommand if held => {}
+            // Second appui, ou rien de tapé : tout.
+            Command::TermSelectAll => {
+                let command_first = self.st.borrow().settings.select_command_first;
+                self.term_update(id, |e| {
+                    if !(command_first && e.select_command()) {
+                        e.select_all();
+                    }
+                });
+            }
+            Command::TermSelectCommand => {
+                self.term_update(id, |e| {
+                    e.clear_selection();
+                    e.select_command();
+                });
+                if self.with_term(id, |t| t.shared.lock().selection_text()).flatten().is_none() {
+                    self.status(tr::no_command_typed(), false);
+                }
+            }
+            Command::TermLineStart => self.send_input(id, vec![0x01]),
+            Command::TermTextSize if self.st.borrow().settings.wheel_zoom => self.zoom_reset(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Raccourcis hors terminal : commandes générales et actions.
     pub fn global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> bool {
         if self.keys_blocked() {
             return true;
         }
-        self.fixed_global_key(text, ctrl, alt, shift)
-            || self.user_shortcut(text, ctrl, alt, shift, win, false)
-    }
-
-    /// Raccourcis fixes globaux de la V1 (onglets, disposition).
-    pub fn fixed_global_key(self: &Rc<Self>, text: &str, ctrl: bool, alt: bool, shift: bool) -> bool {
-        match map_key(text, Mods { ctrl, alt, shift }, TermMode::empty()) {
-            KeyAction::Shortcut(
-                s @ (Shortcut::NewTerminal | Shortcut::CloseTab | Shortcut::SideBySide | Shortcut::Palette),
-            ) => {
-                self.shortcut(s);
-                true
-            }
-            _ => false,
-        }
+        let press = key_press(text, ctrl, alt, shift, win);
+        self.user_shortcut(&press, false)
+            || self.layout_press(&press).is_some_and(|l| self.user_shortcut(&l, false))
     }
 
     pub fn term_resized(self: &Rc<Self>, group: usize, w: f32, h: f32) {
@@ -1113,6 +1264,10 @@ impl App {
             _ => MouseKind::Motion,
         };
         let held = self.with_term(id, |t| t.mouse_down).flatten();
+        // Relâchement sans appui dans cette console (onglet changé entre-temps) : rien.
+        if kind == MouseKind::Release && held.is_none() {
+            return;
+        }
         let btn = match (kind, button) {
             (MouseKind::Motion, _) => held.unwrap_or(MouseButton::None),
             (_, 0) => MouseButton::Left,

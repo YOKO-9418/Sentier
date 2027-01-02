@@ -161,9 +161,6 @@ msgstr "Lock"
 msgid "Côte à côte"
 msgstr "Side by side"
 
-msgid "Ctrl+Maj+D"
-msgstr "Ctrl+Shift+D"
-
 msgid "Un seul groupe"
 msgstr "Single group"
 
@@ -347,6 +344,9 @@ msgstr "Group"
 msgid "Autres"
 msgstr "Others"
 
+msgid "Trois chiffres de 0 à 7, par exemple 644."
+msgstr "Three digits from 0 to 7, for example 644."
+
 msgid "Octal :"
 msgstr "Octal:"
 
@@ -361,9 +361,6 @@ msgstr "Remote"
 
 msgid "Dossier parent (Retour arrière)"
 msgstr "Parent folder (Backspace)"
-
-msgid "Actualiser (Ctrl+R)"
-msgstr "Refresh (Ctrl+R)"
 
 msgid "Taille"
 msgstr "Size"
@@ -443,29 +440,11 @@ msgstr "Retry"
 msgid "Annuler ce transfert"
 msgstr "Cancel this transfer"
 
-msgid "F2 Renommer"
-msgstr "F2 Rename"
+msgid "Cachés"
+msgstr "Hidden"
 
-msgid "F5 Copier"
-msgstr "F5 Copy"
-
-msgid "F6 Déplacer"
-msgstr "F6 Move"
-
-msgid "F7 Dossier"
-msgstr "F7 Folder"
-
-msgid "F8 Supprimer"
-msgstr "F8 Delete"
-
-msgid "Alt+Entrée Propriétés"
-msgstr "Alt+Enter Properties"
-
-msgid "Ctrl+Alt+H Cachés"
-msgstr "Ctrl+Alt+H Hidden"
-
-msgid "Tab Changer de panneau"
-msgstr "Tab Switch pane"
+msgid "Changer de panneau"
+msgstr "Switch pane"
 
 msgid "Fermer (Échap)"
 msgstr "Close (Esc)"
@@ -497,8 +476,8 @@ msgstr "Confirm passphrase"
 msgid "Utiliser cette clé pour la session « {} » (IdentityFile)"
 msgstr "Use this key for session “{}” (IdentityFile)"
 
-msgid "Enregistrer la passphrase dans le coffre Windows (vérification Windows Hello)"
-msgstr "Save the passphrase in the Windows vault (Windows Hello verification)"
+msgid "Enregistrer la passphrase dans le coffre Windows (après vérification)"
+msgstr "Save the passphrase in the Windows vault (after verification)"
 
 msgid "La clé privée est créée avec des droits limités à votre compte Windows ; le fichier .pub est écrit à côté."
 msgstr "The private key is created with permissions limited to your Windows account; the .pub file is written next to it."
@@ -614,8 +593,20 @@ msgstr "(none) — click to capture"
 msgid "Raccourcis clavier"
 msgstr "Keyboard shortcuts"
 
-msgid "Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité."
-msgstr "Window shortcuts only (no global shortcuts). In a terminal or a text field, only combinations with Ctrl or an F key are triggered; built-in shortcuts take priority."
+msgid "Choisissez une ligne, cliquez dans le champ, puis tapez la combinaison. Chaque changement est enregistré aussitôt, même si vous annulez ensuite. Dans une console, il faut Ctrl ou une touche F. Jamais de raccourci global."
+msgstr "Choose a row, click in the field, then press the combination. Every change is saved immediately, even if you cancel afterwards. In a console, Ctrl or an F key is required. Never a global shortcut."
+
+msgid "Par défaut"
+msgstr "Default"
+
+msgid "Tout rétablir…"
+msgstr "Reset all…"
+
+msgid "Raccourcis"
+msgstr "Shortcuts"
+
+msgid "Clavier"
+msgstr "Keyboard"
 
 msgid "Onglets précédents"
 msgstr "Previous tabs"
@@ -700,9 +691,6 @@ msgstr "my-server"
 
 msgid "serveur.exemple.fr"
 msgstr "server.example.com"
-
-msgid "Alt+Entrée"
-msgstr "Alt+Enter"
 
 msgid "Apparence"
 msgstr "Appearance"
@@ -842,8 +830,8 @@ msgstr "Only the console background becomes translucent: text stays opaque. Colo
 msgid "Zoom à la molette"
 msgstr "Wheel zoom"
 
-msgid "Ctrl+molette change la taille du texte de la console ; Ctrl+0 la remet par défaut."
-msgstr "Ctrl+wheel changes the console text size; Ctrl+0 resets it."
+msgid "Ctrl+molette change la taille du texte de la console ; un raccourci (Ctrl+0 au départ) la remet par défaut."
+msgstr "Ctrl+wheel changes the console text size; a shortcut (Ctrl+0 initially) resets it."
 
 msgid "Molette seule = zoom"
 msgstr "Wheel alone = zoom"
@@ -854,11 +842,20 @@ msgstr "Scroll back with Shift+PgUp / Shift+PgDn instead; vim, tmux and less kee
 msgid "Ctrl+V envoyé au distant (ne colle plus)"
 msgstr "Send Ctrl+V to the server (no longer pastes)"
 
-msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation."
-msgstr "Ctrl+V goes to the server (Vim: block selection); paste with Ctrl+Shift+V or Shift+Insert. After a Ctrl+V, the next paste asks for confirmation."
+msgid "Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec un autre raccourci (page Raccourcis). Après un Ctrl+V, le collage suivant demande confirmation."
+msgstr "Ctrl+V goes to the server (Vim: block selection); paste with another shortcut (Shortcuts page). After a Ctrl+V, the next paste asks for confirmation."
 
-msgid "Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser."
-msgstr "Ctrl+V pastes, like Ctrl+Shift+V and Shift+Insert."
+msgid "Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis)."
+msgstr "Ctrl+V pastes, unless you changed it (Shortcuts page)."
+
+msgid "Tout sélectionner : d'abord la commande tapée"
+msgstr "Select all: the typed command first"
+
+msgid "Premier appui (Ctrl+A au départ) : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis."
+msgstr "First press (Ctrl+A initially): the command you are typing, without the prompt. Second press: all the text, including history. Shortcuts can be changed on the Shortcuts page."
+
+msgid "Dès le premier appui : tout le texte, historique compris. Un raccourci pour la seule commande tapée peut être choisi : page Raccourcis."
+msgstr "On the first press: all the text, including history. A shortcut for just the typed command can be chosen on the Shortcuts page."
 
 msgid "Réglage de la fenêtre : le flou ne se voit qu'à travers un fond d'opacité inférieure à 100 % (vue Fichiers ou console) et teinte aussi la barre de titre (Windows)."
 msgstr "Window setting: the blur only shows through a background with less than 100% opacity (Files view or console) and also tints the title bar (Windows)."
@@ -887,8 +884,14 @@ msgstr "Monochrome white"
 msgid "Celui du logo Sentier (bleu nuit)"
 msgstr "From the Sentier logo (midnight blue)"
 
-msgid "Windows Hello à la connexion"
-msgstr "Windows Hello when connecting"
+msgid "Vérification préférée"
+msgstr "Preferred verification"
+
+msgid "Demandée en premier à l'ouverture de Sentier, à la connexion et pour une sauvegarde ; l'autre reste possible si vous l'annulez. Elle sert aussi à enregistrer la passphrase d'une clé créée. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton."
+msgstr "Asked first when Sentier opens, when connecting and for a backup; the other one is still possible if you cancel it. It is also used to save the passphrase of a created key. After a lock, nothing opens by itself: choose the button."
+
+msgid "Vérification à la connexion"
+msgstr "Verification when connecting"
 
 msgid "Redemander à chaque connexion"
 msgstr "Ask again on every connection"
@@ -908,11 +911,11 @@ msgstr "For 15 minutes"
 msgid "Pendant 60 minutes"
 msgstr "For 60 minutes"
 
-msgid "Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
-msgstr "Windows Hello is required before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
+msgid "Votre identité est vérifiée avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai."
+msgstr "Your identity is verified before a saved passphrase is used, except during the chosen delay after a successful verification. Any lock (manual or automatic) cancels this delay."
 
-msgid "Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
-msgstr "Less secure: Windows Hello is only required when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
+msgid "Moins sûr : votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé."
+msgstr "Less secure: your identity is only verified when Sentier opens or is unlocked; after that, every connection uses saved passphrases without verification, until the next lock. Keep auto-lock on."
 
 msgid "Thème de l'interface"
 msgstr "Interface theme"
@@ -946,3 +949,21 @@ msgstr "Original colors of this theme"
 
 msgid "À propos de Sentier…"
 msgstr "About Sentier…"
+
+msgid "Disposition"
+msgstr "Layout"
+
+msgid "Clavier détecté"
+msgstr "Detected keyboard"
+
+msgid "Sentier suit la disposition choisie dans Windows, quelle qu'elle soit : QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique… Pour en changer : Windows+Espace."
+msgstr "Sentier follows the layout chosen in Windows, whatever it is: QWERTY, QWERTZ, AZERTY, BÉPO, Greek, Cyrillic… To change it: Windows+Space."
+
+msgid "Ctrl suit la disposition du clavier"
+msgstr "Ctrl follows the keyboard layout"
+
+msgid "Une combinaison sans effet propre vaut celle de la même touche. AZERTY : Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Clavier russe ou grec : Ctrl et la touche C = Ctrl+C."
+msgstr "A combination with no effect of its own counts as the one for the same key. AZERTY: Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Russian or Greek keyboard: Ctrl and the C key = Ctrl+C."
+
+msgid "Seul le caractère tapé compte. AZERTY : Ctrl+à n'est pas Ctrl+0. Clavier russe ou grec : Ctrl et la touche C n'interrompent pas un programme."
+msgstr "Only the typed character counts. AZERTY: Ctrl+à is not Ctrl+0. Russian or Greek keyboard: Ctrl and the C key do not interrupt a program."

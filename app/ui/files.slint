@@ -1,5 +1,5 @@
 import { LineEdit, ListView, CheckBox, SpinBox } from "std-widgets.slint";
-import { Theme, UiLook } from "theme.slint";
+import { KeyHints, Theme, UiLook } from "theme.slint";
 import { Icon, IconName, IconButton, ToolButton } from "icons.slint";
 
 export struct FileRow {
@@ -79,8 +79,12 @@ component Panel inherits Rectangle {
     property <length> c-date: root.width < 380px ? 0px : 145px;
     property <length> c-perm: root.width < 480px ? 0px : 85px;
     property <int> drag-from: -1;
+    // Appui sur une ligne déjà sélectionnée : sélection gardée jusqu'au relâchement.
+    property <bool> kept;
     property <length> drag-x;
     property <length> drag-y;
+    // La frappe remplace la liaison du champ : suivie à la main (relecture R2-3).
+    changed path => { path-field.text = root.path; }
 
     // V7 : vue Fichiers translucide : son fond (alpha) se voit à travers.
     background: UiLook.see-through ? transparent : Theme.surface;
@@ -98,10 +102,11 @@ component Panel inherits Rectangle {
                 vertical-alignment: center;
                 font-weight: 600;
             }
-            LineEdit {
+            path-field := LineEdit {
                 min-width: 40px;
                 text: root.path;
-                accepted(t) => { root.action("cd", root.side, t); }
+                // Dossier refusé ou pas encore lu : le chemin affiché reste celui de la liste.
+                accepted(t) => { root.action("cd", root.side, t); root.focus-me(); self.text = root.path; }
             }
             IconButton {
                 y: (parent.height - self.height) / 2;
@@ -112,7 +117,7 @@ component Panel inherits Rectangle {
             IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: IconName.refresh;
-                label: @tr("Actualiser (Ctrl+R)");
+                label: KeyHints.files-refresh == "" ? @tr("Actualiser") : @tr("Actualiser") + " (" + KeyHints.files-refresh + ")";
                 clicked => { root.action("refresh", root.side, ""); }
             }
         }
@@ -153,6 +158,15 @@ component Panel inherits Rectangle {
         }
         list := ListView {
             vertical-stretch: 1;
+            // La ligne du curseur reste visible quand il se déplace au clavier.
+            property <length> cursor-y: root.cursor * 22px;
+            changed cursor-y => {
+                if self.cursor-y + self.content-y < 0 {
+                    self.content-y = 0 - self.cursor-y;
+                } else if self.cursor-y + 22px + self.content-y > self.visible-height {
+                    self.content-y = self.visible-height - self.cursor-y - 22px;
+                }
+            }
             for r[i] in root.rows: Rectangle {
                 height: 22px;
                 property <length> name-w: max(40px, self.width - root.c-size - root.c-date - root.c-perm - 16px);
@@ -168,19 +182,29 @@ component Panel inherits Rectangle {
                         }
                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                             root.focus-me();
-                            root.row-event(root.side, i, e.modifiers.control, e.modifiers.shift, false);
+                            root.kept = r.selected && !e.modifiers.control && !e.modifiers.shift;
+                            if root.kept {
+                                root.action("hold", root.side, i);
+                            } else {
+                                root.row-event(root.side, i, e.modifiers.control, e.modifiers.shift, false);
+                            }
                             root.drag-from = i;
                         }
                         if e.kind == PointerEventKind.up && root.drag-from >= 0 {
                             // Glisser-déposer interne : relâché au-dessus de l'autre panneau ?
                             if root.other-width > 0 && self.absolute-position.x + self.mouse-x >= root.other-x
-                                && self.absolute-position.x + self.mouse-x <= root.other-x + root.other-width {
+                                && self.absolute-position.x + self.mouse-x <= root.other-x + root.other-width
+                                && self.absolute-position.y + self.mouse-y >= list.absolute-position.y
+                                && self.absolute-position.y + self.mouse-y <= list.absolute-position.y + list.height {
                                 root.action("drop", root.side, "");
+                            } else if root.kept && self.mouse-y >= 0 && self.mouse-y <= self.height {
+                                root.row-event(root.side, i, false, false, false);
                             }
                             root.drag-from = -1;
                         }
                     }
-                    double-clicked => { root.row-event(root.side, i, false, false, true); }
+                    // `kept` : le relâchement viserait la ligne `i` du dossier ouvert.
+                    double-clicked => { root.kept = false; root.row-event(root.side, i, false, false, true); }
                 }
                 // Icône calculée côté Rust (`files.rs::file_icon`) : une seule par ligne
                 // visible (liste virtualisée).
@@ -316,6 +340,8 @@ component QueueTools inherits HorizontalLayout {
         minimum: 1;
         maximum: 4;
         value: root.parallel;
+        property <int> shown: root.parallel;
+        changed shown => { self.value = self.shown; }
         edited(v) => { root.action("parallel", 0, "\{v}"); }
     }
     ToolButton { compact: root.compact; y: (parent.height - self.height) / 2; height: 24px; icon: IconName.cancel; text: @tr("Tout annuler"); clicked => { root.action("cancel-all", 0, ""); } }
@@ -375,6 +401,12 @@ export component FilesPane inherits Rectangle {
     // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).
     in property <int> refocus-tick;
     in property <bool> focus-group;
+    in property <bool> may-focus;
+    init => {
+        if root.focus-group && root.may-focus {
+            fs.focus();
+        }
+    }
     changed refocus-tick => {
         if root.focus-group {
             fs.focus();
@@ -409,21 +441,26 @@ export component FilesPane inherits Rectangle {
                 width: max(tbf.width, self.min-width);
                 padding: 4px;
                 spacing: 4px;
-                b-copy := ToolButton { compact: root.tb-stage >= 3; icon: IconName.copy; text: @tr("Copier"); tip: "F5"; clicked => { root.action("copy", root.state.active-side, ""); } }
-                b-move := ToolButton { compact: root.tb-stage >= 3; icon: IconName.move-group; text: @tr("Déplacer"); tip: "F6"; clicked => { root.action("move", root.state.active-side, ""); } }
-                b-mkdir := ToolButton { compact: root.tb-stage >= 2; icon: IconName.new-folder; text: @tr("Dossier"); tip: "F7"; clicked => { root.action("mkdir", root.state.active-side, ""); } }
-                b-rename := ToolButton { compact: root.tb-stage >= 2; icon: IconName.rename; text: @tr("Renommer"); tip: "F2"; clicked => { root.action("rename", root.state.active-side, ""); } }
-                b-delete := ToolButton { compact: root.tb-stage >= 3; icon: IconName.delete; text: @tr("Supprimer"); tip: "F8"; clicked => { root.action("delete", root.state.active-side, ""); } }
-                b-props := ToolButton { compact: root.tb-stage >= 2; icon: IconName.info; text: @tr("Propriétés"); tip: @tr("Alt+Entrée"); clicked => { root.action("props", root.state.active-side, ""); } }
+                b-copy := ToolButton { compact: root.tb-stage >= 3; icon: IconName.copy; text: @tr("Copier"); tip: KeyHints.files-copy; clicked => { root.action("copy", root.state.active-side, ""); } }
+                b-move := ToolButton { compact: root.tb-stage >= 3; icon: IconName.move-group; text: @tr("Déplacer"); tip: KeyHints.files-move; clicked => { root.action("move", root.state.active-side, ""); } }
+                b-mkdir := ToolButton { compact: root.tb-stage >= 2; icon: IconName.new-folder; text: @tr("Dossier"); tip: KeyHints.files-mkdir; clicked => { root.action("mkdir", root.state.active-side, ""); } }
+                b-rename := ToolButton { compact: root.tb-stage >= 2; icon: IconName.rename; text: @tr("Renommer"); tip: KeyHints.files-rename; clicked => { root.action("rename", root.state.active-side, ""); } }
+                b-delete := ToolButton { compact: root.tb-stage >= 3; icon: IconName.delete; text: @tr("Supprimer"); tip: KeyHints.files-delete; clicked => { root.action("delete", root.state.active-side, ""); } }
+                b-props := ToolButton { compact: root.tb-stage >= 2; icon: IconName.info; text: @tr("Propriétés"); tip: KeyHints.files-props; clicked => { root.action("props", root.state.active-side, ""); } }
                 if root.tb-stage == 0: CheckBox {
                     text: @tr("Masquer le panneau local");
                     checked: root.state.hide-local;
-                    toggled => { root.action("hide-local", 1, self.checked ? "1" : "0"); }
+                    property <bool> shown: root.state.hide-local;
+                    changed shown => { self.checked = self.shown; }
+                    // Le clavier reste à la liste (la case disparaît si la vue rétrécit).
+                    toggled => { root.action("hide-local", 1, self.checked ? "1" : "0"); fs.focus(); }
                 }
                 if root.tb-stage == 0: CheckBox {
                     text: @tr("Fichiers cachés");
                     checked: root.state.show-hidden;
-                    toggled => { root.action("show-hidden", 0, self.checked ? "1" : "0"); }
+                    property <bool> shown: root.state.show-hidden;
+                    changed shown => { self.checked = self.shown; }
+                    toggled => { root.action("show-hidden", 0, self.checked ? "1" : "0"); fs.focus(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.tb-stage > 0: ViewButton {
@@ -641,15 +678,16 @@ export component FilesPane inherits Rectangle {
                         padding-left: 6px;
                         spacing: 18px;
                         alignment: start;
+                        // 7.1.5 : raccourcis courants ; sans raccourci : ligne vide.
                         for k in root.k-mode == 0
-                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
-                               @tr("F8 Supprimer"), @tr("Alt+Entrée Propriétés"), @tr("Ctrl+Alt+H Cachés"),
-                               @tr("Tab Changer de panneau")]
-                            : root.k-mode == 1
-                            ? [@tr("F2 Renommer"), @tr("F5 Copier"), @tr("F6 Déplacer"), @tr("F7 Dossier"),
-                               @tr("F8 Supprimer")]
-                            : ["F2", "F5", "F6", "F7", "F8"]: Text {
-                            text: k;
+                            ? [{ key: KeyHints.files-rename, name: @tr("Renommer") }, { key: KeyHints.files-copy, name: @tr("Copier") },
+                               { key: KeyHints.files-move, name: @tr("Déplacer") }, { key: KeyHints.files-mkdir, name: @tr("Dossier") },
+                               { key: KeyHints.files-delete, name: @tr("Supprimer") }, { key: KeyHints.files-props, name: @tr("Propriétés") },
+                               { key: KeyHints.files-hidden, name: @tr("Cachés") }, { key: "Tab", name: @tr("Changer de panneau") }]
+                            : [{ key: KeyHints.files-rename, name: @tr("Renommer") }, { key: KeyHints.files-copy, name: @tr("Copier") },
+                               { key: KeyHints.files-move, name: @tr("Déplacer") }, { key: KeyHints.files-mkdir, name: @tr("Dossier") },
+                               { key: KeyHints.files-delete, name: @tr("Supprimer") }]: Text {
+                            text: k.key == "" ? "" : root.k-mode == 2 ? k.key : k.key + " " + k.name;
                             color: Theme.muted;
                             font-size: 12px;
                             vertical-alignment: center;

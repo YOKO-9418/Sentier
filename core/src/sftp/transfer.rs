@@ -483,7 +483,7 @@ async fn plan_download(
                         None => continue,
                     },
                     EntryKind::Other => {
-                        ctx.warnings.push(tr_fmt!(
+                        ctx.warn(tr_fmt!(
                             "{} : fichier spécial ignoré",
                             "{}: special file ignored",
                             names::display_name(&it.path)

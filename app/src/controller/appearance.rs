@@ -396,6 +396,14 @@ impl App {
         }
         let Some(idx) = usize::try_from(i).ok().filter(|i| *i < uitheme::KEY_COUNT) else { return };
         let p = UiPalette::from_index(i64::from(self.ui.get_prefs_theme_edit()));
+        // Texte gardé tel que saisi (pas de saut du curseur), même refusé.
+        let model = self.st.borrow().theme_rows.clone();
+        if let Some(mut r) = model.as_ref().and_then(|m| m.row_data(idx)) {
+            r.hex = text.into();
+            if let Some(m) = &model {
+                m.set_row_data(idx, r);
+            }
+        }
         let Some(c) = uitheme::parse_hex(text) else {
             self.ui.set_prefs_theme_error(crate::i18n::prefs::theme_color_invalid().into());
             return;
@@ -408,16 +416,24 @@ impl App {
             self.ui.set_prefs_theme_error(crate::i18n::prefs::theme_color_unreadable().into());
             return;
         }
-        self.ui.set_prefs_theme_error(SharedString::default());
-        // Pastille mise à jour ; texte gardé tel que saisi (pas de saut du curseur).
-        let model = self.st.borrow().theme_rows.clone();
+        let mut error = SharedString::default();
         if let Some(m) = model {
             if let Some(mut r) = m.row_data(idx) {
                 r.swatch = color(c);
-                r.hex = text.into();
                 m.set_row_data(idx, r);
             }
+            // Un AUTRE champ encore refusé garde son message.
+            for r in m.iter() {
+                match uitheme::parse_hex(&r.hex) {
+                    None => error = crate::i18n::prefs::theme_color_invalid().into(),
+                    Some(c) if color(c) != r.swatch => {
+                        error = crate::i18n::prefs::theme_color_unreadable().into();
+                    }
+                    Some(_) => {}
+                }
+            }
         }
+        self.ui.set_prefs_theme_error(error);
         let mut a = self.appearance_from_ui();
         if let Some(s) = a.colors.get_mut(p.index()) {
             *s = uitheme::store_keys(p, &keys);

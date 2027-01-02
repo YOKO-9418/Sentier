@@ -187,10 +187,14 @@ impl App {
         }
         let locked = self.st.borrow().locked_mode;
         let ctx = self.ctx.clone();
+        let renamed = original.clone().map(|o| (o, input.alias.clone()));
         self.blocking(
             move || save_session(&ctx, original, original_identity, input, pass, forget, locked, &meta),
-            |app, r| match r {
+            move |app, r| match r {
                 Ok(note) => {
+                    if let Some((old, new)) = renamed {
+                        app.selection_follows(&old, &new);
+                    }
                     app.ui.set_form_visible(false);
                     app.st.borrow_mut().form = None;
                     app.status(note, false);
@@ -385,6 +389,18 @@ pub(crate) enum SaveError {
     Fields(Vec<FieldError>),
     Identity(&'static str),
     Other(String),
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fields(l) => {
+                f.write_str(&l.iter().map(|e| e.message.as_str()).collect::<Vec<_>>().join(" "))
+            }
+            Self::Identity(m) => f.write_str(m),
+            Self::Other(m) => f.write_str(m),
+        }
+    }
 }
 
 /// Chemin de la clé saisie ; V5 : chemin réseau refusé (`None`) AVANT le test

@@ -109,6 +109,19 @@ pub const MAX_SHELL_EARLY_BYTES: usize = 1024 * 1024;
 /// 7.1.4 (audit) : coût fixe compté par paquet reçu avant la confirmation du shell
 /// (en plus de sa taille) : 1 Mio = au plus 16 384 paquets, même vides ou d'un octet.
 pub const SHELL_EARLY_PACKET_COST: usize = 64;
+/// 7.1.5 (audit) : messages en attente au plus par canal SSH (données voisines
+/// regroupées, bornées à part par la fenêtre de réception).
+pub const MAX_CHANNEL_QUEUE_MESSAGES: usize = 4096;
+/// 7.1.5 (audit) : textes d'un message `exit-signal` (nom, message, langue), au total :
+/// au plus 4 Mio en attente par canal avec la borne ci-dessus (en plus des données).
+pub const MAX_EXIT_SIGNAL_BYTES: usize = 1024;
+/// 7.1.5 : octets remis au terminal en une fois (un paquet SSH). russh 0.67 regroupe
+/// les données en attente (jusqu'à 2 Mio) : sans découpe, l'affichage et les touches
+/// (Ctrl+C) attendraient l'analyse du bloc entier.
+pub const MAX_SHELL_CHUNK_BYTES: usize = 32 * 1024;
+/// 7.1.5 : cellules lues au plus pour retrouver la commande en cours de frappe (au-delà :
+/// « tout sélectionner », jamais d'effacement).
+pub const MAX_COMMAND_LINE_CELLS: usize = 16 * 1024;
 /// V7 : tours keyboard-interactive au plus (valeur V2, déplacée ici).
 pub const MAX_KBD_INTERACTIVE_ROUNDS: u32 = 10;
 
@@ -416,6 +429,12 @@ pub const FONT_FIXED_PITCH_TOLERANCE: f32 = 0.02;
 /// parcourus, composites développés, somme sur tous les glyphes) au plus :
 /// une police piégée (glyphes composés en cascade) est refusée AVANT `fontdue`.
 pub const MAX_FONT_OUTLINE_WORK_BYTES: u64 = 128 * 1024 * 1024;
+/// 7.1.5 : segments de droite qu'une face peut produire (courbes découpées), somme sur tous
+/// les glyphes : `fontdue` en garde 64 octets chacun.
+pub const MAX_FONT_SEGMENTS: u64 = 8 * 1024 * 1024;
+/// 7.1.5 : plus grande coordonnée d'un contour, en multiples de `unitsPerEm` : au-delà, une
+/// seule courbe se découperait sans fin.
+pub const MAX_FONT_EXTENT_EM: f64 = 32.0;
 /// V7 : profondeur des glyphes composés (= limite interne de `ttf-parser`).
 pub const MAX_FONT_COMPONENT_DEPTH: u8 = 32;
 /// V7 : `unitsPerEm` permis (bornes de la norme OpenType).

@@ -13,6 +13,8 @@
 //!   `ecdsa` ≥ 0.17.1 : 0.17.0 retirée de crates.io.
 //! - 7.1.2 (audit, avis GitHub absents de la base RustSec) : `russh` ≥ 0.65.4 :
 //!   GHSA-ppq4-8rhp-9xrq, GHSA-66vf-xq4p-pg7q (0.65.3), GHSA-7qgr-cjxw-6vjf (0.65.4).
+//! - 7.1.5 (même raison) : `russh` ≥ 0.67.1 : GHSA-hh72-x7wx-rm77, GHSA-2g9f-8rqf-xc75
+//!   (0.67.0, elle-même retirée de crates.io).
 
 const LOCK: &str = include_str!("../../Cargo.lock");
 
@@ -80,6 +82,15 @@ fn v712_github_advisories_russh_floor() {
     }
 }
 
+/// 7.1.5 (audit, avis GitHub du 2026-12-22) : avant la mise à jour, `russh` 0.65.4
+/// faisait échouer ce test ; ces avis n'étaient pas dans la base RustSec.
+#[test]
+fn v715_github_advisories_russh_floor() {
+    for id in ["GHSA-hh72-x7wx-rm77", "GHSA-2g9f-8rqf-xc75"] {
+        assert_floor("russh", (0, 67, 1), id);
+    }
+}
+
 /// 7.1.2 (audit Ra-2) : le contrôle « sources » de cargo-deny (CI `security.yml`,
 /// job `securite` de la release) ne bloque que si `deny.toml` le demande ;
 /// sans section `[sources]`, une dépendance git passait avec un simple
@@ -107,4 +118,11 @@ fn v7_lock_parser_sees_known_crates() {
     // Témoin : le petit analyseur lit bien le lock (sinon le plancher ne prouverait rien).
     assert!(!versions("russh").is_empty());
     assert!(versions("crate-qui-n-existe-pas").is_empty());
+}
+
+/// 7.1.5 (2026-12-28) : toutes les versions avant la 0.3.8 ont été retirées ; avec la
+/// 0.3.6, ce test échouait (et `cargo deny check advisories`).
+#[test]
+fn v715_field_offset_floor() {
+    assert_floor("field-offset", (0, 3, 8), "0.3.3 à 0.3.7 retirées de crates.io");
 }

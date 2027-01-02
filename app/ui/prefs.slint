@@ -1,5 +1,6 @@
 import { SpinBox, ComboBox, Slider, CheckBox, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { ShortcutRow, ShortcutsPane } from "shortcuts.slint";
 import { DialogFrame, FieldLabel } from "frame.slint";
 import { IconName, ThemeButton } from "icons.slint";
 import { Logo } from "logo.slint";
@@ -25,13 +26,15 @@ export struct ThemeColorRow {
 }
 
 // Fenêtre « Réglages ». Les valeurs sont bornées ici ET par le contrôleur.
-// V7 : 5 onglets ; 7.1.3 : 6 onglets (regroupement validé par l'utilisateur) :
+// V7 : 5 onglets ; 7.1.3 : 6 ; 7.1.5 : 8, avec Clavier · Raccourcis et
+// Clavier · Disposition (regroupement validé par l'utilisateur) :
 // Interface (GUI) · Général, Interface (GUI) · Apparence, Console (CLI) ·
 // Apparence, Console (CLI) · Comportement, Sécurité · Protection locale,
 // Sécurité · Connexion SSH (table : `app/src/prefs_tabs.rs`). Une seule
 // page construite à la fois ; toutes les valeurs vivent dans la fenêtre
 // principale (`prefs-*`), donc rien n'est perdu en changeant d'onglet.
-// « Annuler » et « Appliquer » valent pour TOUS les onglets. Le choix de
+// « Annuler » et « Appliquer » valent pour TOUS les onglets, sauf « Raccourcis »
+// (chaque changement est enregistré aussitôt). Le choix de
 // l'onglet garde sa valeur pendant la session (jamais enregistré).
 // 7.1.3 : une ligne de l'onglet « Connexion SSH » : libellé atténué, valeur sélectionnable à l'œil
 // (coupée au caractère : un nom d'algorithme n'a pas d'espace).
@@ -69,6 +72,8 @@ export component PrefsDialog inherits DialogFrame {
     // 2026-12-12 : Windows Hello à la connexion (interrupteur, rang du délai de grâce).
     in-out property <bool> hello-each: true;
     in-out property <int> hello-grace: 0;
+    // 7.1.5 : vérification demandée d'abord (0 Windows Hello, 1 mot de passe Windows).
+    in-out property <int> verify-first: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> lang: 0;
     in-out property <int> date-fmt: 0;
@@ -92,6 +97,12 @@ export component PrefsDialog inherits DialogFrame {
     in-out property <bool> wheel-plain: false;
     // 7.1.3 : Ctrl+V envoyé au distant au lieu de coller (désactivé par défaut).
     in-out property <bool> ctrl-v-remote: false;
+    // 7.1.5 : page « Disposition » : clavier détecté (lu à la construction de la page).
+    in-out property <bool> ctrl-by-layout: true;
+    // 7.1.5 : Ctrl+A dans une console : la commande tapée, puis tout.
+    in-out property <bool> select-command-first: true;
+    in property <string> keyboard;
+    callback keyboard-open();
     // Opacité du fond (30 à 100 %, pas de 5 ; 100 = opaque).
     in-out property <float> bg-opacity: 100;
     // Acrylique (flou) si Windows le permet (11 22H2+).
@@ -143,6 +154,20 @@ export component PrefsDialog inherits DialogFrame {
     in property <string> conn-mac;
     in property <bool> conn-pq;
     callback conn-open();
+    // 7.1.5 : onglet « Raccourcis » : mêmes données et rappels que la fenêtre.
+    in property <[ShortcutRow]> shortcuts-rows;
+    in-out property <int> shortcuts-selected: -1;
+    in property <string> shortcuts-combo;
+    in property <bool> shortcuts-capturing;
+    in property <string> shortcuts-message;
+    callback shortcuts-open();
+    callback shortcuts-select(int);
+    callback shortcuts-start();
+    callback shortcuts-key(string, bool, bool, bool, bool);
+    callback shortcuts-clear();
+    callback shortcuts-default();
+    callback shortcuts-reset();
+    callback shortcuts-cancel-capture();
     callback apply();
     callback cancel();
     callback appearance-changed();
@@ -157,10 +182,10 @@ export component PrefsDialog inherits DialogFrame {
     card-width: 760px;
     animate-open: true;
     card-height: 600px;
-    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH")];
-    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité")];
-    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect];
-    close => { root.cancel(); }
+    tabs: [@tr("Général"), @tr("Apparence"), @tr("Apparence"), @tr("Comportement"), @tr("Protection locale"), @tr("Connexion SSH"), @tr("Raccourcis"), @tr("Disposition")];
+    tab-groups: [@tr("Interface (GUI)"), @tr("Interface (GUI)"), @tr("Console (CLI)"), @tr("Console (CLI)"), @tr("Sécurité"), @tr("Sécurité"), @tr("Clavier"), @tr("Clavier")];
+    tab-icons: [IconName.settings, IconName.contrast, IconName.terminal, IconName.actions, IconName.shield, IconName.connect, IconName.edit, IconName.settings];
+    close => { if root.shortcuts-capturing { root.shortcuts-cancel-capture(); } else { root.cancel(); } }
     nav-footer: root.version;
     nav-footer-link: @tr("À propos de Sentier…");
     nav-footer-activated => { root.about(); }
@@ -548,7 +573,7 @@ export component PrefsDialog inherits DialogFrame {
             toggled => { root.appearance-changed(); }
         }
         Text {
-            text: @tr("Ctrl+molette change la taille du texte de la console ; Ctrl+0 la remet par défaut.");
+            text: @tr("Ctrl+molette change la taille du texte de la console ; un raccourci (Ctrl+0 au départ) la remet par défaut.");
             color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
@@ -571,9 +596,21 @@ export component PrefsDialog inherits DialogFrame {
         }
         Text {
             text: root.ctrl-v-remote
-                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec Ctrl+Maj+V ou Maj+Inser. Après un Ctrl+V, le collage suivant demande confirmation.")
-                : @tr("Ctrl+V colle, comme Ctrl+Maj+V et Maj+Inser.");
+                ? @tr("Ctrl+V part au serveur (Vim : sélection en bloc) ; collez avec un autre raccourci (page Raccourcis). Après un Ctrl+V, le collage suivant demande confirmation.")
+                : @tr("Ctrl+V colle, sauf si vous l'avez changé (page Raccourcis).");
             color: root.ctrl-v-remote ? Theme.danger : Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Tout sélectionner : d'abord la commande tapée");
+            checked <=> root.select-command-first;
+        }
+        Text {
+            text: root.select-command-first
+                ? @tr("Premier appui (Ctrl+A au départ) : la commande que vous tapez, sans l'invite. Second appui : tout le texte, historique compris. Raccourcis modifiables : page Raccourcis.")
+                : @tr("Dès le premier appui : tout le texte, historique compris. Un raccourci pour la seule commande tapée peut être choisi : page Raccourcis.");
+            color: Theme.muted;
             font-size: 11px;
             wrap: word-wrap;
         }
@@ -592,9 +629,16 @@ export component PrefsDialog inherits DialogFrame {
                 PrefLabel { text: @tr("Verrouillage après inactivité (min, 0 = jamais)"); }
                 autolock-spin := SpinBox { minimum: 0; maximum: 240; value <=> root.autolock; }
             }
+            Row {
+                PrefLabel { text: @tr("Vérification préférée"); }
+                ComboBox {
+                    model: ["Windows Hello", @tr("Mot de passe Windows")];
+                    current-index <=> root.verify-first;
+                }
+            }
             // 2026-12-12 : Windows Hello à la connexion (passphrases enregistrées).
             Row {
-                PrefLabel { text: @tr("Windows Hello à la connexion"); }
+                PrefLabel { text: @tr("Vérification à la connexion"); }
                 CheckBox {
                     text: @tr("Redemander à chaque connexion");
                     checked <=> root.hello-each;
@@ -610,9 +654,15 @@ export component PrefsDialog inherits DialogFrame {
             }
         }
         Text {
+            text: @tr("Demandée en premier à l'ouverture de Sentier, à la connexion et pour une sauvegarde ; l'autre reste possible si vous l'annulez. Elle sert aussi à enregistrer la passphrase d'une clé créée. Après un verrouillage, rien ne s'ouvre seul : choisissez le bouton.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        Text {
             text: root.hello-each
-                ? @tr("Windows Hello est demandé avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
-                : @tr("Moins sûr : Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
+                ? @tr("Votre identité est vérifiée avant d'utiliser une passphrase enregistrée, sauf pendant le délai choisi après une vérification réussie. Tout verrouillage (manuel ou automatique) annule ce délai.")
+                : @tr("Moins sûr : votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage de Sentier ; ensuite, toute connexion utilise les passphrases enregistrées sans vérification, jusqu'au prochain verrouillage. Gardez le verrouillage automatique activé.");
             color: root.hello-each ? Theme.muted : Theme.danger;
             font-size: 11px;
             wrap: word-wrap;
@@ -769,6 +819,59 @@ export component PrefsDialog inherits DialogFrame {
                 value: root.conn-pq ? @tr("Post-quantique") : @tr("Classique");
                 tint: root.conn-pq ? Theme.ok : Theme.text;
             }
+        }
+    }
+
+    // ── Raccourcis (7.1.5) : enregistrés aussitôt, sans « Appliquer » ──
+    if root.current-tab == 6: VerticalLayout {
+        min-height: self.preferred-height;
+        spacing: 10px;
+        init => { root.shortcuts-open(); }
+        ShortcutsPane {
+            rows: root.shortcuts-rows;
+            selected <=> root.shortcuts-selected;
+            capture-combo: root.shortcuts-combo;
+            capturing: root.shortcuts-capturing;
+            message: root.shortcuts-message;
+            select(i) => { root.shortcuts-select(i); }
+            start-capture => { root.shortcuts-start(); }
+            key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+            clear => { root.shortcuts-clear(); }
+            default => { root.shortcuts-default(); }
+            reset => { root.shortcuts-reset(); }
+            cancel-capture => { root.shortcuts-cancel-capture(); }
+        }
+    }
+
+    // ── Disposition (7.1.5) ──
+    if root.current-tab == 7: VerticalLayout {
+        min-height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        init => { root.keyboard-open(); }
+        ConnItem { label: @tr("Clavier détecté"); value: root.keyboard; }
+        // Changé dans Windows pendant que la page est ouverte.
+        HorizontalLayout {
+            alignment: start;
+            ThemeButton { text: @tr("Actualiser"); clicked => { root.keyboard-open(); } }
+        }
+        Text {
+            text: @tr("Sentier suit la disposition choisie dans Windows, quelle qu'elle soit : QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique… Pour en changer : Windows+Espace.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        CheckBox {
+            text: @tr("Ctrl suit la disposition du clavier");
+            checked <=> root.ctrl-by-layout;
+        }
+        Text {
+            text: root.ctrl-by-layout
+                ? @tr("Une combinaison sans effet propre vaut celle de la même touche. AZERTY : Ctrl+à = Ctrl+0, Ctrl+$ = Ctrl+]. Clavier russe ou grec : Ctrl et la touche C = Ctrl+C.")
+                : @tr("Seul le caractère tapé compte. AZERTY : Ctrl+à n'est pas Ctrl+0. Clavier russe ou grec : Ctrl et la touche C n'interrompent pas un programme.");
+            color: Theme.muted;
+            font-size: 11px;
+            wrap: word-wrap;
         }
     }
 }

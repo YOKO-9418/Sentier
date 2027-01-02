@@ -34,7 +34,8 @@ pub fn validate_key_name(name: &str) -> Result<String, String> {
         )
         .into());
     }
-    Ok(n.to_owned())
+    // Noms réservés par Windows (`nul`, `com1.txt`…) et point final (retiré par Windows).
+    crate::sftp::names::safe_local_name(n).map_err(|e| e.to_string())
 }
 
 /// Commentaire nettoyé : `[A-Za-z0-9._@+-]`, 64 caractères au plus.
@@ -152,12 +153,15 @@ pub fn sh_single_quote(s: &str) -> String {
 }
 
 /// Script d'installation FIXE et idempotent (la clé n'est jamais interpolée brute).
+/// 7.1.5 (relecture R1-G) : un fichier sans saut de ligne final en reçoit un d'abord ;
+/// sinon la clé se collait à la dernière ligne et les deux devenaient invalides.
 pub fn install_script(public_line: &str) -> Result<String, String> {
     let k = sh_single_quote(&validate_public_line(public_line)?);
     Ok(format!(
         "umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && \
          chmod 600 ~/.ssh/authorized_keys && {{ grep -qxF {k} ~/.ssh/authorized_keys || \
-         printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}"
+         {{ if tail -c 1 ~/.ssh/authorized_keys | LC_ALL=C grep -q .; then echo >> ~/.ssh/authorized_keys; fi; \
+         printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}; }}"
     ))
 }
 
@@ -208,7 +212,22 @@ mod tests {
         assert!(write_pair(d.path(), "seul", &g2, &plain_writer).is_err());
         assert!(!d.path().join("seul").exists());
         // Noms refusés.
-        for bad in ["", "../x", "a/b", "a\\b", ".cache", "-x", "k.pub", "k.ppk", "é", &"a".repeat(65)] {
+        for bad in [
+            "",
+            "../x",
+            "a/b",
+            "a\\b",
+            ".cache",
+            "-x",
+            "k.pub",
+            "k.ppk",
+            "é",
+            &"a".repeat(65),
+            "nul",
+            "CON",
+            "com1.txt",
+            "cle.",
+        ] {
             assert!(validate_key_name(bad).is_err(), "{bad}");
         }
         assert!(format!("{g:?}").contains("SHA256:") && !format!("{g:?}").contains("BEGIN"));
@@ -246,10 +265,39 @@ mod tests {
         let expect = format!(
             "umask 077; mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && \
              chmod 600 ~/.ssh/authorized_keys && {{ grep -qxF {k} ~/.ssh/authorized_keys || \
-             printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}"
+             {{ if tail -c 1 ~/.ssh/authorized_keys | LC_ALL=C grep -q .; then \
+             echo >> ~/.ssh/authorized_keys; fi; \
+             printf '%s\\n' {k} >> ~/.ssh/authorized_keys; }}; }}"
         );
         assert_eq!(s.as_bytes(), expect.as_bytes());
         assert!(!s.contains('\n') && !s.contains('"') && !s.contains('`') && !s.contains("$("));
+    }
+
+    /// 7.1.5 (relecture R1-G) : `authorized_keys` sans saut de ligne final : chaque clé
+    /// garde sa ligne (avant : collées, toutes deux refusées par le serveur).
+    #[cfg(unix)]
+    #[test]
+    fn v715_install_script_keeps_one_key_per_line() {
+        let new = generate("nouvelle@cle", None).unwrap().public_line;
+        let old = generate("", None).unwrap().public_line.trim_end().to_owned();
+        for (before, after) in [
+            (String::new(), format!("{new}\n")),
+            (old.clone(), format!("{old}\n{new}\n")),
+            (format!("{old}\n"), format!("{old}\n{new}\n")),
+            ("# \u{e9}".to_owned(), format!("# \u{e9}\n{new}\n")),
+            (new.clone(), new.clone()),
+        ] {
+            let d = TempDir::new("keygen-v715");
+            let ak = d.path().join(".ssh/authorized_keys");
+            std::fs::create_dir_all(ak.parent().unwrap()).unwrap();
+            std::fs::write(&ak, &before).unwrap();
+            for _ in 0..2 {
+                let mut sh = std::process::Command::new("sh");
+                let sh = sh.arg("-c").arg(install_script(&new).unwrap()).env("HOME", d.path());
+                assert!(sh.status().unwrap().success());
+                assert_eq!(std::fs::read_to_string(&ak).unwrap(), after);
+            }
+        }
     }
 
     /// 7.1.2 E : sous Unix, clé privée générée en 0600 dès la création par le

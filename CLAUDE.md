@@ -12,7 +12,7 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 ## Méthode de travail
 - Avant de coder : plan court. Après CHAQUE modification, tout doit être vert :
   `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`.
-  Travail 100 % cloud (Linux : seuls `core`, testé, et `platform`, vérifié, y compilent ; l'app non) : clippy et tests = la CI
+  Travail 100 % cloud (Linux : seuls `core` et `engine`, testés, et `platform`, vérifié, y compilent ; l'app non) : clippy et tests = la CI
   `windows-latest` + `windows-11-arm` + jobs Linux, et `security.yml` (déclenchés par le push sur `claude/**`), résultat lu par l'API avant de déclarer vert.
 - `REPRISE.md` à jour DANS LA MÊME MODIFICATION : sections 2 (état par version), 5
   (sécurité), 6 (mesures) si concernées, journal section 13 (date, résumé, fichiers, tests
@@ -34,7 +34,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
   jamais d'e-mail réel ; aucune clé privée du propriétaire dans un conteneur.
 - La feature `dev-fake-auth` n'est JAMAIS dans l'exe livré (`cargo build --release --locked`
   sans feature) ; vérifier l'absence de `SSHCLIENT_FAKE_AUTH` dans l'exe.
-- `unsafe` uniquement dans `platform` (`core` est `#![forbid(unsafe_code)]`) ; pas de
+- `unsafe` uniquement dans `platform` (`core` et `engine` : `#![forbid(unsafe_code)]`) ; aucun type Slint dans
+  `core` ni `engine` (codes de touches Slint : `app/src/slint_keys.rs` seul) ; pas de
   `unwrap`/`expect`/`panic!`/indexation directe hors tests (lints `deny`).
 - Toute nouvelle entrée non fiable passe par `core/src/limits.rs`, avec des tests négatifs
   (tout correctif d'audit aussi : un test négatif qui échouait avant) ;
@@ -60,7 +61,8 @@ Demande contraire à une priorité ou contrainte : le signaler, proposer une alt
 - Dialogues : défaut sûr (Entrée = dernier bouton), Échap = annuler, aucune touche au terminal
   sous un modal, JAMAIS sur fond transparent (V7 : seuls les fonds du terminal et de la vue
   Fichiers le sont ; opaques sous tout dialogue de sécurité et au verrouillage). Palettes
-  figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Ctrl+Maj+P fixe.
+  figées (`core::schemes`), `defaults.json` jamais lu à l'exécution. Raccourcis tous
+  modifiables (7.1.5, demande de l'utilisateur) ; la palette (Ctrl+Maj+P au départ) n'est jamais sans raccourci.
 - Textes visibles : `@tr` (Slint) ou `i18n` (Rust ; `display::tr`/`tr_fmt!` dans core), jamais de
   littéral en dur ; formats d'affichage par `core::display` ; formats stockés/exportés jamais localisés.
 - V6.1 : score de sécurité = fonction PURE (`core::security::score`) ; d'une clé, seul l'EN-TÊTE est lu (`core::keyinfo`,

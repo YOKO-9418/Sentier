@@ -72,7 +72,9 @@ pub fn title(c: Criterion) -> &'static str {
             t("Passphrases enregistrées dans Sentier", "Passphrases saved in Sentier")
         }
         Criterion::HostKeys => t("Vérification des clés d'hôte", "Host key checking"),
-        Criterion::AccessGate => t("Windows Hello avant tout secret", "Windows Hello before any secret"),
+        Criterion::AccessGate => {
+            t("Identité vérifiée avant tout secret", "Identity verified before any secret")
+        }
         Criterion::AutoLock => t("Verrouillage automatique", "Auto-lock"),
         Criterion::Forwarding => t("Agent et redirections", "Agent and forwarding"),
         Criterion::Clipboard => t("Presse-papiers", "Clipboard"),
@@ -192,22 +194,22 @@ pub fn detail(f: &Finding, names: &str) -> String {
             (true, true) => "Aucune passphrase enregistrée : rien à déchiffrer sur ce PC.".to_owned(),
             (false, true) => "No saved passphrase: nothing to decrypt on this PC.".to_owned(),
             (true, false) if value <= 1 => format!(
-                "{value} passphrase enregistrée, chiffrée par DPAPI et déverrouillée par Windows Hello ; un \
+                "{value} passphrase enregistrée, chiffrée par DPAPI et déverrouillée après vérification de votre identité ; un \
                  programme lancé sous ce compte Windows peut toutefois la déchiffrer. Pour l'oublier : \
                  formulaire de la session, « Oublier la passphrase enregistrée »."
             ),
             (true, false) => format!(
-                "{value} passphrases enregistrées, chiffrées par DPAPI et déverrouillées par Windows Hello ; un \
+                "{value} passphrases enregistrées, chiffrées par DPAPI et déverrouillées après vérification de votre identité ; un \
                  programme lancé sous ce compte Windows peut toutefois les déchiffrer. Pour en oublier une : \
                  formulaire de la session, « Oublier la passphrase enregistrée »."
             ),
-            (false, false) if value == 1 => "1 saved passphrase, encrypted with DPAPI and unlocked by Windows \
-                                             Hello; a program running under this Windows account can still \
+            (false, false) if value == 1 => "1 saved passphrase, encrypted with DPAPI and unlocked after \
+                                             verifying your identity; a program running under this Windows account can still \
                                              decrypt it. To forget it: session form, “Forget the saved \
                                              passphrase”."
                 .to_owned(),
             (false, false) => format!(
-                "{value} saved passphrases, encrypted with DPAPI and unlocked by Windows Hello; a program \
+                "{value} saved passphrases, encrypted with DPAPI and unlocked after verifying your identity; a program \
                  running under this Windows account can still decrypt them. To forget one: session form, \
                  “Forget the saved passphrase”."
             ),
@@ -242,18 +244,18 @@ pub fn detail(f: &Finding, names: &str) -> String {
             (false, true, _) => "Windows Hello or the Windows password is required at startup and before each \
                                  use of a saved passphrase."
                 .to_owned(),
-            (true, false, 0) => "Windows Hello n'est demandé qu'à l'ouverture et au déverrouillage : cocher « \
+            (true, false, 0) => "Votre identité n'est vérifiée qu'à l'ouverture et au déverrouillage : cocher « \
                                  Redemander à chaque connexion » ci-dessus."
                 .to_owned(),
-            (false, false, 0) => "Windows Hello is only required at startup and unlock: check “Ask again on \
+            (false, false, 0) => "Your identity is only verified at startup and unlock: check “Ask again on \
                                   every connection” above."
                 .to_owned(),
             (true, false, m) => format!(
-                "Windows Hello n'est pas redemandé pendant {m} minutes après une vérification : choisir « Aucun \
+                "Votre identité n'est pas revérifiée pendant {m} minutes après une vérification : choisir « Aucun \
                  (toujours demander) » pour tous les points."
             ),
             (false, false, m) => format!(
-                "Windows Hello is not asked again for {m} minutes after a verification: choose “None (always \
+                "Your identity is not verified again for {m} minutes after a verification: choose “None (always \
                  ask)” for all the points."
             ),
         },

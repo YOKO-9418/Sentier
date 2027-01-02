@@ -181,6 +181,21 @@ pub struct Settings {
     /// sauvegarde chiffrée (réglage d'apparence de ce poste).
     #[serde(deserialize_with = "lenient_tab_overflow")]
     pub ui_tab_overflow: String,
+    /// 7.1.5 : mot de passe Windows demandé AVANT Windows Hello (défaut : Hello ;
+    /// seul `true` compte). Change l'ordre, jamais l'exigence de vérification. Propre
+    /// au poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_false")]
+    pub verify_password_first: bool,
+    /// 7.1.5 : une combinaison sans effet connu est relue selon la disposition du
+    /// clavier (AZERTY : Ctrl+à = Ctrl+0 ; russe : Ctrl+с = Ctrl+C). Activé ; seul
+    /// `false` le coupe. Clavier de CE poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub ctrl_by_layout: bool,
+    /// 7.1.5 : « Tout sélectionner » dans une console prend d'abord la commande en cours
+    /// de frappe, puis tout au second appui. Activé ; seul `false` le coupe. Propre au
+    /// poste (`LOCAL_SECURITY_KEYS`).
+    #[serde(deserialize_with = "lenient_true")]
+    pub select_command_first: bool,
 }
 
 /// V6 : réglages d'apparence (exclus de la sauvegarde, conservés à l'import) ;
@@ -208,12 +223,17 @@ pub const APPEARANCE_KEYS: [&str; 15] = [
 /// et gardée à l'import (une sauvegarde ne peut jamais l'affaiblir).
 /// 7.1.2 : + `blank_account_warned` et `windows_account_blank` (compte de CE poste).
 /// 7.1.3 : + `ctrl_v_remote` (une sauvegarde ne rend jamais Ctrl+V au distant).
-pub const LOCAL_SECURITY_KEYS: [&str; 5] = [
+/// 7.1.5 : + `verify_password_first` (compte de CE poste), `ctrl_by_layout` et
+/// `select_command_first` (son clavier).
+pub const LOCAL_SECURITY_KEYS: [&str; 8] = [
     "hello_each_connection",
     "hello_grace_min",
     "blank_account_warned",
     "windows_account_blank",
     "ctrl_v_remote",
+    "verify_password_first",
+    "ctrl_by_layout",
+    "select_command_first",
 ];
 
 /// V6 : valeur scalaire lue sans jamais construire de structure imbriquée
@@ -367,7 +387,7 @@ fn lenient_hello_grace<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D:
 /// invisible), sinon police intégrée.
 fn lenient_font<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(match scalar_in(d)? {
-        Scalar::Str(s) if crate::term::fontlist::valid_family(&s) => s,
+        Scalar::Str(s) if crate::fontname::valid_family(&s) => s,
         _ => String::new(),
     })
 }
@@ -435,6 +455,9 @@ impl Default for Settings {
             windows_account_blank: None,
             ctrl_v_remote: false,
             ui_tab_overflow: sshclient_core::limits::DEFAULT_TAB_OVERFLOW.to_owned(),
+            verify_password_first: false,
+            ctrl_by_layout: true,
+            select_command_first: true,
         }
     }
 }
@@ -542,6 +565,16 @@ impl Settings {
         self.blank_account_warned = local.blank_account_warned;
         self.windows_account_blank = local.windows_account_blank;
         self.ctrl_v_remote = local.ctrl_v_remote;
+        self.verify_password_first = local.verify_password_first;
+        self.ctrl_by_layout = local.ctrl_by_layout;
+        self.select_command_first = local.select_command_first;
+    }
+
+    /// 7.1.5 : mot de passe Windows d'abord ? Sans objet pour un compte connu sans mot
+    /// de passe ([Déverrouiller], aucune saisie).
+    #[must_use]
+    pub fn password_first(&self) -> bool {
+        self.verify_password_first && self.windows_account_blank != Some(true)
     }
 
     /// 2026-12-12 : politique Windows Hello à la connexion.
@@ -612,7 +645,7 @@ impl Settings {
         }
         self.term_scheme = sshclient_core::schemes::sanitize_id(&self.term_scheme).to_owned();
         self.term_bg = sshclient_core::schemes::sanitize_bg(&self.term_bg).to_owned();
-        if !crate::term::fontlist::valid_family(&self.term_font) {
+        if !crate::fontname::valid_family(&self.term_font) {
             self.term_font.clear();
         }
         self.term_opacity = sshclient_core::limits::bounded_opacity(i64::from(self.term_opacity));
@@ -634,6 +667,11 @@ impl Settings {
         (l.value.sanitized(), l.warning)
     }
 
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Settings, String> {
+        appfile::peek_json::<Settings>(path, MAX_APP_FILE_BYTES).map(|l| l.value.sanitized())
+    }
+
     pub fn save(&self, path: &Path, replacer: &dyn FileReplacer) -> std::io::Result<()> {
         let json = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
         appfile::write_atomic(path, &json, replacer)
@@ -645,6 +683,18 @@ mod tests {
     use super::*;
     use sshclient_core::ports::RenameReplacer;
     use sshclient_core::testutil::{Rng, TempDir};
+
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("reglages-v715");
+        let p = d.path().join("settings.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = sshclient_core::testutil::unreadable_while(&p, kept, || Settings::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
 
     #[test]
     fn roundtrip_and_bounds() {
@@ -1256,5 +1306,72 @@ mod tests {
         let s = Settings { ui_tab_overflow: "compact".into(), ..Settings::default() };
         s.save(&p, &RenameReplacer).unwrap();
         assert_eq!(Settings::load(&p).0, s);
+    }
+
+    /// 7.1.5 : `verify_password_first` : seul `true` compte ; absente ou hostile →
+    /// Hello d'abord, sans quarantaine ; jamais importée d'une sauvegarde.
+    #[test]
+    fn v715_verify_password_first_lenient_and_never_imported() {
+        let d = TempDir::new("v715-password-first");
+        let p = d.path().join("settings.json");
+        let deep = format!("{}true{}", "[".repeat(5000), "]".repeat(5000));
+        for (value, want) in [
+            ("true", true),
+            ("false", false),
+            ("null", false),
+            ("1", false),
+            ("\"true\"", false),
+            ("[true]", false),
+            (deep.as_str(), false),
+        ] {
+            std::fs::write(&p, format!("{{\"verify_password_first\": {value}, \"font_px\": 20}}")).unwrap();
+            let (s, w) = Settings::load(&p);
+            let what = value.get(..10).unwrap_or(value);
+            assert!(w.is_none(), "{what} : quarantaine inattendue");
+            assert_eq!((s.font_px, s.verify_password_first, s.password_first()), (20, want, want), "{what}");
+        }
+        std::fs::write(&p, "{\"font_px\": 20}").unwrap();
+        assert!(!Settings::load(&p).0.password_first(), "fichier antérieur : comme avant");
+        assert!(LOCAL_SECURITY_KEYS.contains(&"verify_password_first"), "exclue de la sauvegarde");
+        let on = Settings { verify_password_first: true, ..Settings::default() };
+        let mut imported = on.clone();
+        imported.keep_local_security_of(&Settings::default());
+        assert!(!imported.verify_password_first, "réglage du poste gardé à l'import");
+        on.save(&p, &RenameReplacer).unwrap();
+        assert_eq!(Settings::load(&p).0, on);
+        let blank = Settings { windows_account_blank: Some(true), ..on };
+        assert!(!blank.password_first(), "compte sans mot de passe : [Déverrouiller]");
+    }
+
+    /// 7.1.5 : `ctrl_by_layout` : seul `false` le coupe ; réglage de ce poste.
+    #[test]
+    fn v715_ctrl_by_layout_lenient_and_never_imported() {
+        for (value, want) in
+            [("true", true), ("false", false), ("0", true), ("null", true), ("[false]", true)]
+        {
+            let s: Settings = serde_json::from_str(&format!("{{\"ctrl_by_layout\": {value}}}")).unwrap();
+            assert_eq!(s.ctrl_by_layout, want, "{value}");
+        }
+        assert!(LOCAL_SECURITY_KEYS.contains(&"ctrl_by_layout"));
+        let mut imported = Settings { ctrl_by_layout: false, ..Settings::default() };
+        imported.keep_local_security_of(&Settings::default());
+        assert!(imported.ctrl_by_layout);
+    }
+
+    /// 7.1.5 : `select_command_first` : seul `false` le coupe ; réglage de ce poste.
+    #[test]
+    fn v715_select_command_first_lenient_and_never_imported() {
+        assert!(Settings::default().select_command_first);
+        for (value, want) in
+            [("true", true), ("false", false), ("0", true), ("null", true), ("{\"a\": false}", true)]
+        {
+            let s: Settings =
+                serde_json::from_str(&format!("{{\"select_command_first\": {value}}}")).unwrap();
+            assert_eq!(s.select_command_first, want, "{value}");
+        }
+        assert!(LOCAL_SECURITY_KEYS.contains(&"select_command_first"));
+        let mut imported = Settings { select_command_first: false, ..Settings::default() };
+        imported.keep_local_security_of(&Settings::default());
+        assert!(imported.select_command_first);
     }
 }

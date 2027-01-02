@@ -150,9 +150,18 @@ struct Glyf<'a> {
     glyf: &'a [u8],
     long: bool,
     num_glyphs: u16,
+    /// Aire (doublée) sous laquelle `fontdue` ne coupe plus une courbe.
+    max_area: f64,
+    max_extent: f64,
 }
 
 impl<'a> Glyf<'a> {
+    fn affordable(&self, c: &Cost) -> bool {
+        c.bytes <= crate::limits::MAX_FONT_OUTLINE_WORK_BYTES
+            && c.segments <= crate::limits::MAX_FONT_SEGMENTS
+            && c.extent <= self.max_extent
+    }
+
     /// Données du glyphe `g` (vide = glyphe sans contour) ; `None` = loca invalide.
     fn data(&self, g: u16) -> Option<&'a [u8]> {
         if g >= self.num_glyphs {
@@ -178,66 +187,200 @@ impl<'a> Glyf<'a> {
     }
 }
 
-/// Index des composants d'un glyphe composé (données après l'en-tête de 10 octets).
-fn components(data: &[u8]) -> Option<Vec<u16>> {
+/// Composant d'un glyphe composé : index et transformation (`x' = a·x + c·y + e`…).
+struct Component {
+    glyph: u16,
+    /// a, b, c, d.
+    m: [f64; 4],
+    offset: f64,
+}
+
+/// Composants d'un glyphe composé (données après l'en-tête de 10 octets).
+fn components(data: &[u8]) -> Option<Vec<Component>> {
     let mut out = Vec::new();
     let mut at = 10usize;
     loop {
         let flags = be_u16(data, at)?;
-        out.push(be_u16(data, at.checked_add(2)?)?);
-        let args = if flags & 0x0001 != 0 { 4 } else { 2 };
-        let scale = if flags & 0x0008 != 0 {
-            2
-        } else if flags & 0x0040 != 0 {
-            4
-        } else if flags & 0x0080 != 0 {
-            8
+        let glyph = be_u16(data, at.checked_add(2)?)?;
+        let args = at.checked_add(4)?;
+        let wide = flags & 0x0001 != 0;
+        let offset = if flags & 0x0002 == 0 {
+            0.0
+        } else if wide {
+            be_i16(data, args)?.abs().max(be_i16(data, args.checked_add(2)?)?.abs())
         } else {
-            0
+            let b = data.get(args..args.checked_add(2)?)?;
+            b.iter().map(|v| f64::from(i8::from_be_bytes([*v])).abs()).fold(0.0, f64::max)
         };
-        at = at.checked_add(4 + args + scale)?;
+        let scale = args.checked_add(if wide { 4 } else { 2 })?;
+        let f = |i: usize| Some(be_i16(data, scale.checked_add(i.checked_mul(2)?)?)? / 16_384.0);
+        let (m, len) = if flags & 0x0080 != 0 {
+            ([f(0)?, f(1)?, f(2)?, f(3)?], 8)
+        } else if flags & 0x0040 != 0 {
+            ([f(0)?, 0.0, 0.0, f(1)?], 4)
+        } else if flags & 0x0008 != 0 {
+            ([f(0)?, 0.0, 0.0, f(0)?], 2)
+        } else {
+            ([1.0, 0.0, 0.0, 1.0], 0)
+        };
+        out.push(Component { glyph, m, offset });
+        at = scale.checked_add(len)?;
         if flags & 0x0020 == 0 {
             return Some(out);
         }
     }
 }
 
+fn be_i16(b: &[u8], at: usize) -> Option<f64> {
+    be_u16(b, at).map(|v| f64::from(i16::from_be_bytes(v.to_be_bytes())))
+}
+
+/// Ce qu'un glyphe coûte à `fontdue`, composites développés.
+#[derive(Clone, Copy, Default)]
+struct Cost {
+    /// Octets de contours parcourus.
+    bytes: u64,
+    /// Segments de droite gardés en mémoire (majorant).
+    segments: u64,
+    /// Plus grande coordonnée, en valeur absolue.
+    extent: f64,
+}
+
+/// Segments tirés d'une courbe dont le triangle début-milieu-fin a cette aire (doublée) :
+/// `fontdue` coupe en deux tant qu'elle dépasse `max_area`, chaque moitié en a le huitième.
+fn pieces(mut area: f64, max_area: f64) -> u64 {
+    let mut n = 1u64;
+    while area > max_area && n < 1 << 32 {
+        area /= 8.0;
+        n = n.saturating_mul(2);
+    }
+    n
+}
+
+/// Contour fermé : un segment par point, et les découpes des points hors courbe.
+fn contour_segments(points: &[(f64, f64, bool)], max_area: f64) -> u64 {
+    let Some(mut prev) = points.last() else { return 0 };
+    let mut n = 1u64;
+    for (p, next) in points.iter().zip(points.iter().cycle().skip(1)) {
+        let cross = (p.0 - prev.0) * (next.1 - p.1) - (p.1 - prev.1) * (next.0 - p.0);
+        // Un voisin hors courbe rapproche encore l'extrémité : majorant.
+        n = n.saturating_add(if p.2 { 1 } else { pieces(cross.abs() / 2.0, max_area) });
+        prev = p;
+    }
+    n
+}
+
+/// Coût d'un glyphe simple, lu comme `ttf-parser` ; `None` = données invalides, que
+/// `ttf-parser` ignore aussi.
+fn simple_cost(data: &[u8], contours: usize, max_area: f64) -> Option<(u64, f64)> {
+    let ends = data.get(10..10usize.checked_add(contours.checked_mul(2)?)?)?;
+    let mut ends = ends.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c));
+    let total = usize::from(be_u16(data, 8usize.checked_add(contours.checked_mul(2)?)?)?).checked_add(1)?;
+    let at = 10usize.checked_add(contours.checked_mul(2)?)?;
+    let hints = usize::from(be_u16(data, at)?);
+    let mut rest = data.get(at.checked_add(2)?.checked_add(hints)?..)?.iter();
+    let mut flags = Vec::with_capacity(total);
+    while flags.len() < total {
+        let f = *rest.next()?;
+        let n = if f & 0x08 != 0 { usize::from(*rest.next()?).checked_add(1)? } else { 1 };
+        if n > total.saturating_sub(flags.len()) {
+            return None;
+        }
+        flags.extend(std::iter::repeat_n(f, n));
+    }
+    let mut axis = |short: u8, same: u8| -> Option<Vec<f64>> {
+        let mut v = 0i16;
+        let step = |f: &u8| {
+            let d = match (f & short != 0, f & same != 0) {
+                (true, positive) => {
+                    let d = i16::from(*rest.next()?);
+                    if positive {
+                        d
+                    } else {
+                        -d
+                    }
+                }
+                (false, true) => 0,
+                (false, false) => i16::from_be_bytes([*rest.next()?, *rest.next()?]),
+            };
+            v = v.wrapping_add(d);
+            Some(f64::from(v))
+        };
+        flags.iter().map(step).collect()
+    };
+    let (xs, ys) = (axis(0x02, 0x10)?, axis(0x04, 0x20)?);
+    let extent = xs.iter().chain(&ys).fold(0.0f64, |m, v| m.max(v.abs()));
+    let mut segments = 0u64;
+    let mut contour = Vec::new();
+    // Fins de contour : chacune relative à la précédente ; après la dernière, chaque point
+    // ferme le sien (données malformées).
+    let mut end = ends.next()?;
+    let mut left = end;
+    for ((x, y), f) in xs.iter().zip(&ys).zip(&flags) {
+        contour.push((*x, *y, f & 0x01 != 0));
+        if left > 0 {
+            left = left.saturating_sub(1);
+            continue;
+        }
+        segments = segments.saturating_add(contour_segments(&contour, max_area));
+        contour.clear();
+        if let Some(e) = ends.next() {
+            left = e.saturating_sub(end).saturating_sub(1);
+            end = e;
+        }
+    }
+    segments = segments.saturating_add(contour_segments(&contour, max_area));
+    Some((segments, extent))
+}
+
 /// Coût développé du glyphe `g` (mémoïsé) ; `None` = cycle, profondeur ou
 /// budget dépassés, données invalides.
-fn glyph_work(t: &Glyf<'_>, g: u16, depth: u8, memo: &mut [Option<u64>], busy: &mut [bool]) -> Option<u64> {
+fn glyph_cost(t: &Glyf<'_>, g: u16, depth: u8, memo: &mut [Option<Cost>], busy: &mut [bool]) -> Option<Cost> {
     if depth > crate::limits::MAX_FONT_COMPONENT_DEPTH {
         return None;
     }
     let i = usize::from(g);
-    if let Some(Some(w)) = memo.get(i) {
-        return Some(*w);
+    if let Some(Some(c)) = memo.get(i) {
+        return Some(*c);
     }
     let data = t.data(g)?;
     if data.is_empty() {
-        return Some(0);
+        return Some(Cost::default());
     }
     let contours = i16::from_be_bytes(data.get(0..2)?.try_into().ok()?);
-    let work = if contours >= 0 {
-        u64::try_from(data.len()).ok()?
+    let mut cost = Cost { bytes: u64::try_from(data.len()).ok()?, ..Cost::default() };
+    if let Ok(contours) = usize::try_from(contours) {
+        if contours > 0 {
+            // Illisible : rien ne sera tracé, mais le lire a un prix (le plus grand possible).
+            (cost.segments, cost.extent) = simple_cost(data, contours, t.max_area).unwrap_or((1 << 16, 0.0));
+        }
     } else {
         if *busy.get(i)? {
             return None; // cycle de composants
         }
         *busy.get_mut(i)? = true;
-        let mut sum = u64::try_from(data.len()).ok()?;
-        for c in components(data)? {
-            sum = sum.checked_add(glyph_work(t, c, depth.checked_add(1)?, memo, busy)?)?;
-            if sum > crate::limits::MAX_FONT_OUTLINE_WORK_BYTES {
+        for p in components(data)? {
+            let c = glyph_cost(t, p.glyph, depth.checked_add(1)?, memo, busy)?;
+            let [a, b, c2, d] = p.m;
+            // Agrandie, une courbe se découpe davantage : son aire suit le déterminant.
+            let more = pieces((a * d - b * c2).abs(), 1.0);
+            let scale = (a.abs() + c2.abs()).max(b.abs() + d.abs());
+            cost.bytes = cost.bytes.checked_add(c.bytes)?;
+            cost.segments = cost.segments.checked_add(c.segments.checked_mul(more)?)?;
+            cost.extent = cost.extent.max(scale * c.extent + p.offset);
+            if !t.affordable(&cost) {
                 return None;
             }
         }
         *busy.get_mut(i)? = false;
-        sum
-    };
-    if let Some(m) = memo.get_mut(i) {
-        *m = Some(work);
     }
-    Some(work)
+    if !t.affordable(&cost) {
+        return None;
+    }
+    if let Some(m) = memo.get_mut(i) {
+        *m = Some(cost);
+    }
+    Some(cost)
 }
 
 /// V7 (audit) : la face `index` peut-elle être confiée à `fontdue`/`ttf-parser`
@@ -246,44 +389,54 @@ fn glyph_work(t: &Glyf<'_>, g: u16, depth: u8, memo: &mut [Option<u64>], busy: &
 /// (sous-routines imbriquées : coût non borné par `ttf-parser`), absence de
 /// `glyf`/`loca`, composants en cycle ou trop profonds, travail total de tracé
 /// (somme sur TOUS les glyphes, composites développés) au-delà de
-/// `MAX_FONT_OUTLINE_WORK_BYTES`.
+/// `MAX_FONT_OUTLINE_WORK_BYTES` ; 7.1.5 : plus de `MAX_FONT_SEGMENTS` segments une fois
+/// les courbes découpées (à l'échelle `FONT_OUTLINE_SCALE`), ou un contour qui dépasse
+/// `MAX_FONT_EXTENT_EM`.
 pub fn outline_work_ok(bytes: &[u8], index: u32) -> bool {
-    use crate::limits::{MAX_FONT_OUTLINE_WORK_BYTES, MAX_FONT_UNITS_PER_EM, MIN_FONT_UNITS_PER_EM};
+    outline_cost(bytes, index).is_some()
+}
+
+/// Échelle donnée à `fontdue` : plus elle est grande, plus il découpe les courbes.
+pub const FONT_OUTLINE_SCALE: f32 = 20.0;
+
+fn outline_cost(bytes: &[u8], index: u32) -> Option<Cost> {
+    use crate::limits::{MAX_FONT_EXTENT_EM, MAX_FONT_UNITS_PER_EM, MIN_FONT_UNITS_PER_EM};
     if u64::try_from(bytes.len()).map_or(true, |l| l > MAX_FONT_FILE_BYTES) {
-        return false;
+        return None;
     }
-    let Some(tables) = face_offset(bytes, index).and_then(|o| face_tables(bytes, o)) else { return false };
+    let tables = face_tables(bytes, face_offset(bytes, index)?)?;
     let find = |tag: &[u8; 4]| tables.iter().find(|(t, _)| t == tag).map(|(_, d)| *d);
     if find(b"CFF ").is_some() || find(b"CFF2").is_some() {
-        return false;
+        return None;
     }
-    let (Some(head), Some(maxp), Some(loca), Some(glyf)) =
-        (find(b"head"), find(b"maxp"), find(b"loca"), find(b"glyf"))
-    else {
-        return false;
-    };
-    let Some(upem) = be_u16(head, 18) else { return false };
+    let (head, maxp, loca, glyf) = (find(b"head")?, find(b"maxp")?, find(b"loca")?, find(b"glyf")?);
+    let upem = be_u16(head, 18)?;
     if !(MIN_FONT_UNITS_PER_EM..=MAX_FONT_UNITS_PER_EM).contains(&upem) {
-        return false;
+        return None;
     }
-    let long = match be_u16(head, 50) {
-        Some(0) => false,
-        Some(1) => true,
-        _ => return false,
+    let long = match be_u16(head, 50)? {
+        0 => false,
+        1 => true,
+        _ => return None,
     };
-    let Some(num_glyphs) = be_u16(maxp, 4) else { return false };
-    let t = Glyf { loca, glyf, long, num_glyphs };
+    let num_glyphs = be_u16(maxp, 4)?;
+    let em = f64::from(upem);
+    // Seuil de `fontdue` (`Geometry::new`) : trois pixels.
+    let max_area = 6.0 * em / f64::from(FONT_OUTLINE_SCALE);
+    let t = Glyf { loca, glyf, long, num_glyphs, max_area, max_extent: MAX_FONT_EXTENT_EM * em };
     let mut memo = vec![None; usize::from(num_glyphs)];
     let mut busy = vec![false; usize::from(num_glyphs)];
-    let mut total = 0u64;
+    let mut total = Cost::default();
     for g in 0..num_glyphs {
-        let Some(w) = glyph_work(&t, g, 0, &mut memo, &mut busy) else { return false };
-        total = total.saturating_add(w);
-        if total > MAX_FONT_OUTLINE_WORK_BYTES {
-            return false;
+        let c = glyph_cost(&t, g, 0, &mut memo, &mut busy)?;
+        total.bytes = total.bytes.saturating_add(c.bytes);
+        total.segments = total.segments.saturating_add(c.segments);
+        total.extent = total.extent.max(c.extent);
+        if !t.affordable(&total) {
+            return None;
         }
     }
-    true
+    Some(total)
 }
 
 #[cfg(test)]
@@ -511,6 +664,59 @@ mod tests {
         bad_loca[head_at + 50..head_at + 52].copy_from_slice(&2u16.to_be_bytes());
         assert!(!outline_work_ok(&bad_loca, 0));
         assert!(!outline_work_ok(&[], 0));
+    }
+
+    /// Un contour de `n` points hors courbe, aux coins d'un carré de demi-côté `r`.
+    fn curves(n: u16, r: i16) -> Vec<u8> {
+        let mut g = vec![0u8, 1];
+        g.extend_from_slice(&[0; 8]);
+        g.extend_from_slice(&(n - 1).to_be_bytes());
+        g.extend_from_slice(&[0; 2]);
+        g.extend(std::iter::repeat_n(0u8, usize::from(n)));
+        for turned in [0, 1] {
+            let mut prev = 0i16;
+            for k in 0..n {
+                let v = if (k + turned) % 4 < 2 { -r } else { r };
+                g.extend_from_slice(&v.wrapping_sub(prev).to_be_bytes());
+                prev = v;
+            }
+        }
+        g
+    }
+
+    /// 7.1.5 (relecture R1-H) : peu d'octets, mais des courbes que `fontdue` découpe en
+    /// millions de segments gardés en mémoire : refusées ; les contours ordinaires, non.
+    #[test]
+    fn v715_curves_are_counted_once_cut() {
+        let cost = |gs: &[Vec<u8>], upem| outline_cost(&tt_face(gs, upem, &[]), 0);
+        // Une courbe de 2048 unités de haut : 32 segments ou moins, jamais 1.
+        let c = cost(&[curves(4, 1024)], 2048).unwrap();
+        assert!((4 * 8..=4 * 32 + 1).contains(&c.segments), "{}", c.segments);
+        assert!(cost(&[curves(2000, 1024)], 2048).is_some());
+        // Coordonnées démesurées pour la police, quel que soit le nombre de points.
+        assert!(cost(&[curves(4, 16_000)], 16).is_none());
+        // Étendue permise, mais trop de segments en tout.
+        let many: Vec<Vec<u8>> = (0..4).map(|_| curves(60_000, 15_000)).collect();
+        assert!(cost(&many[..1], 1000).is_some());
+        assert!(cost(&many, 1000).is_none());
+        // Agrandie par un composé : mêmes limites.
+        let grown = |of: u16| {
+            let mut g = vec![0xFF, 0xFF];
+            g.extend_from_slice(&[0; 8]);
+            g.extend_from_slice(&0x0008u16.to_be_bytes());
+            g.extend_from_slice(&of.to_be_bytes());
+            g.extend_from_slice(&[0, 0, 0x7F, 0xFF]);
+            g
+        };
+        let one = cost(&[curves(4, 1024), grown(0)], 2048).unwrap();
+        assert!(one.segments > 2 * c.segments && one.extent > 2000.0);
+        let mut chain = vec![curves(4, 1024)];
+        chain.extend((0..8u16).map(grown));
+        assert!(cost(&chain, 2048).is_none());
+        // Contour illisible : compté au prix fort, sans panique.
+        let mut cut = curves(200, 100);
+        cut.truncate(100);
+        assert_eq!(cost(&[cut], 1000).unwrap().segments, 1 << 16);
     }
 
     #[test]

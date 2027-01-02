@@ -2,11 +2,15 @@
 //! raccourci global, pas de `RegisterHotKey` pour déclencher).
 //!
 //! - Représentation canonique `Ctrl+Alt+Maj+Win+<Touche>` ⇄ `Combo`.
-//! - Conflits : (1) déjà assigné, (2) raccourci fixe de l'application,
-//!   (3) combinaison qui produit un caractère, (4) réservé par Windows ou un
-//!   autre programme (sonde fournie par l'appelant, voir `platform::hotkey`).
+//! - 7.1.5 : plus aucun raccourci fixe : tous sont des `Command` modifiables,
+//!   chacun avec sa portée (`Scope` : partout, console, vue Fichiers).
+//! - Conflits : (1) déjà assigné dans une portée qui se recouvre, (2) refusé
+//!   (raccourci de la palette, ou qui ne se déclencherait jamais), (3)
+//!   combinaison qui produit un caractère, (4) réservé par Windows ou un autre
+//!   programme (sonde fournie par l'appelant, voir `platform::hotkey`), (5)
+//!   partagé avec la vue Fichiers (permis, avec avertissement).
 //! - Déclenchement : dans un terminal ou un champ de saisie, seules les
-//!   combinaisons avec Ctrl (hors AltGr = Ctrl+Alt) ou une touche F.
+//!   combinaisons avec Ctrl (hors AltGr = Ctrl+Alt), une touche F ou Maj+Inser.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -42,6 +46,37 @@ pub enum Key {
     Down,
     Left,
     Right,
+}
+
+/// 7.1.5 : ce qu'une frappe désigne, sans rien du codage de l'interface qui la
+/// livre (traduction à la frontière : `app/src/slint_keys.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed<'a> {
+    /// Touche sans caractère propre : navigation, F1 à F24, Tab, Échap, Entrée,
+    /// Retour arrière, Suppr, Inser.
+    Named(Key),
+    /// Maj+Tab, livrée comme une touche à part.
+    BackTab,
+    /// Touche de modificateur SEULE (Ctrl droit compris) : ne déclenche ni
+    /// n'envoie jamais rien.
+    Modifier,
+    /// Touche sans signification pour l'application : ignorée.
+    Unknown,
+    /// Un caractère, tel que livré (casse gardée ; Ctrl+lettre parfois déjà sous
+    /// forme de caractère de contrôle).
+    Char(char),
+    /// Texte composé (touches mortes, IME).
+    Text(&'a str),
+}
+
+/// 7.1.5 : une frappe et les modificateurs tenus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyPress<'a> {
+    pub key: Pressed<'a>,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub win: bool,
 }
 
 const NAMED: [(Key, &str); 16] = [
@@ -138,7 +173,29 @@ impl Combo {
         if !in_text_context {
             return true;
         }
-        self.is_f_key() || (self.ctrl && !self.is_altgr())
+        self.is_f_key()
+            || (self.ctrl && !self.is_altgr())
+            // 7.1.5 : Maj+Inser (collage) ne produit aucun caractère.
+            || (self.shift && !self.alt && self.key == Key::Insert)
+    }
+
+    /// 7.1.5 : touches de navigation de la vue Fichiers (avec ou sans Maj) : non
+    /// modifiables.
+    fn is_navigation(&self) -> bool {
+        !self.ctrl
+            && !self.alt
+            && matches!(
+                self.key,
+                Key::Tab
+                    | Key::Enter
+                    | Key::Backspace
+                    | Key::Up
+                    | Key::Down
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Home
+                    | Key::End
+            )
     }
 
     /// Analyse la forme canonique (casse ignorée pour les noms).
@@ -182,50 +239,36 @@ impl Combo {
         Ok(c)
     }
 
-    /// Combinaison à partir d'un évènement clavier Slint (`None` : modificateur seul ou touche ignorée).
-    pub fn from_slint(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
-        let mut it = text.chars();
-        let ch = it.next()?;
-        if it.next().is_some() {
-            return None;
-        }
-        let (key, shift) = match ch {
-            '\t' => (Key::Tab, shift),
-            '\u{19}' => (Key::Tab, true), // Maj+Tab (« backtab »)
-            '\u{1b}' => (Key::Escape, shift),
-            '\n' | '\r' => (Key::Enter, shift),
-            ' ' => (Key::Space, shift),
-            '\u{8}' => (Key::Backspace, shift),
-            '\u{7f}' => (Key::Delete, shift),
-            '\u{F700}' => (Key::Up, shift),
-            '\u{F701}' => (Key::Down, shift),
-            '\u{F702}' => (Key::Left, shift),
-            '\u{F703}' => (Key::Right, shift),
-            '\u{F727}' => (Key::Insert, shift),
-            '\u{F729}' => (Key::Home, shift),
-            '\u{F72B}' => (Key::End, shift),
-            '\u{F72C}' => (Key::PageUp, shift),
-            '\u{F72D}' => (Key::PageDown, shift),
-            c if ('\u{F704}'..='\u{F71B}').contains(&c) => {
-                let n = u32::from(c).saturating_sub(0xF704).saturating_add(1);
-                (Key::F(u8::try_from(n).ok()?), shift)
-            }
-            // Autres touches spéciales (modificateurs seuls, etc.) : ignorées.
-            c if ('\u{F700}'..='\u{F8FF}').contains(&c) => return None,
-            // V7 : codes Slint des touches de modificateur SEULES (Maj, Ctrl,
-            // Alt, AltGr, Verr. Maj, Maj/Ctrl droits, Win) : jamais une
-            // combinaison (avant : Ctrl tenu puis Maj était lu « Ctrl+Maj+P »,
-            // déclenchait un raccourci assigné ou était capturé tel quel).
-            '\u{10}'..='\u{18}' => return None,
+    /// Combinaison d'une frappe (`None` : modificateur seul, texte composé ou
+    /// touche ignorée).
+    pub fn from_press(p: &KeyPress<'_>) -> Option<Combo> {
+        let (key, shift) = match p.key {
+            Pressed::Named(k) => (k, p.shift),
+            Pressed::BackTab => (Key::Tab, true),
+            // V7 : modificateur seul : jamais une combinaison (avant : Ctrl tenu
+            // puis Maj était lu « Ctrl+Maj+P »).
+            Pressed::Modifier | Pressed::Unknown | Pressed::Text(_) => return None,
+            Pressed::Char('\r') => (Key::Enter, p.shift),
+            Pressed::Char(' ') => (Key::Space, p.shift),
             // Ctrl+lettre peut arriver comme caractère de contrôle 1..26.
-            c if (c as u32) >= 1 && (c as u32) <= 26 && ctrl => (
-                Key::Char(char::from(b'A'.saturating_add(u8::try_from(c as u32).ok()?.saturating_sub(1)))),
-                shift,
-            ),
-            c if c.is_control() => return None,
-            c => (Key::Char(c.to_uppercase().next().unwrap_or(c)), shift),
+            Pressed::Char(c @ '\u{1}'..='\u{1a}') if p.ctrl => {
+                let n = u8::try_from(u32::from(c)).ok()?;
+                (Key::Char(char::from(b'A'.saturating_add(n.saturating_sub(1)))), p.shift)
+            }
+            Pressed::Char(c) if c.is_control() => return None,
+            Pressed::Char(c) => (Key::Char(upper(c)), p.shift),
         };
-        Some(Combo { ctrl, alt, shift, win, key })
+        Some(Combo { ctrl: p.ctrl, alt: p.alt, shift, win: p.win, key })
+    }
+}
+
+/// Majuscule d'une lettre. 7.1.5 : gardée telle quelle si sa majuscule compte
+/// plusieurs caractères (« ß » → « SS ») : avant, Ctrl+ß était lu « Ctrl+S ».
+fn upper(c: char) -> char {
+    let mut u = c.to_uppercase();
+    match (u.next(), u.next()) {
+        (Some(one), None) => one,
+        _ => c,
     }
 }
 
@@ -253,9 +296,7 @@ fn parse_key(k: &str) -> Result<Key, String> {
     }
     let mut it = k.chars();
     match (it.next(), it.next()) {
-        (Some(c), None) if !c.is_control() && !c.is_whitespace() => {
-            Ok(Key::Char(c.to_uppercase().next().unwrap_or(c)))
-        }
+        (Some(c), None) if !c.is_control() && !c.is_whitespace() => Ok(Key::Char(upper(c))),
         _ => Err(crate::tr_fmt!("touche inconnue « {k} »", "unknown key “{k}”")),
     }
 }
@@ -377,10 +418,79 @@ pub enum Command {
     /// console (CLI) et sa vue Fichiers (GUI) ; Ctrl+Maj+F par défaut.
     #[serde(rename = "console-fichiers")]
     ToggleConsoleFiles,
+    // 7.1.5 : anciens raccourcis FIXES, devenus modifiables (mêmes défauts), et
+    // nouveaux raccourcis de la console (Ctrl+C, Ctrl+X, Ctrl+A, Ctrl+Maj+A).
+    // Clés AJOUTÉES : une version antérieure les ignore, sans rien perdre d'autre.
+    #[serde(rename = "nouveau-terminal")]
+    NewTerminal,
+    #[serde(rename = "fermer-onglet")]
+    CloseTab,
+    #[serde(rename = "cote-a-cote")]
+    SideBySide,
+    /// Toujours pourvue d'un raccourci : c'est la sortie du mode épuré.
+    #[serde(rename = "palette")]
+    Palette,
+    /// Sélection copiée et retirée ; sans sélection, la touche part au serveur
+    /// (Ctrl+C interrompt).
+    #[serde(rename = "console-copier")]
+    TermCopy,
+    /// Copie seulement ; sans sélection : rien (jamais envoyé au serveur).
+    #[serde(rename = "console-copier-2")]
+    TermCopyOnly,
+    /// Copie ; efface seulement la commande en cours de frappe, sélectionnée en entier.
+    #[serde(rename = "console-couper")]
+    TermCut,
+    #[serde(rename = "console-coller")]
+    TermPaste,
+    #[serde(rename = "console-coller-2")]
+    TermPaste2,
+    #[serde(rename = "console-coller-3")]
+    TermPaste3,
+    #[serde(rename = "console-tout-selectionner")]
+    TermSelectAll,
+    /// La commande en cours de frappe, sans l'invite (aucun raccourci au départ).
+    #[serde(rename = "console-selectionner-commande")]
+    TermSelectCommand,
+    /// Envoie ^A au serveur (ce que Ctrl+A faisait jusqu'à la 7.1.4).
+    #[serde(rename = "console-debut-ligne")]
+    TermLineStart,
+    #[serde(rename = "console-taille-texte")]
+    TermTextSize,
+    #[serde(rename = "fichiers-renommer")]
+    FilesRename,
+    #[serde(rename = "fichiers-copier")]
+    FilesCopy,
+    #[serde(rename = "fichiers-deplacer")]
+    FilesMove,
+    #[serde(rename = "fichiers-nouveau-dossier")]
+    FilesMkdir,
+    #[serde(rename = "fichiers-supprimer")]
+    FilesDelete,
+    #[serde(rename = "fichiers-supprimer-2")]
+    FilesDelete2,
+    #[serde(rename = "fichiers-proprietes")]
+    FilesProps,
+    #[serde(rename = "fichiers-caches")]
+    FilesHidden,
+    #[serde(rename = "fichiers-tout-selectionner")]
+    FilesSelectAll,
+    #[serde(rename = "fichiers-actualiser")]
+    FilesRefresh,
+}
+
+/// 7.1.5 : où un raccourci se déclenche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Partout dans la fenêtre (commandes de l'application, actions).
+    Global,
+    /// Dans une console.
+    Terminal,
+    /// Dans la vue Fichiers (prioritaire sur `Global`).
+    Files,
 }
 
 impl Command {
-    pub const ALL: [Command; 19] = [
+    pub const ALL: [Command; 43] = [
         Command::LockNow,
         Command::RefreshStatuses,
         Command::NewSession,
@@ -400,7 +510,84 @@ impl Command {
         Command::GoSession8,
         Command::GoSession9,
         Command::ToggleConsoleFiles,
+        Command::NewTerminal,
+        Command::CloseTab,
+        Command::SideBySide,
+        Command::Palette,
+        Command::TermCopy,
+        Command::TermCopyOnly,
+        Command::TermCut,
+        Command::TermPaste,
+        Command::TermPaste2,
+        Command::TermPaste3,
+        Command::TermSelectAll,
+        Command::TermSelectCommand,
+        Command::TermLineStart,
+        Command::TermTextSize,
+        Command::FilesRename,
+        Command::FilesCopy,
+        Command::FilesMove,
+        Command::FilesMkdir,
+        Command::FilesDelete,
+        Command::FilesDelete2,
+        Command::FilesProps,
+        Command::FilesHidden,
+        Command::FilesSelectAll,
+        Command::FilesRefresh,
     ];
+
+    /// 7.1.5 : portée du raccourci.
+    #[must_use]
+    pub fn scope(self) -> Scope {
+        use Command as C;
+        match self {
+            C::TermCopy
+            | C::TermCopyOnly
+            | C::TermCut
+            | C::TermPaste
+            | C::TermPaste2
+            | C::TermPaste3
+            | C::TermSelectAll
+            | C::TermSelectCommand
+            | C::TermLineStart
+            | C::TermTextSize => Scope::Terminal,
+            C::FilesRename
+            | C::FilesCopy
+            | C::FilesMove
+            | C::FilesMkdir
+            | C::FilesDelete
+            | C::FilesDelete2
+            | C::FilesProps
+            | C::FilesHidden
+            | C::FilesSelectAll
+            | C::FilesRefresh => Scope::Files,
+            _ => Scope::Global,
+        }
+    }
+
+    /// 7.1.5 : une combinaison qui ne déclencherait JAMAIS cette commande est
+    /// refusée : dans une console, sans Ctrl ni touche F ; dans la vue Fichiers, une
+    /// touche de navigation. La touche Windows n'est pas transmise aux deux vues.
+    /// La palette doit pouvoir s'ouvrir partout et sur tout clavier (audit S-1) :
+    /// jamais une combinaison prise par Windows (Alt+F4, Ctrl+Échap) ou introuvable
+    /// (chiffres compris : sur un AZERTY, il faut Maj ou le pavé numérique).
+    #[must_use]
+    pub fn accepts(self, combo: &Combo) -> bool {
+        match (self, self.scope()) {
+            (Command::Palette, _) => {
+                !combo.alt
+                    && !combo.win
+                    && match combo.key {
+                        Key::Char(c) => combo.ctrl && c.is_ascii_uppercase(),
+                        Key::F(n) => (1..=12).contains(&n),
+                        _ => false,
+                    }
+            }
+            (_, Scope::Terminal) => !combo.win && combo.should_trigger(true),
+            (_, Scope::Files) => !combo.win && !combo.is_navigation(),
+            (_, Scope::Global) => true,
+        }
+    }
 
     /// V7 F : commande « aller à la session `n` » (1 à 9 ; `None` sinon).
     pub fn go_session(n: usize) -> Option<Command> {
@@ -450,20 +637,98 @@ impl Command {
                 "Basculer console / Fichiers (connexion active)",
                 "Switch console / Files (active connection)",
             ),
+            Command::NewTerminal => tr("Nouveau terminal", "New terminal"),
+            Command::CloseTab => tr("Fermer l'onglet", "Close tab"),
+            Command::SideBySide => tr("Côte à côte (activer / quitter)", "Side by side (enter / leave)"),
+            Command::Palette => tr("Palette de commandes", "Command palette"),
+            Command::TermCopy => tr(
+                "Console : copier la sélection (sans sélection : interrompre)",
+                "Console: copy the selection (no selection: interrupt)",
+            ),
+            Command::TermCopyOnly => tr(
+                "Console : copier la sélection (second raccourci)",
+                "Console: copy the selection (second shortcut)",
+            ),
+            Command::TermCut => tr("Console : couper la commande tapée", "Console: cut the typed command"),
+            Command::TermPaste => tr("Console : coller", "Console: paste"),
+            Command::TermPaste2 => {
+                tr("Console : coller (deuxième raccourci)", "Console: paste (second shortcut)")
+            }
+            Command::TermPaste3 => {
+                tr("Console : coller (troisième raccourci)", "Console: paste (third shortcut)")
+            }
+            Command::TermSelectAll => tr(
+                "Console : tout sélectionner (historique compris)",
+                "Console: select all (including history)",
+            ),
+            Command::TermSelectCommand => {
+                tr("Console : sélectionner la commande tapée", "Console: select the typed command")
+            }
+            Command::TermLineStart => {
+                tr("Console : aller au début de la ligne", "Console: go to the start of the line")
+            }
+            Command::TermTextSize => tr("Console : taille du texte par défaut", "Console: default text size"),
+            Command::FilesRename => tr("Fichiers : renommer", "Files: rename"),
+            Command::FilesCopy => {
+                tr("Fichiers : copier vers l'autre panneau", "Files: copy to the other pane")
+            }
+            Command::FilesMove => {
+                tr("Fichiers : déplacer vers l'autre panneau", "Files: move to the other pane")
+            }
+            Command::FilesMkdir => tr("Fichiers : nouveau dossier", "Files: new folder"),
+            Command::FilesDelete => tr("Fichiers : supprimer", "Files: delete"),
+            Command::FilesDelete2 => {
+                tr("Fichiers : supprimer (second raccourci)", "Files: delete (second shortcut)")
+            }
+            Command::FilesProps => tr("Fichiers : propriétés", "Files: properties"),
+            Command::FilesHidden => {
+                tr("Fichiers : afficher / masquer les fichiers cachés", "Files: show / hide hidden files")
+            }
+            Command::FilesSelectAll => tr("Fichiers : tout sélectionner", "Files: select all"),
+            Command::FilesRefresh => tr("Fichiers : actualiser", "Files: refresh"),
         }
     }
 
     /// Raccourci par défaut (V7 : appliqué aussi quand la clé est ABSENTE de
     /// `raccourcis.json` ; `""` = non assigné, choix de l'utilisateur).
     pub fn default_combo(self) -> Option<Combo> {
+        let plain = |k: Key| Some(Combo::new(false, false, false, k));
+        let ctrl = |c: char| Some(Combo::new(true, false, false, Key::Char(c)));
+        let ctrl_shift = |c: char| Some(Combo::new(true, false, true, Key::Char(c)));
         match self {
+            Command::NewTerminal => ctrl_shift('T'),
+            Command::CloseTab => ctrl_shift('W'),
+            Command::SideBySide => ctrl_shift('D'),
+            Command::Palette => ctrl_shift('P'),
+            Command::TermCopy => ctrl('C'),
+            Command::TermCopyOnly => ctrl_shift('C'),
+            Command::TermCut => ctrl('X'),
+            Command::TermPaste => ctrl('V'),
+            Command::TermPaste2 => ctrl_shift('V'),
+            Command::TermPaste3 => Some(Combo::new(false, false, true, Key::Insert)),
+            Command::TermSelectAll | Command::FilesSelectAll => ctrl('A'),
+            Command::TermLineStart => ctrl_shift('A'),
+            Command::TermTextSize => ctrl('0'),
+            Command::FilesRename => plain(Key::F(2)),
+            Command::FilesCopy => plain(Key::F(5)),
+            Command::FilesMove => plain(Key::F(6)),
+            Command::FilesMkdir => plain(Key::F(7)),
+            Command::FilesDelete => plain(Key::F(8)),
+            Command::FilesDelete2 => plain(Key::Delete),
+            Command::FilesProps => Some(Combo::new(false, true, false, Key::Enter)),
+            Command::FilesHidden => Some(Combo::new(true, true, false, Key::Char('H'))),
+            Command::FilesRefresh => ctrl('R'),
             Command::RefreshStatuses => Some(Combo::new(false, false, false, Key::F(5))),
             Command::ToggleFullscreen => Some(Combo::new(false, false, false, Key::F(11))),
             Command::ToggleCleanView => Some(Combo::new(true, false, true, Key::F(11))),
             Command::NextSession => Some(Combo::new(true, false, false, Key::Tab)),
             Command::PrevSession => Some(Combo::new(true, false, true, Key::Tab)),
             Command::ToggleConsoleFiles => Some(Combo::new(true, false, true, Key::Char('F'))),
-            Command::LockNow | Command::NewSession | Command::Connect | Command::OpenSftp => None,
+            Command::LockNow
+            | Command::NewSession
+            | Command::Connect
+            | Command::OpenSftp
+            | Command::TermSelectCommand => None,
             other => {
                 let n = other.session_number()?;
                 Some(Combo::new(true, false, false, Key::F(u8::try_from(n).ok()?)))
@@ -481,8 +746,8 @@ impl Command {
                 "This key is consumed by Sentier, including in a terminal: it is no longer sent to remote programs (F11 by default). Esc does not leave full screen. Full screen is not saved: Sentier always starts windowed.",
             )),
             Command::ToggleCleanView => Some(tr(
-                "Un seul raccourci pour tout : plein écran ET seules les sessions (consoles et vues Fichiers, avec leurs onglets) ; menu, barre d'outils, liste des sessions, panneaux, barre d'actions, barre d'état et icônes masqués. Le même raccourci (Ctrl+Maj+F11 par défaut) ou la palette (Ctrl+Maj+P) rétablit tout comme avant. Touche consommée par Sentier, y compris dans un terminal. Non enregistré.",
-                "One shortcut for everything: full screen AND only sessions (consoles and Files views, with their tabs); menu, toolbar, session list, panels, action bar, status bar and icons hidden. The same shortcut (Ctrl+Shift+F11 by default) or the palette (Ctrl+Shift+P) restores everything as before. Key consumed by Sentier, including in a terminal. Not saved.",
+                "Un seul raccourci pour tout : plein écran ET seules les sessions (consoles et vues Fichiers, avec leurs onglets) ; menu, barre d'outils, liste des sessions, panneaux, barre d'actions, barre d'état et icônes masqués. Le même raccourci (Ctrl+Maj+F11 par défaut) ou la palette (Ctrl+Maj+P par défaut) rétablit tout comme avant. Touche consommée par Sentier, y compris dans un terminal. Non enregistré.",
+                "One shortcut for everything: full screen AND only sessions (consoles and Files views, with their tabs); menu, toolbar, session list, panels, action bar, status bar and icons hidden. The same shortcut (Ctrl+Shift+F11 by default) or the palette (Ctrl+Shift+P by default) restores everything as before. Key consumed by Sentier, including in a terminal. Not saved.",
             )),
             Command::NextSession | Command::PrevSession => Some(tr(
                 "Parcourt TOUTES les sessions (consoles et vues Fichiers) dans l'ordre des onglets, des deux groupes en côte à côte, avec bouclage ; le clavier suit la session choisie. Ctrl+Tab et Ctrl+Maj+Tab n'ont aucun encodage dans un terminal : rien n'est envoyé au distant. Dans les Réglages, Ctrl+Tab change d'onglet.",
@@ -491,6 +756,42 @@ impl Command {
             Command::ToggleConsoleFiles => Some(tr(
                 "Pour la connexion de la session active : passe de sa console à sa vue Fichiers et inversement ; ouvre l'autre vue si elle n'existe pas (connexion active seulement, jamais de nouvelle connexion). Ctrl+Maj+F par défaut : Ctrl+F reste envoyé au distant.",
                 "For the connection of the active session: switches from its console to its Files view and back; opens the other view if missing (active connection only, never a new connection). Ctrl+Shift+F by default: Ctrl+F is still sent to the remote.",
+            )),
+            Command::Palette => Some(tr(
+                "Modifiable, mais jamais vide : la palette est la sortie du mode épuré. Il lui faut Ctrl ou une touche F, pour s'ouvrir aussi depuis une console.",
+                "Can be changed, but never left empty: the palette is the way out of clean view. It needs Ctrl or an F key, so that it also opens from a console.",
+            )),
+            Command::TermCopy => Some(tr(
+                "Avec une sélection : copie, puis retire la sélection ; rien n'est envoyé au serveur. Sans sélection : la touche part au serveur (Ctrl+C interrompt le programme en cours).",
+                "With a selection: copies, then clears the selection; nothing is sent to the server. Without a selection: the key is sent to the server (Ctrl+C interrupts the running program).",
+            )),
+            Command::TermCopyOnly => Some(tr(
+                "Copie la sélection et la garde ; sans sélection, rien n'est envoyé au serveur.",
+                "Copies the selection and keeps it; without a selection, nothing is sent to the server.",
+            )),
+            Command::TermCut => Some(tr(
+                "Copie la commande que vous tapez, sélectionnée en entier, puis l'efface (un Retour arrière par caractère, envoyé au serveur). Toute autre sélection est seulement copiée : le texte déjà affiché ne peut pas être retiré. Sans sélection : coupe le texte que vous venez de coller, s'il est en surbrillance ; sinon, rien n'est envoyé. Dans un programme plein écran, la touche part au serveur (Ctrl+X quitte nano).",
+                "Copies the command you are typing, when fully selected, then erases it (one Backspace per character, sent to the server). Any other selection is only copied: text already displayed cannot be removed. Without a selection: cuts the text you have just pasted, if it is highlighted; otherwise, nothing is sent. In a full-screen program, the key is sent to the server (Ctrl+X exits nano).",
+            )),
+            Command::TermPaste | Command::TermPaste2 | Command::TermPaste3 => Some(tr(
+                "Trois raccourcis pour la même commande. La case « Ctrl+V envoyé au distant » (page Comportement) a la priorité sur Ctrl+V.",
+                "Three shortcuts for the same command. The “Ctrl+V sent to the remote” box (Behavior page) takes priority over Ctrl+V.",
+            )),
+            Command::TermSelectAll => Some(tr(
+                "Sélectionne d'abord la commande que vous tapez, puis tout le texte au second appui, historique compris ; tout dès le premier appui si la case de la page Comportement est décochée. Dans un programme plein écran (vim, nano, tmux), la touche part au serveur. Début de ligne : touche Début, ou « aller au début de la ligne ».",
+                "Selects the command you are typing first, then all the text on the second press, including history; everything on the first press if the box on the Behavior page is cleared. In a full-screen program (vim, nano, tmux), the key is sent to the server. Start of line: Home key, or “go to the start of the line”.",
+            )),
+            Command::TermSelectCommand => Some(tr(
+                "Toujours la commande que vous tapez, sans l'invite, quel que soit le réglage de la page Comportement ; la ligne entière si Sentier ne reconnaît pas l'invite. Dans un programme plein écran, la touche part au serveur.",
+                "Always the command you are typing, without the prompt, whatever the setting on the Behavior page; the whole line if Sentier does not recognize the prompt. In a full-screen program, the key is sent to the server.",
+            )),
+            Command::TermLineStart => Some(tr(
+                "Envoie Ctrl+A au serveur, comme la touche Début dans un shell ; sert aussi au préfixe Ctrl+A de GNU screen.",
+                "Sends Ctrl+A to the server, like the Home key in a shell; also useful for GNU screen's Ctrl+A prefix.",
+            )),
+            Command::TermTextSize => Some(tr(
+                "Seulement si le zoom à la molette est actif (page Comportement) ; sinon la touche part au serveur.",
+                "Only when wheel zoom is on (Behavior page); otherwise the key is sent to the server.",
             )),
             c if c.session_number().is_some() => Some(tr(
                 "Session N dans l'ordre des onglets (consoles et vues Fichiers, groupe 1 puis groupe 2) ; sans effet s'il n'y a pas de session N. Ctrl+F1 à Ctrl+F9 par défaut : ces touches ne sont plus envoyées au distant (byobu les utilise : réassignez-les ou effacez-les ici si besoin).",
@@ -513,70 +814,28 @@ pub enum Owner {
     Action(u64),
 }
 
-/// Portée d'un raccourci fixe de la V1.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FixedScope {
-    /// Partout (onglets, disposition) : bloquant.
-    Global,
-    /// Dans un terminal : bloquant (le terminal a priorité).
-    Terminal,
-    /// Dans la vue Fichiers seulement : avertissement.
-    Files,
-}
+impl Owner {
+    /// Portée : une action se déclenche partout.
+    #[must_use]
+    pub fn scope(self) -> Scope {
+        match self {
+            Owner::Command(c) => c.scope(),
+            Owner::Action(_) => Scope::Global,
+        }
+    }
 
-/// Raccourcis fixes de la V1 (prioritaires).
-pub fn fixed_shortcuts() -> Vec<(Combo, &'static str, FixedScope)> {
-    use FixedScope::*;
-    use Key::*;
-    vec![
-        (Combo::new(true, false, true, Char('T')), tr("nouveau terminal", "new terminal"), Global),
-        (Combo::new(true, false, true, Char('W')), tr("fermer l'onglet", "close tab"), Global),
-        (Combo::new(true, false, true, Char('D')), tr("côte à côte", "side by side"), Global),
-        (Combo::new(true, false, true, Char('P')), tr("palette de commandes", "command palette"), Global),
-        (Combo::new(true, false, true, Char('C')), tr("copier (terminal)", "copy (terminal)"), Terminal),
-        (Combo::new(true, false, true, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
-        (Combo::new(false, false, true, Insert), tr("coller (terminal)", "paste (terminal)"), Terminal),
-        // 7.1.3 : Ctrl+V colle (ou part au distant si le réglage `ctrl_v_remote` le demande) :
-        // le terminal a priorité dans les deux cas.
-        (Combo::new(true, false, false, Char('V')), tr("coller (terminal)", "paste (terminal)"), Terminal),
-        // V6 : taille du texte par défaut (zoom à la molette actif).
-        (
-            Combo::new(true, false, false, Char('0')),
-            tr("taille du texte par défaut (terminal)", "reset text size (terminal)"),
-            Terminal,
-        ),
-        (Combo::new(false, false, false, F(2)), tr("renommer (Fichiers)", "rename (Files)"), Files),
-        (Combo::new(false, false, false, F(5)), tr("copier (Fichiers)", "copy (Files)"), Files),
-        (Combo::new(false, false, false, F(6)), tr("déplacer (Fichiers)", "move (Files)"), Files),
-        (
-            Combo::new(false, false, false, F(7)),
-            tr("nouveau dossier (Fichiers)", "new folder (Files)"),
-            Files,
-        ),
-        (Combo::new(false, false, false, F(8)), tr("supprimer (Fichiers)", "delete (Files)"), Files),
-        (Combo::new(false, false, false, Delete), tr("supprimer (Fichiers)", "delete (Files)"), Files),
-        (Combo::new(false, true, false, Enter), tr("propriétés (Fichiers)", "properties (Files)"), Files),
-        (
-            Combo::new(true, true, false, Char('H')),
-            tr("fichiers cachés (Fichiers)", "hidden files (Files)"),
-            Files,
-        ),
-        (
-            Combo::new(true, false, false, Char('A')),
-            tr("tout sélectionner (Fichiers)", "select all (Files)"),
-            Files,
-        ),
-        (Combo::new(true, false, false, Char('R')), tr("actualiser (Fichiers)", "refresh (Files)"), Files),
-    ]
-}
+    fn is_palette(self) -> bool {
+        self == Owner::Command(Command::Palette)
+    }
 
-/// 7.1.3 : Ctrl+V SEUL (ni Alt ni Maj ; Slint livre la lettre) colle dans un
-/// terminal, comme Ctrl+Maj+V. `to_remote` (réglage `ctrl_v_remote`, désactivé
-/// par défaut) le rend au distant (^V, 0x16). Audit Ra-1 : JAMAIS U+0016, qui
-/// est pour Slint la touche Ctrl droit seule.
-#[must_use]
-pub fn ctrl_v_pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
-    ctrl && !alt && !shift && !to_remote && matches!(text, "v" | "V")
+    /// Deux propriétaires d'une MÊME combinaison se gênent-ils ? Même portée, ou
+    /// console et partout. La palette ne partage avec personne (elle doit
+    /// s'ouvrir de partout) ; la vue Fichiers partage avec le reste.
+    #[must_use]
+    pub fn excludes(self, other: Owner) -> bool {
+        let files = |o: Owner| o.scope() == Scope::Files;
+        self.is_palette() || other.is_palette() || files(self) == files(other)
+    }
 }
 
 /// Conflit détecté pour une assignation.
@@ -584,22 +843,30 @@ pub fn ctrl_v_pastes(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: 
 pub enum Conflict {
     /// (1) Déjà assigné ailleurs : proposer « Réaffecter ».
     Assigned(Owner),
-    /// (2) Raccourci fixe de l'application.
-    Fixed { what: &'static str, scope: FixedScope },
+    /// (2) Combinaison de la palette, qui ne peut pas rester sans raccourci.
+    Palette,
+    /// (2) Ne déclencherait jamais la commande (`Command::accepts`).
+    Unusable(Scope),
     /// (3) Produit un caractère : ne se déclenchera pas dans un terminal ou un champ.
     ProducesInput,
     /// (4) Réservé par Windows ou un autre programme (sonde).
     System,
+    /// (5) Aussi celle d'une commande de la vue Fichiers, qui y garde la priorité.
+    KeptInFiles(Owner),
+    /// (5) Aussi celle d'une commande générale, masquée dans la vue Fichiers.
+    HiddenInFiles(Owner),
 }
 
 impl Conflict {
+    /// Refusé sans recours (rien à réaffecter).
+    #[must_use]
+    pub fn is_refusal(&self) -> bool {
+        matches!(self, Conflict::Palette | Conflict::Unusable(_))
+    }
+
     /// Bloquant : l'assignation est refusée telle quelle (« Réaffecter » pour 1).
     pub fn is_blocking(&self) -> bool {
-        match self {
-            Conflict::Assigned(_) => true,
-            Conflict::Fixed { scope, .. } => *scope != FixedScope::Files,
-            Conflict::ProducesInput | Conflict::System => false,
-        }
+        self.is_refusal() || matches!(self, Conflict::Assigned(_))
     }
 
     pub fn explain(&self, owner_name: impl Fn(Owner) -> String) -> String {
@@ -608,25 +875,50 @@ impl Conflict {
                 let who = owner_name(*o);
                 crate::tr_fmt!("Déjà assigné à « {who} ».", "Already assigned to “{who}”.")
             }
-            Conflict::Fixed { what, scope: FixedScope::Files } => {
-                crate::tr_fmt!(
-                    "Raccourci fixe de la vue Fichiers ({what}) : il y garde son rôle.",
-                    "Built-in shortcut of the Files view ({what}): it keeps its role there."
-                )
-            }
-            Conflict::Fixed { what, .. } => crate::tr_fmt!(
-                "Raccourci fixe de l'application ({what}) : prioritaire.",
-                "Built-in application shortcut ({what}): takes priority."
-            ),
-            Conflict::ProducesInput => {
-                tr(
+            Conflict::Palette => tr(
+                "C'est le raccourci de la palette de commandes, qui doit toujours en garder un : donnez-lui d'abord une autre combinaison.",
+                "This is the command palette's shortcut, and the palette must always keep one: give it another combination first.",
+            )
+            .into(),
+            Conflict::Unusable(Scope::Files) => tr(
+                "Touche de navigation de la vue Fichiers : elle ne peut pas être modifiée.",
+                "Navigation key of the Files view: it cannot be changed.",
+            )
+            .into(),
+            // Seule la palette (portée générale) est dans ce cas.
+            Conflict::Unusable(Scope::Global) => tr(
+                "La palette de commandes doit pouvoir s'ouvrir partout : choisissez Ctrl avec une lettre, ou F1 à F12, sans Alt.",
+                "The command palette must open from anywhere: choose Ctrl with a letter, or F1 to F12, without Alt.",
+            )
+            .into(),
+            Conflict::Unusable(Scope::Terminal) => tr(
+                "Cette combinaison ne se déclencherait jamais dans une console : il faut Ctrl (sans Alt) ou une touche F, sans la touche Windows.",
+                "This combination would never trigger in a console: it needs Ctrl (without Alt) or an F key, without the Windows key.",
+            )
+            .into(),
+            Conflict::ProducesInput => tr(
                 "Cette combinaison produit un caractère : elle ne se déclenchera pas dans un terminal ou un champ de saisie.",
                 "This combination types a character: it will not trigger in a terminal or a text field.",
             )
-            .into()
+            .into(),
+            Conflict::System => tr(
+                "Combinaison réservée par Windows ou par un autre programme.",
+                "Combination reserved by Windows or by another program.",
+            )
+            .into(),
+            Conflict::KeptInFiles(o) => {
+                let who = owner_name(*o);
+                crate::tr_fmt!(
+                    "Aussi utilisé par « {who} », qui garde la priorité dans la vue Fichiers.",
+                    "Also used by “{who}”, which keeps priority in the Files view."
+                )
             }
-            Conflict::System => {
-                tr("Combinaison réservée par Windows ou par un autre programme.", "Combination reserved by Windows or by another program.").into()
+            Conflict::HiddenInFiles(o) => {
+                let who = owner_name(*o);
+                crate::tr_fmt!(
+                    "Aussi utilisé par « {who} », qui ne se déclenchera pas dans la vue Fichiers.",
+                    "Also used by “{who}”, which will not trigger in the Files view."
+                )
             }
         }
     }
@@ -641,35 +933,28 @@ pub fn classify(
     os_free: Option<bool>,
 ) -> Vec<Conflict> {
     let mut out = Vec::new();
-    for (o, c) in assigned {
-        if *o != me && c == combo {
-            out.push(Conflict::Assigned(*o));
+    if let Owner::Command(c) = me {
+        if !c.accepts(combo) {
+            out.push(Conflict::Unusable(c.scope()));
         }
     }
-    for (c, what, scope) in fixed_shortcuts() {
-        if c == *combo {
-            out.push(Conflict::Fixed { what, scope });
+    for o in assigned.iter().filter(|(o, c)| *o != me && c == combo).map(|(o, _)| *o) {
+        match (o.scope(), me.scope()) {
+            _ if o.is_palette() => out.push(Conflict::Palette),
+            _ if me.excludes(o) => out.push(Conflict::Assigned(o)),
+            (Scope::Files, Scope::Global) => out.push(Conflict::KeptInFiles(o)),
+            (Scope::Global, Scope::Files) => out.push(Conflict::HiddenInFiles(o)),
+            // Console et vue Fichiers : jamais actives en même temps.
+            _ => {}
         }
     }
-    if combo.produces_input() {
+    if me.scope() != Scope::Files && combo.produces_input() {
         out.push(Conflict::ProducesInput);
     }
     if os_free == Some(false) {
         out.push(Conflict::System);
     }
     out
-}
-
-/// Raccourci fixe (prioritaire) correspondant à `combo` dans le contexte donné.
-pub fn fixed_in_context(combo: &Combo, in_terminal: bool, in_files: bool) -> bool {
-    fixed_shortcuts().iter().any(|(c, _, scope)| {
-        c == combo
-            && match scope {
-                FixedScope::Global => true,
-                FixedScope::Terminal => in_terminal,
-                FixedScope::Files => in_files,
-            }
-    })
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -699,7 +984,9 @@ impl Default for Bindings {
 impl Bindings {
     /// V7 : construction commune (fichier, import de sauvegarde) : entrée
     /// valide → assignée ; `""` → non assignée ; clé ABSENTE → défaut ;
-    /// clé inconnue ou combinaison invalide → écartée (comptée). Au plus
+    /// clé inconnue ou combinaison invalide → écartée (comptée) ; 7.1.5 :
+    /// combinaison qui ne déclencherait jamais la commande → écartée (défaut) ;
+    /// palette vide → défaut (elle garde toujours un raccourci). Au plus
     /// `MAX_SHORTCUTS` entrées examinées.
     pub fn from_entries<K: AsRef<str>, V: AsRef<str>>(
         entries: impl IntoIterator<Item = (K, V)>,
@@ -717,11 +1004,11 @@ impl Bindings {
             let (k, v) = (k.as_ref(), v.as_ref());
             let cmd = serde_json::from_value::<Command>(serde_json::Value::String(k.to_owned()));
             match (cmd, Combo::parse(v)) {
-                (Ok(c), Ok(combo)) => {
+                (Ok(c), Ok(combo)) if c.accepts(&combo) => {
                     map.insert(c, combo);
                     seen.insert(c);
                 }
-                (Ok(c), Err(_)) if v.trim().is_empty() => {
+                (Ok(c), Err(_)) if v.trim().is_empty() && c != Command::Palette => {
                     seen.insert(c);
                 }
                 _ if v.trim().is_empty() => {}
@@ -740,12 +1027,37 @@ impl Bindings {
         (Bindings { map, defaulted }, rejected)
     }
 
+    /// 7.1.5 : commande de la portée `scope` assignée à `combo`.
+    #[must_use]
+    pub fn command_for(&self, combo: &Combo, scope: Scope) -> Option<Command> {
+        self.map.iter().find(|(c, k)| *k == combo && c.scope() == scope).map(|(c, _)| *c)
+    }
+
+    /// 7.1.5 : commande de la CONSOLE pour une frappe (avant tout envoi au
+    /// serveur). Le réglage `ctrl_v_remote` rend Ctrl+V au serveur (^V, 0x16).
+    /// Audit 7.1.3 Ra-1 : une touche de modificateur seule (Ctrl droit, livré
+    /// comme U+0016) n'est jamais une combinaison.
+    #[must_use]
+    pub fn terminal_command(&self, p: &KeyPress<'_>, ctrl_v_remote: bool) -> Option<Command> {
+        let combo = Combo::from_press(p)?;
+        if !combo.should_trigger(true) {
+            return None;
+        }
+        let c = self.command_for(&combo, Scope::Terminal)?;
+        let paste = matches!(c, Command::TermPaste | Command::TermPaste2 | Command::TermPaste3);
+        let ctrl_v = combo == Combo::new(true, false, false, Key::Char('V'));
+        (!(ctrl_v_remote && paste && ctrl_v)).then_some(c)
+    }
+
+    /// 7.1.5 : commande de la VUE FICHIERS pour une frappe exacte.
+    #[must_use]
+    pub fn files_command(&self, p: &KeyPress<'_>) -> Option<Command> {
+        self.command_for(&Combo::from_press(p)?, Scope::Files)
+    }
+
     /// Charge ; entrées invalides écartées (message). Absent → défauts ;
     /// V7 : clé absente → défaut de cette commande.
     pub fn load(path: &Path) -> (Bindings, Option<String>) {
-        if !path.exists() {
-            return (Bindings::default(), None);
-        }
         let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
         let mut warning = l.warning;
         let (b, rejected) = Bindings::from_entries(&l.value.raccourcis);
@@ -774,9 +1086,11 @@ impl Bindings {
 }
 
 /// Revérifie un ensemble d'assignations (au chargement) : les conflits
-/// bloquants (doublon, fixe global/terminal, texte invalide) sont vidés.
+/// bloquants (doublon dans une même portée, raccourci de la palette, texte
+/// invalide) sont vidés. La palette passe la première : jamais vidée.
 /// Renvoie les propriétaires vidés avec la raison.
 pub fn recheck(assigned: &mut Vec<(Owner, Combo)>) -> Vec<(Owner, String)> {
+    assigned.sort_by_key(|(o, _)| !o.is_palette());
     let mut cleared = Vec::new();
     let mut kept: Vec<(Owner, Combo)> = Vec::new();
     for (o, c) in assigned.drain(..) {
@@ -785,8 +1099,8 @@ pub fn recheck(assigned: &mut Vec<(Owner, Combo)>) -> Vec<(Owner, String)> {
             let c = c.display_label();
             let why = match b {
                 Conflict::Assigned(_) => crate::tr_fmt!("{c} : déjà utilisé", "{c}: already in use"),
-                Conflict::Fixed { what, .. } => {
-                    crate::tr_fmt!("{c} : raccourci fixe ({what})", "{c}: built-in shortcut ({what})")
+                Conflict::Palette => {
+                    crate::tr_fmt!("{c} : raccourci de la palette", "{c}: command palette shortcut")
                 }
                 _ => crate::tr_fmt!("{c} : conflit", "{c}: conflict"),
             };
@@ -799,19 +1113,53 @@ pub fn recheck(assigned: &mut Vec<(Owner, Combo)>) -> Vec<(Owner, String)> {
     cleared
 }
 
+/// Traduction des touches de Slint, incluse pour les tests seulement (`core` ne
+/// connaît pas ce codage).
+#[cfg(test)]
+#[path = "../../app/src/slint_keys.rs"]
+mod slint_keys;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
 
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("raccourcis-v715");
+        let p = d.path().join("raccourcis.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Bindings::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
+
+    /// Frappe telle que Slint la livre → combinaison.
+    fn from_slint(text: &str, ctrl: bool, alt: bool, shift: bool, win: bool) -> Option<Combo> {
+        Combo::from_press(&slint_keys::key_press(text, ctrl, alt, shift, win))
+    }
+
+    /// Frappe telle que Slint la livre → « Ctrl+V colle » (raccourcis par défaut).
+    fn ctrl_v(text: &str, ctrl: bool, alt: bool, shift: bool, to_remote: bool) -> bool {
+        let p = slint_keys::key_press(text, ctrl, alt, shift, false);
+        Bindings::default().terminal_command(&p, to_remote) == Some(Command::TermPaste)
+    }
+
+    /// Assignations par défaut (ce que voit `classify` au premier démarrage).
+    fn defaults() -> Vec<(Owner, Combo)> {
+        Bindings::default().map.iter().map(|(c, k)| (Owner::Command(*c), *k)).collect()
+    }
+
     #[test]
     fn v713_ctrl_v_pastes_never_sends_ctrl_v() {
         // Avant 7.1.3 : Ctrl+V seul partait au distant (^V, 0x16).
         for t in ["v", "V"] {
-            assert!(ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+            assert!(ctrl_v(t, true, false, false, false), "{t:?}");
             // Réglage « Ctrl+V au distant » : la touche n'est plus un collage.
-            assert!(!ctrl_v_pastes(t, true, false, false, true), "{t:?}");
+            assert!(!ctrl_v(t, true, false, false, true), "{t:?}");
         }
         // Ctrl+Maj+V (collage fixe), AltGr, Alt, touche seule, autre lettre : pas ce raccourci.
         for (t, c, a, s) in [
@@ -820,21 +1168,20 @@ mod tests {
             ("v", false, true, false),
             ("v", false, false, false),
         ] {
-            assert!(!ctrl_v_pastes(t, c, a, s, false), "{t:?} {c} {a} {s}");
+            assert!(!ctrl_v(t, c, a, s, false), "{t:?} {c} {a} {s}");
         }
         for t in ["c", "\u{3}", "vv", "", "\u{11}"] {
-            assert!(!ctrl_v_pastes(t, true, false, false, false), "{t:?}");
+            assert!(!ctrl_v(t, true, false, false, false), "{t:?}");
         }
         // Audit 7.1.3 Ra-1 : U+0016 est, pour Slint, la touche Ctrl DROIT
         // (`Key::ControlR`), livrée avec ctrl = vrai : l'appuyer seule (avant Ctrl+C)
         // ne doit jamais coller. Ctrl+V arrive toujours comme la lettre « v ».
-        assert!(!ctrl_v_pastes("\u{16}", true, false, false, false), "Ctrl droit seul");
-        // Ctrl+V est un raccourci fixe du terminal : jamais assigné à une commande en silence.
+        assert!(!ctrl_v("\u{16}", true, false, false, false), "Ctrl droit seul");
+        // Ctrl+V est pris par la console : jamais assigné à une commande en silence.
         let combo = Combo::new(true, false, false, Key::Char('V'));
-        assert!(fixed_in_context(&combo, true, false));
-        assert!(!fixed_in_context(&combo, false, false));
-        let c = classify(&combo, &[], Owner::Action(1), None);
-        assert!(c.iter().any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. })));
+        assert_eq!(Command::TermPaste.scope(), Scope::Terminal);
+        let c = classify(&combo, &defaults(), Owner::Action(1), None);
+        assert_eq!(c, [Conflict::Assigned(Owner::Command(Command::TermPaste))]);
         assert!(c.iter().any(Conflict::is_blocking));
     }
 
@@ -880,20 +1227,20 @@ mod tests {
 
     #[test]
     fn from_slint_events() {
-        let c = Combo::from_slint("\u{F708}", false, false, false, false).unwrap();
+        let c = from_slint("\u{F708}", false, false, false, false).unwrap();
         assert_eq!(c.to_string(), "F5");
-        assert_eq!(Combo::from_slint("\u{F71B}", false, false, false, false).unwrap().to_string(), "F24");
-        assert_eq!(Combo::from_slint("a", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+A");
-        assert_eq!(Combo::from_slint("\u{1}", true, false, false, false).unwrap().to_string(), "Ctrl+A");
-        assert_eq!(Combo::from_slint("\t", false, false, false, false).unwrap().to_string(), "Tab");
-        assert_eq!(Combo::from_slint("\u{19}", false, false, true, false).unwrap().to_string(), "Maj+Tab");
-        assert_eq!(Combo::from_slint("\u{1b}", false, false, false, false).unwrap().to_string(), "Échap");
-        assert_eq!(Combo::from_slint("\n", false, false, false, false).unwrap().to_string(), "Entrée");
-        assert_eq!(Combo::from_slint("e", false, false, false, true).unwrap().to_string(), "Win+E");
+        assert_eq!(from_slint("\u{F71B}", false, false, false, false).unwrap().to_string(), "F24");
+        assert_eq!(from_slint("a", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+A");
+        assert_eq!(from_slint("\u{1}", true, false, false, false).unwrap().to_string(), "Ctrl+A");
+        assert_eq!(from_slint("\t", false, false, false, false).unwrap().to_string(), "Tab");
+        assert_eq!(from_slint("\u{19}", false, false, true, false).unwrap().to_string(), "Maj+Tab");
+        assert_eq!(from_slint("\u{1b}", false, false, false, false).unwrap().to_string(), "Échap");
+        assert_eq!(from_slint("\n", false, false, false, false).unwrap().to_string(), "Entrée");
+        assert_eq!(from_slint("e", false, false, false, true).unwrap().to_string(), "Win+E");
         // AltGr+é (AZERTY) : Ctrl+Alt+É.
-        assert_eq!(Combo::from_slint("é", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+É");
+        assert_eq!(from_slint("é", true, true, false, false).unwrap().to_string(), "Ctrl+Alt+É");
         // Modificateur seul / touches spéciales ignorées.
-        assert!(Combo::from_slint("\u{F8FF}", true, false, false, false).is_none());
+        assert!(from_slint("\u{F8FF}", true, false, false, false).is_none());
         // V7 : codes Slint des touches de modificateur seules (U+0010 à U+0018),
         // sous toute combinaison : jamais une combinaison (ni capturée, ni
         // déclenchée) ; les Ctrl+lettre hors de cette plage restent lues.
@@ -901,16 +1248,13 @@ mod tests {
             let k = char::from_u32(code).unwrap().to_string();
             for m in 0..16_u8 {
                 let (c, a, s, w) = (m & 1 != 0, m & 2 != 0, m & 4 != 0, m & 8 != 0);
-                assert!(Combo::from_slint(&k, c, a, s, w).is_none(), "{code:#x} {m}");
+                assert!(from_slint(&k, c, a, s, w).is_none(), "{code:#x} {m}");
             }
         }
-        assert_eq!(Combo::from_slint("\u{f}", true, false, false, false).unwrap().to_string(), "Ctrl+O");
-        assert_eq!(
-            Combo::from_slint("\u{19}", true, false, true, false).unwrap().to_string(),
-            "Ctrl+Maj+Tab"
-        );
-        assert!(Combo::from_slint("", true, false, false, false).is_none());
-        assert!(Combo::from_slint("ab", false, false, false, false).is_none());
+        assert_eq!(from_slint("\u{f}", true, false, false, false).unwrap().to_string(), "Ctrl+O");
+        assert_eq!(from_slint("\u{19}", true, false, true, false).unwrap().to_string(), "Ctrl+Maj+Tab");
+        assert!(from_slint("", true, false, false, false).is_none());
+        assert!(from_slint("ab", false, false, false, false).is_none());
     }
 
     #[test]
@@ -923,16 +1267,19 @@ mod tests {
         assert_eq!(c, vec![Conflict::Assigned(a1)]);
         assert!(c[0].is_blocking());
         assert!(classify(&p("Ctrl+F9"), &assigned, a1, None).is_empty());
-        // (2) fixe global / terminal bloquant ; Fichiers : avertissement.
-        let c = classify(&p("Ctrl+Maj+T"), &[], a1, None);
-        assert!(matches!(c[0], Conflict::Fixed { scope: FixedScope::Global, .. }) && c[0].is_blocking());
-        // V4 G : Ctrl+Maj+P (palette) est un fixe global : assignation refusée.
-        let c = classify(&p("Ctrl+Maj+P"), &[], a1, None);
-        assert!(matches!(c[0], Conflict::Fixed { scope: FixedScope::Global, .. }) && c[0].is_blocking());
-        let c = classify(&p("Ctrl+Maj+C"), &[], a1, None);
-        assert!(c.iter().any(|x| matches!(x, Conflict::Fixed { scope: FixedScope::Terminal, .. })));
-        let c = classify(&p("F5"), &[], a1, None);
-        assert_eq!(c.len(), 1);
+        // Portée générale ou console : bloquant (« Réaffecter ») ; Fichiers : avertissement.
+        let d = defaults();
+        let c = classify(&p("Ctrl+Maj+T"), &d, a1, None);
+        assert_eq!(c, [Conflict::Assigned(Owner::Command(Command::NewTerminal))]);
+        // V4 G : Ctrl+Maj+P (palette) : assignation refusée, sans « Réaffecter ».
+        let c = classify(&p("Ctrl+Maj+P"), &d, a1, None);
+        assert_eq!(c, [Conflict::Palette]);
+        assert!(c[0].is_blocking() && c[0].is_refusal());
+        let c = classify(&p("Ctrl+Maj+C"), &d, a1, None);
+        assert_eq!(c, [Conflict::Assigned(Owner::Command(Command::TermCopyOnly))]);
+        assert!(c[0].is_blocking() && !c[0].is_refusal());
+        let c = classify(&p("F6"), &d, a1, None);
+        assert_eq!(c, [Conflict::KeptInFiles(Owner::Command(Command::FilesMove))]);
         assert!(!c[0].is_blocking());
         // (3) produit un caractère : touche seule, Maj+touche, AltGr.
         for s in ["A", "Maj+A", "Ctrl+Alt+É", "Tab", "Espace", "Entrée"] {
@@ -961,12 +1308,134 @@ mod tests {
         for s in ["A", "Maj+A", "Alt+K", "Ctrl+Alt+K", "Échap", "Tab"] {
             assert!(!p(s).should_trigger(true), "{s}");
         }
-        // Les fixes gardent la priorité selon le contexte.
-        assert!(fixed_in_context(&p("Ctrl+Maj+T"), false, false));
-        assert!(fixed_in_context(&p("Ctrl+Maj+C"), true, false));
-        assert!(!fixed_in_context(&p("Ctrl+Maj+C"), false, true));
-        assert!(fixed_in_context(&p("F5"), false, true));
-        assert!(!fixed_in_context(&p("F5"), true, false));
+        // Maj+Inser colle dans une console (aucun caractère produit).
+        assert!(p("Maj+Inser").should_trigger(true));
+        for s in ["Inser", "Alt+Maj+Inser", "Maj+Suppr"] {
+            assert!(!p(s).should_trigger(true), "{s}");
+        }
+        // Chaque portée ne voit que ses commandes.
+        let b = Bindings::default();
+        let in_scope = |s: &str, sc: Scope| b.command_for(&p(s), sc);
+        assert_eq!(in_scope("Ctrl+Maj+T", Scope::Global), Some(Command::NewTerminal));
+        assert_eq!(in_scope("Ctrl+Maj+T", Scope::Terminal), None);
+        assert_eq!(in_scope("Ctrl+Maj+C", Scope::Terminal), Some(Command::TermCopyOnly));
+        assert_eq!(in_scope("Ctrl+Maj+C", Scope::Files), None);
+        assert_eq!(in_scope("F5", Scope::Files), Some(Command::FilesCopy));
+        assert_eq!(in_scope("F5", Scope::Global), Some(Command::RefreshStatuses));
+        assert_eq!(in_scope("F5", Scope::Terminal), None);
+        assert_eq!(in_scope("Ctrl+A", Scope::Terminal), Some(Command::TermSelectAll));
+        assert_eq!(in_scope("Ctrl+A", Scope::Files), Some(Command::FilesSelectAll));
+    }
+
+    /// 7.1.5 : demande de l'utilisateur : Ctrl+A, C, X, V dans la console ; Ctrl+Maj+A
+    /// pour le début de ligne. Table : (touche, Ctrl, Alt, Maj) → commande.
+    #[test]
+    fn v715_console_defaults_table() {
+        let b = Bindings::default();
+        let at =
+            |t: &str, c, a, s, remote| b.terminal_command(&slint_keys::key_press(t, c, a, s, false), remote);
+        for (t, shift, want) in [
+            ("a", false, Command::TermSelectAll),
+            ("c", false, Command::TermCopy),
+            ("x", false, Command::TermCut),
+            ("v", false, Command::TermPaste),
+            ("0", false, Command::TermTextSize),
+            ("A", true, Command::TermLineStart),
+            ("C", true, Command::TermCopyOnly),
+            ("V", true, Command::TermPaste2),
+        ] {
+            assert_eq!(at(t, true, false, shift, false), Some(want), "{t}");
+            // AltGr, Alt ou la touche seule : jamais un raccourci.
+            assert_eq!(at(t, true, true, shift, false), None, "AltGr+{t}");
+            assert_eq!(at(t, false, true, shift, false), None, "Alt+{t}");
+            assert_eq!(at(t, false, false, shift, false), None, "{t} seule");
+        }
+        assert_eq!(at("\u{F727}", false, false, true, false), Some(Command::TermPaste3));
+        // « Ctrl+V envoyé au distant » : seulement Ctrl+V.
+        assert_eq!(at("v", true, false, false, true), None);
+        assert_eq!(at("V", true, false, true, true), Some(Command::TermPaste2));
+        assert_eq!(at("\u{F727}", false, false, true, true), Some(Command::TermPaste3));
+        assert_eq!(at("c", true, false, false, true), Some(Command::TermCopy));
+        // Modificateurs seuls (Ctrl droit = U+0016) et texte composé : rien.
+        for t in ["\u{16}", "\u{10}", "\u{11}", "^a", ""] {
+            for m in 0..8_u8 {
+                assert_eq!(at(t, m & 1 != 0, m & 2 != 0, m & 4 != 0, false), None, "{t:?} {m}");
+            }
+        }
+    }
+
+    /// 7.1.5 : portées. Console / vue Fichiers : même combinaison permise ;
+    /// partout / Fichiers : avertissement ; partout / console : bloquant.
+    #[test]
+    fn v715_scopes_and_refusals() {
+        let p = |s: &str| Combo::parse(s).unwrap();
+        let d = defaults();
+        let o = Owner::Command;
+        // Les défauts ne se gênent pas entre eux.
+        let mut v = d.clone();
+        assert!(recheck(&mut v).is_empty());
+        assert_eq!(v.len(), d.len());
+        for (me, combo, want) in [
+            (Command::TermSelectAll, "F6", vec![]),
+            (Command::FilesMove, "Ctrl+C", vec![]),
+            (Command::FilesCopy, "Ctrl+Maj+F", vec![Conflict::HiddenInFiles(o(Command::ToggleConsoleFiles))]),
+            (Command::LockNow, "Ctrl+R", vec![Conflict::KeptInFiles(o(Command::FilesRefresh))]),
+            (Command::LockNow, "Ctrl+C", vec![Conflict::Assigned(o(Command::TermCopy))]),
+            (Command::TermCopy, "Ctrl+Maj+T", vec![Conflict::Assigned(o(Command::NewTerminal))]),
+            (Command::FilesCopy, "Ctrl+Maj+P", vec![Conflict::Palette]),
+            (Command::TermPaste, "Ctrl+Maj+P", vec![Conflict::Palette]),
+            // La palette ne partage avec personne, pas même la vue Fichiers.
+            (
+                Command::Palette,
+                "Ctrl+A",
+                vec![
+                    Conflict::Assigned(o(Command::TermSelectAll)),
+                    Conflict::Assigned(o(Command::FilesSelectAll)),
+                ],
+            ),
+            (Command::Palette, "Ctrl+R", vec![Conflict::Assigned(o(Command::FilesRefresh))]),
+            // Lettre seule : permise dans la vue Fichiers (aucun champ de saisie).
+            (Command::FilesCopy, "K", vec![]),
+        ] {
+            assert_eq!(classify(&p(combo), &d, o(me), None), want, "{me:?} {combo}");
+        }
+        // Jamais déclenchables : refus, sans « Réaffecter ».
+        for (me, combo) in [
+            (Command::TermCopy, "C"),
+            (Command::TermCopy, "Alt+K"),
+            (Command::TermPaste, "Ctrl+Alt+K"),
+            (Command::TermPaste, "Ctrl+Win+K"),
+            (Command::Palette, "Échap"),
+            (Command::Palette, "Alt+K"),
+            (Command::Palette, "Win+F9"),
+            (Command::FilesCopy, "Haut"),
+            (Command::FilesCopy, "Maj+Tab"),
+            (Command::FilesDelete, "Entrée"),
+        ] {
+            let c = classify(&p(combo), &[], o(me), None);
+            assert_eq!(c.first(), Some(&Conflict::Unusable(me.scope())), "{me:?} {combo}");
+            assert!(c[0].is_refusal() && c[0].is_blocking());
+            // Un fichier écrit à la main ne l'impose pas non plus : défaut gardé.
+            let (b, rejected) = Bindings::from_entries([(me.id(), combo)]);
+            assert_eq!((b, rejected), (Bindings::default(), 1), "{me:?} {combo}");
+        }
+        // La palette n'est jamais vide, quoi que dise le fichier.
+        for v in ["", "  ", "Hyper+P"] {
+            let (b, _) = Bindings::from_entries([("palette", v)]);
+            assert_eq!(b.map.get(&Command::Palette), Some(&p("Ctrl+Maj+P")), "{v:?}");
+        }
+        let (b, _) = Bindings::from_entries([("palette", "Ctrl+Maj+K")]);
+        assert_eq!(b.map.get(&Command::Palette), Some(&p("Ctrl+Maj+K")));
+        // Doublon écrit à la main : c'est l'autre qui est vidé, même placé avant.
+        let mut v = vec![(o(Command::LockNow), p("Ctrl+Maj+P")), (o(Command::Palette), p("Ctrl+Maj+P"))];
+        let cleared = recheck(&mut v);
+        assert_eq!(v, [(o(Command::Palette), p("Ctrl+Maj+P"))]);
+        assert_eq!(cleared.len(), 1);
+        assert!(cleared[0].0 == o(Command::LockNow) && cleared[0].1.contains("palette"));
+        // Une commande vidée par l'utilisateur ne revient pas.
+        let (b, _) = Bindings::from_entries([("console-tout-selectionner", "")]);
+        assert_eq!(b.command_for(&p("Ctrl+A"), Scope::Terminal), None);
+        assert_eq!(b.command_for(&p("Ctrl+A"), Scope::Files), Some(Command::FilesSelectAll));
     }
 
     #[test]
@@ -990,13 +1459,17 @@ mod tests {
         // sessions : Ctrl+Tab, Ctrl+Maj+Tab, Ctrl+F1…F9, Ctrl+Maj+F).
         let with_default: BTreeSet<Command> =
             Command::ALL.iter().copied().filter(|c| c.default_combo().is_some()).collect();
-        assert_eq!(with_default.len(), 15);
-        assert_eq!(b.map.len(), 16);
+        // 7.1.5 : + les 23 anciens raccourcis fixes et nouveaux de la console.
+        assert_eq!(with_default.len(), 15 + 23);
+        assert_eq!(b.map.len(), 16 + 23);
         assert_eq!(b.defaulted, with_default);
         assert!(w.unwrap().contains("2 raccourci"));
-        // Revérification : doublon et fixe global vidés, le reste gardé.
+        // Revérification : doublons vidés, le reste gardé (F5 est partagé avec
+        // la vue Fichiers).
         let p = |s: &str| Combo::parse(s).unwrap();
         let mut v = vec![
+            (Owner::Command(Command::CloseTab), p("Ctrl+Maj+W")),
+            (Owner::Command(Command::FilesCopy), p("F5")),
             (Owner::Command(Command::LockNow), p("Ctrl+F9")),
             (Owner::Action(1), p("Ctrl+F9")),
             (Owner::Action(2), p("Ctrl+Maj+W")),
@@ -1004,7 +1477,7 @@ mod tests {
         ];
         let cleared = recheck(&mut v);
         assert_eq!(cleared.len(), 2);
-        assert_eq!(v.len(), 2);
+        assert_eq!(v.len(), 4);
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(1)));
         assert!(cleared.iter().any(|(o, _)| *o == Owner::Action(2)));
     }
@@ -1024,11 +1497,16 @@ mod tests {
             Command::ALL.iter().filter_map(|c| c.default_combo().map(|k| (*c, k))).collect();
         for (i, (c, k)) in defaults.iter().enumerate() {
             for (c2, k2) in defaults.iter().skip(i + 1) {
-                assert_ne!(k, k2, "{c:?} et {c2:?} : même défaut");
+                // 7.1.5 : seule la vue Fichiers partage (F5, Ctrl+A).
+                let clash = Owner::Command(*c).excludes(Owner::Command(*c2));
+                assert!(k != k2 || !clash, "{c:?} et {c2:?} : même défaut");
             }
-            assert!(!fixed_in_context(k, true, false), "{c:?} : recouvre un raccourci fixe bloquant");
-            assert!(!k.produces_input(), "{c:?} : produit un caractère");
-            assert!(k.should_trigger(true), "{c:?} : ne se déclencherait pas dans un terminal");
+            assert!(c.accepts(k), "{c:?} : défaut refusé à la saisie");
+            // Alt+Entrée et Ctrl+Alt+H : vue Fichiers seulement, comme avant.
+            if c.scope() != Scope::Files {
+                assert!(!k.produces_input(), "{c:?} : produit un caractère");
+                assert!(k.should_trigger(true), "{c:?} : ne se déclencherait pas dans un terminal");
+            }
         }
         let d = |c: Command| c.default_combo().unwrap().to_string();
         assert_eq!(d(Command::NextSession), "Ctrl+Tab");
@@ -1036,11 +1514,11 @@ mod tests {
         assert_eq!(d(Command::GoSession1), "Ctrl+F1");
         assert_eq!(d(Command::GoSession9), "Ctrl+F9");
         assert_eq!(d(Command::ToggleConsoleFiles), "Ctrl+Maj+F");
-        let ctab = Combo::from_slint("\t", true, false, false, false).unwrap();
+        let ctab = from_slint("\t", true, false, false, false).unwrap();
         assert_eq!(Some(ctab), Command::NextSession.default_combo());
-        let cstab = Combo::from_slint("\u{19}", true, false, true, false).unwrap();
+        let cstab = from_slint("\u{19}", true, false, true, false).unwrap();
         assert_eq!(Some(cstab), Command::PrevSession.default_combo());
-        assert_eq!(Combo::from_slint("\t", true, false, true, false), Command::PrevSession.default_combo());
+        assert_eq!(from_slint("\t", true, false, true, false), Command::PrevSession.default_combo());
         // Plus de conflit « fixe » : seulement « déjà assigné » s'il l'est.
         let me = Owner::Action(7);
         assert!(classify(&ctab, &[], me, None).is_empty());
@@ -1098,7 +1576,31 @@ mod tests {
                 "session-7",
                 "session-8",
                 "session-9",
-                "console-fichiers"
+                "console-fichiers",
+                "nouveau-terminal",
+                "fermer-onglet",
+                "cote-a-cote",
+                "palette",
+                "console-copier",
+                "console-copier-2",
+                "console-couper",
+                "console-coller",
+                "console-coller-2",
+                "console-coller-3",
+                "console-tout-selectionner",
+                "console-selectionner-commande",
+                "console-debut-ligne",
+                "console-taille-texte",
+                "fichiers-renommer",
+                "fichiers-copier",
+                "fichiers-deplacer",
+                "fichiers-nouveau-dossier",
+                "fichiers-supprimer",
+                "fichiers-supprimer-2",
+                "fichiers-proprietes",
+                "fichiers-caches",
+                "fichiers-tout-selectionner",
+                "fichiers-actualiser"
             ]
         );
         let d = TempDir::new("shortcuts-v7");
@@ -1107,7 +1609,7 @@ mod tests {
         // Fichier absent : défauts (F5, F11, Ctrl+Maj+F11), tous « par défaut ».
         let (b, _) = Bindings::load(&path);
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11));
-        assert_eq!(b.defaulted.len(), 15);
+        assert_eq!(b.defaulted.len(), 15 + 23);
         assert_eq!(b.map.get(&Command::ToggleCleanView), Combo::parse("Ctrl+Maj+F11").ok().as_ref());
         assert_eq!(b, Bindings::default());
         // Fichier écrit par la V6.1 (5 clés, F5 retiré par l'utilisateur).
@@ -1120,7 +1622,7 @@ mod tests {
         assert!(w.is_none());
         assert_eq!(b.map.get(&Command::RefreshStatuses), None, "\"\" = non assigné, gardé");
         assert_eq!(b.map.get(&Command::ToggleFullscreen), Some(&f11), "clé absente → défaut");
-        assert_eq!(b.defaulted.len(), 14, "toutes les commandes V7 (absentes du fichier V6.1)");
+        assert_eq!(b.defaulted.len(), 14 + 23, "toutes les commandes V7 et 7.1.5 (absentes du fichier V6.1)");
         assert!(!b.defaulted.contains(&Command::RefreshStatuses));
         assert_eq!(b.map.get(&Command::NewSession), Combo::parse("Ctrl+Alt+N").ok().as_ref());
         // Réécrit : toutes les clés, F11 explicite ; relu : plus « par défaut ».
@@ -1199,8 +1701,8 @@ mod tests {
         // Réservé (palette) : refusé à l'assignation dans les deux écritures.
         let a1 = Owner::Action(1);
         for s in ["Ctrl+Shift+P", "Ctrl+Maj+P", "ctrl+SHIFT+p", "Shift+Ctrl+P"] {
-            let c = classify(&p(s), &[], a1, None);
-            assert!(c.iter().any(Conflict::is_blocking), "{s} doit être refusé");
+            let c = classify(&p(s), &defaults(), a1, None);
+            assert!(c.iter().any(Conflict::is_refusal), "{s} doit être refusé");
         }
         // Chargement : un fichier aux noms anglais donne la même combinaison, réécrite en français.
         let d = crate::testutil::TempDir::new("shortcuts-v52");
@@ -1229,6 +1731,38 @@ mod tests {
                 assert_eq!(Combo::parse(&c.to_string()).ok(), Some(c));
                 assert_eq!(Combo::parse(&c.label(Lang::EnUs)).ok(), Some(c), "{s:?}");
             }
+        }
+    }
+
+    /// Audit S-1 : la palette garde un raccourci que l'on peut VRAIMENT taper.
+    #[test]
+    fn v715_palette_combo_is_always_typable() {
+        let palette = |v: &str| Bindings::from_entries([("palette", v), ("mode-epure", "")]);
+        for v in [
+            "Alt+F4",
+            "Alt+Maj+F4",
+            "Ctrl+Échap",
+            "Ctrl+Maj+Échap",
+            "Ctrl+漢",
+            "F24",
+            "Ctrl+Alt+P",
+            "Ctrl+Win+P",
+            "Ctrl+0",
+            "Ctrl+6",
+            "Ctrl+Maj+0",
+            "Ctrl+~",
+            "P",
+        ] {
+            let (b, rejected) = palette(v);
+            assert_eq!(b.map.get(&Command::Palette), Command::Palette.default_combo().as_ref(), "{v}");
+            assert_eq!(rejected, 1, "{v} : signalée");
+            let c = Combo::parse(v).unwrap();
+            let refused = classify(&c, &[], Owner::Command(Command::Palette), None);
+            assert_eq!(refused.first(), Some(&Conflict::Unusable(Scope::Global)), "{v}");
+        }
+        for v in ["Ctrl+K", "Ctrl+Maj+K", "F1", "Maj+F12", "Ctrl+F4"] {
+            let (b, rejected) = palette(v);
+            assert_eq!((b.map.get(&Command::Palette).copied(), rejected), (Combo::parse(v).ok(), 0), "{v}");
         }
     }
 }

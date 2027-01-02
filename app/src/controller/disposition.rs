@@ -98,8 +98,7 @@ impl App {
             return;
         }
         self.ui.set_ratio(ratio);
-        self.side_by_side();
-        if self.ui.get_layout() != 0 {
+        if self.open_beside() {
             self.ui.set_layout(layout);
         }
         self.refresh_tabs();

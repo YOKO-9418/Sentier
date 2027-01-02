@@ -47,6 +47,13 @@ pub fn paste_newline_removed() -> &'static str {
         "Pasted without the line ending: press Enter to run it.",
     )
 }
+/// 7.1.5 : Ctrl+V sans effet expliqué (image, fichier copié, presse-papiers vide ou tenu).
+pub fn nothing_to_paste() -> &'static str {
+    t(
+        "Rien à coller : le presse-papiers ne contient pas de texte utilisable.",
+        "Nothing to paste: the clipboard has no usable text.",
+    )
+}
 pub fn clipboard_unavailable() -> &'static str {
     t("Presse-papiers indisponible.", "Clipboard unavailable.")
 }
@@ -69,10 +76,10 @@ pub fn paste_text() -> &'static str {
 /// 7.1.3 (audit Rc-1, Rc-3, R1-1) : collage après Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+].
 pub fn paste_text_literal() -> &'static str {
     t(
-        "La dernière touche envoyée (Échap, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
+        "La dernière touche envoyée (Échap, Ctrl+S, Ctrl+V, Ctrl+Q, Ctrl+X ou Ctrl+]) attend une suite : le collage \
          sécurisé ne peut pas être utilisé. Le texte sera reçu comme si vous l'aviez tapé (il peut \
          être lu comme des commandes ; chaque ligne complète sera exécutée).",
-        "The last key sent (Escape, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
+        "The last key sent (Escape, Ctrl+S, Ctrl+V, Ctrl+Q, Ctrl+X or Ctrl+]) is waiting for more: safe pasting \
          cannot be used. The text will be received as if you had typed it (it may be read as \
          commands; each complete line will run).",
     )
@@ -82,6 +89,30 @@ pub fn paste() -> &'static str {
 }
 pub fn input_ignored() -> &'static str {
     t("Saisie ignorée : terminal occupé ou fermé.", "Input ignored: terminal busy or closed.")
+}
+/// 7.1.5 : « Couper » hors de la commande en cours de frappe.
+pub fn cut_copied_only() -> &'static str {
+    t(
+        "Copié. Seule la commande que vous tapez, sélectionnée en entier, peut être effacée.",
+        "Copied. Only the command you are typing, when fully selected, can be erased.",
+    )
+}
+/// 7.1.5 : « Couper » sans rien à couper, hors d'un programme plein écran.
+pub fn nothing_to_cut() -> &'static str {
+    t(
+        "Rien à couper : sélectionnez d'abord la commande que vous tapez. Rien n'a été envoyé au serveur.",
+        "Nothing to cut: select the command you are typing first. Nothing was sent to the server.",
+    )
+}
+/// 7.1.5 : affichage suspendu par Ctrl+S (XOFF), repris par la touche suivante.
+pub fn output_resumed() -> &'static str {
+    t(
+        "Affichage repris : Ctrl+S l'avait suspendu sur le serveur.",
+        "Output resumed: Ctrl+S had paused it on the server.",
+    )
+}
+pub fn no_command_typed() -> &'static str {
+    t("Aucune commande en cours de frappe.", "No command being typed.")
 }
 /// Menu de la session : disposition mémorisée effacée.
 pub fn layout_reset(alias: &str) -> String {

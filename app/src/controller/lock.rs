@@ -25,12 +25,19 @@ impl App {
         self.ui.set_clean_view(false);
         self.st.borrow_mut().clean_set_fullscreen = false;
         self.ui.set_lock_mode(0);
+        let password_first = self.st.borrow().settings.password_first();
+        self.ui.set_lock_password_first(password_first);
         // Hello a besoin de la fenêtre affichée (HWND) : léger différé.
         let weak = Rc::downgrade(self);
         slint::Timer::single_shot(Duration::from_millis(250), move || {
             if let Some(app) = weak.upgrade() {
                 app.capture_hwnd();
-                app.lock_hello();
+                // 7.1.5 : vérification préférée ; l'autre reste proposée ensuite.
+                if password_first {
+                    app.lock_password();
+                } else {
+                    app.lock_hello();
+                }
             }
         });
     }
@@ -62,16 +69,41 @@ impl App {
         }
         self.ui.set_lock_busy(true);
         let ctx = self.ctx.clone();
+        // 7.1.5 : au démarrage, mot de passe d'abord : Hello pas encore interrogé ; savoir
+        // s'il existe (sans invite) pour ne jamais le proposer sur un appareil sans Hello.
+        // Bonne réponse : Sentier s'ouvre d'abord, la question vient ensuite.
+        let ask_hello = {
+            let st = self.st.borrow();
+            st.settings.password_first() && !st.locked_now
+        };
         self.blocking(
-            move || ctx.auth.verify_windows_password(ctx.window(), tx::why_password()),
-            |app, r| {
+            move || {
+                let r = ctx.auth.verify_windows_password(ctx.window(), tx::why_password());
+                let opens = matches!(r, PasswordOutcome::Valid | PasswordOutcome::BlankAccount { .. });
+                (r, (ask_hello && !opens).then(|| !ctx.auth.hello_available()))
+            },
+            move |app, (r, hello_absent)| {
                 app.ui.set_lock_busy(false);
+                if let Some(absent) = hello_absent {
+                    let mut st = app.st.borrow_mut();
+                    st.hello_absent = absent;
+                    if absent {
+                        st.lock.set_hello_absent();
+                    }
+                }
                 if r == PasswordOutcome::Incorrect {
                     app.journal("deverrouillage", "-", "échec (mot de passe Windows incorrect)");
                 }
                 app.blank_known(blank_state_after(&r, false));
                 app.st.borrow_mut().lock.on_password(r);
                 app.lock_apply();
+                if ask_hello && hello_absent.is_none() {
+                    let ctx = app.ctx.clone();
+                    app.blocking(
+                        move || !ctx.auth.hello_available(),
+                        |app, absent| app.st.borrow_mut().hello_absent = absent,
+                    );
+                }
             },
         );
     }
@@ -204,6 +236,7 @@ impl App {
         self.ui.set_locked_mode(locked_mode);
         self.ui.set_unlocked(true);
         self.refresh_tabs();
+        self.focus_active_view();
         self.load_sessions();
         self.idle_rearm_after_unlock();
         let warnings = std::mem::take(&mut self.st.borrow_mut().startup_warnings);
@@ -293,12 +326,15 @@ impl App {
         self.security_clear();
         // 7.1.1 : rien n'attend la fin d'une fermeture animée : tout est vidé maintenant.
         self.tidy_flush();
+        self.shortcuts_lock();
         self.ui.set_lock_busy(false);
         self.ui.set_lock_relock(true);
-        let (hello_absent, blank) = {
+        let (hello_absent, blank, password_first) = {
             let st = self.st.borrow();
-            (st.hello_absent, st.settings.windows_account_blank == Some(true))
+            let blank = st.settings.windows_account_blank == Some(true);
+            (st.hello_absent, blank, st.settings.password_first())
         };
+        self.ui.set_lock_password_first(password_first);
         self.ui.set_lock_mode(if hello_absent { 2 } else { 1 });
         self.ui.set_lock_message(tx::locked_message().into());
         self.ui.set_lock_password_allowed(true);
@@ -329,9 +365,11 @@ impl App {
         self.idle_rearm_after_unlock();
         self.refresh_session_list();
         self.refresh_tabs();
+        self.focus_active_view();
         // V4 E : le dernier panneau rouvre, contenu relu (identifiants SOCKS
         // réaffichés selon les règles V3 : tunnel sélectionné en marche).
         self.panel_unlock();
+        self.shortcuts_unlock();
         self.status(tx::unlocked(), false);
         self.blank_account_notice();
     }

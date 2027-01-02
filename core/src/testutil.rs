@@ -40,6 +40,27 @@ impl Drop for TempDir {
     }
 }
 
+/// 7.1.5 : `content` dans `path`, illisible pendant `during` seulement (un antivirus sous
+/// Windows ; sous Unix, un lien en boucle : vrai même pour root).
+pub fn unreadable_while<T>(path: &Path, content: &[u8], during: impl FnOnce() -> T) -> std::io::Result<T> {
+    #[cfg(windows)]
+    {
+        std::fs::write(path, content)?;
+        let mut o = std::fs::OpenOptions::new();
+        std::os::windows::fs::OpenOptionsExt::share_mode(o.read(true), 0);
+        let _lock = o.open(path)?;
+        Ok(during())
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(path, path)?;
+        let r = during();
+        std::fs::remove_file(path)?;
+        std::fs::write(path, content)?;
+        Ok(r)
+    }
+}
+
 /// Générateur pseudo-aléatoire déterministe (xorshift64*), sans dépendance.
 pub struct Rng(u64);
 

@@ -257,6 +257,11 @@ async fn shell_pty_echo_resize_and_flood() {
     loop {
         match sh.next().await {
             ShellEvent::Data(d) => {
+                assert!(
+                    d.len() <= sshclient_core::limits::MAX_SHELL_CHUNK_BYTES,
+                    "bloc de {} octets",
+                    d.len()
+                );
                 for b in d {
                     if n < FLOOD_BYTES {
                         assert_eq!(b, pattern_byte(n), "octet {n} corrompu");
@@ -281,6 +286,115 @@ async fn shell_pty_echo_resize_and_flood() {
             assert_eq!(code, Some(3));
             break;
         }
+    }
+}
+
+/// 7.1.5 (russh 0.67 revérifie la clé d'hôte à chaque rééchange) : même clé, donc
+/// la session continue, sans perte, et les algorithmes affichés restent les mêmes.
+/// Rééchanges prouvés par mutation : un `check_server_key_rekey` qui refuse coupe ce test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_session_survives_rekeys_with_the_same_host_key() {
+    let d = TempDir::new("ssh-rekey");
+    let (key, public) = write_key(d.path(), "id", None);
+    let opts = ServerOpts { authorized: vec![public], rekey_bytes: 4 * 1024 * 1024, ..Default::default() };
+    let srv = TestServer::start(opts).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let before = c.negotiated();
+    assert!(before.is_some());
+    let mut sh = c.open_shell(80, 24).await.unwrap();
+    sh.writer.send(b"flood").await.unwrap();
+    let mut n = 0usize;
+    let mut tail = Vec::new();
+    let all = tokio::time::timeout(Duration::from_secs(60), async {
+        while !tail.ends_with(b"FIN\r\n") {
+            match sh.next().await {
+                ShellEvent::Data(d) => {
+                    n += d.len();
+                    tail.extend_from_slice(&d);
+                    let cut = tail.len().saturating_sub(64);
+                    tail.drain(..cut);
+                }
+                ShellEvent::Closed(_) => panic!("fermé après {n} octets : {:?}", c.state().borrow().clone()),
+            }
+        }
+    });
+    all.await.expect("flux bloqué pendant un rééchange");
+    assert!(n > FLOOD_BYTES, "{n}");
+    assert_eq!(c.negotiated(), before);
+    assert_eq!(*c.state().borrow(), ConnState::Connected);
+}
+
+/// 7.1.5 (audit, C-2) : un canal qui envoie beaucoup sans jamais lire (programme
+/// derrière un tunnel, par exemple) ne fige pas les autres canaux de la connexion.
+/// Petite fenêtre côté serveur : un message de contrôle tous les 4 Kio environ.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_channel_sending_without_reading_does_not_freeze_the_others() {
+    let d = TempDir::new("ssh-noread");
+    let (key, public) = write_key(d.path(), "id", None);
+    let opts = ServerOpts { authorized: vec![public], window: 8 * 1024, ..Default::default() };
+    let srv = TestServer::start(opts).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    let (tx, _) = auto_user(Answers::default());
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let busy = c.open_shell(80, 24).await.unwrap();
+    // Le serveur renvoie tout en écho ; `busy` n'est jamais lu.
+    let chunk = [b'z'; 4 * 1024];
+    let sent = tokio::time::timeout(Duration::from_secs(30), async {
+        for _ in 0..256 {
+            busy.writer.send(&chunk).await.unwrap();
+        }
+    });
+    sent.await.expect("envoi figé");
+    let other = tokio::time::timeout(Duration::from_secs(20), async {
+        let mut sh = c.open_shell(80, 24).await.unwrap();
+        sh.writer.send(b"coucou").await.unwrap();
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"coucou") {
+            match sh.next().await {
+                ShellEvent::Data(d) => seen.extend_from_slice(&d),
+                ShellEvent::Closed(_) => panic!("fermé"),
+            }
+        }
+    });
+    other.await.expect("second canal figé par un canal qui ne lit pas");
+}
+
+/// 7.1.5 (audit, C-8) : les textes d'un `exit-signal` ne comptent pas dans la fenêtre ;
+/// trop longs, la connexion est coupée (sinon ~1 Gio en attente possible par canal).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn v715_oversized_exit_signal_cuts_the_connection() {
+    let d = TempDir::new("ssh-signal");
+    let (key, public) = write_key(d.path(), "id", None);
+    let srv = TestServer::start(ServerOpts { authorized: vec![public], ..Default::default() }).await;
+    let mut t = target(srv.port, d.path());
+    t.identity_files = vec![key];
+    known(&t, &srv);
+    for which in ["nom", "message", "langue"] {
+        let (tx, _) = auto_user(Answers::default());
+        let c = connect(t.clone(), tx, replacer()).await.unwrap();
+        let mut sh = c.open_shell(80, 24).await.unwrap();
+        // Longueur ordinaire : la session continue.
+        sh.writer.send(format!("signal {which} 1000").as_bytes()).await.unwrap();
+        let ok = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut seen = Vec::new();
+            while !seen.ends_with(b"apres") {
+                match sh.next().await {
+                    ShellEvent::Data(d) => seen.extend_from_slice(&d),
+                    ShellEvent::Closed(_) => panic!("{which} : fermé"),
+                }
+            }
+        });
+        ok.await.expect("réponse attendue");
+        assert_eq!(*c.state().borrow(), ConnState::Connected);
+        sh.writer.send(format!("signal {which} 1100").as_bytes()).await.unwrap();
+        let m = wait_disconnected(&c, Duration::from_secs(10)).await;
+        assert!(m.starts_with("Déconnecté : "), "{which} : {m}");
     }
 }
 
@@ -333,6 +447,31 @@ async fn brutal_cut_and_keepalive_detect_disconnection() {
     relay.freeze();
     let m = wait_disconnected(&c, Duration::from_secs(15)).await;
     assert!(m.starts_with("Déconnecté"), "{m}");
+}
+
+/// 7.1.5 (audit S-3) : serveur qui ne LIT plus pendant un gros envoi : connexion annoncée
+/// perdue et fermeture bornée (avant : « connectée » sans fin, plus aucune touche).
+#[tokio::test]
+async fn v715_peer_that_stops_reading_is_detected() {
+    let d = TempDir::new("ssh-stall");
+    let srv = TestServer::start(ServerOpts { none_auth: true, window: 64 << 20, ..Default::default() }).await;
+    let relay = Relay::start(Some(srv.port)).await;
+    let mut t = target(relay.port, d.path());
+    t.keepalive = Some((Duration::from_secs(1), 2));
+    let (tx, _) = auto_user(Answers { accept_host: true, ..Default::default() });
+    let c = connect(t, tx, replacer()).await.unwrap();
+    let sh = c.open_shell(80, 24).await.unwrap();
+    relay.stall();
+    let w = sh.writer.clone();
+    let flood = tokio::spawn(async move { w.send(&vec![b'x'; 48 << 20]).await });
+    // Tampons pleins ; puis deux minutes (délai minimal) sans attendre pour de vrai.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!flood.is_finished());
+    tokio::time::pause();
+    let m = wait_disconnected(&c, Duration::from_secs(200)).await;
+    assert!(m.starts_with("Déconnecté"), "{m}");
+    tokio::time::timeout(Duration::from_secs(10), c.disconnect()).await.expect("fermeture bornée");
+    tokio::time::timeout(Duration::from_secs(10), flood).await.expect("envoi terminé").unwrap().ok();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

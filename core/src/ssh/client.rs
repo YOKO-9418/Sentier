@@ -8,13 +8,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use russh::client::{self, DisconnectReason, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::client::AgentClient;
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{ChannelMsg, MethodKind, MethodSet, Preferred};
+use russh::{kex, ChannelMsg, MethodKind, MethodSet, Preferred};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::budget::TimeBudget;
+use super::drain::{Reader, Stream};
 use super::shell::ShellChannel;
+use super::stall::{limit_for, StallGuard};
 use super::{
     ConnError, ConnState, ConnectTarget, Interactor, KbdPrompt, SecretKind, UnknownHostPolicy, UserRequest,
 };
@@ -24,8 +26,8 @@ use crate::keys::{read_key_file, KeyError};
 use crate::known_hosts::{self, HostKeyStatus};
 use crate::limits::{
     AGENT_TIMEOUT, CANCEL_GRACE, CHANNEL_CLOSE_TIMEOUT, CHANNEL_OPEN_TIMEOUT, HANDSHAKE_AUTH_TIMEOUT,
-    MAX_BANNER_BYTES, MAX_KBD_INTERACTIVE_PROMPTS, MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS,
-    PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
+    MAX_BANNER_BYTES, MAX_CHANNEL_QUEUE_MESSAGES, MAX_EXIT_SIGNAL_BYTES, MAX_KBD_INTERACTIVE_PROMPTS,
+    MAX_KBD_INTERACTIVE_ROUNDS, MAX_PROXY_JUMPS, PROXY_JUMP_TIMEOUT, TCP_CONNECT_TIMEOUT,
 };
 use crate::ports::FileReplacer;
 use crate::secret::SecretString;
@@ -77,6 +79,16 @@ impl KexNames {
         }
     }
 
+    /// russh 0.66 négocie un chiffrement par sens : les deux noms s'ils diffèrent.
+    #[must_use]
+    fn with_server_cipher(mut self, cipher: &str) -> Self {
+        let server = crate::sanitize::clean_algo_name(cipher);
+        if server != self.cipher {
+            self.cipher = format!("{} / {server}", self.cipher);
+        }
+        self
+    }
+
     /// Intégrité affichée : `None` si elle est assurée par le chiffrement (AEAD :
     /// MAC « none » dans les deux sens), sinon le nom (les deux s'ils diffèrent).
     #[must_use]
@@ -113,7 +125,7 @@ fn record_kex(state: &watch::Sender<Option<bool>>, kex: &str) -> bool {
 /// autre algorithme est « classique ».
 #[must_use]
 pub fn is_post_quantum_kex(kex: &str) -> bool {
-    kex == russh::kex::MLKEM768X25519_SHA256.as_ref()
+    kex == kex::MLKEM768X25519_SHA256.as_ref()
 }
 
 impl ClientHandler {
@@ -199,6 +211,29 @@ impl ClientHandler {
     }
 }
 
+/// Texte du bandeau d'une connexion établie puis perdue.
+fn disconnect_message(reason: DisconnectReason<russh::Error>) -> String {
+    match reason {
+        DisconnectReason::ReceivedDisconnect(info) => {
+            // 7.1.5 (audit S-10) : caractères de mise en forme (sens d'écriture) retirés aussi.
+            let shown = |c: &char| !c.is_control() && !crate::sanitize::is_format_char(*c);
+            let m: String = info.message.chars().filter(shown).take(200).collect();
+            if m.is_empty() {
+                tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
+            } else {
+                tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
+            }
+        }
+        // Session établie : ne vient que d'un rééchange avec une AUTRE clé d'hôte.
+        DisconnectReason::Error(russh::Error::UnknownKey) => tr(
+            "Connexion coupée : la clé du serveur a changé en cours de session (attaque possible)",
+            "Connection dropped: the server key changed during the session (possible attack)",
+        )
+        .to_owned(),
+        DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
+    }
+}
+
 impl client::Handler for ClientHandler {
     type Error = russh::Error;
 
@@ -212,13 +247,15 @@ impl client::Handler for ClientHandler {
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         record_kex(&self.kex_pq, names.kex.as_ref());
+        let (up, down) = (names.client_cipher.as_ref(), names.server_cipher.as_ref());
         let n = KexNames::new(
             names.kex.as_ref(),
             names.key.as_str(),
-            names.cipher.as_ref(),
+            up,
             names.client_mac.as_ref(),
             names.server_mac.as_ref(),
-        );
+        )
+        .with_server_cipher(down);
         *self.names.lock().unwrap_or_else(PoisonError::into_inner) = Some(n);
         Ok(())
     }
@@ -230,6 +267,9 @@ impl client::Handler for ClientHandler {
             _ => self.fail(ConnError::HostCertificate),
         }
     }
+
+    // Rééchange de clés : `check_server_key_rekey` (russh 0.67) garde son comportement
+    // par défaut, seule la clé DÉJÀ acceptée est admise, sinon la connexion est coupée.
 
     // V7 (audit) : AUCUN canal ouvert à l'initiative du serveur n'est accepté
     // (russh 0.65 les accepte par défaut : chaque canal accepté restait dans la
@@ -317,6 +357,26 @@ impl client::Handler for ClientHandler {
         Ok(())
     }
 
+    /// 7.1.5 (audit, C-8) : seul message de contrôle portant des textes choisis par le
+    /// serveur (jusqu'à 256 Kio), non comptés dans la fenêtre ; Sentier ne s'en sert pas.
+    /// Trop longs : connexion coupée (la file en attente reste bornée).
+    async fn exit_signal(
+        &mut self,
+        _channel: russh::ChannelId,
+        signal_name: russh::Sig,
+        _core_dumped: bool,
+        error_message: &str,
+        lang_tag: &str,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let name = if let russh::Sig::Custom(n) = &signal_name { n.len() } else { 0 };
+        let total = name.saturating_add(error_message.len()).saturating_add(lang_tag.len());
+        if total > MAX_EXIT_SIGNAL_BYTES {
+            return Err(russh::Error::Inconsistent);
+        }
+        Ok(())
+    }
+
     async fn auth_banner(&mut self, banner: &str, _session: &mut client::Session) -> Result<(), Self::Error> {
         // V3 B6 : borne en octets sur une frontière de caractère (l'ancien
         // `truncate` paniquait au milieu d'un caractère multioctet).
@@ -328,17 +388,7 @@ impl client::Handler for ClientHandler {
     }
 
     async fn disconnected(&mut self, reason: DisconnectReason<Self::Error>) -> Result<(), Self::Error> {
-        let msg = match reason {
-            DisconnectReason::ReceivedDisconnect(info) => {
-                let m: String = info.message.chars().filter(|c| !c.is_control()).take(200).collect();
-                if m.is_empty() {
-                    tr("Déconnecté par le serveur", "Disconnected by the server").to_owned()
-                } else {
-                    tr_fmt!("Déconnecté par le serveur : {m}", "Disconnected by the server: {m}")
-                }
-            }
-            DisconnectReason::Error(e) => tr_fmt!("Déconnecté : {e}", "Disconnected: {e}"),
-        };
+        let msg = disconnect_message(reason);
         let _ = self.state.send(ConnState::Disconnected(msg));
         Ok(())
     }
@@ -367,6 +417,34 @@ pub struct Connection {
 impl std::fmt::Debug for Connection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Connection").field("alias", &self.target.alias).finish()
+    }
+}
+
+/// Échanges de clés proposés : ceux de la 7.1.4, dans le même ordre (post-quantique
+/// d'abord). Liste explicite : russh 0.67 retire de sa liste par défaut les groupes 15
+/// à 18, encore seuls proposés par quelques serveurs anciens ou très restreints.
+const KEX_ORDER: &[kex::Name] = &[
+    kex::MLKEM768X25519_SHA256,
+    kex::CURVE25519,
+    kex::CURVE25519_PRE_RFC_8731,
+    kex::DH_GEX_SHA256,
+    kex::DH_G18_SHA512,
+    kex::DH_G17_SHA512,
+    kex::DH_G16_SHA512,
+    kex::DH_G15_SHA512,
+    kex::DH_G14_SHA256,
+    kex::EXTENSION_SUPPORT_AS_CLIENT,
+    kex::EXTENSION_SUPPORT_AS_SERVER,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+];
+
+/// Algorithmes proposés au serveur (`known` : types de clé déjà connus pour l'hôte).
+fn preferred(known: &[String]) -> Preferred {
+    Preferred {
+        kex: Cow::Borrowed(KEX_ORDER),
+        key: Cow::Owned(host_key_preference(known)),
+        ..Preferred::DEFAULT
     }
 }
 
@@ -508,14 +586,22 @@ where
     .await
     .unwrap_or_default();
 
-    let config = client::Config {
-        inactivity_timeout: None,
-        keepalive_interval: target.keepalive.map(|(d, _)| d),
-        keepalive_max: target.keepalive.map(|(_, n)| usize::try_from(n).unwrap_or(3)).unwrap_or(3),
-        preferred: Preferred { key: Cow::Owned(host_key_preference(&known_algs)), ..Preferred::DEFAULT },
-        nodelay: true,
-        ..client::Config::default()
-    };
+    // Structure `non_exhaustive` depuis russh 0.66 : champ par champ.
+    let mut config = client::Config::default();
+    config.inactivity_timeout = None;
+    config.keepalive_interval = target.keepalive.map(|(d, _)| d);
+    config.keepalive_max = target.keepalive.map(|(_, n)| usize::try_from(n).unwrap_or(3)).unwrap_or(3);
+    config.preferred = preferred(&known_algs);
+    config.nodelay = true;
+    // Audit 7.1.5 (C-2) : les données sont bornées en octets par la fenêtre, ce nombre ne
+    // borne que les messages de contrôle, tous petits (voir `exit_signal`). À 100, un
+    // canal qui envoie beaucoup sans lire (programme derrière un tunnel) remplissait sa
+    // file et figeait toute la connexion.
+    config.channel_buffer_size = MAX_CHANNEL_QUEUE_MESSAGES;
+
+    // 7.1.5 (audit S-3) : même délai que les keepalives, qui ne tournent pas pendant une
+    // écriture bloquée.
+    let socket = StallGuard::new(socket, limit_for(target.keepalive));
 
     let budget = TimeBudget::new(HANDSHAKE_AUTH_TIMEOUT);
     let interactor = Interactor::new(requests, Arc::clone(&budget));
@@ -872,11 +958,12 @@ fn open_error(e: russh::Error) -> ConnError {
 /// Tâche détachée (l'appelant n'attend pas) : EOF, puis fermeture du serveur
 /// attendue au plus `CHANNEL_CLOSE_TIMEOUT` (russh y répond et libère tout ; le
 /// canal est LU pendant ce temps, rien ne s'accumule), sinon CHANNEL_CLOSE.
-/// Fermer avant le serveur laisse ~1 Kio dans russh 0.65 jusqu'à la fin de la
+/// Fermer avant le serveur laisse ~1 Kio dans russh (0.65 à 0.67) jusqu'à la fin de la
 /// connexion (voir `pipe.rs`) : seulement si le serveur ne ferme pas à l'EOF.
 pub(crate) fn close_abandoned(ch: russh::Channel<russh::client::Msg>) {
     tokio::spawn(async move {
-        let (mut reader, writer) = ch.split();
+        let (reader, writer) = ch.split();
+        let mut reader = Reader(reader);
         let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, writer.eof()).await;
         let by_server = async {
             while let Some(m) = reader.wait().await {
@@ -1024,17 +1111,18 @@ impl Connection {
         }
         // Au-delà, le flux ferme le canal quand il est abandonné (échec ou délai
         // de l'initialisation SFTP compris : `RawSftpSession` se ferme en Drop).
-        tokio::time::timeout_at(deadline, Sftp::new(ch.into_stream(), opts))
+        tokio::time::timeout_at(deadline, Sftp::new(Stream(ch.into_stream()), opts))
             .await
             .map_err(|_| timed_out())?
             .map_err(|e| ConnError::Channel(tr_fmt!("SFTP : {e}", "SFTP: {e}")))
     }
 
+    /// 7.1.5 (audit S-3) : borné, la file d'une connexion figée peut être pleine.
     pub async fn disconnect(&self) {
-        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
-        // Fermeture en cascade des sauts (du plus proche au plus lointain).
-        for j in self.jumps.iter().rev() {
-            let _ = j.handle.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr").await;
+        // Fermeture en cascade : la cible, puis les sauts du plus proche au plus lointain.
+        for h in std::iter::once(&self.handle).chain(self.jumps.iter().rev().map(|j| &j.handle)) {
+            let bye = h.disconnect(russh::Disconnect::ByApplication, "fermeture", "fr");
+            let _ = tokio::time::timeout(CHANNEL_CLOSE_TIMEOUT, bye).await;
         }
     }
 
@@ -1173,6 +1261,60 @@ mod tests {
         assert_eq!(prefs.first().map(|a| a.as_str()), Some("ecdsa-sha2-nistp256"));
     }
 
+    /// 7.1.5 : mêmes algorithmes proposés qu'en 7.1.4 malgré les options et la nouvelle
+    /// liste par défaut de russh 0.67 (post-quantique compris) ; aucun RSA, SHA-1 ni CBC.
+    #[test]
+    fn v715_offered_algorithms_are_those_of_714() {
+        fn names<T: AsRef<str>>(l: &[T]) -> Vec<&str> {
+            l.iter().map(AsRef::as_ref).collect()
+        }
+        let p = preferred(&[]);
+        assert_eq!(
+            names(&p.kex),
+            [
+                "mlkem768x25519-sha256",
+                "curve25519-sha256",
+                "curve25519-sha256@libssh.org",
+                "diffie-hellman-group-exchange-sha256",
+                "diffie-hellman-group18-sha512",
+                "diffie-hellman-group17-sha512",
+                "diffie-hellman-group16-sha512",
+                "diffie-hellman-group15-sha512",
+                "diffie-hellman-group14-sha256",
+                "ext-info-c",
+                "ext-info-s",
+                "kex-strict-c-v00@openssh.com",
+                "kex-strict-s-v00@openssh.com",
+            ]
+        );
+        let keys: Vec<&str> = p.key.iter().map(Algorithm::as_str).collect();
+        assert_eq!(
+            keys,
+            ["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"]
+        );
+        assert!(p.host_key_certificates.is_empty());
+        assert_eq!(
+            names(&p.cipher),
+            [
+                "chacha20-poly1305@openssh.com",
+                "aes256-gcm@openssh.com",
+                "aes256-ctr",
+                "aes192-ctr",
+                "aes128-ctr",
+            ]
+        );
+        assert_eq!(
+            names(&p.mac),
+            [
+                "hmac-sha2-512-etm@openssh.com",
+                "hmac-sha2-256-etm@openssh.com",
+                "hmac-sha2-512",
+                "hmac-sha2-256",
+            ]
+        );
+        assert_eq!(names(&p.compression), ["none"]);
+    }
+
     /// 7.1.2 (audit Rb-4) : seuls le compte courant, LocalSystem et
     /// Administrateurs peuvent détenir le tube de l'agent ; tout autre compte
     /// (ou un propriétaire illisible) est refusé.
@@ -1205,9 +1347,21 @@ mod tests {
         assert_eq!(*tx.borrow(), Some(false));
     }
 
+    #[test]
+    fn v715_changed_host_key_has_its_own_message() {
+        let m = disconnect_message(DisconnectReason::Error(russh::Error::UnknownKey));
+        assert!(m.contains("clé du serveur a changé"), "{m}");
+        let m = disconnect_message(DisconnectReason::Error(russh::Error::HUP));
+        assert!(m.starts_with("Déconnecté : "), "{m}");
+    }
+
     /// 7.1.2 G : seul `mlkem768x25519-sha256` est post-quantique.
     #[test]
     fn v713_kex_names_integrity_and_cleaning() {
+        // 7.1.5 (audit) : chiffrement différent par sens, séparateur conservé.
+        let two = |a, b| KexNames::new("k", "h", a, "none", "none").with_server_cipher(b).cipher;
+        assert_eq!(two("aes256-ctr", "aes256-ctr"), "aes256-ctr");
+        assert_eq!(two("aes256-ctr", "x\u{1b}y z"), "aes256-ctr / xyz");
         let n = KexNames::new(
             "mlkem768x25519-sha256",
             "ssh-ed25519",

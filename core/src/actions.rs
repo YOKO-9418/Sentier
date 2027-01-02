@@ -247,6 +247,11 @@ impl Actions {
         Self::from_loaded(l)
     }
 
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Actions, String> {
+        appfile::peek_json::<RawFile>(path, MAX_APP_FILE_BYTES).map(|l| Self::from_loaded(l).0)
+    }
+
     /// Charge et compare à l'empreinte `expected` de la dernière écriture de
     /// l'application : si le fichier diffère (ou si `expected` est vide ou mal
     /// formée alors que le fichier existe), TOUTE action locale est forcée en
@@ -499,6 +504,18 @@ mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
+
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("actions-v715");
+        let p = d.path().join("actions.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Actions::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
 
     /// V3 B6 : empreinte SHA-256 de la dernière écriture de l'application.
     #[test]

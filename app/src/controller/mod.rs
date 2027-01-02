@@ -11,6 +11,7 @@ pub mod actions;
 pub mod appearance;
 pub mod backup;
 pub mod closing;
+pub mod command;
 pub mod conns;
 pub mod dialogs;
 pub mod disposition;

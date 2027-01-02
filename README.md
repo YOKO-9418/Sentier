@@ -43,7 +43,7 @@ SFTP à deux panneaux. Il s'appuie sur vos fichiers OpenSSH existants (`ssh_conf
 priorités strictes, dans cet ordre : **1. robustesse et sécurité, 2. mémoire et
 processeur minimaux, 3. fonctionnalités, 4. taille de l'exe**.
 
-> **Version actuelle : 7.1.4** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
+> **Version actuelle : 7.1.5** · Windows 10/11 x64 (ARM64 expérimental) · licence GPL-3.0-only
 
 ## ⚠️ Transparence : un projet entièrement « vibe codé »
 
@@ -117,8 +117,13 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
 
 **Confort**
 - Palette de commandes (Ctrl+Maj+P) pour retrouver une session ou une commande.
-- Raccourcis configurables (par défaut Ctrl+F1…F9 : aller à la session N), jamais
-  globaux et jamais envoyés au serveur distant.
+- Tous les raccourcis sont modifiables (Réglages > Clavier > Raccourcis), jamais globaux.
+  Dans une console : Ctrl+A sélectionne la commande tapée, puis tout au second appui
+  (réglable) ; Ctrl+C copie la sélection, Ctrl+X coupe la commande tapée ou le texte tout
+  juste collé (sans rien à copier, Ctrl+C part au serveur) ; Ctrl+V colle ;
+  début de ligne : Début ou Ctrl+Maj+A.
+- Suit le clavier choisi dans Windows (QWERTY, QWERTZ, AZERTY, BÉPO, grec, cyrillique…), y
+  compris avec Ctrl : sur un clavier russe, Ctrl et la touche C interrompent un programme.
 - Actions personnalisées (commandes locales, sans shell, confirmées par défaut),
   journal local, verrouillage manuel et automatique.
 - Interface en **français** et en **anglais (États-Unis)**, formats de date et de
@@ -143,9 +148,10 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   effacées de la mémoire après usage. Limite : un programme lancé sous votre compte
   Windows peut les déchiffrer ; détail dans [SECURITY.md](SECURITY.md).
 - **Verrouillage** par Windows Hello ou mot de passe Windows. Avant chaque connexion
-  utilisant une passphrase enregistrée, Hello est redemandé par défaut ; un délai de
+  utilisant une passphrase enregistrée, la vérification est redemandée par défaut ; un délai de
   grâce (5 à 60 min, remis à zéro au verrouillage) ou l'arrêt de cette demande se
-  règlent dans Réglages > Sécurité. Compte Windows **sans mot de passe** (confirmé par
+  règlent dans Réglages > Sécurité, comme la vérification demandée d'abord (Hello ou
+  mot de passe Windows). Compte Windows **sans mot de passe** (confirmé par
   Windows) : un bouton « Déverrouiller » ouvre Sentier sans saisie ; le verrouillage
   n'arrête alors personne devant le PC (voir [SECURITY.md](SECURITY.md)) et Réglages >
   Sécurité conseille d'ajouter un mot de passe. Un compte qui a un mot de passe ne
@@ -157,8 +163,8 @@ ceux des versions 5.2.1, 6.1 et 7 ne sont pas publiés, leur contenu est résum�
   jamais de secret.
 - **Exe durci** : Control Flow Guard et compatibilité CET (pile fantôme ; x64
   seulement, voir [Windows ARM64](#windows-arm64-expérimental)).
-- **Code `unsafe` confiné** à une seule crate (`platform`) ; la crate `core` l'interdit
-  (`#![forbid(unsafe_code)]`) ainsi que `unwrap`, `expect`, `panic!` et l'indexation
+- **Code `unsafe` confiné** à une seule crate (`platform`) ; les crates `core` et `engine`
+  l'interdisent (`#![forbid(unsafe_code)]`), ainsi que `unwrap`, `expect`, `panic!` et l'indexation
   directe.
 - **Refusés par conception** : PuTTY, Pageant, `.ppk`, `ProxyCommand`, transfert
   d'agent.
@@ -175,19 +181,20 @@ Mesurées sur une session ouverte et au repos, avec un serveur de test local
 - **Mémoire privée : environ 19 Mio**, sans compter le serveur.
 - Rendu logiciel (pas de GPU requis), exe unique, sans installation.
 
-Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; les 7.1.0 à 7.1.4 n'ont
+Ces chiffres sont ceux de la machine de développement (mesurés en 7.0 ; les 7.1.0 à 7.1.5 n'ont
 pas été remesurées) ; ils peuvent varier selon votre configuration.
 
 ## Architecture
 
-Un espace de travail Cargo de trois crates (≈ 56 000 lignes de Rust, ≈ 6 000 lignes
+Un espace de travail Cargo de quatre crates (≈ 65 000 lignes de Rust, ≈ 6 600 lignes
 d'interface Slint) :
 
 | Crate | Rôle |
 |---|---|
 | `core` | Logique pure et testable : SSH/SFTP (`russh`), `ssh_config`, `known_hosts`, tunnels, sauvegarde, limites, score de sécurité. Sans `unsafe`. |
+| `engine` | Logique de l'application sans interface graphique : réglages, émulation du terminal, clavier et souris vers octets. Jamais de dépendance à Slint. Sans `unsafe`. |
 | `platform` | Tout ce qui touche à Windows : DPAPI, Windows Hello, DWM (transparence), presse-papiers, icône. Seul endroit où `unsafe` est autorisé. |
-| `app` | Interface (Slint, rendu logiciel), contrôleurs, terminal, traductions. Produit `sentier.exe`. |
+| `app` | Interface (Slint, rendu logiciel), contrôleurs, dessin du terminal, traductions. Produit `sentier.exe`. |
 
 Bibliothèques principales : `tokio`, `russh`, `russh-sftp`, `alacritty_terminal`,
 `fontdue`, `slint`, `zeroize`, `argon2`, `chacha20poly1305`. Toutes les dépendances
@@ -226,7 +233,7 @@ Sandbox, où Smart App Control est coupé dans la Sandbox seulement.
 **1. Empreinte SHA-256** (Windows, PowerShell) :
 
 ```powershell
-Get-FileHash .\sentier-v7.1.4-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\sentier-v7.1.5-windows-x64.zip -Algorithm SHA256
 ```
 
 Comparez le résultat à la ligne correspondante de `SHA256SUMS.txt`. Seule, cette
@@ -237,13 +244,13 @@ falsifié : l'attestation ci-dessous couvre aussi ce fichier.
 [CLI GitHub](https://cli.github.com) (`gh`) :
 
 ```powershell
-gh attestation verify sentier-v7.1.4-windows-x64.zip --repo YOKO-9418/Sentier
+gh attestation verify sentier-v7.1.5-windows-x64.zip --repo YOKO-9418/Sentier
 ```
 
 Variante plus stricte, qui exige le workflow de release exécuté sur `main` :
 
 ```powershell
-gh attestation verify sentier-v7.1.4-windows-x64.zip --repo YOKO-9418/Sentier `
+gh attestation verify sentier-v7.1.5-windows-x64.zip --repo YOKO-9418/Sentier `
   --signer-workflow YOKO-9418/Sentier/.github/workflows/release.yml --source-ref refs/heads/main
 ```
 
@@ -298,7 +305,7 @@ rendu à l'écran sur un appareil ARM n'a pas été vérifié.
 - Barre de menus dessinée par l'application : pas d'accélérateurs Alt+lettre ni F10.
 - Intégration continue (GitHub Actions) à chaque push sur `main` et chaque pull request :
   `cargo fmt`, `clippy` et `cargo test` sur `windows-latest` et `windows-11-arm` ; le
-  cœur (`core`) aussi sur Linux x64 et ARM64 ; contrôle des dépendances par `cargo deny`
+  cœur (`core`) et le moteur (`engine`) aussi sur Linux x64 et ARM64 ; contrôle des dépendances par `cargo deny`
   (avis de sécurité, licences, sources), aussi chaque semaine et avant toute release.
   Les tests à la main (interface, Windows Hello, mesures) restent manuels.
 - Détail complet : `REPRISE.md`, section 8.
@@ -317,8 +324,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-release.ps1
 Vérifications : `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test --locked`.
 
-Le cœur (`core`, sans interface) se compile et se teste aussi sous Linux :
-`cargo test -p sshclient-core --locked`. L'application, elle, ne fonctionne que sous Windows.
+Le cœur (`core`) et le moteur (`engine`), sans interface, se compilent et se testent aussi
+sous Linux : `cargo test -p sshclient-core -p sshclient-engine --locked`. L'application, elle, ne fonctionne que sous Windows.
 
 ARM64 : sur un PC Windows ARM64, toolchain `stable-aarch64-pc-windows-msvc`, outils
 C++ ARM64 de Visual Studio et `clang` (LLVM) dans le `PATH` (exigé par `ring`), puis

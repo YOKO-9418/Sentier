@@ -12,11 +12,15 @@ use crate::secret::SecretString;
 use crate::tr_fmt;
 use crate::vault::{Vault, VaultError};
 
-/// « Mot de passe incorrect (2 essais restants). », accordé (7.1.4).
+/// « Nom ou mot de passe Windows incorrect (2 essais restants). », accordé (7.1.4).
 fn incorrect_message(left: u32) -> String {
     let tries = crate::display::en_n(left, "try", "tries");
     let essais = crate::display::fr_n(left, "essai restant", "essais restants");
-    tr_fmt!("Mot de passe incorrect ({left} {essais}).", "Incorrect password ({left} {tries} left).")
+    // 7.1.5 : Windows ne dit pas lequel des deux est refusé.
+    tr_fmt!(
+        "Nom ou mot de passe Windows incorrect ({left} {essais}).",
+        "Incorrect Windows name or password ({left} {tries} left)."
+    )
 }
 
 fn hello_refused() -> String {
@@ -34,6 +38,10 @@ fn three_failures() -> String {
         "Three incorrect passwords: connection canceled, nothing decrypted.",
     )
     .into()
+}
+
+fn identity_required() -> String {
+    tr("Vérification de votre identité Windows nécessaire.", "Windows identity verification required.").into()
 }
 
 /// 7.1.2 : Hello inutilisable : texte neutre, sans le nommer.
@@ -158,6 +166,12 @@ impl LockScreen {
         };
     }
 
+    /// 7.1.5 : Hello inutilisable, appris sans l'avoir demandé (mot de passe Windows
+    /// d'abord) : aucun bouton Hello.
+    pub fn set_hello_absent(&mut self) {
+        self.hello_unavailable = true;
+    }
+
     pub fn on_password(&mut self, r: PasswordOutcome) {
         let message = match r {
             PasswordOutcome::Valid => {
@@ -218,12 +232,27 @@ pub struct FallbackPrompt {
     /// Audit 7.1.3 Rb-1 : [Déverrouiller] vient d'être refusé par Windows (le
     /// compte a un mot de passe) : ne plus le proposer, proposer le mot de passe.
     pub blank_refused: bool,
+    /// 7.1.5 : mot de passe Windows demandé d'abord : Hello proposé en secours.
+    pub hello_offered: bool,
+}
+
+/// 7.1.5 : vérification demandée d'abord à la connexion (réglage « Vérification préférée »).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstCheck {
+    Hello,
+    /// La boîte « Mot de passe Windows » s'ouvre directement.
+    Password,
+    /// Mot de passe préféré, mais frappe en cours dans un terminal : le dialogue d'abord,
+    /// pour que la boîte ne capte pas la frappe (une erreur serait comptée).
+    AskThenPassword,
 }
 
 /// Choix dans le dialogue [Mot de passe Windows] [Sans passphrase stockée] [Annuler].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FallbackChoice {
     WindowsPassword,
+    /// 7.1.5 : seulement si `FallbackPrompt::hello_offered`.
+    WindowsHello,
     /// 7.1.2 : [Déverrouiller] d'un compte connu sans mot de passe (aucune saisie).
     BlankAccount,
     WithoutStored,
@@ -311,12 +340,15 @@ pub fn stored_passphrase_unverified(vault: &dyn PassphraseSource, key_path: &str
 /// À CHAQUE nouvelle connexion utilisant une passphrase stockée : nouvelle
 /// vérification d'identité AVANT tout déchiffrement. Aucun repli moins sûr.
 /// (2026-12-12 : sauf si `HelloPolicy::must_verify` est faux, choix de l'utilisateur.)
+/// 7.1.5 `first` : ce qui est demandé d'abord ; avec le mot de passe Windows, Hello
+/// n'est demandé que si l'utilisateur le choisit ensuite.
 pub fn obtain_stored_passphrase(
     auth: &dyn Authenticator,
     vault: &dyn PassphraseSource,
     key_path: &str,
     window: Option<WindowId>,
     alias: &str,
+    first: FirstCheck,
     choose: &mut dyn FnMut(&FallbackPrompt) -> FallbackChoice,
 ) -> StoredDecision {
     if !vault.available(key_path) {
@@ -328,29 +360,41 @@ pub fn obtain_stored_passphrase(
         // Déchiffrement impossible : on n'insiste pas, on demande à l'utilisateur.
         _ => StoredDecision::PromptInstead,
     };
-    let mut prompt = match auth.verify(window, &message) {
-        VerifyOutcome::Verified => return decrypt(vault),
-        VerifyOutcome::Refused => {
-            FallbackPrompt { message: hello_refused(), password_allowed: true, blank_refused: false }
-        }
-        VerifyOutcome::Unavailable => FallbackPrompt {
-            message: tr(
-                "Vérification de votre identité Windows nécessaire.",
-                "Windows identity verification required.",
-            )
-            .into(),
-            password_allowed: true,
-            blank_refused: false,
-        },
+    let mut prompt = FallbackPrompt {
+        message: identity_required(),
+        password_allowed: true,
+        blank_refused: false,
+        hello_offered: false,
     };
+    if first != FirstCheck::Hello {
+        prompt.hello_offered = auth.hello_available();
+    } else {
+        match auth.verify(window, &message) {
+            VerifyOutcome::Verified => return decrypt(vault),
+            VerifyOutcome::Refused => prompt.message = hello_refused(),
+            VerifyOutcome::Unavailable => {}
+        }
+    }
+    let mut open_now = first == FirstCheck::Password;
     let mut failures = 0u32;
     loop {
-        match choose(&prompt) {
+        let choice =
+            if std::mem::take(&mut open_now) { FallbackChoice::WindowsPassword } else { choose(&prompt) };
+        match choice {
             FallbackChoice::Cancel => {
                 return StoredDecision::Cancel(tr("Connexion annulée.", "Connection canceled.").into())
             }
             FallbackChoice::WithoutStored => return StoredDecision::PromptInstead,
             FallbackChoice::WindowsPassword if !prompt.password_allowed => {}
+            FallbackChoice::WindowsHello if !prompt.hello_offered => {}
+            FallbackChoice::WindowsHello => match auth.verify(window, &message) {
+                VerifyOutcome::Verified => return decrypt(vault),
+                VerifyOutcome::Refused => prompt.message = hello_refused(),
+                VerifyOutcome::Unavailable => {
+                    prompt.hello_offered = false;
+                    prompt.message = identity_required();
+                }
+            },
             c @ (FallbackChoice::WindowsPassword | FallbackChoice::BlankAccount) => {
                 let outcome = if c == FallbackChoice::BlankAccount {
                     auth.verify_blank_account()
@@ -513,19 +557,139 @@ mod tests {
             vec![VerifyOutcome::Unavailable],
             vec![PasswordOutcome::BlankAccount { hello_possible: false }],
         );
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            FallbackChoice::WindowsPassword
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::WindowsPassword
+            });
         assert!(matches!(r, StoredDecision::Use(ref p) if p.expose() == "pp-test"));
         assert_eq!(spy.0.load(Ordering::SeqCst), 1);
         // Compte avec mot de passe : aucun déchiffrement.
         let auth =
             ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![PasswordOutcome::Incorrect]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            FallbackChoice::WindowsPassword
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::WindowsPassword
+            });
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(spy.0.load(Ordering::SeqCst), 1, "aucun nouveau déchiffrement");
+    }
+
+    /// 7.1.5 : réponse illisible (Hello) : message affiché, AUCUN échec compté, le mot
+    /// de passe reste proposé, sur l'écran de verrouillage comme à la connexion ; les
+    /// 3 essais restent entiers ensuite.
+    #[test]
+    fn v715_unreadable_answer_is_never_a_failure() {
+        let unreadable = || PasswordOutcome::Failed("saisissez le mot de passe".into());
+        for hello in [VerifyOutcome::Refused, VerifyOutcome::Unavailable] {
+            let mut l = LockScreen::relock();
+            l.on_hello(hello);
+            for _ in 0..10 {
+                l.on_password(unreadable());
+                let (LockState::Refused { password_allowed, message }
+                | LockState::Unavailable { password_allowed, message }) = &l.state
+                else {
+                    panic!("{:?}", l.state)
+                };
+                assert!(*password_allowed);
+                assert!(message.ends_with("saisissez le mot de passe"), "{message}");
+            }
+            l.on_password(PasswordOutcome::Incorrect);
+            l.on_password(PasswordOutcome::Incorrect);
+            assert_ne!(l.state, LockState::Exit);
+            l.on_password(PasswordOutcome::Valid);
+            assert_eq!(l.state, LockState::Unlocked);
+        }
+        let d = TempDir::new("acc-unreadable");
+        let (v, spy) = setup(&d);
+        let mut answers = vec![unreadable(); 5];
+        answers.extend([PasswordOutcome::Incorrect, PasswordOutcome::Incorrect, PasswordOutcome::Valid]);
+        let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], answers);
+        let mut messages = Vec::new();
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |p| {
+                assert!(p.password_allowed);
+                messages.push(p.message.clone());
+                FallbackChoice::WindowsPassword
+            });
+        assert!(matches!(r, StoredDecision::Use(_)), "{r:?}");
+        assert_eq!(messages.len(), 8);
+        assert!(messages[1..6].iter().all(|m| m.ends_with("saisissez le mot de passe")));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1);
+    }
+
+    /// 7.1.5 (demande de l'utilisateur) : mot de passe Windows d'abord : la boîte
+    /// s'ouvre sans dialogue ni Hello ; Hello reste un secours, jamais lancé d'office.
+    #[test]
+    fn v715_password_first_connection() {
+        type Calls = Vec<&'static str>;
+        let d = TempDir::new("acc-password-first");
+        let (v, spy) = setup(&d);
+        let run_first = |first: FirstCheck,
+                         hello: VerifyOutcome,
+                         answers: Vec<PasswordOutcome>,
+                         choices: Vec<FallbackChoice>| {
+            let auth = ScriptedAuthenticator::new(vec![hello], answers);
+            let mut choices = choices.into_iter();
+            let mut offered = Vec::new();
+            let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", first, &mut |p| {
+                offered.push(p.hello_offered);
+                choices.next().unwrap()
+            });
+            let calls: Calls = auth.calls.lock().unwrap().clone();
+            (matches!(r, StoredDecision::Use(_)), calls, offered)
+        };
+        let run = |hello, answers, choices| run_first(FirstCheck::Password, hello, answers, choices);
+        use FallbackChoice::{Cancel, WindowsHello, WindowsPassword};
+        use PasswordOutcome::{Cancelled, Incorrect, Valid};
+        // Bon mot de passe : une seule boîte, aucun dialogue, Hello jamais demandé.
+        assert_eq!(run(VerifyOutcome::Verified, vec![Valid], vec![]), (true, vec!["password"], vec![]));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 1);
+        // Boîte annulée, puis Hello choisi.
+        assert_eq!(
+            run(VerifyOutcome::Verified, vec![Cancelled], vec![WindowsHello]),
+            (true, vec!["password", "verify"], vec![true])
+        );
+        assert_eq!(spy.0.load(Ordering::SeqCst), 2);
+        // Hello refusé, puis annulation : rien de déchiffré.
+        assert_eq!(
+            run(VerifyOutcome::Refused, vec![Cancelled], vec![WindowsHello, Cancel]),
+            (false, vec!["password", "verify"], vec![true, true])
+        );
+        // Hello absent : jamais proposé, et refusé même s'il était choisi.
+        assert_eq!(
+            run(VerifyOutcome::Unavailable, vec![Cancelled], vec![WindowsHello, Cancel]),
+            (false, vec!["password"], vec![false, false])
+        );
+        // 3 erreurs : arrêt ; la première boîte compte, passer par Hello ne remet rien à zéro.
+        assert_eq!(
+            run(
+                VerifyOutcome::Refused,
+                vec![Incorrect],
+                vec![WindowsPassword, WindowsHello, WindowsPassword]
+            ),
+            (false, vec!["password", "password", "verify", "password"], vec![true; 3])
+        );
+        // Frappe en cours : rien ne s'ouvre avant un choix dans le dialogue.
+        let ask =
+            |choices| run_first(FirstCheck::AskThenPassword, VerifyOutcome::Verified, vec![Valid], choices);
+        assert_eq!(ask(vec![Cancel]), (false, vec![], vec![true]));
+        assert_eq!(spy.0.load(Ordering::SeqCst), 2, "aucun déchiffrement sans vérification");
+        assert_eq!(ask(vec![WindowsPassword]), (true, vec!["password"], vec![true]));
+    }
+
+    /// 7.1.5 : écran de verrouillage, mot de passe d'abord : boîte annulée → Hello
+    /// proposé seulement s'il existe sur l'appareil.
+    #[test]
+    fn v715_password_first_lock_screen() {
+        let mut l = LockScreen::default();
+        l.on_password(PasswordOutcome::Cancelled);
+        assert!(matches!(l.state, LockState::Refused { password_allowed: true, .. }));
+        l.on_hello(VerifyOutcome::Verified);
+        assert_eq!(l.state, LockState::Unlocked);
+        let mut l = LockScreen::default();
+        l.set_hello_absent();
+        l.on_password(PasswordOutcome::Cancelled);
+        assert!(matches!(l.state, LockState::Unavailable { password_allowed: true, .. }));
     }
 
     /// Audit 7.1.3 Rb-1 : à la connexion, [Déverrouiller] refusé par Windows (le
@@ -541,14 +705,15 @@ mod tests {
             vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid],
         );
         let mut seen = Vec::new();
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
-            seen.push(p.blank_refused);
-            if p.blank_refused {
-                FallbackChoice::WindowsPassword
-            } else {
-                FallbackChoice::BlankAccount
-            }
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |p| {
+                seen.push(p.blank_refused);
+                if p.blank_refused {
+                    FallbackChoice::WindowsPassword
+                } else {
+                    FallbackChoice::BlankAccount
+                }
+            });
         assert!(matches!(r, StoredDecision::Use(_)), "{r:?}");
         assert_eq!(seen, vec![false, true], "refus de [Déverrouiller] signalé au dialogue suivant");
         assert_eq!(auth.calls.lock().unwrap().clone(), vec!["verify", "blank", "password"]);
@@ -558,14 +723,15 @@ mod tests {
             vec![PasswordOutcome::Incorrect, PasswordOutcome::Cancelled],
         );
         let mut seen = Vec::new();
-        let _ = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
-            seen.push(p.blank_refused);
-            if seen.len() > 1 {
-                FallbackChoice::Cancel
-            } else {
-                FallbackChoice::WindowsPassword
-            }
-        });
+        let _ =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |p| {
+                seen.push(p.blank_refused);
+                if seen.len() > 1 {
+                    FallbackChoice::Cancel
+                } else {
+                    FallbackChoice::WindowsPassword
+                }
+            });
         assert_eq!(seen, vec![false, false]);
     }
 
@@ -609,18 +775,20 @@ mod tests {
         let d = TempDir::new("acc-unlock");
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![blank]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            FallbackChoice::BlankAccount
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::BlankAccount
+            });
         assert!(matches!(r, StoredDecision::Use(_)));
         assert_eq!(auth.calls.lock().unwrap().clone(), vec!["verify", "blank"]);
         let auth =
             ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![PasswordOutcome::Incorrect]);
         let mut shown = 0;
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            shown += 1;
-            FallbackChoice::BlankAccount
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                shown += 1;
+                FallbackChoice::BlankAccount
+            });
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(shown, 3, "3 échecs comptés");
         assert_eq!(spy.0.load(Ordering::SeqCst), 1, "un seul déchiffrement (le premier)");
@@ -634,10 +802,18 @@ mod tests {
             assert!(!message.contains("Hello"), "{message}");
             let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![]);
             let mut seen = String::new();
-            let _ = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |p| {
-                seen.clone_from(&p.message);
-                FallbackChoice::Cancel
-            });
+            let _ = obtain_stored_passphrase(
+                &auth,
+                &v,
+                "C:/h/.ssh/k",
+                None,
+                "srv",
+                FirstCheck::Hello,
+                &mut |p| {
+                    seen.clone_from(&p.message);
+                    FallbackChoice::Cancel
+                },
+            );
             assert!(!seen.is_empty() && !seen.contains("Hello"), "{seen}");
         }
         set_thread_override(None);
@@ -657,7 +833,9 @@ mod tests {
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![]);
         let r =
-            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::Cancel
+            });
         assert!(matches!(r, StoredDecision::Use(ref p) if p.expose() == "pp-test"));
         assert_eq!(spy.0.load(Ordering::SeqCst), 1);
     }
@@ -668,10 +846,11 @@ mod tests {
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Refused], vec![PasswordOutcome::Incorrect]);
         let mut shown = 0;
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            shown += 1;
-            FallbackChoice::WindowsPassword
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                shown += 1;
+                FallbackChoice::WindowsPassword
+            });
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(shown, 3);
         assert_eq!(spy.0.load(Ordering::SeqCst), 0, "aucun déchiffrement sans vérification");
@@ -684,12 +863,15 @@ mod tests {
         let d = TempDir::new("acc3");
         let (v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Unavailable], vec![]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            FallbackChoice::WithoutStored
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::WithoutStored
+            });
         assert!(matches!(r, StoredDecision::PromptInstead));
         let r =
-            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::Cancel
+            });
         assert!(matches!(r, StoredDecision::Cancel(_)));
         assert_eq!(spy.0.load(Ordering::SeqCst), 0);
     }
@@ -699,13 +881,21 @@ mod tests {
         let d = TempDir::new("acc4");
         let (mut v, spy) = setup(&d);
         let auth = ScriptedAuthenticator::new(vec![VerifyOutcome::Verified], vec![]);
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/autre", None, "srv", &mut |_| {
-            FallbackChoice::Cancel
-        });
+        let r = obtain_stored_passphrase(
+            &auth,
+            &v,
+            "C:/h/.ssh/autre",
+            None,
+            "srv",
+            FirstCheck::Hello,
+            &mut |_| FallbackChoice::Cancel,
+        );
         assert!(matches!(r, StoredDecision::PromptInstead));
         v.lock();
         let r =
-            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| FallbackChoice::Cancel);
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::Cancel
+            });
         assert!(matches!(r, StoredDecision::PromptInstead));
         assert!(auth.calls.lock().unwrap().is_empty());
         assert_eq!(spy.0.load(Ordering::SeqCst), 0);
@@ -719,9 +909,10 @@ mod tests {
             vec![VerifyOutcome::Refused],
             vec![PasswordOutcome::Incorrect, PasswordOutcome::Valid],
         );
-        let r = obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", &mut |_| {
-            FallbackChoice::WindowsPassword
-        });
+        let r =
+            obtain_stored_passphrase(&auth, &v, "C:/h/.ssh/k", None, "srv", FirstCheck::Hello, &mut |_| {
+                FallbackChoice::WindowsPassword
+            });
         assert!(matches!(r, StoredDecision::Use(_)));
     }
 
@@ -784,7 +975,7 @@ mod tests {
         s.on_hello(VerifyOutcome::Unavailable);
         s.on_password(PasswordOutcome::Incorrect);
         let LockState::Unavailable { message, .. } = &s.state else { panic!("{:?}", s.state) };
-        assert_eq!(message, "Incorrect password (2 tries left).");
+        assert_eq!(message, "Incorrect Windows name or password (2 tries left).");
         assert_eq!(
             ConfigError::UnknownSession("web".into()).to_string(),
             "session “web” not found or not editable from the application"

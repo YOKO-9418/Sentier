@@ -6,7 +6,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use sshclient_core::access::{
-    obtain_stored_passphrase, stored_passphrase_unverified, FallbackChoice, FallbackPrompt, StoredDecision,
+    obtain_stored_passphrase, stored_passphrase_unverified, FallbackChoice, FallbackPrompt, FirstCheck,
+    StoredDecision,
 };
 use sshclient_core::keys::default_identity_files;
 use sshclient_core::limits::PROMPT_TIMEOUT;
@@ -77,6 +78,16 @@ pub fn global_known_hosts() -> Vec<std::path::PathBuf> {
     vec![std::path::Path::new(s).join("ssh").join("ssh_known_hosts")]
 }
 
+/// 7.1.5 (audit S-5) : sans réglage dans le fichier, 30 s × 3 : une connexion morte (Wi-Fi
+/// perdu, VPN coupé) est annoncée en 2 minutes au plus au lieu de rester figée, clavier
+/// compris. `ServerAliveInterval` du fichier l'emporte, 0 désactive comme dans OpenSSH.
+fn keepalive(interval: Option<u32>, max: Option<u32>) -> Option<(std::time::Duration, u32)> {
+    match interval.unwrap_or(30) {
+        0 => None,
+        s => Some((std::time::Duration::from_secs(u64::from(s)), max.unwrap_or(3).max(1))),
+    }
+}
+
 /// Construit la cible d'un hôte (cible ou saut) depuis la résolution ssh_config.
 pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
     let agent = !r.identities_only && r.identity_agent == IdentityAgent::Default;
@@ -102,9 +113,7 @@ pub fn build_target(ctx: &Ctx, alias: &str, r: &Resolved) -> ConnectTarget {
         try_pubkey: r.pubkey_authentication.unwrap_or(true),
         try_password: r.password_authentication.unwrap_or(true),
         try_keyboard_interactive: r.kbd_interactive_authentication.unwrap_or(true),
-        keepalive: r.server_alive_interval.filter(|i| *i > 0).map(|i| {
-            (std::time::Duration::from_secs(u64::from(i)), r.server_alive_count_max.unwrap_or(3).max(1))
-        }),
+        keepalive: keepalive(r.server_alive_interval, r.server_alive_count_max),
         jumps: Vec::new(),
     }
 }
@@ -410,15 +419,15 @@ impl App {
             let alias =
                 st.conns.iter().find(|c| c.id == conn_id).map(|c| c.alias.clone()).unwrap_or_default();
             st.conns.retain(|c| c.id != conn_id);
-            // Tunnels en attente de cette session : démarrage abandonné.
-            let pending: Vec<u64> = st.tun.starting.clone();
-            for id in pending {
-                if st.tun.list.get(id).is_some_and(|t| t.session == alias) {
-                    st.tun.starting.retain(|x| *x != id);
-                }
-            }
+            // Tunnels en attente de cette connexion : démarrage abandonné.
+            st.tun.starting.retain(|(_, c)| *c != conn_id);
             alias
         };
+        if self.ui.get_tunnels_visible() {
+            self.refresh_tunnels_window();
+        }
+        // Action qui attendait cette connexion : elle n'est plus « en cours ».
+        self.status_segments_refresh();
         // Les onglets en attente de cette connexion sont fermés.
         let tabs: Vec<u64> =
             self.st.borrow().tabs.iter().filter(|t| t.conn_id == conn_id).map(|t| t.id).collect();
@@ -592,6 +601,20 @@ impl App {
         });
     }
 
+    /// 7.1.5 : vérification demandée d'abord à la connexion ; frappe toute récente dans un
+    /// terminal (`TYPING_GRACE`) : le dialogue d'abord, la boîte ne la capte pas.
+    #[must_use]
+    pub fn first_check(&self) -> FirstCheck {
+        let st = self.st.borrow();
+        if !st.settings.password_first() {
+            FirstCheck::Hello
+        } else if st.last_term_key.is_some_and(|t| t.elapsed() < super::dialogs::TYPING_GRACE) {
+            FirstCheck::AskThenPassword
+        } else {
+            FirstCheck::Password
+        }
+    }
+
     /// F3 à chaque nouvelle connexion utilisant une passphrase stockée :
     /// vérification d'identité (thread bloquant) AVANT tout déchiffrement.
     fn stored_passphrase(
@@ -612,9 +635,10 @@ impl App {
         }
         // 2026-12-12 : Hello facultatif (Réglages > Sécurité) ; aucune
         // vérification depuis le dernier verrouillage → toujours exigée.
-        let must_verify = {
+        let (must_verify, first) = {
             let st = self.st.borrow();
-            st.settings.hello_policy().must_verify(st.hello_verified_at.map(|t| t.elapsed()))
+            let since = st.hello_verified_at.map(|t| t.elapsed());
+            (st.settings.hello_policy().must_verify(since), self.first_check())
         };
         let ctx = self.ctx.clone();
         if !must_verify {
@@ -641,6 +665,7 @@ impl App {
                     &key_s,
                     ctx.window(),
                     &alias,
+                    first,
                     &mut choose,
                 )
             },
@@ -659,7 +684,8 @@ impl App {
         );
     }
 
-    fn fallback_dialog(
+    /// Dialogue de repli à la connexion (public : banc `ui_state_v715_password_first`).
+    pub fn fallback_dialog(
         self: &Rc<Self>,
         conn_id: u64,
         p: FallbackPrompt,
@@ -678,8 +704,13 @@ impl App {
             buttons.push(common::unlock().to_owned());
             choices.push(FallbackChoice::BlankAccount);
         } else if p.password_allowed {
-            buttons.push(common::windows_password().to_owned());
+            let label = if p.hello_offered { common::password() } else { common::windows_password() };
+            buttons.push(label.to_owned());
             choices.push(FallbackChoice::WindowsPassword);
+        }
+        if p.hello_offered {
+            buttons.push(common::windows_hello().to_owned());
+            choices.push(FallbackChoice::WindowsHello);
         }
         buttons.push(tx::without_stored().into());
         choices.push(FallbackChoice::WithoutStored);
@@ -695,5 +726,19 @@ impl App {
         self.dialog(spec, move |_, r| {
             let _ = tx.send(choices.get(r.button).copied().unwrap_or(FallbackChoice::Cancel));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keepalive;
+    use std::time::Duration;
+
+    #[test]
+    fn v715_keepalive_is_on_unless_the_file_says_otherwise() {
+        assert_eq!(keepalive(None, None), Some((Duration::from_secs(30), 3)));
+        assert_eq!(keepalive(Some(0), Some(5)), None);
+        assert_eq!(keepalive(Some(60), None), Some((Duration::from_secs(60), 3)));
+        assert_eq!(keepalive(Some(5), Some(0)), Some((Duration::from_secs(5), 1)));
     }
 }

@@ -90,6 +90,7 @@ impl App {
             session.as_ref().and_then(|a| self.ctx.meta.lock().ok().map(|m| m.get(a))).unwrap_or_default();
         ui.set_kg_busy(true);
         let ctx = self.ctx.clone();
+        let password_first = self.st.borrow().settings.password_first();
         self.blocking(
             move || -> Result<String, String> {
                 let g = generate(&comment, Some(&p1))?;
@@ -105,12 +106,24 @@ impl App {
                         user: s.user.clone(),
                         identity_file: Some(ident),
                     };
-                    // Passphrase enregistrée seulement après vérification Windows Hello.
+                    // Passphrase enregistrée seulement après vérification : Windows Hello,
+                    // ou (7.1.5) mot de passe Windows s'il est demandé d'abord.
                     let pass = if store && !locked {
-                        match ctx.auth.verify(ctx.window(), tx::why_store_passphrase()) {
-                            VerifyOutcome::Verified => p1,
-                            _ => {
+                        let why = tx::why_store_passphrase();
+                        let verified = if password_first {
+                            super::backup::verify_identity(&ctx, why, true)
+                        } else if ctx.auth.verify(ctx.window(), why) == VerifyOutcome::Verified {
+                            Ok(())
+                        } else {
+                            Err(String::new())
+                        };
+                        match verified {
+                            Ok(()) => p1,
+                            Err(reason) => {
                                 note.push_str(tx::passphrase_not_saved());
+                                if !reason.is_empty() {
+                                    note.push_str(&format!(" {reason}"));
+                                }
                                 SecretString::new(String::new())
                             }
                         }
@@ -128,7 +141,7 @@ impl App {
                         &meta,
                     ) {
                         Ok(n) => note.push_str(&format!(" {n}")),
-                        Err(e) => note.push_str(&tx::session_not_modified(&format!("{e:?}"))),
+                        Err(e) => note.push_str(&tx::session_not_modified(&e.to_string())),
                     }
                 }
                 Ok(note)
@@ -211,7 +224,8 @@ impl App {
                         Ok(o) => {
                             let out = sshclient_core::actions::clean_output(&o.output);
                             let first = out.lines().next().unwrap_or("").to_owned();
-                            app.status(tx::install_code(&a, &format!("{:?}", o.exit), &first), true);
+                            let code = o.exit.map_or_else(|| "?".to_owned(), |c| c.to_string());
+                            app.status(tx::install_code(&a, &code, &first), true);
                             app.journal("cle-installee", &a, "échec");
                         }
                         Err(e) => {

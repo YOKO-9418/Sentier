@@ -49,6 +49,67 @@ export component CaptureField inherits Rectangle {
     }
 }
 
+// 7.1.5 : contenu commun à la fenêtre « Raccourcis clavier » et à la page
+// « Raccourcis » des Réglages : liste, capture, valeurs par défaut.
+export component ShortcutsPane inherits VerticalLayout {
+    in property <[ShortcutRow]> rows;
+    in-out property <int> selected: -1;
+    in property <string> capture-combo;
+    in property <bool> capturing;
+    in property <string> message;
+    in property <length> list-height: 200px;
+    callback select(int);
+    callback start-capture();
+    callback key(string, bool, bool, bool, bool);
+    callback clear();
+    callback default();
+    callback reset();
+    callback cancel-capture();
+
+    spacing: 10px;
+    FieldLabel {
+        text: @tr("Choisissez une ligne, cliquez dans le champ, puis tapez la combinaison. Chaque changement est enregistré aussitôt, même si vous annulez ensuite. Dans une console, il faut Ctrl ou une touche F. Jamais de raccourci global.");
+        font-size: 11px;
+    }
+    Rectangle {
+        vertical-stretch: 1;
+        min-height: root.list-height;
+        background: Theme.surface-alt;
+        border-color: Theme.border;
+        border-width: 1px;
+        border-radius: Theme.radius;
+        ListView {
+            for r[i] in root.rows: Rectangle {
+                height: 30px;
+                background: i == root.selected ? Theme.selection : rta.has-hover ? Theme.hover : transparent;
+                rta := TouchArea { clicked => { root.select(i); } }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Text { text: r.label; color: i == root.selected ? Theme.selection-text : Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: r.combo == "" ? "—" : r.combo; color: i == root.selected ? Theme.selection-text : Theme.muted; font-family: "Consolas"; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    CaptureField {
+        combo: root.capture-combo;
+        capturing: root.capturing;
+        start => { root.start-capture(); }
+        key(t, c, a, s, m) => { root.key(t, c, a, s, m); }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        ThemeButton { text: @tr("Effacer"); enabled: root.selected >= 0 && !root.capturing; clicked => { root.clear(); } }
+        ThemeButton { text: @tr("Par défaut"); enabled: root.selected >= 0 && !root.capturing; clicked => { root.default(); } }
+        ThemeButton { text: @tr("Tout rétablir…"); enabled: !root.capturing; clicked => { root.reset(); } }
+        ThemeButton { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
+    }
+    if root.message != "": FieldLabel { text: root.message; }
+}
+
 // Fenêtre « Raccourcis clavier ».
 export component ShortcutsDialog inherits DialogFrame {
     in property <[ShortcutRow]> rows;
@@ -60,6 +121,8 @@ export component ShortcutsDialog inherits DialogFrame {
     callback start-capture();
     callback key(string, bool, bool, bool, bool);
     callback clear();
+    callback default();
+    callback reset();
     callback cancel-capture();
     callback cancel();
 
@@ -73,42 +136,18 @@ export component ShortcutsDialog inherits DialogFrame {
     default-button: "close";
     button(id) => { root.cancel(); }
 
-    FieldLabel {
-        text: @tr("Raccourcis de la fenêtre seulement (aucun raccourci global). Dans un terminal ou un champ de saisie, seules les combinaisons avec Ctrl ou une touche F se déclenchent ; les raccourcis fixes gardent la priorité.");
-        font-size: 11px;
+    ShortcutsPane {
+        rows: root.rows;
+        selected <=> root.selected;
+        capture-combo: root.capture-combo;
+        capturing: root.capturing;
+        message: root.message;
+        select(i) => { root.select(i); }
+        start-capture => { root.start-capture(); }
+        key(t, c, a, s, m) => { root.key(t, c, a, s, m); }
+        clear => { root.clear(); }
+        default => { root.default(); }
+        reset => { root.reset(); }
+        cancel-capture => { root.cancel-capture(); }
     }
-    Rectangle {
-        vertical-stretch: 1;
-        min-height: 120px;
-        background: Theme.surface-alt;
-        border-color: Theme.border;
-        border-width: 1px;
-        border-radius: Theme.radius;
-        ListView {
-            for r[i] in root.rows: Rectangle {
-                height: 30px;
-                background: i == root.selected ? Theme.selection : rta.has-hover ? Theme.hover : transparent;
-                rta := TouchArea { clicked => { root.select(i); } }
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    Text { text: r.label; color: i == root.selected ? Theme.selection-text : Theme.text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                    Text { text: r.combo == "" ? "—" : r.combo; color: i == root.selected ? Theme.selection-text : Theme.muted; font-family: "Consolas"; vertical-alignment: center; }
-                }
-            }
-        }
-    }
-    HorizontalLayout {
-        spacing: 8px;
-        CaptureField {
-            horizontal-stretch: 1;
-            combo: root.capture-combo;
-            capturing: root.capturing;
-            start => { root.start-capture(); }
-            key(t, c, a, s, m) => { root.key(t, c, a, s, m); }
-        }
-        ThemeButton { text: @tr("Effacer"); enabled: root.selected >= 0; clicked => { root.clear(); } }
-        ThemeButton { text: @tr("Annuler la capture"); enabled: root.capturing; clicked => { root.cancel-capture(); } }
-    }
-    if root.message != "": FieldLabel { text: root.message; }
 }

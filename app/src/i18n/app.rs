@@ -158,3 +158,7 @@ pub fn about_files() -> &'static str {
          Windows Terminal colors: file NOTICE",
     )
 }
+/// 7.1.5 : Windows n'a pas donné la disposition du clavier.
+pub fn keyboard_unknown() -> &'static str {
+    t("inconnu", "unknown")
+}

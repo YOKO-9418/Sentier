@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { KeyHints, Theme } from "theme.slint";
 import { IconName, ToolButton } from "icons.slint";
 
 // V6 : apparence du terminal réglée par Rust (jeu de couleurs : fond).
@@ -37,6 +37,7 @@ export component TermPane inherits Rectangle {
     // V4 D : retour du focus à la fermeture d'une fenêtre modale (vue du groupe actif).
     in property <int> refocus-tick;
     in property <bool> focus-group;
+    in property <bool> may-focus;
     changed refocus-tick => {
         if root.focus-group {
             fs.focus();
@@ -46,7 +47,12 @@ export component TermPane inherits Rectangle {
     changed width => { root.resized(self.width - 8px, self.height - 4px); }
     changed height => { root.resized(self.width - 8px, self.height - 4px); }
     changed scale => { root.resized(self.width - 8px, self.height - 4px); }
-    init => { root.resized(self.width - 8px, self.height - 4px); }
+    init => {
+        root.resized(self.width - 8px, self.height - 4px);
+        if root.focus-group && root.may-focus {
+            fs.focus();
+        }
+    }
 
     Image {
         x: 4px;
@@ -95,6 +101,7 @@ export component TermPane inherits Rectangle {
     fs := FocusScope {
         focus-on-click: false;
         key-pressed(e) => {
+            KeyHints.repeat = e.repeat;
             if root.key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift) {
                 return accept;
             }

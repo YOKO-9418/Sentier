@@ -12,9 +12,10 @@ use std::time::Instant;
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
-use alacritty_terminal::selection::{Selection, SelectionType};
+use alacritty_terminal::selection::{Selection, SelectionRange, SelectionType};
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
-use alacritty_terminal::vte::ansi::{Processor, Rgb, StdSyncHandler};
+use alacritty_terminal::vte::ansi::{CursorShape, Processor, Rgb, StdSyncHandler};
 
 use sshclient_core::limits::{DEFAULT_SCROLLBACK, MAX_COLS, MAX_ROWS, MAX_SCROLLBACK, MIN_COLS, MIN_ROWS};
 use sshclient_core::sanitize::{clean_title, OscGuard};
@@ -23,7 +24,7 @@ use super::palette::Palette;
 
 /// Réponses du terminal en attente d'envoi : bornées (un distant qui
 /// demande des réponses en boucle sans lire ne fait pas grossir la mémoire).
-const MAX_PENDING_REPLY: usize = 64 * 1024;
+pub(super) const MAX_PENDING_REPLY: usize = 64 * 1024;
 
 /// Taille de grille (colonnes × lignes visibles).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +126,8 @@ pub struct Emulator {
     size: GridSize,
     /// Le contenu a changé depuis le dernier rendu (sélection, défilement…).
     pub force_full: bool,
+    /// 7.1.5 : invite de la commande en cours de frappe (`cmdline`).
+    pub(super) prompt: super::cmdline::Prompt,
 }
 
 pub fn term_config(scrollback: usize) -> Config {
@@ -148,6 +151,7 @@ impl Emulator {
             pending,
             size,
             force_full: true,
+            prompt: super::cmdline::Prompt::default(),
         }
     }
 
@@ -157,6 +161,9 @@ impl Emulator {
 
     /// Analyse des octets reçus du distant.
     pub fn feed(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.prompt.output_seen();
+        }
         let mut buf = std::mem::take(&mut self.scratch);
         buf.clear();
         self.guard.filter(bytes, &mut buf);
@@ -251,9 +258,76 @@ impl Emulator {
         }
     }
 
+    /// 7.1.5 : sélectionne tout le texte de l'onglet, historique compris, jusqu'à
+    /// la dernière ligne non vide (les lignes vides du bas ne sont pas copiées).
+    /// L'affichage ne défile pas. Onglet vide : aucune sélection.
+    pub fn select_all(&mut self) {
+        self.clear_selection();
+        let grid = self.term.grid();
+        let (top, bottom, last) = (grid.topmost_line(), grid.bottommost_line(), grid.last_column());
+        let end = (top.0..=bottom.0).rev().map(Line).find(|l| !grid[*l].is_clear());
+        let Some(end) = end else { return };
+        let mut sel = Selection::new(SelectionType::Simple, Point::new(top, Column(0)), Side::Left);
+        sel.update(Point::new(end, last), Side::Right);
+        self.term.selection = Some(sel);
+        self.force_full = true;
+    }
+
     /// Texte sélectionné (vide → `None`).
-    pub fn selection_text(&self) -> Option<String> {
-        self.term.selection_to_string().filter(|s| !s.is_empty())
+    pub fn selection_text(&mut self) -> Option<String> {
+        let r = self.selection_range()?;
+        self.mend_first_column(&r);
+        // Case laissée vide en bout de ligne par un caractère large passé à la suivante :
+        // sélection finissant là, alacritty copie à tort un caractère de la ligne du
+        // dessus. Présentée, le temps de la copie, comme une case à ignorer.
+        let last = Point::new(r.end.line, self.term.grid().last_column());
+        let blank = self.term.grid()[last].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER);
+        if blank && r.start == last {
+            return None;
+        }
+        let swap = |term: &mut Term<Listener>| {
+            term.grid_mut()[last].flags.toggle(Flags::LEADING_WIDE_CHAR_SPACER | Flags::WIDE_CHAR_SPACER);
+        };
+        if blank {
+            swap(&mut self.term);
+        }
+        let text = self.term.selection_to_string();
+        if blank {
+            swap(&mut self.term);
+        }
+        text.filter(|s| !s.is_empty())
+    }
+
+    /// Un effacement du distant peut laisser en première colonne la seconde moitié d'un
+    /// caractère large dont la première n'existe plus. alacritty la cherche quand même
+    /// une colonne plus à gauche, et déborde (panique) : cases redevenues ordinaires.
+    fn mend_first_column(&mut self, r: &SelectionRange) {
+        let grid = self.term.grid_mut();
+        let (top, bottom) = (grid.topmost_line().max(r.start.line), grid.bottommost_line().min(r.end.line));
+        for l in top.0..=bottom.0 {
+            let row = &mut grid[Line(l)];
+            // Lecture d'abord : l'accès en écriture marque la ligne comme occupée.
+            if row[Column(0)].flags.contains(Flags::WIDE_CHAR_SPACER) {
+                row[Column(0)].flags.remove(Flags::WIDE_CHAR_SPACER);
+            }
+        }
+    }
+
+    /// Forme et case du curseur (première moitié d'un caractère large), sans passer par
+    /// `Term::renderable_content`, qui déborde (panique) dans le cas ci-dessus.
+    pub fn cursor(&self) -> (CursorShape, Point) {
+        let grid = self.term.grid();
+        let mut point = grid.cursor.point;
+        if grid[point].flags.contains(Flags::WIDE_CHAR_SPACER) {
+            point.column = Column(point.column.0.saturating_sub(1));
+        }
+        let hidden = !self.mode().contains(TermMode::SHOW_CURSOR);
+        (if hidden { CursorShape::Hidden } else { self.term.cursor_style().shape }, point)
+    }
+
+    /// Sélection en cours, en points de la grille.
+    pub fn selection_range(&self) -> Option<SelectionRange> {
+        self.term.selection.as_ref().and_then(|s| s.to_range(&self.term))
     }
 
     /// Défilement de l'historique (positif = vers le haut).
@@ -291,12 +365,119 @@ impl Emulator {
 mod tests {
     use super::*;
 
-    use alacritty_terminal::term::cell::Flags;
     use alacritty_terminal::vte::ansi::{Color, NamedColor};
     use sshclient_core::testutil::Rng;
 
     fn emu() -> Emulator {
         Emulator::with_defaults(GridSize { cols: 80, rows: 24 })
+    }
+
+    /// 7.1.5 : tout l'onglet, historique compris, quelle que soit la position
+    /// affichée ; lignes longues recollées, caractères larges gardés, pas de lignes
+    /// vides en trop ; remplacée par la sélection suivante, retirée comme les autres.
+    #[test]
+    fn v715_select_all_includes_history() {
+        let mut e = emu();
+        e.select_all();
+        assert_eq!(e.selection_text(), None, "onglet vide");
+        let mut want = Vec::new();
+        for i in 0..100 {
+            let l = if i == 50 { "x".repeat(200) } else { format!("ligne {i} 漢") };
+            e.feed(l.as_bytes());
+            e.feed(b"\r\n");
+            want.push(l);
+        }
+        for up in [0, 30, i32::MAX] {
+            e.scroll_lines(up);
+            let shown = e.display_offset();
+            e.select_all();
+            assert_eq!(e.selection_text().unwrap(), want.join("\n"), "{up}");
+            assert_eq!(e.display_offset(), shown, "l'affichage ne bouge pas");
+        }
+        e.clear_selection();
+        assert_eq!(e.selection_text(), None);
+        // Historique plein et tailles extrêmes : jamais de panique.
+        for (cols, rows) in [(1, 1), (2, 1), (500, 300)] {
+            let mut e = Emulator::with_defaults(GridSize::clamped(cols, rows));
+            for _ in 0..300 {
+                e.feed("漢字 abc\r\n".as_bytes());
+            }
+            e.select_all();
+            assert!(e.selection_text().is_some_and(|t| t.contains('c')), "{cols}x{rows}");
+        }
+    }
+
+    /// 7.1.5 (audit) : la première moitié d'un caractère large effacée en première
+    /// colonne laissait l'autre seule : curseur et copie débordaient (panique), donc un
+    /// simple texte affiché par le serveur fermait l'application.
+    #[test]
+    fn v715_half_erased_wide_char_never_panics() {
+        for text in
+            ["漢\r\x1b[P", "😀\r\x1b[P", "漢漢a\r\x1b[3P", "\x1b[?25l漢\r\x1b[P", "漢abc\r\x1b[P\x1b[3;3H"]
+        {
+            let mut e = Emulator::with_defaults(GridSize { cols: 20, rows: 4 });
+            e.feed(text.as_bytes());
+            assert_eq!(e.cursor().0 == CursorShape::Hidden, text.contains("?25l"));
+            for ty in [SelectionType::Simple, SelectionType::Semantic, SelectionType::Lines] {
+                e.start_selection(ty, 0, 0, Side::Left);
+                e.update_selection(5, 1, Side::Right);
+                let _ = e.selection_text();
+            }
+            // La ligne abîmée peut être partie dans l'historique.
+            e.feed("\r\n".repeat(50).as_bytes());
+            e.feed(b"fin");
+            e.select_all();
+            assert!(e.selection_text().is_some_and(|t| t.ends_with("fin")), "{text:?}");
+        }
+        // Case vide en bout de ligne (caractère large passé à la ligne suivante) : rien
+        // de la ligne du dessus dans la copie.
+        let mut e = Emulator::with_defaults(GridSize { cols: 4, rows: 4 });
+        e.feed("Zut\r\nabc漢".as_bytes());
+        for (from, want) in [(0, Some("abc")), (3, None)] {
+            e.start_selection(SelectionType::Simple, from, 1, Side::Left);
+            e.update_selection(3, 1, Side::Right);
+            assert_eq!(e.selection_text().as_deref(), want);
+        }
+        // Un caractère large entier : curseur sur sa première moitié, copie inchangée.
+        let mut e = emu();
+        e.feed("漢字\x1b[1;4H".as_bytes());
+        assert_eq!(e.cursor().1, Point::new(Line(0), Column(2)));
+        e.select_all();
+        assert_eq!(e.selection_text().as_deref(), Some("漢字"));
+    }
+
+    /// 7.1.5 (audit) : séquences d'édition au hasard autour de caractères larges, avec
+    /// tout ce que l'affichage et la copie lisent : jamais de panique.
+    #[test]
+    fn v715_random_editing_with_wide_chars_never_panics() {
+        let mut r = Rng::new(0x715);
+        let mut pick = |n: u64| usize::try_from(r.below(n)).unwrap();
+        for _ in 0..400 {
+            let size = |c: usize, l: usize| GridSize::clamped(c.try_into().unwrap(), l.try_into().unwrap());
+            let mut e = Emulator::with_defaults(size(2 + pick(24), 1 + pick(8)));
+            for _ in 0..60 {
+                match pick(8) {
+                    0 => drop(e.resize(size(1 + pick(30), 1 + pick(10)))),
+                    1..=3 => e.feed(
+                        ["漢", "漢字", "😀", "e\u{301}", "ab c", "\r", "\n", "\t", "\x1bM", "\x08"][pick(10)]
+                            .as_bytes(),
+                    ),
+                    _ => {
+                        let (n, m) = (pick(30), pick(30));
+                        let end =
+                            ['A', 'D', 'G', 'H', 'J', 'K', 'L', 'M', 'P', 'X', '@', 'S', 'T', 'r'][pick(14)];
+                        e.feed(format!("\x1b[{n};{m}{end}").as_bytes());
+                    }
+                }
+                let _ = (e.cursor(), e.select_command(), e.cut_keys(false));
+                let ty = [SelectionType::Simple, SelectionType::Semantic, SelectionType::Lines][pick(3)];
+                e.start_selection(ty, pick(24), pick(8), Side::Left);
+                e.update_selection(pick(24), pick(8), Side::Right);
+                let _ = e.selection_text();
+                e.select_all();
+                let _ = e.selection_text();
+            }
+        }
     }
 
     fn cell(e: &Emulator, line: i32, col: usize) -> alacritty_terminal::term::cell::Cell {

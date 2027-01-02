@@ -1,5 +1,5 @@
 import { LineEdit, ListView, ComboBox, Palette } from "std-widgets.slint";
-import { Theme, UiLook, SessionRow, TabRow } from "theme.slint";
+import { KeyHints, Theme, UiLook, SessionRow, TabRow } from "theme.slint";
 import { TermPane, TermLook } from "term.slint";
 import { TabBar } from "tabs.slint";
 import { GenericDialog, SessionForm, LockScreen, FormErrors, PermsDialog } from "dialogs.slint";
@@ -18,7 +18,7 @@ import { BackupDialog, ImportDialog, ImportRow } from "backup.slint";
 import { Icon, IconName, IconButton, ToolButton, ThemeButton } from "icons.slint";
 import { Brand } from "logo.slint";
 
-export { Brand, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
+export { Brand, KeyHints, TermLook, UiLook, IconName, FrameButton, PaletteRow, MenuEntry, Theme, SessionRow, TabRow, FormErrors, FileRow, TransferRow, FilesState, ActionButton, ActionItem, ShortcutRow, TunnelRow, KnownHostRow, ImportRow }
 
 // V4 I : segment cliquable de la barre d'état (icône + texte, libellé accessible).
 component StatusSegment inherits Rectangle {
@@ -69,6 +69,7 @@ component TabGroup inherits Rectangle {
     // V4 D : retour du focus après une fenêtre modale.
     in property <int> refocus-tick;
     in property <bool> focus-group;
+    in property <bool> may-focus;
     callback select(int);
     callback close(int);
     callback move-other(int);
@@ -154,6 +155,7 @@ component TabGroup inherits Rectangle {
                 has-focus-group: root.group-active;
                 refocus-tick: root.refocus-tick;
                 focus-group: root.focus-group;
+                may-focus: root.may-focus;
                 key(t, c, a, s) => { return root.term-key(t, c, a, s); }
                 context(sh, x, y) => { return root.term-menu(sh, x, y); }
                 resized(w, h) => { root.term-resized(w, h); }
@@ -169,6 +171,7 @@ component TabGroup inherits Rectangle {
                 transfers: root.transfers;
                 refocus-tick: root.refocus-tick;
                 focus-group: root.focus-group;
+                may-focus: root.may-focus;
                 banner: root.banner;
                 banner-info: root.banner-info;
                 action(a, side, arg) => { root.files-action(a, side, arg); }
@@ -241,6 +244,7 @@ export component AppWindow inherits Window {
     in property <bool> lock-relock;
     // 7.1.2 : compte Windows connu SANS mot de passe : [Déverrouiller].
     in property <bool> lock-blank;
+    in property <bool> lock-password-first;
 
     // V4 D : une fenêtre modale est ouverte ; à sa fermeture, le focus revient à la
     // vue active (terminal ou Fichiers) du groupe actif.
@@ -254,6 +258,12 @@ export component AppWindow inherits Window {
     // « mode verrouillé », les dialogues et l'écran de verrouillage restent.
     in property <bool> clean-view;
     property <int> refocus-tick;
+    // 7.1.5 : une vue qui apparaît (bascule, déverrouillage) prend le clavier, sauf sous une
+    // fenêtre modale ou un menu.
+    property <bool> may-focus: !root.modal-open && !(root.menu-shown && root.ctx-menu-entries.length > 0);
+    // Les lignes restent après Échap ou un clic dehors (copie animée) : elles ne disent
+    // pas si le menu est ouvert.
+    property <bool> menu-shown;
     // V7 F : la session choisie (suivante, précédente, N, console <-> Fichiers)
     // prend le clavier ; appelée par `App::focus_active_view` tout de suite et
     // une seconde fois après la création de la vue (minuteur à un coup).
@@ -444,7 +454,7 @@ export component AppWindow inherits Window {
     callback files-key(int, string, bool, bool, bool) -> bool;
     callback files-row(int, int, int, bool, bool, bool);
     callback files-sort(int, int, int);
-    // Raccourcis globaux (Ctrl+Maj+…, Ctrl+Tab) hors du terminal.
+    // Raccourcis des commandes générales, hors du terminal.
     callback global-key(string, bool, bool, bool, bool) -> bool;
 
     // --- Barre d'état ---
@@ -510,6 +520,7 @@ export component AppWindow inherits Window {
     in-out property <int> prefs-autolock: 10;
     in-out property <bool> prefs-hello-each: true;
     in-out property <int> prefs-hello-grace: 0;
+    in-out property <int> prefs-verify-first: 0;
     // V5.2 : langue et formats (indices des listes ; 0 = Automatique).
     in-out property <int> prefs-lang: 0;
     in-out property <int> prefs-date: 0;
@@ -528,6 +539,10 @@ export component AppWindow inherits Window {
     in-out property <bool> prefs-wheel-zoom: true;
     in-out property <bool> prefs-wheel-plain: false;
     in-out property <bool> prefs-ctrl-v-remote: false;
+    in-out property <bool> prefs-ctrl-by-layout: true;
+    in-out property <bool> prefs-select-command-first: true;
+    in property <string> prefs-keyboard;
+    callback prefs-keyboard-open();
     in-out property <float> prefs-opacity: 100;
     in-out property <bool> prefs-acrylic;
     in-out property <float> prefs-ui-opacity: 100;
@@ -616,6 +631,9 @@ export component AppWindow inherits Window {
     callback shortcuts-start();
     callback shortcuts-key(string, bool, bool, bool, bool);
     callback shortcuts-clear();
+    callback shortcuts-default();
+    callback shortcuts-reset();
+    callback shortcuts-page-open();
     callback shortcuts-cancel-capture();
     callback shortcuts-close();
 
@@ -727,6 +745,8 @@ export component AppWindow inherits Window {
     in property <bool> perms-can-recurse;
     in-out property <int> perms-mode;
     in-out property <bool> perms-recursive;
+    // Droits en octal saisis : valeur, ou -1 si ce n'est pas trois chiffres de 0 à 7.
+    callback perms-octal(string) -> int;
     callback perms-apply();
     callback perms-cancel();
 
@@ -752,6 +772,7 @@ export component AppWindow inherits Window {
         busy: root.lock-busy;
         relock: root.lock-relock;
         blank: root.lock-blank;
+        password-first: root.lock-password-first;
         retry-hello => { root.lock-retry-hello(); }
         use-password => { root.lock-use-password(); }
         unlock-blank => { root.lock-unlock-blank(); }
@@ -767,6 +788,22 @@ export component AppWindow inherits Window {
             self.focus();
             root.refocus-tick += 1;
         }
+        // Sans onglet, aucune vue ne reçoit le clavier : il vient ici, et les raccourcis
+        // restent utilisables (seule sortie du mode épuré). Pas au clic : il serait retiré à
+        // la vue pour un clic dans une zone vide.
+        property <int> tick: root.refocus-tick;
+        property <bool> empty: (root.active-group == 0 ? root.tabs-a.length : root.tabs-b.length) == 0;
+        changed tick => {
+            if self.empty {
+                self.focus();
+            }
+        }
+        init => {
+            if self.empty && root.may-focus {
+                self.focus();
+            }
+        }
+        focus-on-click: false;
         key-pressed(e) => {
             if root.global-key(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta) {
                 return accept;
@@ -812,12 +849,15 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         icon: IconName.side-by-side;
                         text: @tr("Côte à côte");
-                        tip: @tr("Ctrl+Maj+D");
+                        tip: KeyHints.side-by-side;
                         clicked => { root.side-by-side(); }
                     }
                     ComboBox {
                         model: [@tr("Un seul groupe"), @tr("Groupes côte à côte"), @tr("Groupes superposés")];
                         current-index: root.layout;
+                        // Un choix remplace la liaison ci-dessus : suivie à la main.
+                        property <int> shown: root.layout;
+                        changed shown => { self.current-index = self.shown; }
                         selected => { root.layout-changed(self.current-index); }
                     }
                 }
@@ -941,6 +981,7 @@ export component AppWindow inherits Window {
                         transfers: root.transfers-a;
                         refocus-tick: root.refocus-tick;
                         focus-group: root.layout == 0 || root.active-group == 0;
+                        may-focus: root.may-focus;
                         select(i) => { root.tab-select(0, i); }
                         close(i) => { root.tab-close(0, i); }
                         move-other(i) => { root.tab-move(0, i); }
@@ -1016,6 +1057,7 @@ export component AppWindow inherits Window {
                         transfers: root.transfers-b;
                         refocus-tick: root.refocus-tick;
                         focus-group: root.active-group == 1;
+                        may-focus: root.may-focus;
                         select(i) => { root.tab-select(1, i); }
                         close(i) => { root.tab-close(1, i); }
                         move-other(i) => { root.tab-move(1, i); }
@@ -1332,6 +1374,7 @@ export component AppWindow inherits Window {
             can-recurse: root.perms-can-recurse;
             mode <=> root.perms-mode;
             recursive <=> root.perms-recursive;
+            octal(t) => { return root.perms-octal(t); }
             apply => { root.perms-apply(); }
             cancel => { root.perms-cancel(); }
         }
@@ -1350,6 +1393,7 @@ export component AppWindow inherits Window {
             autolock <=> root.prefs-autolock;
             hello-each <=> root.prefs-hello-each;
             hello-grace <=> root.prefs-hello-grace;
+            verify-first <=> root.prefs-verify-first;
             lang <=> root.prefs-lang;
             date-fmt <=> root.prefs-date;
             time-fmt <=> root.prefs-time;
@@ -1366,6 +1410,10 @@ export component AppWindow inherits Window {
             wheel-zoom <=> root.prefs-wheel-zoom;
             wheel-plain <=> root.prefs-wheel-plain;
             ctrl-v-remote <=> root.prefs-ctrl-v-remote;
+            ctrl-by-layout <=> root.prefs-ctrl-by-layout;
+            select-command-first <=> root.prefs-select-command-first;
+            keyboard: root.prefs-keyboard;
+            keyboard-open => { root.prefs-keyboard-open(); }
             bg-opacity <=> root.prefs-opacity;
             acrylic <=> root.prefs-acrylic;
             ui-opacity <=> root.prefs-ui-opacity;
@@ -1394,6 +1442,19 @@ export component AppWindow inherits Window {
             conn-mac: root.prefs-conn-mac;
             conn-pq: root.prefs-conn-pq;
             conn-open => { root.prefs-conn-open(); }
+            shortcuts-rows: root.shortcuts-rows;
+            shortcuts-selected <=> root.shortcuts-selected;
+            shortcuts-combo: root.shortcuts-combo;
+            shortcuts-capturing: root.shortcuts-capturing;
+            shortcuts-message: root.shortcuts-message;
+            shortcuts-open => { root.shortcuts-page-open(); }
+            shortcuts-select(i) => { root.shortcuts-select(i); }
+            shortcuts-start => { root.shortcuts-start(); }
+            shortcuts-key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
+            shortcuts-clear => { root.shortcuts-clear(); }
+            shortcuts-default => { root.shortcuts-default(); }
+            shortcuts-reset => { root.shortcuts-reset(); }
+            shortcuts-cancel-capture => { root.shortcuts-cancel-capture(); }
             sec-busy: root.prefs-sec-busy;
             sec-has-score: root.prefs-sec-has-score;
             sec-score: root.prefs-sec-score;
@@ -1427,6 +1488,9 @@ export component AppWindow inherits Window {
             start-capture => { root.shortcuts-start(); }
             key(t, c, a, s, m) => { root.shortcuts-key(t, c, a, s, m); }
             clear => { root.shortcuts-clear(); }
+            default => { root.shortcuts-default(); }
+            reset => { root.shortcuts-reset(); }
+            covered: root.dialog-visible;
             cancel-capture => { root.shortcuts-cancel-capture(); }
             cancel => { root.shortcuts-close(); }
         }
@@ -1478,6 +1542,7 @@ export component AppWindow inherits Window {
     }
     public function open-ctx-menu() {
         root.menu-ghost = false;
+        root.menu-shown = true;
         ctx-menu.show();
     }
     // 7.1.1 : barre de menus ouverte (mêmes lignes et position que `ctx-menu`).
@@ -1500,12 +1565,14 @@ export component AppWindow inherits Window {
     }
     public function open-main-menu() {
         root.menu-ghost = false;
+        root.menu-shown = true;
         main-menu-popup.show();
     }
     // Fermeture demandée par le contrôleur (verrouillage, modal, nouvel état) :
     // immédiate, sans copie animée.
     public function close-ctx-menu() {
         root.menu-ghost = false;
+        root.menu-shown = false;
         ctx-menu.close();
         main-menu-popup.close();
     }
@@ -1513,6 +1580,7 @@ export component AppWindow inherits Window {
     // (le clavier revient), sa copie inerte se replie (mêmes lignes, même place).
     function menu-dismiss() {
         root.menu-ghost = Theme.animations;
+        root.menu-shown = false;
         ctx-menu.close();
         main-menu-popup.close();
     }

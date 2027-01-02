@@ -200,13 +200,25 @@ impl App {
             build_list(&st.sessions, &meta, &query, &st.collapsed, &self.ctx.local_user)
         };
         let rows: Vec<SessionRow> = refs.iter().filter_map(|r| self.row_for(r)).collect();
-        let n = rows.len();
-        self.st.borrow_mut().rows = refs;
         let model = self.session_model();
-        model.set_vec(rows);
-        if usize::try_from(self.ui.get_selected_session()).map_or(true, |s| s >= n) {
-            let first = self.st.borrow().rows.iter().position(|r| matches!(r, RowRef::Session(_)));
-            self.ui.set_selected_session(first.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+        // La sélection suit la session choisie, pas son rang : une liste triée ou filtrée
+        // ne doit pas faire ouvrir un autre serveur.
+        let selected = usize::try_from(self.ui.get_selected_session()).ok().and_then(|i| model.row_data(i));
+        let kept = selected.and_then(|s| rows.iter().position(|r| r.kind == s.kind && r.alias == s.alias));
+        let pick = kept.or_else(|| refs.iter().position(|r| matches!(r, RowRef::Session(_))));
+        self.st.borrow_mut().rows = refs;
+        super::tabs::sync_rows(&ModelRc::from(model), rows);
+        self.ui.set_selected_session(pick.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
+    }
+
+    /// 7.1.5 (relecture R2-7) : session `old` renommée `new` : si elle est choisie, elle le
+    /// reste (`refresh_session_list` cherche l'alias de la ligne choisie).
+    pub(crate) fn selection_follows(&self, old: &str, new: &str) {
+        let model = self.session_model();
+        let Ok(i) = usize::try_from(self.ui.get_selected_session()) else { return };
+        if let Some(mut r) = model.row_data(i).filter(|r| r.alias == old) {
+            r.alias = new.into();
+            model.set_row_data(i, r);
         }
     }
 

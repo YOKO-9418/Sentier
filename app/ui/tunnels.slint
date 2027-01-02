@@ -63,6 +63,8 @@ export component TunnelsPanel inherits PanelFrame {
         else { root.cancel(); }
     }
 
+    changed f-kind => { root.rescue(); }
+
     // V4 E : panneau étroit (≥ 320 px) : liste au-dessus du formulaire.
     VerticalLayout {
         vertical-stretch: 1;
@@ -136,19 +138,20 @@ export component TunnelsPanel inherits PanelFrame {
                     spacing: 6px;
                     horizontal-stretch: 1;
                     FieldLabel { text: @tr("Cible (nom ou IPv4, vue du serveur)"); }
-                    LineEdit { text <=> root.f-target; enabled: !root.running; }
+                    LineEdit { text <=> root.f-target; enabled: !root.running; changed has-focus => { root.track(10, self.has-focus); } }
                 }
                 VerticalLayout {
                     spacing: 6px;
                     horizontal-stretch: 1;
                     FieldLabel { text: @tr("Port cible"); }
-                    SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-target; enabled: !root.running; }
+                    SpinBox { minimum: 1; maximum: 65535; value <=> root.f-port-target; enabled: !root.running; changed has-focus => { root.track(11, self.has-focus); } }
                 }
             }
             if root.f-kind == 1: CheckBox {
                 text: @tr("Sans authentification");
                 checked <=> root.f-no-auth;
                 enabled: !root.running;
+                changed has-focus => { root.track(12, self.has-focus); }
             }
             if root.f-kind == 1: FieldLabel {
                 text: root.f-no-auth

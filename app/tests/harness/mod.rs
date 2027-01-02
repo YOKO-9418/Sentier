@@ -27,10 +27,14 @@ pub type Job = Box<dyn FnOnce() + Send>;
 /// Clignotement du curseur de texte désactivé (mesures).
 pub static NO_CARET_BLINK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// 7.1.5 : demandes de fermeture de l'application (la boucle du banc continue).
+pub static QUITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 pub struct Queue(Arc<Mutex<VecDeque<Job>>>);
 
 impl EventLoopProxy for Queue {
     fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        QUITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
     fn invoke_from_event_loop(&self, event: Job) -> Result<(), slint::EventLoopError> {

@@ -114,6 +114,8 @@ export component ActionsPanel inherits PanelFrame {
         else { root.cancel(); }
     }
 
+    changed f-kind => { root.rescue(); }
+
     // V4 E : panneau étroit (≥ 320 px) : liste au-dessus du formulaire.
     VerticalLayout {
         vertical-stretch: 1;
@@ -154,8 +156,8 @@ export component ActionsPanel inherits PanelFrame {
                 current-index <=> root.f-kind;
             }
             FieldLabel { text: root.f-kind == 0 ? @tr("Session (alias)") : @tr("Délai (s)"); }
-            if root.f-kind == 0: LineEdit { text <=> root.f-session; placeholder-text: @tr("alias de la session"); }
-            if root.f-kind == 1: SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
+            if root.f-kind == 0: LineEdit { text <=> root.f-session; placeholder-text: @tr("alias de la session"); changed has-focus => { root.track(10, self.has-focus); } }
+            if root.f-kind == 1: SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; changed has-focus => { root.track(11, self.has-focus); } }
             FieldLabel { text: root.f-kind == 0 ? @tr("Commande distante") : @tr("Exécutable (chemin complet, ex. C:\\Windows\\System32\\…)"); }
             LineEdit { text <=> root.f-command; }
             if root.f-kind == 0: FieldLabel {
@@ -163,11 +165,11 @@ export component ActionsPanel inherits PanelFrame {
                 font-size: 11px;
             }
             if root.f-kind == 1: FieldLabel { text: @tr("Arguments (un par ligne, jamais interprétés par un shell)"); }
-            if root.f-kind == 1: TextEdit { text <=> root.f-args; height: 80px; }
+            if root.f-kind == 1: TextEdit { text <=> root.f-args; height: 80px; changed has-focus => { root.track(12, self.has-focus); } }
             if root.f-kind == 0: HorizontalLayout {
                 spacing: 8px;
                 FieldLabel { text: @tr("Délai (s, 5 à 600)"); vertical-alignment: center; }
-                SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; }
+                SpinBox { minimum: 5; maximum: 600; value <=> root.f-delay; changed has-focus => { root.track(13, self.has-focus); } }
             }
             CheckBox { text: @tr("Demander confirmation avant exécution"); checked <=> root.f-confirm; }
             FieldLabel { text: @tr("Raccourci"); }

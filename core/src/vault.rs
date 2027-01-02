@@ -281,6 +281,21 @@ mod tests {
     use crate::ports::RenameReplacer;
     use crate::testutil::TempDir;
 
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("coffre-v715");
+        let p = d.path().join("secrets.json");
+        let kept = b"contenu de l'utilisateur";
+        let open =
+            || Vault::load(p.clone(), d.path().into(), Arc::new(FakeSecretStore), Arc::new(RenameReplacer));
+        let (mut v, w) = crate::testutil::unreadable_while(&p, kept, open).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.set("id_test", &SecretString::new("valeur".into())).is_err());
+        assert!(!v.has("id_test"));
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
+
     /// 7.1.1 (audit R2-4) : coffre rempli jusqu'au refus : le fichier reste sous
     /// la borne de lecture, et se recharge entier, sans quarantaine (avant :
     /// écrit au-delà de 1 Mio, puis refusé et mis à l'écart au chargement).

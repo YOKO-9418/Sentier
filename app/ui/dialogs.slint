@@ -227,6 +227,8 @@ export component LockScreen inherits Rectangle {
     // 7.1.2 : compte Windows connu SANS mot de passe (confirmé par Windows) :
     // [Déverrouiller] remplace [Mot de passe Windows] (aucune saisie).
     in property <bool> blank;
+    // 7.1.5 : mot de passe Windows demandé d'abord : son bouton est mis en avant.
+    in property <bool> password-first;
     callback retry-hello();
     callback use-password();
     callback unlock-blank();
@@ -276,8 +278,8 @@ export component LockScreen inherits Rectangle {
                     wrap: word-wrap;
                 }
                 if root.mode == 1: ThemeButton {
-                    text: root.relock ? @tr("Déverrouiller avec Windows Hello") : @tr("Réessayer Windows Hello");
-                    primary: true;
+                    text: root.relock || root.password-first ? @tr("Déverrouiller avec Windows Hello") : @tr("Réessayer Windows Hello");
+                    primary: !root.password-first;
                     enabled: !root.busy;
                     clicked => { root.retry-hello(); }
                 }
@@ -289,7 +291,7 @@ export component LockScreen inherits Rectangle {
                 }
                 if root.mode != 0 && !root.blank: ThemeButton {
                     text: @tr("Mot de passe Windows");
-                    primary: root.mode == 2;
+                    primary: root.mode == 2 || root.password-first;
                     enabled: !root.busy && root.password-allowed;
                     clicked => { root.use-password(); }
                 }
@@ -317,6 +319,8 @@ export component PermsDialog inherits DialogFrame {
     in property <bool> can-recurse;
     in-out property <int> mode;
     in-out property <bool> recursive;
+    property <bool> octal-wrong;
+    callback octal(string) -> int;
     callback apply();
     callback cancel();
 
@@ -332,8 +336,18 @@ export component PermsDialog inherits DialogFrame {
     default-button: "cancel";
     focus-default: true;
     button(id) => {
-        if id == "apply" { root.apply(); } else { root.cancel(); }
+        if id != "apply" {
+            root.cancel();
+        } else if !root.octal-wrong {
+            root.apply();
+        }
     }
+
+    function show-octal() {
+        octal-field.text = Math.mod(floor(root.mode / 64), 8) + "" + Math.mod(floor(root.mode / 8), 8) + "" + Math.mod(root.mode, 8);
+        root.octal-wrong = false;
+    }
+    init => { root.show-octal(); }
 
     Text { text: root.info; color: Theme.muted; font-family: "Consolas"; wrap: word-wrap; }
     GridLayout {
@@ -349,9 +363,16 @@ export component PermsDialog inherits DialogFrame {
             for b in [4, 2, 1]: CheckBox {
                 enabled: root.editable;
                 property <int> bit: b * (w == 0 ? 64 : w == 1 ? 8 : 1);
-                checked: Math.mod(floor(root.mode / self.bit), 2) == 1;
+                // Un clic remplace la valeur liée à `checked` : suivie ici, sinon les cases
+                // ne montreraient plus les droits tapés en octal ensuite.
+                property <bool> granted: Math.mod(floor(root.mode / self.bit), 2) == 1;
+                checked: self.granted;
+                changed granted => { self.checked = self.granted; }
                 toggled => {
-                    root.mode = self.checked ? root.mode + self.bit : root.mode - self.bit;
+                    if self.checked != self.granted {
+                        root.mode = self.checked ? root.mode + self.bit : root.mode - self.bit;
+                    }
+                    root.show-octal();
                 }
             }
         }
@@ -359,15 +380,22 @@ export component PermsDialog inherits DialogFrame {
     HorizontalLayout {
         spacing: 8px;
         Text { text: @tr("Octal :"); color: Theme.muted; vertical-alignment: center; }
-        LineEdit {
+        octal-field := LineEdit {
             enabled: root.editable;
-            text: Math.mod(floor(root.mode / 64), 8) + "" + Math.mod(floor(root.mode / 8), 8) + "" + Math.mod(root.mode, 8);
-            accepted(t) => {
-                if t.is-float() && t.to-float() >= 0 && t.to-float() <= 777 {
-                    root.mode = Math.mod(floor(t.to-float() / 100), 10) * 64 + Math.mod(floor(t.to-float() / 10), 10) * 8 + Math.mod(t.to-float(), 10);
+            // Lu à chaque frappe : « Appliquer » prend toujours ce qui est affiché.
+            edited(t) => {
+                root.octal-wrong = root.octal(t) < 0;
+                if !root.octal-wrong {
+                    root.mode = root.octal(t);
                 }
             }
         }
+    }
+    // Toujours là (rien ne bouge pendant la saisie) ; en rouge, « Appliquer » est sans effet.
+    if root.editable: Text {
+        text: @tr("Trois chiffres de 0 à 7, par exemple 644.");
+        color: root.octal-wrong ? Theme.danger : Theme.muted;
+        wrap: word-wrap;
     }
     if root.can-recurse && root.editable: CheckBox {
         text: @tr("Appliquer récursivement au contenu des dossiers");

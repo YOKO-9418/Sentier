@@ -30,6 +30,9 @@ use crate::socks;
 use crate::ssh::{ConnState, Connection};
 use crate::tr_fmt;
 
+/// Pause après un `accept` en erreur.
+const ACCEPT_RETRY: std::time::Duration = std::time::Duration::from_millis(200);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum TunnelKind {
     #[serde(rename = "local")]
@@ -136,7 +139,15 @@ pub struct Tunnels {
 
 impl Tunnels {
     pub fn load(path: &Path) -> (Tunnels, Option<String>) {
-        let l = appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES);
+        Self::from_loaded(appfile::load_json_tolerant::<RawFile>(path, MAX_APP_FILE_BYTES))
+    }
+
+    /// Relecture sans remplacer la mémoire (`appfile::peek_json`).
+    pub fn peek(path: &Path) -> Result<Tunnels, String> {
+        appfile::peek_json::<RawFile>(path, MAX_APP_FILE_BYTES).map(|l| Self::from_loaded(l).0)
+    }
+
+    fn from_loaded(l: appfile::Loaded<RawFile>) -> (Tunnels, Option<String>) {
         let mut warning = l.warning;
         let mut list: Vec<TunnelSpec> = Vec::new();
         let mut rejected = 0usize;
@@ -292,7 +303,12 @@ pub async fn start(conn: Arc<Connection>, spec: &TunnelSpec) -> Result<RunningTu
                 }
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
                 a = listener.accept() => {
-                    let Ok((sock, _)) = a else { continue };
+                    let Ok((sock, _)) = a else {
+                        // 7.1.5 (audit S-12) : erreur durable (plus de descripteurs) : sans
+                        // pause, la boucle occupait un cœur entier.
+                        tokio::time::sleep(ACCEPT_RETRY).await;
+                        continue;
+                    };
                     if st.active.load(Ordering::SeqCst) >= MAX_TUNNEL_CONNECTIONS {
                         st.refused.fetch_add(1, Ordering::SeqCst);
                         drop(sock);
@@ -362,6 +378,18 @@ mod tests {
     use super::*;
     use crate::ports::RenameReplacer;
     use crate::testutil::{Rng, TempDir};
+
+    /// 7.1.5 (audit S-4) : illisible au démarrage seulement : jamais écrasé ensuite.
+    #[test]
+    fn v715_unreadable_file_is_never_overwritten() {
+        let d = TempDir::new("tunnels-v715");
+        let p = d.path().join("tunnels.json");
+        let kept = b"contenu de l'utilisateur";
+        let (v, w) = crate::testutil::unreadable_while(&p, kept, || Tunnels::load(&p)).unwrap();
+        assert!(w.unwrap().contains("illisible"));
+        assert!(v.save(&p, &RenameReplacer).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), kept);
+    }
 
     fn local(nom: &str, port: u16) -> TunnelSpec {
         TunnelSpec {

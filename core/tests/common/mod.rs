@@ -76,6 +76,13 @@ pub struct ServerOpts {
     /// 7.1.4 : toute session refusée avec ce motif (ex. « interdit par
     /// l'administrateur », qui n'est PAS un manque de place).
     pub refuse_sessions: Option<russh::ChannelOpenFailure>,
+    /// 7.1.5 : rééchange de clés demandé par le serveur tous les `n` octets (0 = défaut).
+    pub rekey_bytes: usize,
+    /// 7.1.5 : fenêtre de réception du serveur, en octets (0 = défaut).
+    pub window: u32,
+    /// 7.1.5 : le programme distant ne lit plus ses saisies (fenêtre jamais rendue)
+    /// mais continue d'afficher « TIC ».
+    pub unread: bool,
 }
 
 /// Interpréteur de commandes `exec` de test : fonction partagée.
@@ -136,22 +143,27 @@ impl TestServer {
         if opts.kbd {
             methods.push(MethodKind::KeyboardInteractive);
         }
-        let config = Arc::new(server::Config {
-            keys: vec![host_key.clone()],
-            methods: MethodSet::from(&methods[..]),
-            auth_rejection_time: Duration::from_millis(10),
-            auth_rejection_time_initial: Some(Duration::from_millis(0)),
-            inactivity_timeout: None,
-            preferred: if opts.classic_kex {
-                russh::Preferred {
-                    kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
-                    ..russh::Preferred::DEFAULT
-                }
-            } else {
-                russh::Preferred::DEFAULT
-            },
-            ..server::Config::default()
-        });
+        let mut config = server::Config::default();
+        config.keys = vec![host_key.clone()];
+        config.methods = MethodSet::from(&methods[..]);
+        config.auth_rejection_time = Duration::from_millis(10);
+        config.auth_rejection_time_initial = Some(Duration::from_millis(0));
+        config.inactivity_timeout = None;
+        config.preferred = if opts.classic_kex {
+            russh::Preferred {
+                kex: std::borrow::Cow::Borrowed(&[russh::kex::CURVE25519]),
+                ..russh::Preferred::DEFAULT
+            }
+        } else {
+            russh::Preferred::DEFAULT
+        };
+        if opts.rekey_bytes > 0 {
+            config.limits.rekey_write_limit = opts.rekey_bytes;
+        }
+        if opts.window > 0 {
+            config.window_size = opts.window;
+        }
+        let config = Arc::new(config);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let events = Events::default();
@@ -353,6 +365,18 @@ impl server::Handler for TestHandler {
     }
 
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<(), Self::Error> {
+        // russh 0.67 : un canal accepté doit être lu ou lâché (sinon sa file pleine
+        // fige la session du serveur) ; le shell de test répond par `data`.
+        if self.opts.unread {
+            let handle = session.handle();
+            tokio::spawn(async move {
+                while handle.data(channel, b"TIC\r\n".to_vec()).await.is_ok() {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            });
+        } else {
+            self.channels.remove(&channel);
+        }
         if self.opts.early_flood > 0 {
             let mut left = self.opts.early_flood;
             while left > 0 {
@@ -378,8 +402,11 @@ impl server::Handler for TestHandler {
                 ev.push(format!("ouverture x11 {}", if r.is_ok() { "acceptée" } else { "refusée" }));
             });
         }
+        // russh 0.67 regroupe les paquets voisins de même nature : un octet d'erreur
+        // standard (ignoré avant la confirmation) les sépare, c'est le pire cas.
         for _ in 0..self.opts.early_tiny {
             session.data(channel, vec![b'x'])?;
+            session.extended_data(channel, 1, vec![b'e'])?;
         }
         self.events.push("shell");
         session.channel_success(channel)?;
@@ -407,7 +434,8 @@ impl server::Handler for TestHandler {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
-        if self.sftp_channels.contains(&channel) || self.tcpip_channels.contains(&channel) {
+        if self.opts.unread || self.sftp_channels.contains(&channel) || self.tcpip_channels.contains(&channel)
+        {
             return Ok(());
         }
         if data.windows(5).any(|w| w == b"flood") {
@@ -423,6 +451,30 @@ impl server::Handler for TestHandler {
                     sent += n;
                 }
                 let _ = handle.data(channel, b"\r\nFIN\r\n".to_vec()).await;
+            });
+        } else if let Some(n) = std::str::from_utf8(data).ok().and_then(|s| s.strip_prefix("signal ")) {
+            // 7.1.5 : `signal nom|message|langue longueur` : un des textes à cette longueur.
+            let (which, len) = n.split_once(' ').unwrap();
+            let text = |w: &str| if w == which { "S".repeat(len.parse().unwrap()) } else { "x".into() };
+            let name = russh::Sig::Custom(text("nom"));
+            session.exit_signal_request(channel, name, false, &text("message"), &text("langue"))?;
+            session.data(channel, b"apres".to_vec())?;
+        } else if data == b"titres" || data == b"titres puis fin" {
+            // 7.1.5 : rafale de titres, chacun dans son propre message.
+            let handle = session.handle();
+            let (count, end) = if data == b"titres" { (3000u32, false) } else { (5, true) };
+            tokio::spawn(async move {
+                for i in 0..count {
+                    let title = format!("\x1b]0;t{i}\x07").into_bytes();
+                    if handle.data(channel, title).await.is_err()
+                        || handle.extended_data(channel, 7, vec![1]).await.is_err()
+                    {
+                        return;
+                    }
+                }
+                if end {
+                    let _ = handle.close(channel).await;
+                }
             });
         } else if data.windows(4).any(|w| w == b"exit") {
             session.exit_status_request(channel, 3)?;
@@ -512,6 +564,8 @@ impl server::Handler for TestHandler {
 pub struct Relay {
     pub port: u16,
     frozen: Arc<AtomicBool>,
+    /// 7.1.5 : plus rien n'est LU non plus (les tampons TCP se remplissent).
+    stalled: Arc<AtomicBool>,
     cut: Arc<Notify>,
     /// Génération de coupure : une connexion se ferme dès qu'elle change
     /// (un `notify_waiters` seul est perdu pendant une écriture).
@@ -531,6 +585,8 @@ impl Relay {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let frozen = Arc::new(AtomicBool::new(false));
+        let stalled = Arc::new(AtomicBool::new(false));
+        let st = Arc::clone(&stalled);
         let cut = Arc::new(Notify::new());
         let cut_gen = Arc::new(AtomicU64::new(0));
         let (f, c, cf) = (Arc::clone(&frozen), Arc::clone(&cut), Arc::clone(&cut_gen));
@@ -544,6 +600,7 @@ impl Relay {
                 };
                 let Ok(mut b) = TcpStream::connect(("127.0.0.1", tp)).await else { continue };
                 let (f, c, cf) = (Arc::clone(&f), Arc::clone(&c), Arc::clone(&cf));
+                let st = Arc::clone(&st);
                 tokio::spawn(async move {
                     let (mut ar, mut aw) = a.split();
                     let (mut br, mut bw) = b.split();
@@ -551,6 +608,10 @@ impl Relay {
                     let mut b2 = vec![0u8; 64 * 1024];
                     let g0 = cf.load(Ordering::SeqCst);
                     while cf.load(Ordering::SeqCst) == g0 {
+                        if st.load(Ordering::SeqCst) {
+                            c.notified().await;
+                            break;
+                        }
                         tokio::select! {
                             r = ar.read(&mut b1) => match r {
                                 Ok(0) | Err(_) => break,
@@ -566,11 +627,15 @@ impl Relay {
                 });
             }
         });
-        Relay { port, frozen, cut, cut_gen, task }
+        Relay { port, frozen, stalled, cut, cut_gen, task }
     }
 
     pub fn freeze(&self) {
         self.frozen.store(true, Ordering::SeqCst);
+    }
+
+    pub fn stall(&self) {
+        self.stalled.store(true, Ordering::SeqCst);
     }
 
     pub fn cut(&self) {
