@@ -187,10 +187,14 @@ impl App {
         }
         let locked = self.st.borrow().locked_mode;
         let ctx = self.ctx.clone();
+        let renamed = original.clone().map(|o| (o, input.alias.clone()));
         self.blocking(
             move || save_session(&ctx, original, original_identity, input, pass, forget, locked, &meta),
-            |app, r| match r {
+            move |app, r| match r {
                 Ok(note) => {
+                    if let Some((old, new)) = renamed {
+                        app.selection_follows(&old, &new);
+                    }
                     app.ui.set_form_visible(false);
                     app.st.borrow_mut().form = None;
                     app.status(note, false);

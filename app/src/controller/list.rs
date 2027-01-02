@@ -211,6 +211,17 @@ impl App {
         self.ui.set_selected_session(pick.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     }
 
+    /// 7.1.5 (relecture R2-7) : session `old` renommée `new` : si elle est choisie, elle le
+    /// reste (`refresh_session_list` cherche l'alias de la ligne choisie).
+    pub(crate) fn selection_follows(&self, old: &str, new: &str) {
+        let model = self.session_model();
+        let Ok(i) = usize::try_from(self.ui.get_selected_session()) else { return };
+        if let Some(mut r) = model.row_data(i).filter(|r| r.alias == old) {
+            r.alias = new.into();
+            model.set_row_data(i, r);
+        }
+    }
+
     /// Session affichée à l'index `i` de la liste (`None` pour un en-tête).
     pub fn session_at(&self, i: i32) -> Option<Session> {
         let st = self.st.borrow();
