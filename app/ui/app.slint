@@ -260,7 +260,10 @@ export component AppWindow inherits Window {
     property <int> refocus-tick;
     // 7.1.5 : une vue qui apparaît (bascule, déverrouillage) prend le clavier, sauf sous une
     // fenêtre modale ou un menu.
-    property <bool> may-focus: !root.modal-open && root.ctx-menu-entries.length == 0;
+    property <bool> may-focus: !root.modal-open && !(root.menu-shown && root.ctx-menu-entries.length > 0);
+    // Les lignes restent après Échap ou un clic dehors (copie animée) : elles ne disent
+    // pas si le menu est ouvert.
+    property <bool> menu-shown;
     // V7 F : la session choisie (suivante, précédente, N, console <-> Fichiers)
     // prend le clavier ; appelée par `App::focus_active_view` tout de suite et
     // une seconde fois après la création de la vue (minuteur à un coup).
@@ -852,6 +855,9 @@ export component AppWindow inherits Window {
                     ComboBox {
                         model: [@tr("Un seul groupe"), @tr("Groupes côte à côte"), @tr("Groupes superposés")];
                         current-index: root.layout;
+                        // Un choix remplace la liaison ci-dessus : suivie à la main.
+                        property <int> shown: root.layout;
+                        changed shown => { self.current-index = self.shown; }
                         selected => { root.layout-changed(self.current-index); }
                     }
                 }
@@ -1536,6 +1542,7 @@ export component AppWindow inherits Window {
     }
     public function open-ctx-menu() {
         root.menu-ghost = false;
+        root.menu-shown = true;
         ctx-menu.show();
     }
     // 7.1.1 : barre de menus ouverte (mêmes lignes et position que `ctx-menu`).
@@ -1558,12 +1565,14 @@ export component AppWindow inherits Window {
     }
     public function open-main-menu() {
         root.menu-ghost = false;
+        root.menu-shown = true;
         main-menu-popup.show();
     }
     // Fermeture demandée par le contrôleur (verrouillage, modal, nouvel état) :
     // immédiate, sans copie animée.
     public function close-ctx-menu() {
         root.menu-ghost = false;
+        root.menu-shown = false;
         ctx-menu.close();
         main-menu-popup.close();
     }
@@ -1571,6 +1580,7 @@ export component AppWindow inherits Window {
     // (le clavier revient), sa copie inerte se replie (mêmes lignes, même place).
     function menu-dismiss() {
         root.menu-ghost = Theme.animations;
+        root.menu-shown = false;
         ctx-menu.close();
         main-menu-popup.close();
     }
