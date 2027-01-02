@@ -291,8 +291,15 @@ fn color_edit(h: &Harness) {
         assert!(!h.ui.get_prefs_theme_error().is_empty(), "{:?}", bad.get(..20));
         assert_eq!(t.get_accent(), c(0x0064ff), "rien changé");
     }
+    // 7.1.5 (relecture R2-12) : corriger un champ n'efface pas le message d'un autre.
+    h.app.theme_color_edited(3, "#1b1b1b");
+    assert!(!h.ui.get_prefs_theme_error().is_empty(), "accent encore mal formé");
     h.app.theme_color_edited(3, "#f3f3f3");
     assert!(!h.ui.get_prefs_theme_error().is_empty(), "texte illisible refusé");
+    h.app.theme_color_edited(4, "#0064ff");
+    assert!(!h.ui.get_prefs_theme_error().is_empty(), "texte encore illisible");
+    h.app.theme_color_edited(3, "#1b1b1b");
+    assert!(h.ui.get_prefs_theme_error().is_empty(), "tout est corrigé");
     assert_eq!(t.get_text(), c(0x1b1b1b));
     for bad in [-1, 6, 99, i32::MIN, i32::MAX] {
         h.app.theme_color_edited(bad, "#ff0000");
