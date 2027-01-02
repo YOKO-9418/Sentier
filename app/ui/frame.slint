@@ -128,8 +128,24 @@ export component DialogFrame inherits Rectangle {
     property <float> vanish: root.leaving ? 1 : 0;
     animate sink, vanish { duration: 100ms; easing: cubic-bezier(0.6, 0, 1, 1); }
 
+    // 7.1.5 (relecture R2-2) : Slint ne rend le clavier à personne quand l'élément qui
+    // l'avait est détruit. Boutons du pied recréés, page remplacée : il revient au cadre
+    // (Échap, Entrée et Ctrl+Tab restent utilisables), jamais pris à un champ en place.
+    property <int> footer-focus: -1;
+    property <bool> nav-focus;
+    changed buttons => {
+        if root.footer-focus >= 0 {
+            root.footer-focus = -1;
+            fs.focus();
+        }
+    }
     // Nouvelle page : corps remis en haut.
-    changed current-tab => { sv.content-y = 0; }
+    changed current-tab => {
+        sv.content-y = 0;
+        if !root.nav-focus && !root.closing {
+            fs.focus();
+        }
+    }
     changed covered => {
         if !root.covered && !root.closing {
             fs.focus();
@@ -245,6 +261,7 @@ export component DialogFrame inherits Rectangle {
                             tabbar := FocusScope {
                                 vertical-stretch: 1;
                                 accessible-role: tab-list;
+                                changed has-focus => { root.nav-focus = self.has-focus; }
                                 key-pressed(e) => {
                                     if e.text == Key.DownArrow || e.text == Key.RightArrow {
                                         root.step-tab(1);
@@ -431,6 +448,13 @@ export component DialogFrame inherits Rectangle {
                         primary: b.primary;
                         enabled: b.enabled;
                         clicked => { root.button(b.id); }
+                        changed has-focus => {
+                            if self.has-focus {
+                                root.footer-focus = i;
+                            } else if root.footer-focus == i {
+                                root.footer-focus = -1;
+                            }
+                        }
                         init => {
                             if root.focus-default && b.id == root.default-button {
                                 self.focus();
@@ -490,6 +514,24 @@ export component PanelFrame inherits Rectangle {
     // pendant un clic pouvait sinon s'ouvrir d'un coup si le minuteur partait
     // avant la première image. Courbe d'ouverture = miroir exact de celle de fermeture.
     in property <bool> closing;
+    // 7.1.5 (relecture R2-2) : numéro de l'élément focalisé qui peut disparaître (boutons du
+    // pied : 0…, champs propres à un type : 10…) ; -1 : aucun. À sa disparition, `rescue`
+    // rend le clavier au cadre du panneau (Slint ne le rend à personne).
+    in-out property <int> fragile-focus: -1;
+    public function track(id: int, focused: bool) {
+        if focused {
+            root.fragile-focus = id;
+        } else if root.fragile-focus == id {
+            root.fragile-focus = -1;
+        }
+    }
+    public function rescue() {
+        if root.fragile-focus >= 0 && !root.closing {
+            root.fragile-focus = -1;
+            fs.focus();
+        }
+    }
+    changed buttons => { root.rescue(); }
     property <bool> opened;
     property <float> slide-start;
     init => {
@@ -522,7 +564,7 @@ export component PanelFrame inherits Rectangle {
         background: Theme.surface;
         Rectangle { x: 0; width: 1px; background: Theme.border; }
 
-        FocusScope {
+        fs := FocusScope {
             // Pas de focus au clic sur le fond : le focus reste là où il était.
             focus-on-click: false;
             key-pressed(e) => {
@@ -593,11 +635,12 @@ export component PanelFrame inherits Rectangle {
                     padding-bottom: 12px;
                     spacing: 6px;
                     alignment: end;
-                    for b in root.buttons: ThemeButton {
+                    for b[i] in root.buttons: ThemeButton {
                         text: b.label;
                         primary: b.primary;
                         enabled: b.enabled;
                         clicked => { root.button(b.id); }
+                        changed has-focus => { root.track(i, self.has-focus); }
                     }
                 }
             }

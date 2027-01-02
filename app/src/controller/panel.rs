@@ -78,8 +78,11 @@ impl App {
             Some(Panel::Tunnels) => self.tunnels_close(),
             Some(Panel::Actions) => self.actions_close(),
             Some(Panel::KnownHosts) => self.kh_close(),
-            None => {}
+            None => return,
         }
+        // 7.1.5 (relecture R2-2) : un panneau en remplace un autre : le champ qui avait le
+        // clavier disparaît ; comme à une fermeture, il revient à la vue.
+        self.focus_active_view();
         // 7.1.1 : modèles vidés après la fermeture animée (`closing`) ; les
         // identifiants SOCKS sont déjà effacés (`tunnels_close`).
         self.tidy_later(super::closing::Tidy::Panels);

@@ -242,8 +242,9 @@ export component ThemeButton inherits FocusScope {
         background: !root.enabled ? Theme.surface-alt
             : root.primary ? (ta.pressed ? Theme.accent.darker(0.15) : ta.has-hover ? Theme.accent.brighter(0.15) : Theme.accent)
             : (ta.pressed ? Theme.border : ta.has-hover ? Theme.hover : Theme.surface-alt);
-        border-width: root.has-focus ? 2px : 1px;
-        border-color: root.has-focus ? (root.primary ? Theme.text : Theme.accent)
+        // Désactivé sous le clavier, Slint ne lui retire plus `has-focus` : pas d'anneau fantôme.
+        border-width: root.has-focus && root.enabled ? 2px : 1px;
+        border-color: root.has-focus && root.enabled ? (root.primary ? Theme.text : Theme.accent)
             : root.primary && root.enabled ? Theme.accent : Theme.border;
         lbl := Text {
             x: 8px;
